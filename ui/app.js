@@ -2,6 +2,7 @@
   'use strict';
 
   var SINTEL_MAGNET = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
+  var SAMPLE_SRT = '1\n00:00:00,000 --> 00:00:02,500\nWeb 播放链路已启动\n\n2\n00:00:02,500 --> 00:00:06,000\n字幕由 WebView 覆盖层渲染';
   var state = {
     page: 'continue',
     library: [],
@@ -13,6 +14,8 @@
     translatedSubtitleCues: [],
     subtitleTimer: null,
     playerItem: null,
+    htmlVideo: null,
+    playerMode: null,
     loading: true
   };
   var stage = document.getElementById('stage');
@@ -186,9 +189,45 @@
     });
   }
 
+  function hasNativePlayer() {
+    return !!(window.FlickTVApp && typeof window.FlickTVApp.openSource === 'function');
+  }
+
+  function playerSurface(title, native, source) {
+    if (native) {
+      return '<div class="player-surface player-surface-native"><div><strong>' + escapeHTML(title) + '</strong><span>Android 使用 libmpv 视频画面，字幕由 WebView 叠加</span></div></div>';
+    }
+    return '<div class="player-surface player-surface-html"><video id="html-player" class="html-video" controls playsinline preload="metadata" src="' + escapeHTML(source) + '"></video></div>';
+  }
+
+  function attachHtmlPlayer(startAt) {
+    var video = document.getElementById('html-player');
+    if (!video) return;
+    state.htmlVideo = video;
+    var seekAndPlay = function () {
+      var position = Math.max(0, Number(startAt) || 0);
+      if (video.duration && position >= video.duration) position = 0;
+      try { video.currentTime = position; } catch (_) {}
+      updateSubtitle(video.currentTime || 0);
+      var promise = video.play();
+      if (promise && promise.catch) promise.catch(function () {});
+    };
+    video.addEventListener('timeupdate', function () { updateSubtitle(video.currentTime || 0); });
+    video.addEventListener('loadedmetadata', seekAndPlay);
+    video.addEventListener('error', function () { showToast('HTML 视频加载失败'); });
+    if (video.readyState >= 1) seekAndPlay();
+  }
+
+  function playerMarkup(item, native, source, status) {
+    return '<div class="player-panel"><div class="player-header"><div class="player-kicker">NOW PLAYING</div><strong>' + escapeHTML(item.title) + '</strong></div>' + playerSurface(item.title, native, source) +
+      '<div class="player-actions"><span class="card-meta">' + escapeHTML(status) + '</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+  }
+
   function openTransferPlayer(id, title, index) {
     state.playerItem = { id: id, title: title || 'Torrent', torrentId: id, index: index || 0, meta: 'Torrent · Verified Range' };
-    if (window.FlickTVApp && window.FlickTVApp.openSource) {
+    var native = hasNativePlayer();
+    state.playerMode = native ? 'native' : 'html';
+    if (native) {
       window.FlickTVApp.openSource('/api/torrent/media/' + encodeURIComponent(id) + '?index=' + encodeURIComponent(state.playerItem.index), state.playerItem.title);
     }
     state.previousFocus = state.focused;
@@ -196,10 +235,16 @@
     state.subtitleCues = [];
     state.translatedSubtitleCues = [];
     clearSubtitles();
-    playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(state.playerItem.title) + '</strong><span>libmpv 将从已验证 HTTP Range 流读取</span></div></div><div class="player-actions"><span class="card-meta">字幕叠加：WebView</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+    playerLayer.innerHTML = playerMarkup(state.playerItem, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
     playerLayer.hidden = false;
     playerLayer.querySelector('[data-focus="player-close"]').addEventListener('click', closePlayer);
     playerLayer.querySelector('[data-focus="subtitle-search"]').addEventListener('click', searchSubtitles);
+    if (native) {
+      applySubtitleText('', 'srt');
+    } else {
+      applySubtitleText(SAMPLE_SRT, 'srt');
+      attachHtmlPlayer(0);
+    }
     focusById('player-close');
   }
 
@@ -208,26 +253,44 @@
     if (!item) return;
     state.previousFocus = state.focused;
     state.playerItem = item;
+    var native = hasNativePlayer();
+    state.playerMode = native ? 'native' : 'html';
     state.subtitleChoices = [];
     state.subtitleCues = [];
     state.translatedSubtitleCues = [];
     clearSubtitles();
-    playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(item.title) + '</strong><span>视频由 libmpv Android 播放，字幕由 WebView 叠加</span></div></div><div class="player-actions"><span class="card-meta">播放状态：准备中 · 本地媒体模式</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+    playerLayer.innerHTML = playerMarkup(item, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
     playerLayer.hidden = false;
     var close = playerLayer.querySelector('[data-focus="player-close"]');
     close.addEventListener('click', closePlayer);
     var search = playerLayer.querySelector('[data-focus="subtitle-search"]');
     search.addEventListener('click', searchSubtitles);
+    if (native) {
+      window.FlickTVApp.openSource('/api/player/source?id=' + encodeURIComponent(item.id), item.title);
+    } else {
+      applySubtitleText(SAMPLE_SRT, 'srt');
+      attachHtmlPlayer(0);
+    }
     focusById('player-close');
   }
 
   function closePlayer() {
+    if (state.htmlVideo) {
+      state.htmlVideo.pause();
+      state.htmlVideo.removeAttribute('src');
+      state.htmlVideo.load();
+      state.htmlVideo = null;
+    }
+    if (state.playerMode === 'native' && window.FlickTVApp && typeof window.FlickTVApp.closeSource === 'function') {
+      window.FlickTVApp.closeSource();
+    }
     playerLayer.hidden = true;
     playerLayer.innerHTML = '';
     state.playerItem = null;
     state.subtitleChoices = [];
     state.subtitleCues = [];
     state.translatedSubtitleCues = [];
+    state.playerMode = null;
     clearSubtitles();
     focusById(state.previousFocus || 'nav-continue');
   }

@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private StartupView startup;
     private WebView web;
+    private NativeMpvPlayerController nativePlayer;
     private CoreService service;
     private boolean bound;
     private boolean destroyed;
@@ -49,6 +50,7 @@ public final class MainActivity extends Activity {
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
+        nativePlayer = new NativeMpvPlayerController(this, (event, detail) -> {});
         startup = new StartupView(this, this::startCore);
         root.addView(startup);
         setContentView(root);
@@ -125,6 +127,12 @@ public final class MainActivity extends Activity {
 
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
+        @JavascriptInterface public void openSource(String url, String title) {
+            if (nativePlayer != null) nativePlayer.open(url, title);
+        }
+        @JavascriptInterface public void closeSource() {
+            if (nativePlayer != null) nativePlayer.close();
+        }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
@@ -161,6 +169,10 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         destroyed = true;
         worker.shutdownNow();
+        if (nativePlayer != null) {
+            nativePlayer.destroy();
+            nativePlayer = null;
+        }
         if (web != null) web.destroy();
         if (bound) unbindService(connection);
         super.onDestroy();

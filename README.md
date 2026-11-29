@@ -50,9 +50,15 @@ notices when distributing this application.
 ```
 
 The preview uses the same Go HTTP service and embedded WebView assets as the
-Android shell. It serves deterministic fixture data and exposes the product
-capabilities so the UI can be reviewed before the native Torrent and libmpv
-adapters are packaged.
+Android shell. It serves deterministic fixture data, plays the six-second
+HTML video fixture, advances the WebView subtitle clock, and exposes the
+online-subtitle and Torrent UI states before native adapters are packaged.
+
+Android CI is intentionally release-oriented now. Ordinary WebView/core
+changes are checked locally with `./scripts/validate.sh` and previewed in the
+browser; GitHub Android cross-compilation runs for a `v*` tag or an explicit
+workflow dispatch. This keeps the 117 device loop from waiting on a full
+Android build for every UI iteration.
 
 ## Layout
 

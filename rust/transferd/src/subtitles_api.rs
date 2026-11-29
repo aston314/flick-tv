@@ -101,14 +101,17 @@ fn decode(bytes: &[u8]) -> Result<String> {
 
 struct Probe(PathBuf);
 impl Drop for Probe { fn drop(&mut self) { let _=std::fs::remove_file(&self.0); } }
+struct CancelRead(tokio_util::sync::CancellationToken);
+impl Drop for CancelRead { fn drop(&mut self) { self.0.cancel(); } }
 fn nonce() -> u128 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() }
 
 async fn verified_hash(state: &AppState,id: &str,index: usize) -> Option<String> {
+    let deadline=tokio::time::Instant::now()+Duration::from_secs(2);
     let key=format!("{id}:{index}");
     if let Some(hash)=state.hashes.lock().await.get(&key) { return Some(hash.clone()); }
-    let stream=state.session.open_stream(id,index).await.ok()?;
+    let stream=tokio::time::timeout_at(deadline,state.session.open_stream(id,index)).await.ok()?.ok()?;
     let mut stream=stream.into_blocking(&tokio::runtime::Handle::current());
-    let cancel=stream.canceller();
+    let _cancel_on_drop=CancelRead(stream.canceller());
     let folder=state.subtitle_dir.clone();
     let work=tokio::task::spawn_blocking(move || -> Result<String> {
         let size=stream.len();
@@ -127,8 +130,7 @@ async fn verified_hash(state: &AppState,id: &str,index: usize) -> Option<String>
         // Delegate the actual OpenSubtitles hash algorithm to upstream.
         flick_upstream::subtitles::movie_hash(&probe.0).context("Identify video")
     });
-    let outcome=tokio::time::timeout(Duration::from_secs(2),work).await;
-    cancel.cancel();
+    let outcome=tokio::time::timeout_at(deadline,work).await;
     let hash=outcome.ok()?.ok()?.ok()?;
     state.hashes.lock().await.insert(key,hash.clone());
     Some(hash)

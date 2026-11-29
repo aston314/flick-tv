@@ -11,18 +11,17 @@ if [ -z "$APK" ]; then
 fi
 
 adb connect "$DEVICE" >/dev/null
-adb wait-for-device
-adb uninstall tv.flick.local.debug >/dev/null 2>&1 || true
-adb install "$APK"
-adb shell am force-stop tv.flick.local.debug
-adb shell monkey -p tv.flick.local.debug 1 >/dev/null
+adb -s "$DEVICE" wait-for-device
+adb -s "$DEVICE" install -r "$APK"
+adb -s "$DEVICE" shell am force-stop tv.flick.local.debug
+adb -s "$DEVICE" shell monkey -p tv.flick.local.debug 1 >/dev/null
 
 echo "Connected device:"
-adb shell getprop ro.product.model
-adb shell getprop ro.build.version.release
+adb -s "$DEVICE" shell getprop ro.product.model
+adb -s "$DEVICE" shell getprop ro.build.version.release
 
 echo "Health/startup logs:"
-adb logcat -d -t 250 -s FlickTV:I AndroidRuntime:E
+adb -s "$DEVICE" logcat -d -t 250 -s FlickTV:I AndroidRuntime:E
 
 echo "The next step is a manual remote-driven playback check using the legal"
 echo "Sintel fixture/magnet. Capture first-frame, buffering and Back cleanup."

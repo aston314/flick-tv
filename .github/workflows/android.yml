@@ -84,7 +84,14 @@ jobs:
           "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - name: Set NDK path
         run: echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - name: Prepare Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.10.2"
+      - name: Check Java before native compilation
+        run: gradle -p android compileDebugJavaWithJavac -PtargetAbi=arm64-v8a
+      - uses: actions/cache/restore@v4
+        id: native-cache
         with:
           path: |
             ~/.cargo/registry
@@ -96,11 +103,17 @@ jobs:
         run: |
           ./scripts/fetch_mpv_android.sh
           ./scripts/build_android_binaries.sh
-      - name: Build debug APK
-        uses: gradle/gradle-build-action@v3
+      - name: Save native dependencies before APK packaging
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
         with:
-          gradle-version: "8.10.2"
-          arguments: -p android assembleDebug -PtargetAbi=arm64-v8a
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/transferd/target
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
+      - name: Build debug APK
+        run: gradle -p android assembleDebug -PtargetAbi=arm64-v8a
       - name: Inspect APK contents
         if: always()
         run: |

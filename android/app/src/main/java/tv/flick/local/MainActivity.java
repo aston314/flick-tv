@@ -221,14 +221,14 @@ public final class MainActivity extends Activity {
     private void confirmExit() {
         if (confirming) return;
         confirming = true;
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog exitDialog = new AlertDialog.Builder(this)
                 .setTitle("退出 Flick TV？")
                 .setNegativeButton("取消", (dialog, which) -> confirming = false)
                 .setPositiveButton("退出", (dialog, which) -> { confirming = false; finish(); })
                 .setOnCancelListener(dialog -> confirming = false)
                 .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
-        dialog.show();
+        exitDialog.setOnShowListener(ignored -> exitDialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        exitDialog.show();
     }
 
     @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {

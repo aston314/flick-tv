@@ -409,10 +409,19 @@
     var node = document.activeElement;
     var editing = !!(node && (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0)));
     if (window.FlickTVApp && window.FlickTVApp.setTextEditing) window.FlickTVApp.setTextEditing(editing);
+    if (window.FlickTVApp && window.FlickTVApp.setTextSelection) {
+      var start = editing && node.selectionStart != null ? node.selectionStart : -1;
+      var end = editing && node.selectionEnd != null ? node.selectionEnd : -1;
+      var collapsed = start === end;
+      window.FlickTVApp.setTextSelection(collapsed && start === 0, collapsed && end === String(node.value || '').length);
+    }
     if (window.FlickTVApp && window.FlickTVApp.setSelectFocused) window.FlickTVApp.setSelectFocused(!!(node && node.tagName === 'SELECT'));
   }
   document.addEventListener('focusin', syncTextEditing);
   document.addEventListener('focusout', function () { window.setTimeout(syncTextEditing, 0); });
+  document.addEventListener('selectionchange', syncTextEditing);
+  document.addEventListener('input', syncTextEditing, true);
+  document.addEventListener('keyup', syncTextEditing, true);
   window.FlickTVKey = key; window.FlickTVBack = back;
   window.MingmingTVKey = key; window.MingmingTVBack = back;
   document.addEventListener('keydown', function (event) {

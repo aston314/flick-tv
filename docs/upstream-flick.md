@@ -22,3 +22,11 @@ adapter. When updating upstream:
    Android arm64 device.
 
 The desktop GPUI/libmpv UI is not part of the dependency boundary.
+
+Android standalone HTTPS has one transitive compatibility patch, documented in
+`rust/compat/README.md`: rustls-platform-verifier 0.7.1 requires a JVM on
+Android, while transferd is an executable. Its existing WebPKI backend is
+selected with explicit public CA roots for this process. The pinned Flick
+revision, tracker handling, Torrent scheduling and subtitle module are intact.
+The packaged executable's `--tls-probe` verifies both successful TLS and
+rejection of an expired certificate before accepting a device build.

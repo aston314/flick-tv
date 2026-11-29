@@ -44,7 +44,7 @@
     var self = this, wasFullscreen = this.fullscreen, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
     this.close(true); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
-    this.audioTracks = []; this.chapters = []; this.subtitleName = ''; this.historyAt = 0;
+    this.audioTracks = []; this.chapters = []; this.subtitleName = ''; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
@@ -74,7 +74,7 @@
     });
     var seek = this.root.querySelector('.player-seek');
     seek.addEventListener('input', function () { if (self.model.duration > 0) self.seek(Number(this.value) / 1000 * self.model.duration); });
-    this.setFullscreen(wasFullscreen); this.showControls(); this.resize();
+    this.setFullscreen(!!item.torrentId || wasFullscreen); this.showControls(); this.resize();
     var at = this.prefs().resume ? Model.resume(Number(item.position) || 0, Number(item.duration) || 0, item.completed) : 0;
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
     if (this.native) { window.FlickTVApp.openSourceSession(source, item.title, String(this.session), at); this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted); }
@@ -126,6 +126,10 @@
   };
   Player.prototype.event = function (event, detail) {
     if (!this.item) return;
+    if (event === 'poster') {
+      try { var poster = JSON.parse(detail); this.posterSaved = true; this.item.posterUrl = poster.posterUrl; this.options.poster(this.item.id, poster.posterUrl); } catch (_) {}
+      return;
+    }
     if (event === 'command-error') { this.options.toast(detail); return; }
     if (event === 'tracks' || event === 'chapters') {
       try { if (event === 'tracks') this.audioTracks = JSON.parse(detail); else this.chapters = JSON.parse(detail); } catch (_) {}
@@ -212,7 +216,31 @@
       this.hiddenControls = true; this.root.classList.add('controls-hidden');
       if (this.overlay) this.overlay.configure(false, this.prefs().subtitleSize);
     }
+    if (!this.posterSaved && this.posterAttempts < 6 && m.firstFrame && m.position > 3 && m.phase === 'playing' && now - this.posterAttemptAt > 5000) { this.capturePoster(); }
     if (now - this.historyAt > 5000 && m.firstFrame && m.phase === 'playing') this.save();
+  };
+  Player.prototype.capturePoster = function () {
+    var self = this, session = this.session;
+    this.posterAttemptAt = Date.now(); this.posterAttempts += 1;
+    if (this.native) {
+      if (window.FlickTVApp.capturePoster) window.FlickTVApp.capturePoster(this.item.id, String(session));
+      return;
+    }
+    if (!this.video || this.video.readyState < 2) return;
+    try {
+      var canvas = document.createElement('canvas');
+      canvas.width = 400; canvas.height = Math.max(1, Math.min(400, Math.round(400 * this.video.videoHeight / this.video.videoWidth)));
+      var context = canvas.getContext('2d'); context.drawImage(this.video, 0, 0, canvas.width, canvas.height);
+      var pixels = context.getImageData(0, 0, canvas.width, canvas.height).data, light = 0, count = 0;
+      for (var i = 0; i < pixels.length; i += 64) { light += (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3; count += 1; }
+      if (light / count < 12) return;
+      canvas.toBlob(function (blob) {
+        if (!blob || session !== self.session) return;
+        var xhr = new XMLHttpRequest(); xhr.open('POST', '/api/posters?id=' + encodeURIComponent(self.item.id), true); xhr.setRequestHeader('Content-Type', 'image/jpeg');
+        xhr.onload = function () { if (session === self.session && xhr.status === 200) self.event('poster', xhr.responseText); };
+        xhr.send(blob);
+      }, 'image/jpeg', 0.85);
+    } catch (_) { /* Cross-origin browser sources may disallow pixel access. */ }
   };
   Player.prototype.save = function (completed) {
     if (!this.item || !this.model.firstFrame || !(this.model.duration > 0)) return;

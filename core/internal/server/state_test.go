@@ -3,6 +3,9 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,6 +120,43 @@ func TestRejectedSettingsDoNotReplaceValidState(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
 	if w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestPosterPersistsAsAnActualImageAndRejectsInvalidUploads(t *testing.T) {
+	s := New(product.Load(), "test", true, "")
+	if err := s.OpenState(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	picture := image.NewRGBA(image.Rect(0, 0, 400, 170))
+	for y := 0; y < 170; y++ {
+		for x := 0; x < 400; x++ {
+			picture.Set(x, y, color.RGBA{uint8(x % 256), 120, uint8(y), 255})
+		}
+	}
+	var data bytes.Buffer
+	if err := jpeg.Encode(&data, picture, nil); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/api/posters?id=sintel", bytes.NewReader(data.Bytes()))
+	s.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = send(t, s, "GET", "/api/posters?id=sintel", "")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatal(w.Code, w.Header())
+	}
+	if _, kind, err := image.DecodeConfig(w.Body); err != nil || kind != "jpeg" {
+		t.Fatal("cached poster is not a JPEG", err)
+	}
+	w = send(t, s, "GET", "/api/library", "")
+	if !strings.Contains(w.Body.String(), `"posterUrl":"/api/posters?id=sintel"`) {
+		t.Fatal(w.Body.String())
+	}
+	if w := send(t, s, "POST", "/api/posters?id=sintel", "not an image"); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
 }

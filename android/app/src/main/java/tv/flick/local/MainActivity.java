@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Build;
 import android.content.res.Configuration;
@@ -25,8 +26,10 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import org.json.JSONObject;
 import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -149,6 +152,36 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void setVideoBounds(float x, float y, float width, float height) {
             main.post(() -> {
                 if (nativePlayer != null && root != null) nativePlayer.setBounds(x, y, width, height, root.getWidth(), root.getHeight());
+            });
+        }
+        @JavascriptInterface public void capturePoster(String id, String token) {
+            main.post(() -> {
+                if (destroyed || nativePlayer == null || endpoint == null || id == null || id.length() > 256) return;
+                Bitmap frame = nativePlayer.capturePoster(token);
+                if (frame == null) return;
+                CoreEndpoint target = endpoint;
+                worker.execute(() -> {
+                    HttpURLConnection connection = null;
+                    try {
+                        ByteArrayOutputStream image = new ByteArrayOutputStream();
+                        frame.compress(Bitmap.CompressFormat.JPEG, 85, image);
+                        byte[] bytes = image.toByteArray();
+                        connection = (HttpURLConnection)new URL(target.url + "api/posters?id=" + URLEncoder.encode(id, "UTF-8")).openConnection();
+                        connection.setConnectTimeout(1500); connection.setReadTimeout(3000);
+                        connection.setRequestMethod("POST"); connection.setDoOutput(true);
+                        connection.setRequestProperty("Content-Type", "image/jpeg"); connection.setFixedLengthStreamingMode(bytes.length);
+                        try (java.io.OutputStream output = connection.getOutputStream()) { output.write(bytes); }
+                        if (connection.getResponseCode() == 200) {
+                            ByteArrayOutputStream response = new ByteArrayOutputStream();
+                            try (InputStream input = connection.getInputStream()) {
+                                byte[] buffer = new byte[1024]; int count;
+                                while ((count = input.read(buffer)) > 0 && response.size() < 8192) response.write(buffer, 0, count);
+                            }
+                            dispatchPlaybackEvent("poster", response.toString("UTF-8"), token);
+                        }
+                    } catch (Exception ignored) { /* Keep the existing poster and retry after another video frame. */ }
+                    finally { frame.recycle(); if (connection != null) connection.disconnect(); }
+                });
             });
         }
         @JavascriptInterface public void enterPip() {

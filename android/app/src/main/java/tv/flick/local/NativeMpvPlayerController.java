@@ -2,6 +2,7 @@ package tv.flick.local;
 
 import android.content.Context;
 import android.graphics.SurfaceTexture;
+import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -194,6 +195,26 @@ final class NativeMpvPlayerController {
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(Math.max(1, Math.round(width * rootWidth)), Math.max(1, Math.round(height * rootHeight)));
             params.leftMargin = Math.round(x * rootWidth); params.topMargin = Math.round(y * rootHeight); texture.setLayoutParams(params);
         });
+    }
+    Bitmap capturePoster(String token) {
+        if (!active || !firstFrame || !token.equals(session) || !texture.isAvailable()) return null;
+        int width = 400, height = Math.max(1, Math.min(400, Math.round(400f * texture.getHeight() / Math.max(1, texture.getWidth()))));
+        Bitmap frame = texture.getBitmap(width, height);
+        if (frame == null) return null;
+        Integer videoWidth = MPVLib.getPropertyInt("video-params/w"), videoHeight = MPVLib.getPropertyInt("video-params/h");
+        if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
+            float aspect = videoWidth / (float)videoHeight;
+            int cropWidth = Math.max(1, Math.min(width, Math.round(height * aspect)));
+            int cropHeight = Math.max(1, Math.min(height, Math.round(width / aspect)));
+            Bitmap cropped = Bitmap.createBitmap(frame, (width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight);
+            if (cropped != frame) { frame.recycle(); frame = cropped; }
+        }
+        long light = 0; int count = 0;
+        for (int y = 0; y < frame.getHeight(); y += 8) for (int x = 0; x < frame.getWidth(); x += 8) {
+            int pixel = frame.getPixel(x,y); light += ((pixel >> 16) & 255) + ((pixel >> 8) & 255) + (pixel & 255); count++;
+        }
+        if (count == 0 || light / (3 * count) < 12) { frame.recycle(); return null; }
+        return frame;
     }
     private void publishVideoSize() {
         try {

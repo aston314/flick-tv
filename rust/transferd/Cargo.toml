@@ -19,7 +19,16 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 encoding_rs = "0.8"
 chardetng = "0.1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 # Keep the Torrent implementation aligned with upstream Flick.
 # Replace this revision only after running docs/upstream-flick.md checks.
 flick-upstream = { package = "flick", git = "https://github.com/MohtashamMurshid/flick.git", rev = "5260f9b8ca55c479dc425245a233ada41f951166", default-features = false }
+
+# An Android executable has no hosting JVM. Keep WebPKI verification and public
+# CA roots in the sidecar; do not call the JNI-only platform verifier.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = { version = "=0.7.1", features = ["standalone-android"] }
+
+[patch.crates-io]
+rustls-platform-verifier = { path = "../compat/rustls-platform-verifier" }

@@ -172,3 +172,6 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 @media (prefers-reduced-motion: reduce) { .player-header, .player-actions, .subtitle-text { transition: none; } }
 .pip-mode .player-header, .pip-mode .player-actions, .pip-mode .player-menu { display: none; }
 .pip-mode .subtitle-text { bottom: 24px; }
+.poster-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.poster.has-poster:after { display: none; }
+.poster.has-poster .poster-title { background: #0009; padding: 4px 7px; border-radius: 6px; }

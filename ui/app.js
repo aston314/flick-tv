@@ -40,6 +40,7 @@
   var player = new window.FlickPlayer(document.getElementById('player-layer'), {
     request: request, focus: focus, escape: escape, toast: toast,
     preferences: function () { return state.preferences; }, currentFocus: function () { return state.focused; },
+    poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
     closed: function () { if (state.page === 'library' || state.page === 'continue') renderLibrary(); },
     settings: function () { navigate('settings'); focus('setting-key'); }
@@ -63,7 +64,7 @@
   function button(id, text, action) { return '<button class="player-button focusable" data-focus="' + id + '" data-action="' + action + '">' + text + '</button>'; }
   function card(item) {
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster" data-poster="' + escape(item.poster || 'poster-sintel') + '"><span class="poster-title">' + escape(item.title) + '</span></div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(item.completed ? '已看完' : item.meta || 'Torrent 视频') + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (item.posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (item.posterUrl ? '<img class="poster-image" alt="" src="' + escape(item.posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + '<span class="poster-title">' + escape(item.title) + '</span></div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(item.completed ? '已看完' : item.meta || 'Torrent 视频') + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function renderLibrary() {
     var items = state.library.filter(function (item) { return state.page !== 'continue' || (item.position > 0 && !item.completed); });

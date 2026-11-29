@@ -62,3 +62,20 @@ the fixture video or a fabricated library.
 subtitle/player-model regressions. GitHub additionally tests the Rust adapter,
 cross-compiles Android arm64 and builds the APK. Native first frame, seeking,
 track changes, PiP and background cleanup require the exact APK on 117.
+
+## Torrent fullscreen and poster frames
+
+Torrent selection and subsequent Torrent card clicks now open fullscreen by
+default. Back first leaves fullscreen; the next Back returns to the library.
+Other sources may still use the right-side player area.
+
+Upstream desktop `thumbnails.rs` uses a separate silent decoder at 20%, then
+50% for a dark frame, with a 400px poster and bounded disk cache. That module
+is tied to the desktop software renderer and is not exported by Flick's
+headless library. On Android, the output adapter captures the already decoded
+TextureView video, crops its letterboxing and passes a JPEG to the Go cache.
+The HTML adapter captures its video canvas. Neither captures WebView controls
+or subtitles. Dark frames are retried a bounded six times; no incomplete
+Torrent is sought to 20% just to generate a poster. Cache limits match the
+upstream 256 MiB / 2048 files policy. This first-play capture is an explicit
+platform adaptation, not the desktop background thumbnail worker.

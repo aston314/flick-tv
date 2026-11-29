@@ -30,6 +30,8 @@ struct Args {
     #[arg(long, default_value = "0")]
     port: u16,
     #[arg(long)]
+    tls_probe: Option<String>,
+    #[arg(long)]
     instance_id: String,
     #[arg(long)]
     download_dir: PathBuf,
@@ -74,6 +76,12 @@ struct Ready {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(url) = &args.tls_probe {
+        let response = reqwest::Client::builder().https_only(true).timeout(Duration::from_secs(12)).build()?
+            .head(url).send().await.context("TLS probe failed")?;
+        println!("FLICK_TLS_OK {}", response.status().as_u16());
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

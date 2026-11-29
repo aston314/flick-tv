@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.settings(w, r)
 	case r.URL.Path == "/api/history":
 		s.history(w, r)
+	case r.URL.Path == "/api/posters":
+		s.posters(w, r)
 	case r.URL.Path == "/api/transfers":
 		s.transfers(w, r)
 	case r.URL.Path == "/api/capabilities":
@@ -162,6 +165,12 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	for _, item := range items {
+		if id, ok := item["id"].(string); ok && s.stateDir != "" {
+			if info, err := os.Stat(s.posterPath(id)); err == nil {
+				item["posterUrl"] = "/api/posters?id=" + url.QueryEscape(id)
+				item["posterVersion"] = info.ModTime().UnixNano()
+			}
+		}
 		if h, ok := s.state.History[item["id"].(string)]; ok {
 			item["position"], item["duration"], item["completed"] = h.Position, h.Duration, h.Completed
 			if h.Duration > 0 {

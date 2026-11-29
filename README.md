@@ -1,0 +1,50 @@
+# Flick TV
+
+Flick TV is a standalone Android TV application for local media libraries and
+Torrent playback. It is intentionally separate from the sports-live product.
+
+The first release line is deliberately narrow:
+
+- local video library and episode grouping;
+- playback progress and automatic next episode;
+- magnet and `.torrent` input;
+- play verified Torrent pieces while the transfer is still running;
+- libmpv Android playback with hardware decoding where the device supports it;
+- local and embedded subtitles, A–B looping, speed control and Android PiP.
+
+It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
+Tailscale, remote libraries, pairing or remote synchronization.
+
+## Rust upstream policy
+
+The Torrent engine is intentionally reused from Flick upstream rather than
+reimplemented here. `rust/transferd/Cargo.toml` pins the upstream Flick crate
+with `default-features = false`. The adapter owns only the Android-facing
+process and HTTP contract. Upgrade the pinned `rev` after reviewing upstream
+changes, then run the transfer and playback checks.
+
+The upstream core is MIT licensed. Keep upstream attribution and third-party
+notices when distributing this application.
+
+## Local preview
+
+```sh
+./scripts/preview.sh fixture
+```
+
+The preview uses the same Go HTTP service and embedded WebView assets as the
+Android shell. It serves deterministic fixture data and exposes the product
+capabilities so the UI can be reviewed before the native Torrent and libmpv
+adapters are packaged.
+
+## Layout
+
+```text
+android/       Java Android TV shell and native-player boundary
+core/          Go HTTP API and local library state
+rust/transferd Rust sidecar around Flick's Torrent core
+ui/            WebView TV interface
+scripts/       preview and validation helpers
+tests/         browser and service checks
+docs/          architecture and upstream-sync notes
+```

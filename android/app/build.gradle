@@ -1,0 +1,33 @@
+import groovy.json.JsonSlurper
+
+plugins { id "com.android.application" }
+
+def product = new JsonSlurper().parse(file("../../app.json"))
+
+android {
+    namespace product.applicationId
+    compileSdk 35
+    defaultConfig {
+        applicationId product.applicationId
+        minSdk product.minSdk
+        targetSdk 35
+        versionCode product.versionCode
+        versionName product.versionName
+        resValue "string", "app_name", product.displayName
+        resValue "string", "app_version", product.versionName
+        ndk { abiFilters.addAll(product.abis) }
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+        release { minifyEnabled false }
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies {
+    implementation "androidx.core:core:1.8.0"
+}

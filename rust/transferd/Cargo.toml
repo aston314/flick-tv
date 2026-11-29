@@ -1,0 +1,21 @@
+[package]
+name = "flick-tv-transferd"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Keep the Torrent implementation aligned with upstream Flick.
+# Replace this revision only after running docs/upstream-flick.md checks.
+flick-upstream = { package = "flick", git = "https://github.com/MohtashamMurshid/flick.git", rev = "5260f9b8ca55c479dc425245a233ada41f951166", default-features = false }

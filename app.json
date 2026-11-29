@@ -1,0 +1,16 @@
+{
+  "productId": "flick-tv",
+  "displayName": "Flick TV",
+  "applicationId": "tv.flick.local",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "platform": "Android TV",
+  "minSdk": 23,
+  "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
+  "canvas": { "width": 1280, "height": 720 },
+  "playerAdapter": "libmpv-android",
+  "torrentAdapter": "flick-upstream-rust",
+  "remoteLibrary": false,
+  "linkDownloads": false,
+  "stage": "bootstrap"
+}

@@ -1,0 +1,49 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	product "tv.flick.local"
+	"tv.flick.local/core/internal/server"
+)
+
+func main() {
+	port := flag.Int("port", 0, "loopback port")
+	instance := flag.String("instance-id", "preview", "runtime identity")
+	fixture := flag.Bool("fixture", product.FixtureEnabled(), "serve deterministic data")
+	flag.Parse()
+
+	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(*port))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	core := server.New(product.Load(), *instance, *fixture)
+	httpServer := &http.Server{
+		Handler:           core,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       45 * time.Second,
+	}
+	fmt.Printf("FLICK_TV_READY %d %s\n", listener.Addr().(*net.TCPAddr).Port, *instance)
+
+	go func() {
+		<-ctx.Done()
+		_ = httpServer.Close()
+	}()
+	if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+}

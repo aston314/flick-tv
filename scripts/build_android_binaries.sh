@@ -43,8 +43,12 @@ if command -v cargo >/dev/null 2>&1; then
     abi=$1
     target=$2
     linker=$3
+    compiler=$4
     target_key=$(printf '%s' "$target" | tr '[:lower:]-' '[:upper:]_')
-    env "CARGO_TARGET_${target_key}_LINKER=$clang/$linker" \
+    cc_key=$(printf '%s' "$target" | tr '[:upper:]-' '[:lower:]_')
+    env \
+      "CARGO_TARGET_${target_key}_LINKER=$clang/$linker" \
+      "CC_${cc_key}=$clang/$compiler" \
       cargo build --manifest-path rust/transferd/Cargo.toml \
         --release --target "$target"
     cp "rust/transferd/target/$target/release/flick-tv-transferd" \
@@ -52,9 +56,9 @@ if command -v cargo >/dev/null 2>&1; then
     chmod 0755 "$OUT/$abi/libflicktv-transferd.so"
   }
 
-  build_rust arm64-v8a aarch64-linux-android aarch64-linux-android35-clang
-  build_rust armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi35-clang
-  build_rust x86_64 x86_64-linux-android x86_64-linux-android35-clang
+  build_rust arm64-v8a aarch64-linux-android aarch64-linux-android35-clang aarch64-linux-android35-clang
+  build_rust armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi35-clang armv7a-linux-androideabi35-clang
+  build_rust x86_64 x86_64-linux-android x86_64-linux-android35-clang x86_64-linux-android35-clang
 else
   echo "Cargo unavailable; built Go core only." >&2
 fi

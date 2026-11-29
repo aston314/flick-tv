@@ -1,3 +1,5 @@
+mod subtitles_api;
+
 use anyhow::{Context, Result, ensure};
 use axum::{
     body::Body,
@@ -13,11 +15,11 @@ use axum::{
 use bytes::Bytes;
 use clap::Parser;
 use flick_upstream::{
-    subtitles::{Client as SubtitleClient, SubtitleResult},
     torrent::{TorrentInput, TransferConfig, TransferSession},
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::Arc,
     time::Duration,
@@ -40,6 +42,9 @@ struct AppState {
     instance_id: String,
     subtitle_key: String,
     subtitle_dir: PathBuf,
+    resolved: tokio::sync::Mutex<HashMap<String, flick_upstream::torrent::ResolvedTorrent>>,
+    hashes: tokio::sync::Mutex<HashMap<String, String>>,
+    subtitle_download: tokio::sync::Mutex<()>,
 }
 
 #[derive(Deserialize)]
@@ -57,43 +62,6 @@ struct StartRequest {
 #[derive(Deserialize)]
 struct MediaQuery {
     index: usize,
-}
-
-#[derive(Deserialize)]
-struct SubtitleSearchRequest {
-    query: String,
-    #[serde(default)]
-    hash: Option<String>,
-    #[serde(default = "default_languages")]
-    languages: String,
-}
-
-#[derive(Deserialize)]
-struct SubtitleDownloadRequest {
-    file_id: u64,
-    file_name: String,
-    language: String,
-    #[serde(default)]
-    release: String,
-    #[serde(default)]
-    downloads: u64,
-    #[serde(default)]
-    hash_match: bool,
-    #[serde(default)]
-    hearing_impaired: bool,
-    video_stem: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SubtitleResultView {
-    file_id: u64,
-    file_name: String,
-    language: String,
-    release: String,
-    downloads: u64,
-    hash_match: bool,
-    hearing_impaired: bool,
 }
 
 #[derive(Serialize)]
@@ -128,6 +96,9 @@ async fn main() -> Result<()> {
         instance_id: args.instance_id.clone(),
         subtitle_key: std::env::var("FLICK_OPENSUBTITLES_KEY").unwrap_or_default(),
         subtitle_dir,
+        resolved: tokio::sync::Mutex::new(HashMap::new()),
+        hashes: tokio::sync::Mutex::new(HashMap::new()),
+        subtitle_download: tokio::sync::Mutex::new(()),
     });
 
     let router = Router::new()
@@ -135,8 +106,9 @@ async fn main() -> Result<()> {
         .route("/v1/torrents", get(list).post(start))
         .route("/v1/torrents/resolve", post(resolve))
         .route("/v1/torrents/{id}/media", get(media))
-        .route("/v1/subtitles/search", post(subtitle_search))
-        .route("/v1/subtitles/download", post(subtitle_download))
+        .route("/v1/library", get(library))
+        .route("/v1/subtitles/search", post(subtitles_api::search))
+        .route("/v1/subtitles/download", post(subtitles_api::download))
         .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port)).await?;
@@ -166,9 +138,12 @@ async fn resolve(
 ) -> Result<impl IntoResponse, ApiError> {
     let resolved = state
         .session
-        .resolve(input(body.input).map_err(ApiError::internal)?, Vec::new(), Duration::from_secs(60))
+        .resolve(input(body.input.clone()).await.map_err(ApiError::internal)?, Vec::new(), Duration::from_secs(60))
         .await
         .map_err(ApiError::internal)?;
+    let mut cache = state.resolved.lock().await;
+    if cache.len() >= 8 { cache.clear(); }
+    cache.insert(body.input, resolved.clone());
     Ok(Json(resolved))
 }
 
@@ -176,11 +151,12 @@ async fn start(
     State(state): State<Arc<AppState>>,
     Json(body): Json<StartRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let resolved = state
-        .session
-        .resolve(input(body.input).map_err(ApiError::internal)?, Vec::new(), Duration::from_secs(60))
-        .await
-        .map_err(ApiError::internal)?;
+    ApiError::require(!body.files.is_empty(), "Select at least one video file")?;
+    let cached = state.resolved.lock().await.remove(&body.input);
+    let resolved = if let Some(cached) = cached { cached } else {
+        state.session.resolve(input(body.input).await?, Vec::new(), Duration::from_secs(60)).await?
+    };
+    ApiError::require(body.files.iter().all(|index| resolved.files.iter().any(|file| file.index == *index && flick_upstream::library::is_video(&file.relative_path))), "Only video files may be selected")?;
     let id = state
         .session
         .download(&resolved, (!body.files.is_empty()).then_some(body.files))
@@ -218,13 +194,17 @@ async fn media(
     if total == 0 {
         return Err(ApiError::internal(anyhow::anyhow!("empty media file")));
     }
-    let range = parse_range(&headers, total).map_err(ApiError::internal)?;
+    let ranged = headers.contains_key(RANGE);
+    let range = match parse_range(&headers, total) {
+        Ok(range) => range,
+        Err(_) => {
+            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            response.headers_mut().insert(CONTENT_RANGE, format!("bytes */{total}").parse().unwrap());
+            return Ok(response);
+        }
+    };
     let mut blocking = stream.into_blocking(&tokio::runtime::Handle::current());
-    if range.0 > 0 {
-        blocking
-            .seek(range.0)
-            .map_err(ApiError::internal)?;
-    }
+    let cancel = blocking.canceller();
     let length = range.1 - range.0 + 1;
     // Keep one blocking task per HTTP response instead of spawning one task
     // for every 64 KiB read. A torrent read may wait for a verified piece, so
@@ -234,6 +214,12 @@ async fn media(
         tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
     tokio::task::spawn_blocking(move || {
         let mut stream = blocking;
+        if range.0 > 0 {
+            if let Err(error) = stream.seek(range.0) {
+                let _ = sender.blocking_send(Err(error));
+                return;
+            }
+        }
         let mut remaining = length;
         while remaining > 0 {
             let count = remaining.min(64 * 1024) as usize;
@@ -260,11 +246,12 @@ async fn media(
             }
         }
     });
-    let body = futures_util::stream::unfold(receiver, |mut receiver| async move {
-        receiver.recv().await.map(|item| (item, receiver))
+    let receiver = MediaReader { receiver, cancel };
+    let body = futures_util::stream::unfold(receiver, |mut reader| async move {
+        reader.receiver.recv().await.map(|item| (item, reader))
     });
     let mut response = Body::from_stream(body).into_response();
-    *response.status_mut() = if range.0 == 0 && range.1 + 1 == total {
+    *response.status_mut() = if !ranged {
         StatusCode::OK
     } else {
         StatusCode::PARTIAL_CONTENT
@@ -276,9 +263,13 @@ async fn media(
     headers.insert("access-control-allow-origin", "*".parse().unwrap());
     headers.insert("cache-control", "no-store".parse().unwrap());
     headers.insert(ACCEPT_RANGES, "bytes".parse().unwrap());
-    headers.insert(CONTENT_TYPE, "application/octet-stream".parse().unwrap());
+    let file_path = state.session.snapshot(&id).ok().and_then(|s| s.files.into_iter().find(|f| f.index == query.index)).map(|f| f.path);
+    let content_type = match file_path.as_ref().and_then(|p|p.extension()).and_then(|e|e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4", "webm" => "video/webm", "mkv" => "video/x-matroska", _ => "application/octet-stream",
+    };
+    headers.insert(CONTENT_TYPE, content_type.parse().unwrap());
     headers.insert(CONTENT_LENGTH, length.to_string().parse().unwrap());
-    if range.0 != 0 || range.1 + 1 != total {
+    if ranged {
         headers.insert(
             CONTENT_RANGE,
             format!("bytes {}-{}/{}", range.0, range.1, total)
@@ -289,86 +280,50 @@ async fn media(
     Ok(response)
 }
 
-async fn subtitle_search(
-    State(state): State<Arc<AppState>>,
-    Json(body): Json<SubtitleSearchRequest>,
-) -> Result<impl IntoResponse, ApiError> {
-    let client = SubtitleClient::new(&state.subtitle_key).map_err(ApiError::internal)?;
-    let results = client
-        .search(
-            body.query.trim(),
-            body.hash.as_deref(),
-            &body.languages,
-        )
-        .await
-        .map_err(ApiError::internal)?;
-    let results = results.into_iter().map(subtitle_view).collect::<Vec<_>>();
-    Ok(Json(serde_json::json!({"items": results})))
+struct MediaReader {
+    receiver: tokio::sync::mpsc::Receiver<Result<Bytes, std::io::Error>>,
+    cancel: tokio_util::sync::CancellationToken,
+}
+impl Drop for MediaReader {
+    fn drop(&mut self) { self.cancel.cancel(); }
 }
 
-async fn subtitle_download(
-    State(state): State<Arc<AppState>>,
-    Json(body): Json<SubtitleDownloadRequest>,
-) -> Result<impl IntoResponse, ApiError> {
-    let client = SubtitleClient::new(&state.subtitle_key).map_err(ApiError::internal)?;
-    let result = SubtitleResult {
-        file_id: body.file_id,
-        file_name: body.file_name,
-        language: body.language,
-        release: body.release,
-        downloads: body.downloads,
-        hash_match: body.hash_match,
-        hearing_impaired: body.hearing_impaired,
-    };
-    let subtitle = client.download(&result).await.map_err(ApiError::internal)?;
-    let path = subtitle
-        .save(&state.subtitle_dir, &body.video_stem)
-        .map_err(ApiError::internal)?;
-    let text = tokio::fs::read_to_string(&path)
-        .await
-        .map_err(ApiError::internal)?;
-    let file_name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("subtitle.srt")
-        .to_owned();
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("srt")
-        .to_owned();
-    Ok(Json(serde_json::json!({
-        "fileName": file_name,
-        "language": result.language,
-        "extension": extension,
-        "text": text
-    })))
+async fn library(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
+    let mut items = Vec::new();
+    for snapshot in state.session.snapshots()? {
+        for file in snapshot.files.iter().filter(|f| f.selected && flick_upstream::library::is_video(&f.path)) {
+            let episode = flick_upstream::library::parse_episode(&file.path);
+            let title = file.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let (series, series_key, season, number) = match episode {
+                Some(e) => (e.show.clone(), e.show_key(), e.season, e.episode),
+                None => (String::new(), String::new(), 0, 0),
+            };
+            items.push(serde_json::json!({
+                "id":format!("{}:{}",snapshot.infohash,file.index),
+                "title":title,"torrentId":snapshot.infohash,"index":file.index,
+                "series":series,"seriesKey":series_key,"season":season,"episode":number,
+                "query":flick_upstream::subtitles::query_from_title(&title),
+                "position":0,"duration":0,"progress":0,"poster":"poster-sintel",
+                "meta":format!("Torrent · {:.1} MB",file.length as f64/1_000_000.),
+            }));
+        }
+    }
+    items.sort_by(|a,b| {
+        a["seriesKey"].as_str().cmp(&b["seriesKey"].as_str())
+            .then(a["season"].as_u64().cmp(&b["season"].as_u64()))
+            .then(a["episode"].as_u64().cmp(&b["episode"].as_u64()))
+            .then(a["title"].as_str().cmp(&b["title"].as_str()))
+    });
+    Ok(Json(serde_json::json!({"items":items})))
 }
 
-fn input(value: String) -> Result<TorrentInput> {
+async fn input(value: String) -> Result<TorrentInput> {
     let value = value.trim().to_owned();
     ensure!(!value.is_empty(), "torrent input is empty");
-    if value.starts_with("magnet:") {
-        Ok(TorrentInput::Magnet(value))
-    } else {
-        Ok(TorrentInput::File(value.into()))
-    }
-}
-
-fn default_languages() -> String {
-    "en".into()
-}
-
-fn subtitle_view(result: SubtitleResult) -> SubtitleResultView {
-    SubtitleResultView {
-        file_id: result.file_id,
-        file_name: result.file_name,
-        language: result.language,
-        release: result.release,
-        downloads: result.downloads,
-        hash_match: result.hash_match,
-        hearing_impaired: result.hearing_impaired,
-    }
+    if value.starts_with("magnet:") { return Ok(TorrentInput::Magnet(value)); }
+    if value.starts_with("https://") { return Ok(TorrentInput::Url(value)); }
+    ensure!(!value.contains("://"), "Use a magnet link or HTTPS torrent URL");
+    Ok(TorrentInput::File(value.into()))
 }
 
 fn parse_range(headers: &HeaderMap, total: u64) -> Result<(u64, u64)> {
@@ -401,6 +356,9 @@ fn parse_range(headers: &HeaderMap, total: u64) -> Result<(u64, u64)> {
 struct ApiError(anyhow::Error);
 
 impl ApiError {
+    fn require(condition: bool, message: &str) -> Result<(), Self> {
+        if condition { Ok(()) } else { Err(Self::internal(anyhow::anyhow!("{message}"))) }
+    }
     fn internal(error: impl Into<anyhow::Error>) -> Self {
         Self(error.into())
     }
@@ -421,3 +379,7 @@ impl IntoResponse for ApiError {
             .into_response()
     }
 }
+
+impl From<std::io::Error> for ApiError { fn from(e: std::io::Error) -> Self { Self::internal(e) } }
+impl From<serde_json::Error> for ApiError { fn from(e: serde_json::Error) -> Self { Self::internal(e) } }
+impl From<tokio::task::JoinError> for ApiError { fn from(e: tokio::task::JoinError) -> Self { Self::internal(e) } }

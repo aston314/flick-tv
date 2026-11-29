@@ -1,24 +1,30 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	product "tv.flick.local"
 	"tv.flick.local/ui"
 )
 
 type Server struct {
-	cfg      product.Config
-	version  string
-	instance string
-	fixture  bool
-	transfer string
-	mu       sync.RWMutex
+	cfg           product.Config
+	version       string
+	instance      string
+	fixture       bool
+	transfer      string
+	mu            sync.RWMutex
+	state         diskState
+	stateDir      string
+	client        *http.Client
+	previewVideos []map[string]interface{}
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -28,11 +34,22 @@ func New(cfg product.Config, instance string, fixture bool, transferURL string) 
 		instance: instance,
 		fixture:  fixture,
 		transfer: strings.TrimRight(transferURL, "/"),
+		state:    defaultState(),
+		client:   &http.Client{Timeout: 75 * time.Second},
 	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if origin := r.Header.Get("Origin"); origin != "" {
+			parsed, err := url.Parse(origin)
+			if err != nil || parsed.Host != r.Host {
+				http.Error(w, "origin not allowed", http.StatusForbidden)
+				return
+			}
+		}
+	}
 	switch {
 	case r.URL.Path == "/health":
 		s.health(w)
@@ -40,18 +57,34 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(ui.IndexHTML)
 	case strings.HasPrefix(r.URL.Path, "/ui/"):
-		s.asset(w, strings.TrimPrefix(r.URL.Path, "/ui/"))
+		s.asset(w, r, strings.TrimPrefix(r.URL.Path, "/ui/"))
 	case r.URL.Path == "/api/library":
-		s.library(w)
+		s.library(w, r)
+	case r.URL.Path == "/api/settings":
+		s.settings(w, r)
+	case r.URL.Path == "/api/history":
+		s.history(w, r)
 	case r.URL.Path == "/api/transfers":
 		s.transfers(w, r)
 	case r.URL.Path == "/api/capabilities":
 		s.capabilities(w)
 	case r.URL.Path == "/api/torrent/resolve":
+		if s.fixture && s.transfer == "" {
+			s.fixtureTorrent(w, r, false)
+			return
+		}
 		s.proxyTransfer(w, r, "/v1/torrents/resolve")
 	case r.URL.Path == "/api/torrent/start":
+		if s.fixture && s.transfer == "" {
+			s.fixtureTorrent(w, r, true)
+			return
+		}
 		s.proxyTransfer(w, r, "/v1/torrents")
 	case strings.HasPrefix(r.URL.Path, "/api/torrent/media/"):
+		if s.fixture && s.transfer == "" {
+			http.Redirect(w, r, "/ui/assets/fixture.mp4", http.StatusTemporaryRedirect)
+			return
+		}
 		id := strings.TrimPrefix(r.URL.Path, "/api/torrent/media/")
 		if id == "" {
 			http.Error(w, "missing torrent id", http.StatusBadRequest)
@@ -63,9 +96,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// libmpv while probing and seeking.
 		s.redirectTransfer(w, r, "/v1/torrents/"+url.PathEscape(id)+"/media")
 	case r.URL.Path == "/api/subtitles/search":
-		s.proxyTransfer(w, r, "/v1/subtitles/search")
+		s.subtitles(w, r, "search")
 	case r.URL.Path == "/api/subtitles/download":
-		s.proxyTransfer(w, r, "/v1/subtitles/download")
+		s.subtitles(w, r, "download")
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
 	default:
@@ -93,23 +126,56 @@ func (s *Server) health(w http.ResponseWriter) {
 	})
 }
 
-func (s *Server) asset(w http.ResponseWriter, name string) {
+func (s *Server) asset(w http.ResponseWriter, r *http.Request, name string) {
 	asset, ok := ui.Asset(name)
 	if !ok {
 		http.Error(w, "asset not found", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", asset.ContentType)
-	_, _ = w.Write(asset.Data)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.Data))
 }
 
-func (s *Server) library(w http.ResponseWriter) {
-	items := fixtureLibrary()
+func (s *Server) library(w http.ResponseWriter, r *http.Request) {
+	items := []map[string]interface{}{}
+	if s.fixture {
+		items = fixtureLibrary()
+		s.mu.RLock()
+		for _, original := range s.previewVideos {
+			copy := make(map[string]interface{}, len(original))
+			for key, value := range original {
+				copy[key] = value
+			}
+			items = append([]map[string]interface{}{copy}, items...)
+		}
+		s.mu.RUnlock()
+	}
+	if s.transfer != "" {
+		var payload struct {
+			Items []map[string]interface{} `json:"items"`
+		}
+		if !s.proxyJSON(r, "/v1/library", &payload) {
+			http.Error(w, "media library unavailable", http.StatusBadGateway)
+			return
+		}
+		items = append(payload.Items, items...)
+	}
+	s.mu.RLock()
+	for _, item := range items {
+		if h, ok := s.state.History[item["id"].(string)]; ok {
+			item["position"], item["duration"], item["completed"] = h.Position, h.Duration, h.Completed
+			if h.Duration > 0 {
+				item["progress"] = h.Position / h.Duration
+			}
+		}
+	}
+	s.mu.RUnlock()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"items":   items,
 		"total":   len(items),
 		"page":    1,
 		"hasMore": false,
+		"fixture": s.fixture,
 	})
 }
 
@@ -128,6 +194,7 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 				Index    int    `json:"index"`
 				Path     string `json:"path"`
 				Selected bool   `json:"selected"`
+				Length   uint64 `json:"length"`
 			} `json:"files"`
 		}
 		if !s.proxyJSON(r, "/v1/torrents", &payload) {
@@ -144,7 +211,7 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 			if item.Error != nil {
 				state = "error"
 			}
-			fileIndex := 0
+			fileIndex := -1
 			for _, file := range item.Files {
 				if file.Selected && isVideoPath(file.Path) {
 					fileIndex = file.Index
@@ -162,9 +229,14 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 				"downloadBytesPerSecond": item.DownloadBytesPerSecond,
 				"error":                  item.Error,
 				"fileIndex":              fileIndex,
+				"files":                  item.Files,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"items": items, "total": len(items)})
+		return
+	}
+	if !s.fixture {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"items": []interface{}{}, "total": 0})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -213,7 +285,7 @@ func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path stri
 			req.Header.Set(key, value)
 		}
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -256,7 +328,7 @@ func (s *Server) proxyJSON(r *http.Request, path string, value interface{}) bool
 	if contentType := r.Header.Get("Content-Type"); contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		return false
 	}
@@ -274,7 +346,7 @@ func (s *Server) capabilities(w http.ResponseWriter) {
 		"torrent":        true,
 		"torrentSidecar": s.transfer != "",
 		"nativePlayer":   "libmpv-android",
-		"status":         "native adapters are staged separately",
+		"fixture":        s.fixture,
 	})
 }
 
@@ -284,12 +356,38 @@ func (s *Server) playerSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing id", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"id":       id,
-		"kind":     "pending",
-		"message":  "The libmpv Android adapter will open this source.",
-		"position": 0,
-	})
+	if s.fixture {
+		http.Redirect(w, r, "/ui/assets/fixture.mp4", http.StatusTemporaryRedirect)
+		return
+	}
+	http.Error(w, "source unavailable", http.StatusNotFound)
+}
+
+// Credentials remain in the core. The WebView only receives keyConfigured.
+func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var body map[string]interface{}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&body); err != nil || body == nil {
+		http.Error(w, "invalid subtitle request", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	body["apiKey"] = s.state.SubtitleKey
+	if _, ok := body["languages"]; !ok {
+		body["languages"] = s.state.Settings.SubtitleLanguages
+	}
+	s.mu.RUnlock()
+	if s.fixture && s.transfer == "" {
+		s.fixtureSubtitles(w, body, action)
+		return
+	}
+	data, _ := json.Marshal(body)
+	clone := r.Clone(r.Context())
+	clone.Body = io.NopCloser(bytes.NewReader(data))
+	s.proxyTransfer(w, clone, "/v1/subtitles/"+action)
 }
 
 func fixtureLibrary() []map[string]interface{} {
@@ -299,19 +397,22 @@ func fixtureLibrary() []map[string]interface{} {
 			"title":    "Sintel",
 			"year":     2010,
 			"kind":     "movie",
-			"duration": 888,
-			"position": 514,
+			"source":   "/ui/assets/fixture.mp4",
+			"duration": 6,
+			"position": 3,
 			"progress": 0.58,
-			"meta":     "Torrent · 129 MB · 已验证 42%",
+			"meta":     "预览短片 · 6 秒",
 			"poster":   "poster-sintel",
 			"state":    "watching",
 		},
 		{
-			"id":       "cosmos-s01",
-			"title":    "Cosmos Laundromat",
+			"id":     "cosmos-s01",
+			"title":  "Cosmos Laundromat · 第 1 集",
+			"series": "Cosmos Laundromat", "seriesKey": "cosmos", "season": 1, "episode": 1,
+			"source":   "/ui/assets/fixture.mp4",
 			"year":     2015,
 			"kind":     "show",
-			"duration": 720,
+			"duration": 6,
 			"position": 0,
 			"progress": 0,
 			"meta":     "短片 · 1 集",
@@ -319,11 +420,18 @@ func fixtureLibrary() []map[string]interface{} {
 			"state":    "new",
 		},
 		{
+			"id": "cosmos-s01e02", "title": "Cosmos Laundromat · 第 2 集",
+			"series": "Cosmos Laundromat", "seriesKey": "cosmos", "season": 1, "episode": 2,
+			"source": "/ui/assets/fixture.mp4", "duration": 6, "position": 0, "progress": 0,
+			"meta": "预览剧集 · 第 2 集", "poster": "poster-cosmos",
+		},
+		{
 			"id":       "spring",
+			"source":   "/ui/assets/fixture.mp4",
 			"title":    "Spring",
 			"year":     2019,
 			"kind":     "movie",
-			"duration": 480,
+			"duration": 6,
 			"position": 0,
 			"progress": 0,
 			"meta":     "本地文件 · 1080p",
@@ -332,11 +440,12 @@ func fixtureLibrary() []map[string]interface{} {
 		},
 		{
 			"id":       "big-buck-bunny",
+			"source":   "/ui/assets/fixture.mp4",
 			"title":    "Big Buck Bunny",
 			"year":     2008,
 			"kind":     "movie",
-			"duration": 596,
-			"position": 286,
+			"duration": 6,
+			"position": 2,
 			"progress": 0.48,
 			"meta":     "本地文件 · 720p",
 			"poster":   "poster-bunny",

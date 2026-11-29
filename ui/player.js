@@ -1,0 +1,389 @@
+(function () {
+  'use strict';
+  var Model = window.FlickPlayerModel;
+  function Player(element, options) {
+    this.root = element; this.options = options; this.session = 0; this.menuGeneration = 0;
+    this.item = null; this.video = null; this.queue = []; this.model = Model.create();
+    this.menu = ''; this.keyboard = false; this.controlsAt = Date.now(); this.hiddenControls = false;
+    this.fullscreen = false; this.loopA = null; this.loopB = null; this.repeat = false;
+    this.runtime = { speed: 1, volume: 100, muted: false };
+    this.historyAt = 0; this.subtitleName = ''; this.audioTracks = []; this.chapters = [];
+    var self = this;
+    window.FlickTVPlayerEvent = function (event, detail, session) {
+      if (self.item && String(session) === String(self.session)) self.event(event, detail);
+    };
+    window.FlickTVPlayerTime = function (seconds, session) {
+      if (self.item && (session == null || String(session) === String(self.session))) self.event('time', seconds);
+    };
+    window.FlickTVSetSubtitleText = function (text, ext) { return self.overlay && self.overlay.set(text, ext, false); };
+    window.FlickTVSetTranslatedSubtitleText = function (text, ext) { return self.overlay && self.overlay.set(text, ext, true); };
+    window.FlickTVClearSubtitles = function () { if (self.overlay) self.overlay.clear(); };
+    window.FlickTVPipMode = function (enabled) {
+      window.FlickTVInPip = enabled;
+      if (self.item) { self.setFullscreen(enabled); self.root.classList.toggle('pip-mode', enabled); }
+    };
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && !window.FlickTVInPip && self.item) { self.save(); self.pause(); }
+    });
+    window.addEventListener('pagehide', function () { self.save(); });
+    this.timer = window.setInterval(function () { self.tick(); }, 250);
+  }
+  Player.prototype.call = function (name, value) {
+    if (this.native && window.FlickTVApp && typeof window.FlickTVApp[name] === 'function') {
+      if (value == null) window.FlickTVApp[name](); else window.FlickTVApp[name](value);
+    }
+  };
+  Player.prototype.command = function (name, value) {
+    if (this.native && window.FlickTVApp.playerCommand) window.FlickTVApp.playerCommand(name, JSON.stringify(value));
+  };
+  Player.prototype.prefs = function () { return this.options.preferences(); };
+  Player.prototype.button = function (id, text, action, extra) {
+    return '<button class="player-button focusable" data-focus="' + id + '" data-player-action="' + action + '" ' + (extra || '') + '>' + text + '</button>';
+  };
+  Player.prototype.open = function (item, queue) {
+    var self = this, wasFullscreen = this.fullscreen, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
+    this.close(true); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
+    this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
+    this.audioTracks = []; this.chapters = []; this.subtitleName = ''; this.historyAt = 0;
+    this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
+    var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
+    this.source = source;
+    var b = this.button.bind(this), step = this.prefs().seekStep;
+    this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
+      (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
+      '<div class="player-header"><div><span class="player-kicker">正在观看</span><strong>' + this.options.escape(item.title) + '</strong><span class="player-subheading">' + this.options.escape(item.series ? item.series + ' · S' + item.season + 'E' + item.episode : item.meta || '') + '</span></div>' + b('player-close', '返回', 'close') + '</div>' +
+      '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
+      '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
+      '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
+      '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
+      '<div class="player-timeline"><span data-position>00:00</span><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" value="0" aria-label="播放进度"><span data-duration>00:00</span></div>' +
+      '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
+      b('player-next', '下一集', 'next') + '<span class="player-control-space"></span>' + b('player-speed', '1×', 'speed') + b('player-subtitles', '字幕', 'subtitles') + b('player-more', '更多', 'more') + b('player-fullscreen', '全屏', 'fullscreen') + '</div></div>' +
+      '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
+    this.root.hidden = false; this.root.classList.toggle('native-player-active', this.native);
+    document.documentElement.classList.toggle('native-playing', this.native);
+    this.overlay = new window.FlickSubtitles.Overlay(this.root.querySelector('.subtitle-overlay'), this.options.toast);
+    this.overlay.delay = this.prefs().subtitleDelay;
+    this.overlay.configure(true, this.prefs().subtitleSize);
+    this.root.querySelector('[data-player-action="next"]').disabled = !Model.next(this.queue, item.id);
+    this.root.querySelector('.player-panel').addEventListener('mousemove', function () { self.keyboard = false; self.showControls(); });
+    this.root.querySelector('.player-surface').addEventListener('click', function () { self.showControls(); self.toggle(); });
+    this.root.querySelector('.player-surface').addEventListener('dblclick', function () { self.setFullscreen(!self.fullscreen); });
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-player-action]'), function (button) {
+      button.addEventListener('click', function () { self.action(this.getAttribute('data-player-action')); });
+    });
+    var seek = this.root.querySelector('.player-seek');
+    seek.addEventListener('input', function () { if (self.model.duration > 0) self.seek(Number(this.value) / 1000 * self.model.duration); });
+    this.setFullscreen(wasFullscreen); this.showControls(); this.resize();
+    var at = this.prefs().resume ? Model.resume(Number(item.position) || 0, Number(item.duration) || 0, item.completed) : 0;
+    if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
+    if (this.native) { window.FlickTVApp.openSourceSession(source, item.title, String(this.session), at); this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted); }
+    else this.attachVideo(source, at);
+    this.options.focus('player-toggle');
+  };
+  Player.prototype.attachVideo = function (source, at) {
+    var self = this, session = this.session, video = this.root.querySelector('video'); this.video = video;
+    function on(name, callback) { video.addEventListener(name, function () { if (self.session === session && self.video === video) callback(); }); }
+    function frame() {
+      if (self.session !== session || self.video !== video || video.readyState < 2) return;
+      self.event('first-frame');
+    }
+    on('loadedmetadata', function () {
+      self.event('duration', video.duration);
+      self.overlay.videoAspect = video.videoWidth / video.videoHeight || 16 / 9; self.overlay.resize();
+      if (at > 0 && at < video.duration - 1) video.currentTime = at;
+      self.playHTML();
+    });
+    on('playing', function () {
+      self.event('cache-ready'); self.event('playing');
+      if (!self.model.firstFrame) {
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame); else frame();
+      }
+    });
+    on('loadeddata', function () { if (!video.paused && !video.requestVideoFrameCallback) frame(); });
+    on('timeupdate', function () { self.event('time', video.currentTime); });
+    on('pause', function () { if (!video.ended) self.event('paused'); });
+    on('waiting', function () { self.event('buffering'); });
+    on('seeking', function () { self.event('seeking'); });
+    on('seeked', function () { self.event('cache-ready'); self.overlay.update(video.currentTime); });
+    on('ended', function () { self.event('ended'); });
+    on('ratechange', function () { self.event('speed', video.playbackRate); });
+    on('volumechange', function () { self.event('volume', video.volume * 100); self.event('muted', video.muted); });
+    on('error', function () {
+      var codes = { 2: '视频网络读取失败，请检查连接后重试', 3: '浏览器无法解码此视频，可在 Android 上使用 libmpv 播放', 4: '浏览器不支持此视频格式，可在 Android 上使用 libmpv 播放' };
+      self.event('failed', codes[video.error && video.error.code] || '无法打开视频');
+    });
+    video.playbackRate = this.runtime.speed; video.volume = this.runtime.volume / 100; video.muted = this.runtime.muted;
+    video.src = source; video.load();
+  };
+  Player.prototype.playHTML = function () {
+    var self = this, session = this.session, promise = this.video.play();
+    if (promise && promise.catch) promise.catch(function (error) {
+      if (self.session !== session || error.name === 'AbortError') return;
+      if (error.name === 'NotAllowedError') { self.event('paused'); self.options.toast('按播放键开始观看'); }
+      else self.event('failed', '无法开始播放：' + error.message);
+    });
+  };
+  Player.prototype.event = function (event, detail) {
+    if (!this.item) return;
+    if (event === 'command-error') { this.options.toast(detail); return; }
+    if (event === 'tracks' || event === 'chapters') {
+      try { if (event === 'tracks') this.audioTracks = JSON.parse(detail); else this.chapters = JSON.parse(detail); } catch (_) {}
+      if (this.menu === 'audio' || this.menu === 'chapters') this.showMenu(this.menu);
+      return;
+    }
+    if (event === 'video-size') {
+      try { var size = JSON.parse(detail); this.overlay.videoAspect = size.width / size.height || 16 / 9; this.overlay.resize(); } catch (_) {}
+      return;
+    }
+    var previous = this.model.phase;
+    Model.reduce(this.model, event, detail);
+    this.runtime = { speed: this.model.speed, volume: this.model.volume, muted: this.model.muted };
+    if (event === 'time') {
+      this.overlay.update(this.model.position);
+      if (this.loopB != null && this.model.position >= this.loopB && !this.native && this.model.phase !== 'failed') this.seek(this.loopA);
+    }
+    if (event === 'paused' || event === 'first-frame') this.save();
+    this.render();
+    if (event === 'ended' && this.model.phase === 'ended' && previous !== 'ended') {
+      if (this.repeat) { this.seek(0); this.toggle(); return; }
+      this.save(true);
+      var next = Model.next(this.queue, this.item.id);
+      if (next && this.prefs().autoNext) this.open(next, this.queue);
+      else { this.showControls(); this.options.focus('player-toggle'); }
+    }
+  };
+  Player.prototype.render = function () {
+    if (!this.item) return;
+    var m = this.model, loading = m.phase === 'preparing' || m.phase === 'buffering';
+    this.root.setAttribute('data-state', m.phase);
+    this.root.querySelector('.player-loading').classList.toggle('is-visible', loading);
+    this.root.querySelector('[data-loading-text]').textContent = m.phase === 'buffering' ? (this.item.torrentId ? '正在等待种子分片' : '正在缓冲') : (this.item.torrentId ? '等待首个已验证片段' : '正在准备播放');
+    this.root.querySelector('.player-error').hidden = m.phase !== 'failed';
+    this.root.querySelector('[data-player-error]').textContent = m.error;
+    var names = { preparing: '准备中', playing: '正在播放', paused: '已暂停', buffering: '缓冲中', ended: '播放结束', failed: '播放失败' };
+    this.root.querySelector('[data-player-state]').textContent = names[m.phase] || '';
+    this.root.querySelector('[data-player-action="toggle"]').textContent = m.phase === 'ended' ? '重播' : m.paused ? '播放' : '暂停';
+    this.root.querySelector('[data-player-action="speed"]').textContent = m.speed + '×';
+    this.root.querySelector('[data-position]').textContent = formatTime(m.position);
+    this.root.querySelector('[data-duration]').textContent = formatTime(m.duration);
+    var seek = this.root.querySelector('.player-seek');
+    seek.disabled = m.duration <= 0;
+    if (document.activeElement !== seek) seek.value = m.duration ? Math.round(m.position / m.duration * 1000) : 0;
+    this.root.querySelector('[data-loop-label]').textContent = this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB);
+    this.root.querySelector('[data-subtitle-name]').textContent = this.subtitleName;
+    if (m.phase === 'failed' || m.phase === 'ended' || m.paused) this.showControls();
+  };
+  Player.prototype.seek = function (seconds) {
+    if (!isFinite(seconds) || this.model.duration <= 0) return;
+    var to = Math.max(0, Math.min(this.model.duration, seconds));
+    this.event('seeking');
+    if (this.video) this.video.currentTime = to; else this.command('seek', to);
+    this.model.position = to; this.overlay.update(to); this.render(); this.showControls();
+  };
+  Player.prototype.toggle = function () {
+    if (this.model.phase === 'failed') { this.action('retry'); return; }
+    if (this.model.phase === 'ended') { this.seek(0); if (this.video) this.playHTML(); else this.command('pause', false); return; }
+    if (this.video) { if (this.video.paused) this.playHTML(); else this.video.pause(); }
+    else this.call('toggleSource');
+    this.showControls();
+  };
+  Player.prototype.pause = function () { if (this.video) this.video.pause(); else this.command('pause', true); };
+  Player.prototype.action = function (action) {
+    this.showControls();
+    if (action === 'toggle') this.toggle();
+    else if (action === 'rewind') this.seek(this.model.position - this.prefs().seekStep);
+    else if (action === 'forward') this.seek(this.model.position + this.prefs().seekStep);
+    else if (action === 'close') this.close();
+    else if (action === 'fullscreen') this.setFullscreen(!this.fullscreen);
+    else if (action === 'next') { var next = Model.next(this.queue, this.item.id); if (next) this.open(next, this.queue); }
+    else if (action === 'retry') { var item = this.item; item.position = this.model.position; this.open(item, this.queue); }
+    else this.showMenu(action);
+  };
+  Player.prototype.showControls = function () {
+    this.controlsAt = Date.now(); this.hiddenControls = false; this.root.classList.remove('controls-hidden');
+    if (this.overlay) this.overlay.configure(true, this.prefs().subtitleSize);
+  };
+  Player.prototype.tick = function () {
+    if (!this.item) return;
+    var now = Date.now(), m = this.model;
+    if (this.item.torrentId && m.firstFrame && !m.paused && m.phase === 'playing' && now - m.lastMoveAt > 1200) this.event('stalled');
+    if (this.prefs().autohide && m.phase === 'playing' && !this.menu && !this.keyboard && now - this.controlsAt > 3000) {
+      this.hiddenControls = true; this.root.classList.add('controls-hidden');
+      if (this.overlay) this.overlay.configure(false, this.prefs().subtitleSize);
+    }
+    if (now - this.historyAt > 5000 && m.firstFrame && m.phase === 'playing') this.save();
+  };
+  Player.prototype.save = function (completed) {
+    if (!this.item || !this.model.firstFrame || !(this.model.duration > 0)) return;
+    this.historyAt = Date.now();
+    this.options.save({ id: this.item.id, title: this.item.title, position: this.model.position, duration: this.model.duration, completed: !!completed || this.model.phase === 'ended' });
+  };
+  Player.prototype.setFullscreen = function (value) {
+    this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);
+    this.root.querySelector('[data-player-action="fullscreen"]').textContent = value ? '退出全屏' : '全屏';
+    this.resize(); this.showControls();
+  };
+  Player.prototype.resize = function () {
+    if (!this.item) return;
+    if (this.overlay) this.overlay.resize();
+    if (this.native && window.FlickTVApp.setVideoBounds) {
+      var rect = this.root.getBoundingClientRect(), width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
+      window.FlickTVApp.setVideoBounds(rect.left / width, rect.top / height, rect.width / width, rect.height / height);
+    }
+  };
+  Player.prototype.close = function (switching) {
+    this.save(); this.session += 1; this.menuGeneration += 1;
+    if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); this.video = null; }
+    if (this.native) this.call('closeSource');
+    if (this.overlay) { this.overlay.clear(); this.overlay = null; }
+    this.item = null; this.menu = ''; this.fullscreen = false;
+    this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
+    document.documentElement.classList.remove('native-playing'); this.root.innerHTML = '';
+    if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-continue'); }
+  };
+  Player.prototype.menuHTML = function (title, body) {
+    return '<div class="menu-heading"><strong>' + title + '</strong>' + this.button('menu-back', '关闭', 'menu-close') + '</div><div class="menu-body">' + body + '</div>';
+  };
+  Player.prototype.showMenu = function (name) {
+    var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
+    this.menu = name; this.menuGeneration += 1;
+    if (name === 'speed') {
+      title = '播放速度';
+      body = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) { return b('speed-' + rate, rate + '×' + (self.model.speed === rate ? ' ✓' : ''), 'rate-' + rate); }).join('');
+    } else if (name === 'more') {
+      title = '播放选项';
+      body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue') +
+        b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + b('menu-pip', '画中画', 'pip');
+    } else if (name === 'audio') {
+      title = '音轨与音量';
+      body = '<label class="menu-label">音量 ' + Math.round(this.model.volume) + '%<input class="focusable" data-focus="menu-volume" id="menu-volume" type="range" min="0" max="100" value="' + this.model.volume + '"></label>' + b('menu-mute', this.model.muted ? '取消静音' : '静音', 'mute');
+      var tracks = this.audioTracks;
+      if (!this.native && this.video && this.video.audioTracks) {
+        tracks = []; for (var i = 0; i < this.video.audioTracks.length; i += 1) { var track = this.video.audioTracks[i]; tracks.push({ id: i, title: track.label || track.language || '音轨 ' + (i + 1), selected: track.enabled }); }
+      }
+      body += tracks.length ? tracks.map(function (track) { return b('audio-' + track.id, e(track.title || track.language || '音轨 ' + track.id) + (track.selected ? ' ✓' : ''), 'audio-' + track.id); }).join('') : '<p class="menu-note">当前播放器未提供可切换音轨。</p>';
+    } else if (name === 'chapters') {
+      title = '章节';
+      body = this.chapters.length ? this.chapters.map(function (chapter, i) { return b('chapter-' + i, formatTime(chapter.time) + ' · ' + e(chapter.title || '章节 ' + (i + 1)), 'chapter-' + i); }).join('') : '<p class="menu-note">此视频没有章节信息。</p>';
+    } else if (name === 'queue') {
+      title = '播放列表'; body = this.queue.map(function (item, i) { return b('queue-' + i, e(item.title) + (item.id === self.item.id ? ' · 正在播放' : ''), 'queue-' + i); }).join('');
+    } else if (name === 'subtitles') {
+      title = '字幕';
+      body = '<label class="menu-label">搜索片名<input class="focusable" id="subtitle-query" data-focus="subtitle-query" value="' + e(this.item.query || this.item.title) + '"></label>' +
+        '<label class="menu-label">语言<input class="focusable" id="subtitle-languages" data-focus="subtitle-languages" value="' + e(this.prefs().subtitleLanguages) + '" placeholder="zh,en"></label>' +
+        b('subtitle-run-search', '搜索在线字幕', 'subtitle-run-search') + '<div class="subtitle-results" role="status"></div>' +
+        '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle') +
+        '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
+        '<label class="menu-label">字幕字号<input class="focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" value="' + this.prefs().subtitleSize + '"></label>' + b('subtitle-settings', '字幕服务设置', 'subtitle-settings');
+    } else return;
+    var panel = this.root.querySelector('.player-menu'); panel.hidden = false; panel.innerHTML = this.menuHTML(title, body);
+    this.bindMenu(); this.options.focus('menu-back'); this.showControls();
+    if (name === 'subtitles') this.searchSubtitles();
+  };
+  Player.prototype.bindMenu = function () {
+    var self = this, panel = this.root.querySelector('.player-menu');
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-player-action]'), function (button) { button.addEventListener('click', function () { self.menuAction(this.getAttribute('data-player-action')); }); });
+    var volume = panel.querySelector('#menu-volume');
+    if (volume) volume.addEventListener('input', function () { if (self.video) self.video.volume = Number(this.value) / 100; else self.command('volume', Number(this.value)); });
+    var size = panel.querySelector('#subtitle-size');
+    if (size) size.addEventListener('input', function () { self.prefs().subtitleSize = Number(this.value); self.overlay.configure(true, Number(this.value)); });
+  };
+  Player.prototype.menuAction = function (action) {
+    var value;
+    if (action === 'menu-close') this.closeMenu();
+    else if (action.indexOf('menu-') === 0) this.showMenu(action.slice(5));
+    else if (action.indexOf('rate-') === 0) { value = Number(action.slice(5)); if (this.video) this.video.playbackRate = value; else this.command('speed', value); this.closeMenu(); }
+    else if (action === 'mute') { if (this.video) this.video.muted = !this.video.muted; else this.command('mute', !this.model.muted); this.closeMenu(); }
+    else if (action.indexOf('audio-') === 0) {
+      value = Number(action.slice(6));
+      if (this.video && this.video.audioTracks) { for (var i = 0; i < this.video.audioTracks.length; i += 1) this.video.audioTracks[i].enabled = i === value; }
+      else this.command('audio', value); this.closeMenu();
+    } else if (action.indexOf('chapter-') === 0) { this.seek(this.chapters[Number(action.slice(8))].time); this.closeMenu(); }
+    else if (action.indexOf('queue-') === 0) { this.open(this.queue[Number(action.slice(6))], this.queue); }
+    else if (action === 'loop-ab') {
+      if (this.loopA == null) this.loopA = this.model.position;
+      else if (this.loopB == null) { if (this.model.position <= this.loopA + 0.2) { this.options.toast('B 点必须晚于 A 点'); return; } this.loopB = this.model.position; }
+      else { this.loopA = null; this.loopB = null; }
+      this.command('ab-loop', { a: this.loopA, b: this.loopB }); this.closeMenu(); this.render();
+    } else if (action === 'repeat') { this.repeat = !this.repeat; this.command('repeat', this.repeat); this.closeMenu(); this.render(); }
+    else if (action === 'pip') this.pip();
+    else if (action === 'subtitle-run-search') this.searchSubtitles();
+    else if (action === 'subtitle-toggle') { this.overlay.visible = !this.overlay.visible; this.overlay.update(this.model.position); this.closeMenu(); }
+    else if (action === 'subtitle-earlier' || action === 'subtitle-later') {
+      this.overlay.delay = Math.max(-60, Math.min(60, Math.round((this.overlay.delay + (action === 'subtitle-earlier' ? -0.1 : 0.1)) * 10) / 10));
+      this.prefs().subtitleDelay = this.overlay.delay; this.overlay.update(this.model.position);
+      this.root.querySelector('[data-subtitle-delay]').textContent = '字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒';
+    } else if (action === 'subtitle-settings') { this.close(); this.options.settings(); }
+  };
+  Player.prototype.closeMenu = function () {
+    if (!this.item) return;
+    this.menu = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
+    this.options.persistPreferences(); this.options.focus('player-toggle'); this.showControls();
+  };
+  Player.prototype.searchSubtitles = function () {
+    var self = this, session = this.session, generation = ++this.menuGeneration;
+    var panel = this.root.querySelector('.player-menu'), results = panel.querySelector('.subtitle-results');
+    if (!results) return;
+    var query = panel.querySelector('#subtitle-query').value, languages = panel.querySelector('#subtitle-languages').value;
+    results.innerHTML = '<p class="menu-note">正在搜索字幕…</p>';
+    this.options.request('/api/subtitles/search', 'POST', { query: query, title: this.item.title, languages: languages, torrentId: this.item.torrentId || null, index: this.item.index || 0 }, function (error, response) {
+      if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitles') return;
+      if (error) { results.innerHTML = '<p class="menu-error">' + self.options.escape(error.message) + '</p>'; return; }
+      var choices = response.items || [];
+      results.innerHTML = '<p class="menu-note">' + (response.fixture ? '预览字幕 · ' : response.matchMode === 'hash' ? '已按视频指纹匹配 · ' : '按片名搜索 · ') + choices.length + ' 个结果</p>' +
+        choices.slice(0, 30).map(function (choice, i) {
+          return '<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + i + '" data-choice="' + i + '"><strong>' + self.options.escape(choice.release || choice.fileName) + '</strong><span>' + self.options.escape(choice.language.toUpperCase()) + (choice.hashMatch ? ' · 精确匹配' : '') + (choice.hearingImpaired ? ' · SDH' : '') + ' · ' + choice.downloads + ' 次下载</span></button>';
+        }).join('') + (!choices.length ? '<p class="menu-note">没有找到字幕，请修改片名或语言后重试。</p>' : '');
+      Array.prototype.forEach.call(results.querySelectorAll('[data-choice]'), function (button) {
+        button.addEventListener('click', function () { self.downloadSubtitle(choices[Number(this.getAttribute('data-choice'))], this); });
+      });
+    });
+  };
+  Player.prototype.downloadSubtitle = function (choice, button) {
+    var self = this, session = this.session, generation = ++this.menuGeneration;
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = true; });
+    button.querySelector('span').textContent = '正在下载字幕…';
+    this.options.request('/api/subtitles/download', 'POST', {
+      fileId: choice.fileId, fileName: choice.fileName, language: choice.language, release: choice.release,
+      downloads: choice.downloads, hashMatch: choice.hashMatch, hearingImpaired: choice.hearingImpaired, videoStem: this.item.title
+    }, function (error, result) {
+      if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitles') return;
+      Array.prototype.forEach.call(self.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = false; });
+      if (error) { button.querySelector('span').textContent = '下载失败，点击重试：' + error.message; return; }
+      var count = self.overlay.set(result.text, result.extension, false);
+      if (!count && !/^(ass|ssa)$/i.test(result.extension)) { button.querySelector('span').textContent = '未识别到字幕时间轴，请选择其他版本'; return; }
+      self.subtitleName = choice.language.toUpperCase() + ' · ' + (choice.release || choice.fileName);
+      self.overlay.update(self.model.position); self.closeMenu(); self.render(); self.options.toast(result.cached ? '已加载缓存字幕' : '字幕已载入');
+    });
+  };
+  Player.prototype.pip = function () {
+    var self = this;
+    this.closeMenu();
+    if (this.native) this.call('enterPip');
+    else if (this.video && this.video.requestPictureInPicture) {
+      this.video.requestPictureInPicture().catch(function () { self.options.toast('当前浏览器暂时无法进入画中画'); });
+      if (this.subtitleName) this.options.toast('浏览器画中画仅显示视频，字幕保留在主窗口');
+    } else this.options.toast('当前播放器不支持画中画');
+  };
+  Player.prototype.key = function (code) {
+    if (!this.item) return false;
+    this.keyboard = true;
+    if ([85, 126, 127, 32].indexOf(code) >= 0) { if (code === 127) this.pause(); else this.toggle(); return true; }
+    if (code === 89 || code === 90) { this.seek(this.model.position + (code === 89 ? -1 : 1) * this.prefs().seekStep); return true; }
+    if (this.hiddenControls && [19, 20, 21, 22, 23, 66].indexOf(code) >= 0) { this.showControls(); this.options.focus('player-toggle'); return true; }
+    this.showControls();
+    if (document.activeElement === this.root.querySelector('.player-seek') && (code === 21 || code === 22)) { this.seek(this.model.position + (code === 21 ? -1 : 1) * this.prefs().seekStep); return true; }
+    return false;
+  };
+  Player.prototype.back = function () {
+    if (!this.item) return false;
+    if (this.menu) this.closeMenu(); else if (this.fullscreen) this.setFullscreen(false); else this.close();
+    return true;
+  };
+  function formatTime(seconds) {
+    var n = Math.max(0, Math.floor(Number(seconds) || 0)), h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), s = n % 60;
+    return (h ? h + ':' : '') + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  window.FlickPlayer = Player;
+}());

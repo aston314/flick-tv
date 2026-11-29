@@ -3,14 +3,14 @@
 Flick TV is a standalone Android TV application for local media libraries and
 Torrent playback. It is intentionally separate from the sports-live product.
 
-The first release line is deliberately narrow:
+The current playback migration targets:
 
 - local video library and episode grouping;
 - playback progress and automatic next episode;
 - magnet and `.torrent` input;
 - play verified Torrent pieces while the transfer is still running;
 - libmpv Android playback with hardware decoding where the device supports it;
-- online OpenSubtitles search/download plus local and embedded subtitle cues;
+- online OpenSubtitles search/download and WebView subtitle cues;
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 
@@ -45,6 +45,8 @@ reimplemented here. `rust/transferd/Cargo.toml` pins the upstream Flick crate
 with `default-features = false`. The adapter owns only the Android-facing
 process and HTTP contract. Upgrade the pinned `rev` after reviewing upstream
 changes, then run the transfer and playback checks.
+
+Playback migration coverage and evidence are tracked in [docs/player-parity.md](docs/player-parity.md).
 
 The upstream core is MIT licensed. Keep upstream attribution and third-party
 notices when distributing this application.

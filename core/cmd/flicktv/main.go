@@ -22,6 +22,7 @@ func main() {
 	instance := flag.String("instance-id", "preview", "runtime identity")
 	fixture := flag.Bool("fixture", product.FixtureEnabled(), "serve deterministic data")
 	transferURL := flag.String("transfer-url", "", "loopback Flick Rust transfer sidecar URL")
+	stateDir := flag.String("state-dir", "", "private preferences and playback history directory")
 	flag.Parse()
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(*port))
@@ -33,6 +34,9 @@ func main() {
 	defer stop()
 
 	core := server.New(product.Load(), *instance, *fixture, *transferURL)
+	if err := core.OpenState(*stateDir); err != nil {
+		log.Fatal(err)
+	}
 	httpServer := &http.Server{
 		Handler:           core,
 		ReadHeaderTimeout: 5 * time.Second,

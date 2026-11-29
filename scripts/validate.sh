@@ -10,5 +10,6 @@ if [ -s /tmp/flick-tv-gofmt.diff ]; then
 fi
 
 go test ./...
-node --check ui/app.js
+for source in ui/*.js; do node --check "$source"; done
+node --test ui/*.test.cjs
 git diff --check

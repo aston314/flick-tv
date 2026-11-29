@@ -34,7 +34,8 @@ jobs:
         run: |
           test -z "$(gofmt -l product.go core ui)"
           go test -race ./...
-          node --check ui/app.js
+          for source in ui/*.js; do node --check "$source"; done
+          node --test ui/*.test.cjs
           git diff --check
 
   rust-transfer:
@@ -45,23 +46,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.99.0"
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - uses: actions/setup-java@v4
+      - uses: actions/cache@v4
         with:
-          distribution: temurin
-          java-version: "17"
-      - name: Install Android NDK
-        run: |
-          sdkmanager_path="$(command -v sdkmanager || true)"
-          if [ -z "$sdkmanager_path" ]; then
-            sdkmanager_path="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          fi
-          yes | "$sdkmanager_path" --licenses >/dev/null || true
-          "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-      - name: Set NDK path
-        run: echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/transferd/target
+          key: ${{ runner.os }}-flick-rust-host-v1-${{ hashFiles('rust/transferd/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-flick-rust-host-v1-
       - name: Check the upstream adapter
-        run: cargo check --manifest-path rust/transferd/Cargo.toml
+        run: cargo test --manifest-path rust/transferd/Cargo.toml
 
   android-debug:
     name: Android debug APK
@@ -90,6 +84,14 @@ jobs:
           "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - name: Set NDK path
         run: echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/transferd/target
+          key: ${{ runner.os }}-flick-rust-arm64-v1-${{ hashFiles('rust/transferd/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-flick-rust-arm64-v1-
       - name: Build ABI binaries
         run: |
           ./scripts/fetch_mpv_android.sh

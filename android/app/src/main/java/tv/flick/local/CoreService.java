@@ -31,7 +31,8 @@ public final class CoreService extends Service {
             command.add("0");
             command.add("-instance-id");
             command.add(instance);
-            if (BuildConfig.DEBUG) command.add("-fixture");
+            command.add("-state-dir");
+            command.add(new File(getFilesDir(), "core-state").getAbsolutePath());
             if (transfer != null && transfer.ensureRunning()) {
                 command.add("-transfer-url");
                 command.add(transfer.endpoint());
@@ -50,6 +51,14 @@ public final class CoreService extends Service {
 
     CoreEndpoint endpoint() { return supervisor == null ? null : supervisor.endpoint(); }
     void ensureRunning() { if (!destroyed && supervisor != null) supervisor.ensureRunning(); }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        if (supervisor != null) supervisor.close();
+        if (transfer != null) transfer.close();
+        stopSelf();
+    }
 
     @Override public void onDestroy() {
         destroyed = true;

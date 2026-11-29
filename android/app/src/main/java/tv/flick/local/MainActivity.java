@@ -3,12 +3,16 @@ package tv.flick.local;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PictureInPictureParams;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Build;
+import android.content.res.Configuration;
+import android.util.Rational;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -114,6 +118,7 @@ public final class MainActivity extends Activity {
             web.destroy();
         }
         web = new WebView(this);
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
@@ -131,7 +136,27 @@ public final class MainActivity extends Activity {
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
         @JavascriptInterface public void openSource(String url, String title) {
-            if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title);
+            if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, "legacy", 0);
+        }
+        @JavascriptInterface public void openSourceSession(String url, String title, String session, double position) {
+            if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, session, position);
+        }
+        @JavascriptInterface public void playerCommand(String name, String value) {
+            if (nativePlayer != null) nativePlayer.command(name, value);
+        }
+        @JavascriptInterface public void setVideoBounds(float x, float y, float width, float height) {
+            main.post(() -> {
+                if (nativePlayer != null && root != null) nativePlayer.setBounds(x, y, width, height, root.getWidth(), root.getHeight());
+            });
+        }
+        @JavascriptInterface public void enterPip() {
+            main.post(() -> {
+                if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
+                    web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(true)", null);
+                    try { enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build()); }
+                    catch (RuntimeException error) { web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(false)", null); }
+                }
+            });
         }
         @JavascriptInterface public void closeSource() {
             if (nativePlayer != null) nativePlayer.close();
@@ -155,14 +180,15 @@ public final class MainActivity extends Activity {
         return endpoint.url + (source.startsWith("/") ? source.substring(1) : source);
     }
 
-    private void dispatchPlaybackEvent(String event, String detail) {
+    private void dispatchPlaybackEvent(String event, String detail, String session) {
         if (web == null) return;
         String eventJSON = JSONObject.quote(event);
         String detailJSON = JSONObject.quote(detail == null ? "" : detail);
+        String sessionJSON = JSONObject.quote(session);
         main.post(() -> {
             if (web != null) {
                 web.evaluateJavascript(
-                        "window.FlickTVPlayerEvent&&window.FlickTVPlayerEvent(" + eventJSON + "," + detailJSON + ")",
+                        "window.FlickTVPlayerEvent&&window.FlickTVPlayerEvent(" + eventJSON + "," + detailJSON + "," + sessionJSON + ")",
                         null);
             }
         });
@@ -173,8 +199,12 @@ public final class MainActivity extends Activity {
             int code = event.getKeyCode();
             if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
                     || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
-                    || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                web.evaluateJavascript("window.MingmingTVKey&&window.MingmingTVKey(" + code + ")", null);
+                    || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY
+                    || code == KeyEvent.KEYCODE_MEDIA_PAUSE || code == KeyEvent.KEYCODE_MEDIA_REWIND
+                    || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                if (code == KeyEvent.KEYCODE_ENTER && web.hasFocus()) return super.dispatchKeyEvent(event);
+                web.evaluateJavascript("window.FlickTVKey&&window.FlickTVKey(" + code + ")", null);
                 return true;
             }
         }
@@ -183,7 +213,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (web == null) { confirmExit(); return; }
-        web.evaluateJavascript("window.MingmingTVBack&&window.MingmingTVBack()", value -> {
+        web.evaluateJavascript("window.FlickTVBack&&window.FlickTVBack()", value -> {
             if (!"true".equals(value)) confirmExit();
         });
     }
@@ -191,12 +221,26 @@ public final class MainActivity extends Activity {
     private void confirmExit() {
         if (confirming) return;
         confirming = true;
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("退出 Flick TV？")
                 .setNegativeButton("取消", (dialog, which) -> confirming = false)
                 .setPositiveButton("退出", (dialog, which) -> { confirming = false; finish(); })
                 .setOnCancelListener(dialog -> confirming = false)
-                .show();
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        dialog.show();
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
+        super.onPictureInPictureModeChanged(inPip, config);
+        if (web != null) web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(" + inPip + ")", null);
+    }
+
+    @Override protected void onStop() {
+        if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode()) {
+            if (nativePlayer != null) nativePlayer.pause();
+        }
+        super.onStop();
     }
 
     @Override protected void onDestroy() {

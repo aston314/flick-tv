@@ -1,0 +1,64 @@
+# Flick playback migration
+
+Reference: `MohtashamMurshid/flick@5260f9b8ca55c479dc425245a233ada41f951166`.
+This is a behavior migration with two output adapters, not a second Torrent
+engine. Do not describe an HTTP endpoint, metadata callback or build pass as a
+completed feature or a visible frame.
+
+| Capability | Upstream owner | Flick TV implementation | Evidence |
+| --- | --- | --- | --- |
+| Magnet/HTTPS torrent metadata, selection, verified pieces | `torrent.rs` | Pinned dependency; resolve result reused when starting; explicit video selection | Go contract tests; device check required |
+| Video file detection and episode grouping | `library.rs` | Calls upstream `is_video` and `parse_episode`; library contains selected actual Torrent videos | Rust build/device check required |
+| Pause, seek, time, duration, speed, volume, mute | `player_ui.rs`, `ui.rs`, `playback.rs` | Shared WebView controls; HTML or JNI command adapter | Browser playback; native device check required |
+| Preparing, first frame, cache wait, stall, failure, EOF | `ui.rs`, `playback_actor.rs` | Shared state model; texture update is native first-frame evidence; session tokens reject previous-source callbacks | Model tests and browser transitions; native device check required |
+| Queue, next episode, resume | `queue.rs`, `ui.rs` | Series ordering from upstream metadata; natural EOF triggers next; Go persists progress after first frame | Persistence tests and browser flow |
+| A–B loop, repeat, chapters, audio tracks | `player_ui.rs`, `playback.rs` | WebView menus and typed native commands; HTML capabilities shown honestly | Browser A–B/repeat; native tracks/chapters need suitable media |
+| Online subtitle search/download/save | `subtitles.rs` | Direct calls to upstream `Client`; private write-only API key settings; decoded cache prevents repeat quota use | API contract tests; live provider requires a personal API key |
+| Title cleanup and exact hash | `subtitles.rs` | Upstream `query_from_title` and `movie_hash`; first/last 64 KiB read through VerifiedStream; bounded two-second hash attempt then title fallback | Rust adapter tests/build; verified device probe required |
+| SRT/VTT/MicroDVD, overlapping original/translated cues | libmpv in desktop | Indexed WebView cues, subtitle delay, text size, visibility, translation bridge | Node parser tests; browser Chinese subtitle display |
+| ASS/SSA layout and effects | libmpv/libass in desktop | libass-wasm 4.1.0 inside WebView; bundled CJK fallback font; controls raise bottom styles without discarding author formatting | Browser canvas contains rendered styled glyphs |
+| Player area/fullscreen/PiP | GPUI/window integration | Fill right area; fullscreen fills stage; Android PiP keeps WebView overlay | Browser geometry; Android PiP check required |
+
+The following are **not** claimed equivalent: arbitrary folder/SAF imports,
+embedded bitmap subtitle extraction, desktop screenshot and timeline thumbnail
+features, desktop window settings, advanced equalizer/video-filter settings.
+They need separate migration and media/device evidence. YouTube/X download,
+Tailscale, remote libraries and pairing remain intentionally excluded.
+
+## Subtitle contract
+
+The WebView sends camelCase (`fileId`, `fileName`, `videoStem`, `torrentId`).
+Rust accepts that shape (and legacy snake_case download aliases). Go injects
+the private API key and never includes it in GET responses or page assets.
+Search and download states have stale-request generations. Closing a player
+or a menu invalidates its in-flight responses.
+
+An exact hash never reads an unfinished sparse file directly. The adapter
+fills only the verified first/last 64 KiB of a temporary sparse probe, calls
+upstream `movie_hash`, removes the probe, and cancels a stalled read after two
+seconds. This avoids delaying title search behind unavailable Torrent pieces.
+
+libmpv subtitle auto-selection, primary/secondary tracks and OSD are disabled.
+No player adapter is allowed to issue `sub-add`. ASS uses libass in a WebView
+worker, while original and translated cue entry points remain stable:
+
+- `FlickTVSetSubtitleText(text, extension)`
+- `FlickTVSetTranslatedSubtitleText(text, extension)`
+- `FlickTVPlayerTime(seconds, session)`
+- `FlickTVClearSubtitles()`
+
+## Preview and checks
+
+`./scripts/preview.sh fixture` explicitly labels the preview and uses a
+six-second test clip. Its Torrent and subtitle fixtures cover the complete
+request flow, empty/error/retry and styled ASS. They do not demonstrate public
+swarm speed or a successful OpenSubtitles account request.
+
+`FLICK_TV_TRANSFER_URL=http://127.0.0.1:PORT ./scripts/preview.sh real` connects
+the same UI to a real local Rust sidecar. Real mode never silently substitutes
+the fixture video or a fabricated library.
+
+`./scripts/validate.sh` runs Go contracts/persistence, JS syntax and meaningful
+subtitle/player-model regressions. GitHub additionally tests the Rust adapter,
+cross-compiles Android arm64 and builds the APK. Native first frame, seeking,
+track changes, PiP and background cleanup require the exact APK on 117.

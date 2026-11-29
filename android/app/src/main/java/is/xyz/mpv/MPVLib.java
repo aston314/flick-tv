@@ -73,7 +73,9 @@ public final class MPVLib {
         for (EventObserver observer : OBSERVERS) observer.event(eventId);
     }
 
-    public static void logMessage(String prefix, int level, String text) {}
+    public static void logMessage(String prefix, int level, String text) {
+        for (EventObserver observer : OBSERVERS) observer.logMessage(prefix, level, text);
+    }
 
     public interface EventObserver {
         void eventProperty(String property);
@@ -82,6 +84,7 @@ public final class MPVLib {
         void eventProperty(String property, String value);
         void eventProperty(String property, double value);
         void event(int eventId);
+        default void logMessage(String prefix, int level, String text) {}
     }
 
     public static final class MpvFormat {

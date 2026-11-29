@@ -1,21 +1,17 @@
 package ui
 
 import (
-	_ "embed"
+	"embed"
+	"mime"
+	"path/filepath"
 	"strings"
 )
 
 //go:embed index.html
 var IndexHTML []byte
 
-//go:embed app.css
-var css []byte
-
-//go:embed app.js
-var js []byte
-
-//go:embed assets/fixture.mp4
-var fixtureVideo []byte
+//go:embed *.js *.css assets/* vendor/libass/*
+var files embed.FS
 
 type AssetData struct {
 	Data        []byte
@@ -23,14 +19,14 @@ type AssetData struct {
 }
 
 func Asset(name string) (AssetData, bool) {
-	switch strings.TrimPrefix(name, "/") {
-	case "app.css":
-		return AssetData{css, "text/css; charset=utf-8"}, true
-	case "app.js":
-		return AssetData{js, "application/javascript; charset=utf-8"}, true
-	case "assets/fixture.mp4":
-		return AssetData{fixtureVideo, "video/mp4"}, true
-	default:
+	name = strings.TrimPrefix(name, "/")
+	data, err := files.ReadFile(name)
+	if err != nil {
 		return AssetData{}, false
 	}
+	kind := mime.TypeByExtension(filepath.Ext(name))
+	if kind == "" {
+		kind = "application/octet-stream"
+	}
+	return AssetData{data, kind}, true
 }

@@ -1,0 +1,186 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type Preferences struct {
+	SeekStep          int     `json:"seekStep"`
+	AutoNext          bool    `json:"autoNext"`
+	Resume            bool    `json:"resume"`
+	Autohide          bool    `json:"autohide"`
+	SubtitleLanguages string  `json:"subtitleLanguages"`
+	SubtitleSize      int     `json:"subtitleSize"`
+	SubtitleDelay     float64 `json:"subtitleDelay"`
+}
+
+type HistoryEntry struct {
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Position  float64 `json:"position"`
+	Duration  float64 `json:"duration"`
+	Completed bool    `json:"completed"`
+	UpdatedAt int64   `json:"updatedAt"`
+}
+
+type diskState struct {
+	Settings    Preferences             `json:"settings"`
+	SubtitleKey string                  `json:"subtitleKey"`
+	History     map[string]HistoryEntry `json:"history"`
+}
+
+func defaultState() diskState {
+	return diskState{
+		Settings:    Preferences{SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28},
+		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry),
+	}
+}
+
+// OpenState is called before publishing readiness. A corrupt file is an error,
+// not permission to silently overwrite the user's preferences and history.
+func (s *Server) OpenState(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil {
+		if err := json.Unmarshal(data, &s.state); err != nil {
+			return fmt.Errorf("read application state: %w", err)
+		}
+	}
+	if s.state.History == nil {
+		s.state.History = make(map[string]HistoryEntry)
+	}
+	s.stateDir = dir
+	return nil
+}
+
+func (s *Server) saveStateLocked() error {
+	if s.stateDir == "" {
+		return nil
+	}
+	data, err := json.Marshal(s.state)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(s.stateDir, "state.json")
+	if err := os.WriteFile(path+".tmp", data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPut {
+		var body struct {
+			Preferences
+			APIKey *string `json:"apiKey"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+			http.Error(w, "invalid preferences", http.StatusBadRequest)
+			return
+		}
+		p := body.Preferences
+		if (p.SeekStep != 5 && p.SeekStep != 10 && p.SeekStep != 15 && p.SeekStep != 30) || p.SubtitleSize < 16 || p.SubtitleSize > 56 || math.Abs(p.SubtitleDelay) > 60 || len(p.SubtitleLanguages) > 100 || p.SubtitleLanguages == "" {
+			http.Error(w, "invalid preferences", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		previous := s.state
+		s.state.Settings = p
+		if body.APIKey != nil {
+			s.state.SubtitleKey = *body.APIKey
+		}
+		if err := s.saveStateLocked(); err != nil {
+			s.state = previous
+			s.mu.Unlock()
+			http.Error(w, "could not save preferences", 500)
+			return
+		}
+		s.mu.Unlock()
+	} else if r.Method != http.MethodGet {
+		http.Error(w, "GET or PUT required", 405)
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "keyConfigured": s.state.SubtitleKey != "", "fixture": s.fixture && s.transfer == ""})
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPut {
+		var entry HistoryEntry
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&entry); err != nil || entry.ID == "" || len(entry.ID) > 256 || len(entry.Title) > 1024 || entry.Position < 0 || entry.Duration <= 0 || math.IsNaN(entry.Position) || math.IsInf(entry.Position, 0) || math.IsNaN(entry.Duration) || math.IsInf(entry.Duration, 0) {
+			http.Error(w, "invalid playback progress", 400)
+			return
+		}
+		entry.Position = math.Min(entry.Position, entry.Duration)
+		entry.UpdatedAt = time.Now().Unix()
+		s.mu.Lock()
+		old, exists := s.state.History[entry.ID]
+		s.state.History[entry.ID] = entry
+		if err := s.saveStateLocked(); err != nil {
+			if exists {
+				s.state.History[entry.ID] = old
+			} else {
+				delete(s.state.History, entry.ID)
+			}
+			s.mu.Unlock()
+			http.Error(w, "could not save playback progress", 500)
+			return
+		}
+		s.mu.Unlock()
+		writeJSON(w, 200, entry)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET or PUT required", 405)
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	writeJSON(w, 200, map[string]interface{}{"items": s.state.History})
+}
+
+// Deterministic preview data is explicit and never used when a real sidecar is
+// connected. It exercises the same search/download contracts without a key.
+func (s *Server) fixtureSubtitles(w http.ResponseWriter, body map[string]interface{}, action string) {
+	if body["query"] == "error" {
+		writeJSON(w, 502, map[string]string{"error": "字幕服务暂时不可用，请重试"})
+		return
+	}
+	if action == "search" {
+		items := []interface{}{}
+		if body["query"] != "empty" {
+			items = append(items, map[string]interface{}{"fileId": 1, "fileName": "Sintel.zh.srt", "language": "zh", "release": "Sintel · 中文字幕", "downloads": 120, "hashMatch": true, "hearingImpaired": false}, map[string]interface{}{"fileId": 2, "fileName": "Sintel.en.ass", "language": "en", "release": "Sintel · ASS 样式字幕", "downloads": 100, "hashMatch": false, "hearingImpaired": true})
+		}
+		writeJSON(w, 200, map[string]interface{}{"items": items, "query": body["query"], "matchMode": "fixture", "fixture": true})
+		return
+	}
+	if _, ok := body["fileId"]; !ok {
+		writeJSON(w, 400, map[string]string{"error": "missing fileId"})
+		return
+	}
+	text := "1\n00:00:00,000 --> 00:00:02,500\n山谷里的风，带来远方的消息。\n\n2\n00:00:02,500 --> 00:00:06,000\n这段旅程，才刚刚开始。"
+	ext := "srt"
+	language := "zh"
+	if body["fileId"] == float64(2) {
+		ext = "ass"
+		language = "en"
+		text = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Default,Arial,42,&H0000FFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,1,2,20,20,40,1\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\nDialogue: 0,0:00:00.00,0:00:06.00,Default,,0,0,0,,{\\i1}A journey begins.{\\i0}"
+	}
+	writeJSON(w, 200, map[string]interface{}{"text": text, "extension": ext, "language": language, "fileName": "Sintel." + language + "." + ext, "fixture": true})
+}

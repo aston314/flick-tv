@@ -1,0 +1,138 @@
+/* WebView subtitle adapter. Acquisition stays in the pinned Flick Rust core. */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.FlickSubtitles = api;
+}(typeof window === 'object' ? window : this, function () {
+  'use strict';
+  function time(value) {
+    var m = String(value || '').trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d+))?$/);
+    if (!m || Number(m[2]) > 59 || Number(m[3]) > 59) return NaN;
+    return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number('0.' + (m[4] || '0'));
+  }
+  function plain(text) { return String(text).replace(/\{[^}]*\}/g, '').replace(/\\[Nn]/g, '\n').replace(/\\h/g, ' ').replace(/<[^>]*>/g, ''); }
+  function parse(text, extension) {
+    var source = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    var cues = [], ext = String(extension || '').toLowerCase(), fps = 25;
+    function add(start, end, value) {
+      if (isFinite(start) && isFinite(end) && end > start && value.trim()) cues.push({ start: start, end: end, text: plain(value) });
+    }
+    if (ext === 'ass' || ext === 'ssa') {
+      var inEvents = false, fields = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'];
+      source.split('\n').forEach(function (line) {
+        if (/^\[/.test(line)) inEvents = /^\[events\]/i.test(line.trim());
+        if (!inEvents) return;
+        if (/^Format:/i.test(line)) fields = line.slice(line.indexOf(':') + 1).toLowerCase().split(',').map(function (s) { return s.trim(); });
+        if (!/^Dialogue:/i.test(line)) return;
+        var parts = line.slice(line.indexOf(':') + 1).split(','), row = {};
+        fields.forEach(function (key, i) { row[key] = i === fields.length - 1 ? parts.slice(i).join(',') : parts[i]; });
+        add(time(row.start), time(row.end), row.text || '');
+      });
+    } else if (ext === 'sub' && /^\{\d+\}\{\d+\}/m.test(source)) {
+      source.split('\n').forEach(function (line) {
+        var m = line.match(/^\{(\d+)\}\{(\d+)\}(.*)$/);
+        if (!m) return;
+        if (m[1] === m[2] && Number(m[3]) > 0) { fps = Number(m[3]); return; }
+        add(Number(m[1]) / fps, Number(m[2]) / fps, m[3].replace(/\|/g, '\n'));
+      });
+    } else {
+      source.split(/\n\s*\n/).forEach(function (block) {
+        if (/^(NOTE|STYLE|REGION)(\s|$)/.test(block)) return;
+        var lines = block.split('\n');
+        for (var i = 0; i < lines.length; i += 1) {
+          var m = lines[i].match(/^\s*(\S+)\s+-->\s+(\S+)/);
+          if (m) { add(time(m[1]), time(m[2]), lines.slice(i + 1).join('\n')); break; }
+        }
+      });
+    }
+    return cues.sort(function (a, b) { return a.start - b.start; });
+  }
+  function index(cues) {
+    var max = 0;
+    return { cues: cues, ends: cues.map(function (cue) { max = Math.max(max, cue.end); return max; }) };
+  }
+  function active(data, seconds) {
+    var cues = data.cues, low = 0, high = cues.length, found = [];
+    while (low < high) { var mid = (low + high) >> 1; if (cues[mid].start <= seconds) low = mid + 1; else high = mid; }
+    for (var i = low - 1; i >= 0 && data.ends[i] > seconds; i -= 1) if (cues[i].end > seconds) found.unshift(cues[i].text);
+    return found.join('\n');
+  }
+  function Overlay(element, notify) {
+    this.element = element; this.notify = notify || function () {};
+    this.primary = element.querySelector('[data-subtitle-primary]');
+    this.secondary = element.querySelector('[data-subtitle-secondary]');
+    this.canvas = element.querySelector('canvas');
+    this.original = index([]); this.translation = index([]); this.renderer = null;
+    this.delay = 0; this.visible = true; this.seconds = 0; this.generation = 0; this.controls = true; this.fontSize = 28; this.styles = null; this.playResY = 720;
+  }
+  Overlay.prototype.set = function (text, extension, translated) {
+    var cues = parse(text, extension);
+    if (translated) this.translation = index(cues);
+    else {
+      this.original = index(cues); this.disposeASS();
+      var resolution = String(text).match(/^PlayResY:\s*(\d+)/mi); this.playResY = resolution ? Number(resolution[1]) : 288;
+      if (/^(ass|ssa)$/i.test(extension) && text && typeof window.SubtitlesOctopus === 'function') {
+        var self = this, generation = ++this.generation;
+        this.canvas.hidden = false;
+        this.renderer = new window.SubtitlesOctopus({
+          canvas: this.canvas, subContent: text,
+          workerUrl: '/ui/vendor/libass/subtitles-octopus-worker.js',
+          legacyWorkerUrl: '/ui/vendor/libass/subtitles-octopus-worker-legacy.js',
+          fallbackFont: '/ui/vendor/libass/NotoSansCJKsc-Regular.otf',
+          availableFonts: { 'arial': '/ui/vendor/libass/NotoSansCJKsc-Regular.otf', 'noto sans cjk sc': '/ui/vendor/libass/NotoSansCJKsc-Regular.otf' },
+          targetFps: 30, libassMemoryLimit: 32, libassGlyphLimit: 8,
+          onReady: function () { if (generation === self.generation) { self.renderer.getStyles(function (styles) { if (generation === self.generation) { self.styles = styles; self.layoutStyles(); self.update(self.seconds); } }); self.resize(); self.update(self.seconds); } },
+          onError: function () { if (generation === self.generation) { self.disposeASS(); self.notify('ASS 渲染失败，已切换为文本字幕'); self.update(self.seconds); } }
+        });
+        this.resize();
+      }
+    }
+    this.update(this.seconds);
+    return cues.length;
+  };
+  Overlay.prototype.disposeASS = function () {
+    this.generation += 1;
+    if (this.renderer) { this.renderer.dispose(); this.renderer = null; }
+    this.canvas.hidden = true; this.styles = null;
+  };
+  Overlay.prototype.resize = function () {
+    if (!this.renderer) return;
+    var width = this.element.clientWidth, height = this.element.clientHeight;
+    var aspect = this.videoAspect || 16 / 9;
+    var w = Math.min(width, height * aspect), h = w / aspect;
+    this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
+    this.canvas.style.left = ((width - w) / 2) + 'px'; this.canvas.style.top = ((height - h) / 2) + 'px';
+    this.renderer.resize(Math.round(w), Math.round(h)); this.layoutStyles();
+  };
+  Overlay.prototype.configure = function (controls, size) {
+    if (this.controls === controls && this.fontSize === size) return;
+    this.controls = controls; this.fontSize = size; this.element.style.fontSize = size + 'px'; this.layoutStyles();
+  };
+  Overlay.prototype.layoutStyles = function () {
+    if (!this.renderer || !this.styles) return;
+    var self = this, height = this.element.clientHeight, width = this.element.clientWidth;
+    var videoHeight = Math.min(height, width / (this.videoAspect || 16 / 9));
+    var reserve = this.controls ? Math.max(0, 195 - (height - videoHeight) / 2) * this.playResY / videoHeight : 0;
+    this.styles.forEach(function (original, i) {
+      var style = {}; Object.keys(original).forEach(function (key) { style[key] = original[key]; });
+      if (style.Alignment >= 1 && style.Alignment <= 3) style.MarginV = Math.max(style.MarginV, Math.round(reserve));
+      style.FontSize = original.FontSize * self.fontSize / 28;
+      self.renderer.setStyle(style, i);
+    });
+    this.renderer.setCurrentTime(Math.max(0, this.seconds - this.delay));
+  };
+  Overlay.prototype.update = function (seconds) {
+    this.seconds = Math.max(0, Number(seconds) || 0);
+    var at = this.seconds - this.delay;
+    var a = this.visible ? active(this.original, at) : '', b = this.visible ? active(this.translation, at) : '';
+    this.primary.textContent = this.renderer ? '' : a;
+    this.secondary.textContent = b;
+    this.canvas.style.visibility = this.visible ? 'visible' : 'hidden';
+    if (this.renderer) this.renderer.setCurrentTime(Math.max(0, at));
+    this.element.classList.toggle('has-text', !!(a || b));
+  };
+  Overlay.prototype.clear = function () {
+    this.disposeASS(); this.original = index([]); this.translation = index([]); this.update(0);
+  };
+  return { time: time, parse: parse, index: index, active: active, Overlay: Overlay };
+}));

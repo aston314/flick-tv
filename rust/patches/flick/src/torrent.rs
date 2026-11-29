@@ -476,6 +476,7 @@ impl TorrentInput {
 #[derive(Clone, Debug, Serialize)]
 pub struct TorrentFile {
     pub index: usize,
+    pub title: String,
     pub relative_path: PathBuf,
     pub length: u64,
 }
@@ -780,14 +781,16 @@ impl TransferSession {
                         validate_relative_path(&relative_path)?;
                         Ok(TorrentFile {
                             index,
+                            title: crate::library::display_title(&relative_path),
                             relative_path,
                             length: file.len,
                         })
                     })
                     .collect::<Result<Vec<_>>>()?;
+                let name = list.info.name_or_else(|| "Unnamed torrent").into_owned();
                 Ok(ResolvedTorrent {
                     infohash: list.info_hash.as_string(),
-                    name: list.info.name_or_else(|| "Unnamed torrent").into_owned(),
+                    name: crate::library::clean_release_title(&name),
                     files,
                     bytes: list.torrent_bytes.to_vec(),
                     peers: list.seen_peers.into_iter().chain(peers).collect(),
@@ -1041,7 +1044,9 @@ impl TransferSession {
             let metadata = Arc::new(SnapshotMetadata {
                 handle: Arc::downgrade(handle),
                 infohash: handle.info_hash().as_string(),
-                name: handle.name().unwrap_or_else(|| "Unnamed torrent".into()),
+                name: crate::library::clean_release_title(
+                    &handle.name().unwrap_or_else(|| "Unnamed torrent".into()),
+                ),
                 files: files.unwrap_or_default(),
             });
             if known {

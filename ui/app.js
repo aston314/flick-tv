@@ -1,9 +1,9 @@
 (function () {
   'use strict';
   var SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
-  var state = { page: 'continue', library: [], transfers: [], focused: 'nav-continue', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
+  var state = { page: 'continue', library: [], transfers: [], focused: 'nav-continue', pageScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
-  var toastTimer, historyQueue = [], savingHistory = false;
+  var toastTimer, historyQueue = [], savingHistory = false, focusedNode = null;
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -29,16 +29,53 @@
     for (var parent = node; parent && parent.nodeType === 1; parent = parent.parentNode) if (parent.hidden) return false;
     return !!(node.offsetWidth || node.offsetHeight);
   }
-  function focus(id) {
-    var node = document.querySelector('[data-focus="' + id + '"]');
+  function focusSelectorValue(value) { return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+  function ancestor(node, className, stop) {
+    for (var parent = node; parent && parent !== stop; parent = parent.parentNode) {
+      if (parent.classList && parent.classList.contains(className)) return parent;
+    }
+    return null;
+  }
+  function reveal(node) {
+    var container = ancestor(node, 'page-content', null) || ancestor(node, 'file-choices', null) || ancestor(node, 'menu-body', null);
+    if (!container) return;
+    var itemRect = node.getBoundingClientRect(), viewRect = container.getBoundingClientRect(), margin = 12;
+    if (itemRect.top < viewRect.top + margin) container.scrollTop -= viewRect.top + margin - itemRect.top;
+    else if (itemRect.bottom > viewRect.bottom - margin) container.scrollTop += itemRect.bottom - viewRect.bottom + margin;
+    if (itemRect.left < viewRect.left + margin) container.scrollLeft -= viewRect.left + margin - itemRect.left;
+    else if (itemRect.right > viewRect.right - margin) container.scrollLeft += itemRect.right - viewRect.right + margin;
+  }
+  function focusNode(node) {
     if (!node || !visible(node)) return false;
-    Array.prototype.forEach.call(document.querySelectorAll('.is-focused'), function (old) { old.classList.remove('is-focused'); });
-    state.focused = node.getAttribute('data-focus'); node.classList.add('is-focused'); node.focus();
-    if (node.scrollIntoView) { try { node.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) { node.scrollIntoView(false); } }
+    if (focusedNode && focusedNode !== node) {
+      focusedNode.classList.remove('is-focused');
+      var oldRow = ancestor(focusedNode, 'file-choice', null);
+      if (oldRow) oldRow.classList.remove('has-focused-control');
+    }
+    focusedNode = node;
+    state.focused = node.getAttribute('data-focus');
+    node.classList.add('is-focused');
+    var row = ancestor(node, 'file-choice', null);
+    if (row) row.classList.add('has-focused-control');
+    node.focus();
+    reveal(node);
     return true;
   }
+  function focus(id, root) {
+    var container = root || document;
+    var node = container.querySelector('[data-focus="' + focusSelectorValue(id) + '"]');
+    return focusNode(node);
+  }
+  function focusPlayerTarget(id) {
+    if (focus(id)) return true;
+    if (state.page === 'library' || state.page === 'continue') {
+      var firstCard = content.querySelector('.media-card.focusable');
+      if (firstCard) return focusNode(firstCard);
+    }
+    return focusNav(state.page) || focusNav('continue');
+  }
   var player = new window.FlickPlayer(document.getElementById('player-layer'), {
-    request: request, focus: focus, escape: escape, toast: toast,
+    request: request, focus: focusPlayerTarget, escape: escape, toast: toast,
     preferences: function () { return state.preferences; }, currentFocus: function () { return state.focused; },
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
@@ -76,7 +113,7 @@
     items.forEach(function (item) { var key = item.seriesKey || ''; if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
     content.innerHTML = keys.map(function (key) {
       var rows = groups[key];
-      return '<div class="section-heading"><h2>' + escape(key ? rows[0].series : state.page === 'continue' ? '继续观看' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid">' + rows.map(card).join('') + '</div>';
+      return '<div class="section-heading"><h2>' + escape(key ? rows[0].series : state.page === 'continue' ? '继续观看' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid" data-focus-columns="4">' + rows.map(card).join('') + '</div>';
     }).join('');
     Array.prototype.forEach.call(content.querySelectorAll('[data-id]'), function (node) { node.onclick = function () { openItem(this.getAttribute('data-id')); }; });
   }
@@ -87,39 +124,77 @@
   }
   function navigate(page) {
     if (player.item) player.close(true);
-    state.page = page; state.focused = 'nav-' + page; renderPage(); focus(state.focused);
+    state.pageScroll[state.page] = content.scrollTop;
+    state.page = page; state.focused = 'nav-' + page; renderPage();
+    content.scrollTop = state.pageScroll[page] || 0;
+    focusNav(page);
     if (page === 'transfers') refreshTransfers();
   }
   function renderPage() {
-    Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.classList.toggle('is-active', node.getAttribute('data-page') === state.page); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) {
+      var active = node.getAttribute('data-page') === state.page;
+      node.classList.toggle('is-active', active);
+      if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
+    });
     document.getElementById('page-title').textContent = { continue: '继续观看', library: '我的媒体库', transfers: 'Torrent 任务', settings: '设置' }[state.page];
     if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
   function renderTransfers() {
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" placeholder="粘贴 magnet 或 HTTPS .torrent 地址">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', 'Sintel 测试', 'sintel') + '</div><p class="menu-note">只选择想看的视频。开始后无需等待完整下载。</p><div class="transfer-list"></div>';
-    content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(content.querySelector('#torrent-input').value); };
-    content.querySelector('[data-action="sintel"]').onclick = function () { content.querySelector('#torrent-input').value = SINTEL; resolveTorrent(SINTEL); };
+    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', 'Sintel 测试', 'sintel') + '</div><p class="menu-note">只选择想看的视频。开始后无需等待完整下载。</p><div class="transfer-list"></div>';
+    var input = content.querySelector('#torrent-input');
+    input.oninput = function () { state.torrentInput = this.value; };
+    content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
+    content.querySelector('[data-action="sintel"]').onclick = function () { input.value = SINTEL; state.torrentInput = SINTEL; resolveTorrent(SINTEL); };
     renderTransferRows();
   }
   function renderTransferRows() {
     var list = content.querySelector('.transfer-list'); if (!list) return;
-    list.innerHTML = state.transfers.length ? state.transfers.map(function (item) {
-      return '<button class="transfer-row focusable" data-focus="transfer-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="transfer-icon">▶</div><div class="transfer-main"><div class="transfer-name">' + escape(item.name) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes) + '</div><div class="progress-track"><div class="progress-value" style="width:' + Math.round(item.progress * 100) + '%"></div></div></div></button>';
-    }).join('') : '<div class="empty-state">还没有 Torrent 任务。添加链接开始观看。</div>';
-    Array.prototype.forEach.call(list.querySelectorAll('[data-id]'), function (node) { node.onclick = function () {
-      var id = this.getAttribute('data-id'), items = state.library.filter(function (item) { return item.torrentId === id; });
-      if (items.length) player.open(items[0], items); else toast('此任务还没有选定的视频文件');
-    }; });
+    var activeId = document.activeElement && document.activeElement.getAttribute('data-id');
+    var hadRowFocus = !!(document.activeElement && document.activeElement.classList.contains('transfer-row'));
+    var existing = {};
+    Array.prototype.forEach.call(list.querySelectorAll('.transfer-row'), function (row) { existing[row.getAttribute('data-id')] = row; });
+    if (!state.transfers.length) {
+      Object.keys(existing).forEach(function (id) { existing[id].remove(); });
+      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state">还没有 Torrent 任务。添加链接开始观看。</div>';
+      if (hadRowFocus) focus('torrent-add', content);
+      return;
+    }
+    var empty = list.querySelector('.empty-state'); if (empty) empty.remove();
+    state.transfers.forEach(function (item, index) {
+      var row = existing[item.id];
+      if (!row) {
+        row = document.createElement('button');
+        row.className = 'transfer-row focusable';
+        row.setAttribute('data-focus', 'transfer-' + item.id);
+        row.setAttribute('data-id', item.id);
+        row.addEventListener('click', function () {
+          var id = this.getAttribute('data-id');
+          var items = state.library.filter(function (libraryItem) { return libraryItem.torrentId === id; });
+          if (items.length) player.open(items[0], items); else toast('此任务还没有选定的视频文件');
+        });
+      }
+      var movie = state.library.filter(function (libraryItem) {
+        return libraryItem.torrentId === item.id && libraryItem.index === item.fileIndex;
+      })[0];
+      var label = item.files && item.files.filter(function (file) { return file.selected; })[0];
+      var filePath = label && (label.relative_path || label.path);
+      var displayName = movie && movie.title || filePath && filePath.split(/[\\/]/).pop() || item.name;
+      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + Math.round(item.progress * 100) + '%');
+      row.innerHTML = '<div class="transfer-icon">▶</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes) + '</div><div class="progress-track"><div class="progress-value" style="width:' + Math.round(item.progress * 100) + '%"></div></div></div>';
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+      delete existing[item.id];
+    });
+    Object.keys(existing).forEach(function (id) { existing[id].remove(); });
+    if (hadRowFocus && !list.querySelector('[data-id="' + focusSelectorValue(activeId) + '"]')) {
+      var fallback = list.querySelector('.transfer-row.focusable');
+      if (fallback) focusNode(fallback); else focus('torrent-add', content);
+    }
   }
   function refreshTransfers() {
     request('/api/transfers', 'GET', null, function (error, response) {
       if (error) { if (state.page === 'transfers' && !player.item) toast('任务加载失败：' + error.message); return; }
       state.transfers = response.items || [];
-      if (state.page === 'transfers' && !player.item && !state.dialog) {
-        var old = state.focused;
-        // Do not replace an active input or row while a remote is using it.
-        if (String(old).indexOf('transfer-') !== 0) renderTransferRows();
-      }
+      if (state.page === 'transfers' && !player.item && !state.dialog) renderTransferRows();
       if (player.item && player.item.torrentId) {
         var current = state.transfers.filter(function (item) { return item.id === player.item.torrentId; })[0];
         var node = player.root.querySelector('.player-buffer-detail');
@@ -129,10 +204,16 @@
     });
   }
   function loadLibrary(done) { request('/api/library', 'GET', null, function (error, data) { if (!error) state.library = data.items || []; if (done) done(error); }); }
-  function closeDialog() { state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = ''; focus('torrent-input'); }
+  function closeDialog(restoreFocus) {
+    state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = '';
+    var target = restoreFocus || state.dialogReturnFocus || 'torrent-input';
+    state.dialogReturnFocus = '';
+    if (!focus(target, content)) focus('torrent-input', content);
+  }
   function resolveTorrent(input) {
     if (state.busy) return;
     input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
+    state.dialogReturnFocus = state.focused;
     state.busy = true; state.dialog = true; var generation = ++state.resolveGeneration;
     dialog.hidden = false; dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在识别视频</h2><div class="loading-spinner"></div><p>正在获取 Torrent 元数据，请稍候…</p>' + button('resolve-cancel', '取消', 'cancel') + '</div>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog; focus('resolve-cancel');
@@ -142,7 +223,7 @@
       if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; return; }
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
       dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>选择要播放的视频，可连续播放多集。</p><div class="file-choices">' + videos.map(function (file, index) {
-        return '<label class="file-choice"><input class="focusable" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" ' + (index === 0 ? 'checked' : '') + '><span>' + escape(file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
+        return '<label class="file-choice"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (index === 0 ? 'checked' : '') + '><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
       }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
       dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
       var start = dialog.querySelector('[data-action="play"]');
@@ -159,7 +240,7 @@
             if (generation !== state.resolveGeneration) return;
             if (error) { dialog.querySelector('[data-resolve-error]').textContent = '视频已添加，媒体库加载失败，请重试'; return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
-            closeDialog(); refreshTransfers();
+            closeDialog('torrent-add'); refreshTransfers();
             if (queue.length) player.open(queue[0], queue); else toast('未找到刚选定的视频，请刷新任务');
           });
         });
@@ -182,26 +263,125 @@
       });
     };
   }
-  function scope() { return state.dialog ? dialog : player.item ? (player.menu ? player.root.querySelector('.player-menu') : player.root) : document.getElementById('app'); }
-  function move(direction) {
-    var current = document.activeElement, container = scope();
-    var targets = Array.prototype.filter.call(container.querySelectorAll('.focusable'), visible);
-    if (!targets.length) return;
-    if (targets.indexOf(current) < 0) { focus(targets[0].getAttribute('data-focus')); return; }
-    if (current.classList.contains('nav-item')) {
-      var nav = targets.filter(function (n) { return n.classList.contains('nav-item'); }), idx = nav.indexOf(current);
-      if (direction === 'up' || direction === 'down') { var chosen = nav[direction === 'up' ? (idx <= 0 ? nav.length - 1 : idx - 1) : Math.min(idx + 1, nav.length - 1)]; navigate(chosen.getAttribute('data-page')); return; }
-      if (direction === 'right') { var first = targets.filter(function (n) { return !n.classList.contains('nav-item'); })[0]; if (first) focus(first.getAttribute('data-focus')); return; }
-    }
-    var rect = current.getBoundingClientRect(), best, score = Infinity;
-    targets.forEach(function (node) {
-      if (node === current) return;
-      var r = node.getBoundingClientRect(), dx = r.left + r.width / 2 - rect.left - rect.width / 2, dy = r.top + r.height / 2 - rect.top - rect.height / 2;
-      var primary = direction === 'left' ? -dx : direction === 'right' ? dx : direction === 'up' ? -dy : dy;
-      var secondary = direction === 'left' || direction === 'right' ? Math.abs(dy) : Math.abs(dx);
-      if (primary > 4 && primary + secondary * 2 < score) { score = primary + secondary * 2; best = node; }
+  function focusables(root) {
+    return Array.prototype.filter.call(root.querySelectorAll('.focusable'), visible);
+  }
+  function focusIndex(items, node) { return Array.prototype.indexOf.call(items, node); }
+  function focusAdjacent(items, current, direction) {
+    var index = focusIndex(items, current);
+    var next = window.FlickFocusModel.adjacent(index, items.length, direction);
+    return next < 0 ? false : focusNode(items[next]);
+  }
+  function focusNearest(root, current, direction) {
+    if (!root || !current || !root.contains(current)) return false;
+    var bounds = current.getBoundingClientRect();
+    var candidates = focusables(root).filter(function (node) { return node !== current; }).map(function (node) {
+      return { value: node, rect: node.getBoundingClientRect() };
     });
-    if (best) focus(best.getAttribute('data-focus'));
+    return focusNode(window.FlickFocusModel.nearest(bounds, candidates, direction));
+  }
+  function navItems() { return focusables(document.getElementById('nav')); }
+  function focusNav(page) { return focus('nav-' + page, document.getElementById('nav')); }
+  function moveNav(current, direction) {
+    var nav = navItems(), index = focusIndex(nav, current);
+    if (direction === 'up' || direction === 'down') {
+      index = window.FlickFocusModel.sidebar(index, nav.length, direction);
+      if (index >= 0 && nav[index]) focusNode(nav[index]);
+      return true;
+    }
+    if (direction === 'right') {
+      var first = focusables(content)[0];
+      if (first) focusNode(first);
+      return true;
+    }
+    return true;
+  }
+  function cardGrids() { return content.querySelectorAll('.card-grid'); }
+  function moveCard(current, direction) {
+    var grid = ancestor(current, 'card-grid', content);
+    if (!grid) return false;
+    var cards = grid.children;
+    var index = focusIndex(cards, current), columns = Number(grid.getAttribute('data-focus-columns')) || 4;
+    var target = window.FlickFocusModel.grid(index, cards.length, columns, direction);
+    if (target >= 0) return focusNode(cards[target]);
+    if (direction !== 'up' && direction !== 'down') {
+      if (direction === 'left' && index % columns === 0) focusNav(state.page);
+      return true;
+    }
+    var grids = cardGrids(), gridIndex = focusIndex(grids, grid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
+    if (nextGrid) {
+      var column = index % columns;
+      if (nextGrid.children.length) focusNode(nextGrid.children[Math.min(column, nextGrid.children.length - 1)]);
+    } else if (direction === 'up') focusNav(state.page);
+    return true;
+  }
+  function moveTransferList(current, direction) {
+    var rows = content.querySelectorAll('.transfer-row.focusable'), index = focusIndex(rows, current);
+    if (direction === 'up' || direction === 'down') {
+      var target = window.FlickFocusModel.adjacent(index, rows.length, direction);
+      if (target >= 0) focusNode(rows[target]);
+      else if (direction === 'up') focus('torrent-add', content);
+      return true;
+    }
+    if (direction === 'left') focusNav('transfers');
+    return true;
+  }
+  function moveTorrentInput(current, direction) {
+    var row = ancestor(current, 'torrent-input', content);
+    if (!row) return false;
+    if (direction === 'left' || direction === 'right') {
+      if (current.id === 'torrent-input') {
+        if (direction === 'right') focus('torrent-add', row); else focusNav('transfers');
+        return true;
+      }
+      return focusAdjacent(focusables(row), current, direction) || true;
+    }
+    if (direction === 'up') { focusNav('transfers'); return true; }
+    if (direction === 'down') {
+      var first = content.querySelector('.transfer-row.focusable');
+      if (first) focusNode(first);
+      return true;
+    }
+    return true;
+  }
+  function moveFileChoices(current, direction) {
+    var row = ancestor(current, 'file-choice', dialog);
+    if (!row) return false;
+    if (direction !== 'up' && direction !== 'down') return true;
+    var choices = dialog.querySelectorAll('.file-choice .focusable'), index = focusIndex(choices, current);
+    var target = window.FlickFocusModel.adjacent(index, choices.length, direction);
+    if (target >= 0) focusNode(choices[target]);
+    else if (direction === 'up') focus('files-cancel', dialog);
+    else focus('files-play', dialog);
+    return true;
+  }
+  function moveDialog(current, direction) {
+    if (moveFileChoices(current, direction)) return true;
+    var actions = dialog.querySelector('.dialog-actions');
+    if (!actions) return true;
+    if (actions && actions.contains(current) && (direction === 'left' || direction === 'right')) {
+      return focusAdjacent(focusables(actions), current, direction) || true;
+    }
+    if (actions && current === dialog.querySelector('[data-focus="resolve-cancel"]')) return true;
+    var choices = dialog.querySelectorAll('.file-choice .focusable');
+    if (direction === 'up' && choices.length) return focusNode(choices[choices.length - 1]);
+    return focusNearest(dialog.querySelector('.dialog-card'), current, direction) || true;
+  }
+  function move(direction) {
+    var current = document.activeElement;
+    if (state.dialog) return moveDialog(current, direction);
+    if (player.item) {
+      var playerRoot = player.menu ? player.root.querySelector('.player-menu') : player.root;
+      return focusNearest(playerRoot, current, direction);
+    }
+    if (ancestor(current, 'nav-list', document.getElementById('app'))) return moveNav(current, direction);
+    if (ancestor(current, 'media-card', content)) return moveCard(current, direction);
+    if (ancestor(current, 'transfer-row', content)) return moveTransferList(current, direction);
+    if (ancestor(current, 'torrent-input', content)) return moveTorrentInput(current, direction);
+    if (!content.contains(current)) return true;
+    var moved = focusNearest(content, current, direction);
+    if (!moved && (direction === 'left' || direction === 'up')) focusNav(state.page);
+    return moved || true;
   }
   function key(code) {
     if (player.item && player.key(code)) return true;
@@ -217,6 +397,11 @@
   function back() {
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
+    if (document.activeElement && document.activeElement.tagName === 'SELECT') {
+      document.activeElement.blur();
+      focusNav(state.page);
+      return true;
+    }
     if (state.page !== 'continue') { navigate('continue'); return true; }
     return false;
   }
@@ -224,6 +409,7 @@
     var node = document.activeElement;
     var editing = !!(node && (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0)));
     if (window.FlickTVApp && window.FlickTVApp.setTextEditing) window.FlickTVApp.setTextEditing(editing);
+    if (window.FlickTVApp && window.FlickTVApp.setSelectFocused) window.FlickTVApp.setSelectFocused(!!(node && node.tagName === 'SELECT'));
   }
   document.addEventListener('focusin', syncTextEditing);
   document.addEventListener('focusout', function () { window.setTimeout(syncTextEditing, 0); });
@@ -231,12 +417,16 @@
   window.MingmingTVKey = key; window.MingmingTVBack = back;
   document.addEventListener('keydown', function (event) {
     var node = event.target, editing = node && (node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0));
+    if (editing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && node.selectionStart != null && node.selectionStart === node.selectionEnd) {
+      var atBoundary = event.key === 'ArrowLeft' ? node.selectionStart === 0 : node.selectionEnd >= node.value.length;
+      if (atBoundary) { move(event.key === 'ArrowLeft' ? 'left' : 'right'); event.preventDefault(); return; }
+    }
     if (editing && event.key !== 'Escape') return;
     if (event.key === 'Escape' || event.key === 'Backspace') { if (back()) event.preventDefault(); return; }
     var code = { ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 23, ' ': 32 }[event.key];
     if (code && key(code)) event.preventDefault();
   });
-  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && visible(node)) { if (player.item) player.keyboard = false; focus(node.getAttribute('data-focus')); } });
+  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (player.item) player.keyboard = false; focusNode(node); } });
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page')); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }

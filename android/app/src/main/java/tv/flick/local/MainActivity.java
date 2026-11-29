@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private boolean destroyed;
     private boolean confirming;
     private volatile boolean textEditing;
+    private volatile boolean selectFocused;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -141,6 +142,7 @@ public final class MainActivity extends Activity {
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
         @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
+        @JavascriptInterface public void setSelectFocused(boolean focused) { selectFocused = focused; }
         @JavascriptInterface public void openSource(String url, String title) {
             if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, "legacy", 0);
         }
@@ -251,6 +253,11 @@ public final class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (web != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
+            if (selectFocused && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                    || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
+                return super.dispatchKeyEvent(event);
+            }
             if (textEditing && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                     || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
                 return super.dispatchKeyEvent(event);

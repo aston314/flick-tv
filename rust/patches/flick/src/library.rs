@@ -209,6 +209,136 @@ fn clean_title(text: &str) -> String {
         .to_owned()
 }
 
+/// A compact title for library cards and playback controls. Keep the useful
+/// film year or episode number while removing release-group and codec tags.
+pub fn display_title(path: &Path) -> String {
+    if let Some(episode) = parse_episode(path) {
+        return format!("{} · {}", episode.show, episode.label());
+    }
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or(filename);
+    clean_release_title(stem)
+}
+
+/// Clean a Torrent's display name, which may not have a file extension.
+pub fn clean_release_title(value: &str) -> String {
+    let normalized = value
+        .replace(['.', '_'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if normalized.is_empty() {
+        return "Untitled".to_owned();
+    }
+
+    // A parenthesized year is strong title evidence: keep it and discard the
+    // release details that follow, as in "The Odyssey (2026) IMAX 1080p ...".
+    for (start, _) in normalized.match_indices('(') {
+        let Some(year) = normalized.get(start + 1..start + 5) else {
+            continue;
+        };
+        let Some(end) = normalized.as_bytes().get(start + 5) else {
+            continue;
+        };
+        if *end == b')'
+            && year.bytes().all(|byte| byte.is_ascii_digit())
+            && (year.starts_with("19") || year.starts_with("20"))
+        {
+            return normalized[..start + 6].trim().to_owned();
+        }
+    }
+
+    const RELEASE_MARKERS: &[&str] = &[
+        "2160p",
+        "1080p",
+        "720p",
+        "576p",
+        "480p",
+        "imax",
+        "uhd",
+        "4k",
+        "8k",
+        "h 265",
+        "h265",
+        "x265",
+        "hevc",
+        "h 264",
+        "h264",
+        "x264",
+        "av1",
+        "10bit",
+        "8bit",
+        "hdr",
+        "sdr",
+        "web dl",
+        "web-dl",
+        "webrip",
+        "bluray",
+        "brrip",
+        "bdrip",
+        "rifeai",
+        "ddp",
+        "eac3",
+        "dts",
+        "atmos",
+        "engsubs",
+        "proper",
+        "repack",
+        "hdrip",
+        "hdtv",
+        "pdtv",
+        "amzn",
+        "dsnp",
+        "hmax",
+        "dual audio",
+        "multi audio",
+    ];
+    let lower = normalized.to_ascii_lowercase();
+    let mut cut = normalized.len();
+    for marker in RELEASE_MARKERS {
+        for (index, _) in lower.match_indices(marker) {
+            let before = lower[..index].chars().last();
+            let after = lower[index + marker.len()..].chars().next();
+            if before.is_some_and(|character| {
+                character.is_whitespace() || matches!(character, '-' | '[' | '(')
+            }) && after.is_none_or(|character| {
+                character.is_whitespace() || matches!(character, '-' | ']' | ')')
+            }) {
+                cut = cut.min(index);
+            }
+        }
+    }
+    let title = normalized[..cut]
+        .trim()
+        .trim_end_matches(['-', '_', '.', '[', '('])
+        .trim()
+        .to_owned();
+    if title.is_empty() {
+        "Untitled".to_owned()
+    } else {
+        let year_start = title
+            .rfind(char::is_whitespace)
+            .map_or(0, |index| index + 1);
+        let year = &title[year_start..];
+        if cut < normalized.len()
+            && year.len() == 4
+            && year.bytes().all(|byte| byte.is_ascii_digit())
+            && (year.starts_with("19") || year.starts_with("20"))
+            && year_start > 0
+        {
+            format!("{} ({year})", title[..year_start].trim_end())
+        } else {
+            title
+        }
+    }
+}
+
 /// A show and its episodes in season and episode order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Show {
@@ -282,6 +412,31 @@ pub fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_titles_drop_release_tags_but_keep_years_and_episode_identity() {
+        assert_eq!(
+            display_title(Path::new(
+                "/movie/The Odyssey (2026) IMAX 1080p 30FPS RIFEAI.H265.SDR.DDP 5.1.EngSubs_Marjenbo .mkv"
+            )),
+            "The Odyssey (2026)"
+        );
+        assert_eq!(
+            clean_release_title("The.Odyssey.2026.IMAX.1080p.RIFEAI.H265"),
+            "The Odyssey (2026)"
+        );
+        assert_eq!(
+            clean_release_title("The.Matrix.1999.1080p.BluRay.x265-GROUP"),
+            "The Matrix (1999)"
+        );
+        assert_eq!(clean_release_title("Star Trek Beyond"), "Star Trek Beyond");
+        assert_eq!(clean_release_title("Space 1999"), "Space 1999");
+        assert_eq!(
+            display_title(Path::new("/tv/The.Expanse.S01E02.1080p.WEB-DL.mkv")),
+            "The Expanse · S01E02"
+        );
+        assert_eq!(clean_release_title("..."), "Untitled");
+    }
 
     #[test]
     fn file_import_resolves_aliases_and_rejects_non_videos_or_missing_files() {

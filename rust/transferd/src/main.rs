@@ -325,7 +325,8 @@ async fn library(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse
     for snapshot in state.session.snapshots()? {
         for file in snapshot.files.iter().filter(|f| f.selected && flick_upstream::library::is_video(&f.path)) {
             let episode = flick_upstream::library::parse_episode(&file.path);
-            let title = file.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let filename = file.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let title = flick_upstream::library::display_title(&file.path);
             let (series, series_key, season, number) = match episode {
                 Some(e) => (e.show.clone(), e.show_key(), e.season, e.episode),
                 None => (String::new(), String::new(), 0, 0),
@@ -334,7 +335,7 @@ async fn library(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse
                 "id":format!("{}:{}",snapshot.infohash,file.index),
                 "title":title,"torrentId":snapshot.infohash,"index":file.index,
                 "series":series,"seriesKey":series_key,"season":season,"episode":number,
-                "query":flick_upstream::subtitles::query_from_title(&title),
+                "query":flick_upstream::subtitles::query_from_title(&filename),
                 "position":0,"duration":0,"progress":0,"poster":"poster-sintel",
                 "meta":format!("Torrent · {:.1} MB",file.length as f64/1_000_000.),
             }));

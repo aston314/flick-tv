@@ -16,6 +16,9 @@ final class NativeMpvPlayerController {
     NativeMpvPlayerController(Context context, Listener listener) {}
     void attachSurface(Surface surface) {}
     void open(String url, String title) {}
+    void toggle() {}
+    void seekBy(double seconds) {}
+    void seekPercent(double percent) {}
     void pause() {}
     void close() {}
     void destroy() {}

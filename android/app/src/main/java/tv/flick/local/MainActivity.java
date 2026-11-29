@@ -133,6 +133,15 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void closeSource() {
             if (nativePlayer != null) nativePlayer.close();
         }
+        @JavascriptInterface public void toggleSource() {
+            if (nativePlayer != null) nativePlayer.toggle();
+        }
+        @JavascriptInterface public void seekSource(double seconds) {
+            if (nativePlayer != null) nativePlayer.seekBy(seconds);
+        }
+        @JavascriptInterface public void seekPercentSource(double percent) {
+            if (nativePlayer != null) nativePlayer.seekPercent(percent);
+        }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {

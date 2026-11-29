@@ -221,13 +221,81 @@
     };
     video.addEventListener('timeupdate', function () { updateSubtitle(video.currentTime || 0); });
     video.addEventListener('loadedmetadata', seekAndPlay);
+    video.addEventListener('play', updatePlayerControls);
+    video.addEventListener('pause', updatePlayerControls);
+    video.addEventListener('ended', updatePlayerControls);
     video.addEventListener('error', function () { showToast('HTML 视频加载失败'); });
     if (video.readyState >= 1) seekAndPlay();
+    updatePlayerControls();
   }
 
   function playerMarkup(item, native, source, status) {
     return '<div class="player-panel"><div class="player-header"><div class="player-kicker">NOW PLAYING</div><strong>' + escapeHTML(item.title) + '</strong></div>' + playerSurface(item.title, native, source) +
-      '<div class="player-actions"><span class="card-meta">' + escapeHTML(status) + '</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+      '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span class="card-meta">' + escapeHTML(status) + '</span></div><div class="player-controls"><button class="player-button focusable" data-focus="player-rewind" data-player-action="rewind">↶ 10 秒</button><button class="player-button focusable" data-focus="player-toggle" data-player-action="toggle">播放</button><button class="player-button focusable" data-focus="player-forward" data-player-action="forward">10 秒 ↷</button><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div><input id="player-seek" class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" value="0" aria-label="播放进度"></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+  }
+
+  function nativePlayerCall(method, value) {
+    if (window.FlickTVApp && typeof window.FlickTVApp[method] === 'function') {
+      if (value == null) window.FlickTVApp[method]();
+      else window.FlickTVApp[method](value);
+    }
+  }
+
+  function updatePlayerControls() {
+    var video = state.htmlVideo;
+    var toggle = playerLayer.querySelector('[data-player-action="toggle"]');
+    var stateLabel = playerLayer.querySelector('[data-player-state]');
+    var seek = playerLayer.querySelector('#player-seek');
+    if (video) {
+      if (toggle) toggle.textContent = video.paused ? '播放' : '暂停';
+      if (stateLabel) stateLabel.textContent = video.paused ? '已暂停' : '正在播放';
+      if (seek && video.duration) seek.value = String(Math.round((video.currentTime / video.duration) * 1000));
+    } else if (stateLabel) {
+      stateLabel.textContent = 'Native 播放器';
+    }
+  }
+
+  function seekPlayback(delta) {
+    if (state.htmlVideo) {
+      state.htmlVideo.currentTime = Math.max(0, Math.min(state.htmlVideo.duration || Infinity, (state.htmlVideo.currentTime || 0) + delta));
+      updateSubtitle(state.htmlVideo.currentTime || 0);
+      updatePlayerControls();
+    } else {
+      nativePlayerCall('seekSource', delta);
+    }
+  }
+
+  function togglePlayback() {
+    if (state.htmlVideo) {
+      var promise = state.htmlVideo.paused ? state.htmlVideo.play() : state.htmlVideo.pause();
+      if (promise && promise.catch) promise.catch(function () {});
+      updatePlayerControls();
+    } else {
+      nativePlayerCall('toggleSource');
+    }
+  }
+
+  function bindPlayerControls() {
+    var close = playerLayer.querySelector('[data-focus="player-close"]');
+    var search = playerLayer.querySelector('[data-focus="subtitle-search"]');
+    if (close) close.addEventListener('click', closePlayer);
+    if (search) search.addEventListener('click', searchSubtitles);
+    var rewind = playerLayer.querySelector('[data-player-action="rewind"]');
+    var toggle = playerLayer.querySelector('[data-player-action="toggle"]');
+    var forward = playerLayer.querySelector('[data-player-action="forward"]');
+    if (rewind) rewind.addEventListener('click', function () { seekPlayback(-10); });
+    if (toggle) toggle.addEventListener('click', togglePlayback);
+    if (forward) forward.addEventListener('click', function () { seekPlayback(10); });
+    var seek = playerLayer.querySelector('#player-seek');
+    if (seek) seek.addEventListener('input', function () {
+      if (state.htmlVideo && state.htmlVideo.duration) {
+        state.htmlVideo.currentTime = (Number(this.value) / 1000) * state.htmlVideo.duration;
+        updateSubtitle(state.htmlVideo.currentTime);
+      } else {
+        nativePlayerCall('seekPercentSource', Number(this.value) / 10);
+      }
+    });
+    updatePlayerControls();
   }
 
   function openTransferPlayer(id, title, index) {
@@ -245,15 +313,14 @@
     var source = state.torrentSidecar ? '/api/torrent/media/' + encodeURIComponent(id) + '?index=' + encodeURIComponent(state.playerItem.index) : '/ui/assets/fixture.mp4';
     playerLayer.innerHTML = playerMarkup(state.playerItem, native, source, native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
     playerLayer.hidden = false;
-    playerLayer.querySelector('[data-focus="player-close"]').addEventListener('click', closePlayer);
-    playerLayer.querySelector('[data-focus="subtitle-search"]').addEventListener('click', searchSubtitles);
+    bindPlayerControls();
     if (native) {
       applySubtitleText('', 'srt');
     } else {
       applySubtitleText(SAMPLE_SRT, 'srt');
       attachHtmlPlayer(0);
     }
-    focusById('player-close');
+    focusById('player-toggle');
   }
 
   function openPlayer(id) {
@@ -269,17 +336,14 @@
     clearSubtitles();
     playerLayer.innerHTML = playerMarkup(item, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
     playerLayer.hidden = false;
-    var close = playerLayer.querySelector('[data-focus="player-close"]');
-    close.addEventListener('click', closePlayer);
-    var search = playerLayer.querySelector('[data-focus="subtitle-search"]');
-    search.addEventListener('click', searchSubtitles);
+    bindPlayerControls();
     if (native) {
       window.FlickTVApp.openSource('/api/player/source?id=' + encodeURIComponent(item.id), item.title);
     } else {
       applySubtitleText(SAMPLE_SRT, 'srt');
       attachHtmlPlayer(0);
     }
-    focusById('player-close');
+    focusById('player-toggle');
   }
 
   function closePlayer() {

@@ -42,7 +42,7 @@
   };
   Player.prototype.open = function (item, queue) {
     var self = this, wasFullscreen = this.fullscreen, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
-    this.close(true); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
+    this.close(true, item); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
@@ -274,10 +274,17 @@
       window.FlickTVApp.setVideoBounds(rect.left / width, rect.top / height, rect.width / width, rect.height / height);
     }
   };
-  Player.prototype.close = function (switching) {
+  Player.prototype.close = function (switching, nextItem) {
+    var previous = this.item;
     this.save(); this.session += 1; this.menuGeneration += 1;
     if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); this.video = null; }
-    if (this.native) this.call('closeSource');
+    var releaseTorrent = previous && previous.torrentId && (!switching || !nextItem || nextItem.torrentId !== previous.torrentId);
+    if (this.native && releaseTorrent && window.FlickTVApp.closeSourceAndRelease) {
+      window.FlickTVApp.closeSourceAndRelease(String(previous.torrentId));
+    } else if (this.native) this.call('closeSource');
+    if (!this.native && releaseTorrent) {
+      this.options.request('/api/torrent/' + encodeURIComponent(previous.torrentId) + '/release', 'POST', {}, function () {});
+    }
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
     this.item = null; this.menu = ''; this.fullscreen = false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');

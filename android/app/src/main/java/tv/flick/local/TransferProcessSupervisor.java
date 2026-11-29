@@ -50,6 +50,8 @@ final class TransferProcessSupervisor implements AutoCloseable {
         command.add(downloadDir.getAbsolutePath());
         command.add("--state-dir");
         command.add(stateDir.getAbsolutePath());
+        command.add("--playback-cache-mib");
+        command.add("512");
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
         } catch (IOException error) {
@@ -73,12 +75,35 @@ final class TransferProcessSupervisor implements AutoCloseable {
 
     synchronized String endpoint() { return endpoint; }
 
+    private void releaseAllPlayback(String activeEndpoint) {
+        if (activeEndpoint == null) return;
+        java.net.HttpURLConnection connection = null;
+        try {
+            connection = (java.net.HttpURLConnection) new java.net.URL(activeEndpoint + "/v1/torrents/release-all").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(1200);
+            connection.setReadTimeout(2500);
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(0);
+            if (connection.getResponseCode() != 200) listener.log("playback cache release returned HTTP " + connection.getResponseCode());
+        } catch (Exception error) {
+            listener.log("playback cache release failed: " + error.getClass().getSimpleName());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     @Override public synchronized void close() {
+        if (closed) return;
         closed = true;
+        String activeEndpoint = endpoint;
         endpoint = null;
         Process child = process;
         process = null;
-        if (child != null) child.destroy();
+        new Thread(() -> {
+            releaseAllPlayback(activeEndpoint);
+            if (child != null) child.destroy();
+        }, "flick-tv-playback-cache-release").start();
         notifyAll();
     }
 

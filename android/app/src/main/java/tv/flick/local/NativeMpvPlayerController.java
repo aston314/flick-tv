@@ -25,6 +25,8 @@ final class NativeMpvPlayerController {
     private String pendingUrl;
     private boolean firstFrame;
     private double startAt;
+    private Runnable pendingStopCallback;
+    private Runnable pendingStopFallback;
     private volatile String lastError = "";
     private String subtitleText = "";
     private String secondarySubtitleText = "";
@@ -57,7 +59,12 @@ final class NativeMpvPlayerController {
             else if ("duration".equals(property) || "speed".equals(property) || "volume".equals(property)) emit(property, Double.toString(value));
         }
         @Override public void event(int eventId) {
-            if (!active || !initialized) return;
+            if (!initialized) return;
+            if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
+                finishPendingStop();
+                if (!active) return;
+            }
+            if (!active) return;
             if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
                 String path = MPVLib.getPropertyString("path");
                 if (path == null || !path.equals(expectedUrl)) return;
@@ -291,12 +298,29 @@ final class NativeMpvPlayerController {
         } catch (Exception error) { Log.w("FlickMPV", "Could not publish subtitle cue", error); }
     }
     void close() {
+        close(null);
+    }
+    void close(Runnable afterStop) {
         main.post(() -> {
+            if (pendingStopFallback != null) main.removeCallbacks(pendingStopFallback);
+            pendingStopCallback = afterStop;
             active = false; fileLoaded = false; firstFrame = false; pendingUrl = null; session = "";
             subtitleText = ""; secondarySubtitleText = "";
-            if (initialized) MPVLib.command(new String[]{"stop"});
+            if (initialized) {
+                MPVLib.command(new String[]{"stop"});
+                pendingStopFallback = this::finishPendingStop;
+                main.postDelayed(pendingStopFallback, 750);
+            } else finishPendingStop();
             texture.setVisibility(TextureView.INVISIBLE);
         });
+    }
+    private void finishPendingStop() {
+        Runnable callback = pendingStopCallback;
+        if (callback == null) return;
+        pendingStopCallback = null;
+        if (pendingStopFallback != null) main.removeCallbacks(pendingStopFallback);
+        pendingStopFallback = null;
+        main.post(callback);
     }
     void destroy() {
         main.post(() -> {

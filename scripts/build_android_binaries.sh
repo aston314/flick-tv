@@ -66,7 +66,7 @@ if command -v cargo >/dev/null 2>&1; then
     env \
       "CARGO_TARGET_${target_key}_LINKER=$clang/$linker" \
       "CC_${cc_key}=$clang/$compiler" \
-      cargo build --manifest-path rust/transferd/Cargo.toml \
+      cargo build --locked --manifest-path rust/transferd/Cargo.toml \
         --release --target "$target"
     cp "rust/transferd/target/$target/release/flick-tv-transferd" \
       "$OUT/$abi/libflicktv-transferd.so"

@@ -13,6 +13,7 @@ env:
   # Restore the three configured ABIs when the full-platform line starts.
   FLICK_TV_ABIS: arm64-v8a
   FLICK_TV_ABI: arm64-v8a
+  CARGO_TARGET_DIR: rust/transferd/target
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
@@ -52,10 +53,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/transferd/target
-          key: ${{ runner.os }}-flick-rust-host-v1-${{ hashFiles('rust/transferd/Cargo.toml') }}
-          restore-keys: ${{ runner.os }}-flick-rust-host-v1-
+          key: ${{ runner.os }}-flick-rust-host-v2-${{ hashFiles('rust/patches/librqbit/Cargo.toml', 'rust/patches/librqbit/Cargo.lock', 'rust/patches/flick/Cargo.toml', 'rust/patches/flick/Cargo.lock', 'rust/transferd/Cargo.toml', 'rust/transferd/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-flick-rust-host-v2-
       - name: Check the upstream adapter
-        run: cargo test --manifest-path rust/transferd/Cargo.toml
+        run: |
+          cargo test --locked --manifest-path rust/patches/librqbit/Cargo.toml --lib
+          cargo test --locked --manifest-path rust/patches/flick/Cargo.toml --no-default-features --lib
+          cargo test --locked --manifest-path rust/transferd/Cargo.toml
 
   android-debug:
     name: Android debug APK
@@ -97,8 +101,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/transferd/target
-          key: ${{ runner.os }}-flick-rust-arm64-v1-${{ hashFiles('rust/transferd/Cargo.toml') }}
-          restore-keys: ${{ runner.os }}-flick-rust-arm64-v1-
+          key: ${{ runner.os }}-flick-rust-arm64-v2-${{ hashFiles('rust/patches/librqbit/Cargo.toml', 'rust/patches/librqbit/Cargo.lock', 'rust/patches/flick/Cargo.toml', 'rust/patches/flick/Cargo.lock', 'rust/transferd/Cargo.toml', 'rust/transferd/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-flick-rust-arm64-v2-
       - name: Build ABI binaries
         run: |
           ./scripts/fetch_mpv_android.sh

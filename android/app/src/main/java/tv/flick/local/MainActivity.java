@@ -196,6 +196,24 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void closeSource() {
             if (nativePlayer != null) nativePlayer.close();
         }
+        @JavascriptInterface public void closeSourceAndRelease(String torrentId) {
+            if (nativePlayer == null || torrentId == null || !torrentId.matches("(?i)[a-f0-9]{40}")) {
+                if (nativePlayer != null) nativePlayer.close();
+                return;
+            }
+            CoreEndpoint target = endpoint;
+            if (target == null) { nativePlayer.close(); return; }
+            nativePlayer.close(() -> worker.execute(() -> {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(target.url + "api/torrent/" + torrentId + "/release").openConnection();
+                    connection.setRequestMethod("POST"); connection.setConnectTimeout(2500); connection.setReadTimeout(5000);
+                    connection.setDoOutput(true); connection.setFixedLengthStreamingMode(0);
+                    if (connection.getResponseCode() != 200) Log.w("FlickTV", "torrent cache release returned HTTP " + connection.getResponseCode());
+                } catch (Exception error) { Log.w("FlickTV", "torrent cache release failed", error); }
+                finally { if (connection != null) connection.disconnect(); }
+            }));
+        }
         @JavascriptInterface public void toggleSource() {
             if (nativePlayer != null) nativePlayer.toggle();
         }

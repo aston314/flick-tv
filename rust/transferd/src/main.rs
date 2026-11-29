@@ -37,6 +37,8 @@ struct Args {
     download_dir: PathBuf,
     #[arg(long)]
     state_dir: PathBuf,
+    #[arg(long, default_value = "512")]
+    playback_cache_mib: u64,
 }
 
 struct AppState {
@@ -96,6 +98,11 @@ async fn main() -> Result<()> {
     // exposed. Magnet playback still needs public BitTorrent discovery, so
     // let the upstream core use DHT and its fallback trackers.
     transfer_config.public_discovery = true;
+    transfer_config.playback_cache_limit_bytes = Some(
+        args.playback_cache_mib
+            .checked_mul(1024 * 1024)
+            .context("playback cache limit overflows bytes")?,
+    );
     let session = TransferSession::start(transfer_config)
         .await
         .context("start upstream Flick transfer session")?;
@@ -113,6 +120,8 @@ async fn main() -> Result<()> {
         .route("/health", get(health))
         .route("/v1/torrents", get(list).post(start))
         .route("/v1/torrents/resolve", post(resolve))
+        .route("/v1/torrents/{id}/release", post(release_playback))
+        .route("/v1/torrents/release-all", post(release_all_playback))
         .route("/v1/torrents/{id}/media", get(media))
         .route("/v1/library", get(library))
         .route("/v1/subtitles/search", post(subtitles_api::search))
@@ -184,6 +193,21 @@ async fn list(
     Ok(Json(state.session.snapshots().map_err(ApiError::internal)?))
 }
 
+async fn release_playback(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    state.session.release_playback(&id).await?;
+    Ok(Json(serde_json::json!({"released": true, "id": id})))
+}
+
+async fn release_all_playback(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, ApiError> {
+    state.session.release_all_playback().await?;
+    Ok(Json(serde_json::json!({"released": true})))
+}
+
 async fn media(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
@@ -211,7 +235,7 @@ async fn media(
             return Ok(response);
         }
     };
-    let mut blocking = stream.into_blocking(&tokio::runtime::Handle::current());
+    let blocking = stream.into_blocking(&tokio::runtime::Handle::current());
     let cancel = blocking.canceller();
     let length = range.1 - range.0 + 1;
     // Keep one blocking task per HTTP response instead of spawning one task

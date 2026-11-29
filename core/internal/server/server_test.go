@@ -49,6 +49,34 @@ func TestTorrentMediaWithoutSidecarIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestTorrentReleaseProxiesToPlaybackSidecar(t *testing.T) {
+	transfer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/torrents/0123456789abcdef0123456789abcdef01234567/release" {
+			http.Error(w, "unexpected sidecar request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"released":true}`))
+	}))
+	defer transfer.Close()
+
+	s := New(product.Load(), "test", false, transfer.URL)
+	recorder := httptest.NewRecorder()
+	s.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/torrent/0123456789abcdef0123456789abcdef01234567/release", nil))
+	if recorder.Code != http.StatusOK || recorder.Body.String() != `{"released":true}` {
+		t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestTorrentReleaseRejectsPathInjection(t *testing.T) {
+	s := New(product.Load(), "test", false, "http://127.0.0.1:43210")
+	recorder := httptest.NewRecorder()
+	s.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/torrent/%2e%2e%2fsecret/release", nil))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+}
+
 func TestIsVideoPathSkipsTorrentSubtitles(t *testing.T) {
 	for _, path := range []string{"Sintel.de.srt", "Sintel.en.vtt", "cover.jpg"} {
 		if isVideoPath(path) {

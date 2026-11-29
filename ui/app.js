@@ -10,6 +10,7 @@
     previousFocus: null,
     subtitleChoices: [],
     subtitleCues: [],
+    translatedSubtitleCues: [],
     subtitleTimer: null,
     playerItem: null,
     loading: true
@@ -20,6 +21,8 @@
   var content = document.getElementById('page-content');
   var playerLayer = document.getElementById('player-layer');
   var subtitleOverlay = document.getElementById('subtitle-overlay');
+  var subtitlePrimary = document.getElementById('subtitle-primary');
+  var subtitleSecondary = document.getElementById('subtitle-secondary');
   var toast = document.getElementById('toast');
 
   function fitCanvas() {
@@ -191,7 +194,8 @@
     state.previousFocus = state.focused;
     state.subtitleChoices = [];
     state.subtitleCues = [];
-    subtitleOverlay.textContent = '';
+    state.translatedSubtitleCues = [];
+    clearSubtitles();
     playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(state.playerItem.title) + '</strong><span>libmpv 将从已验证 HTTP Range 流读取</span></div></div><div class="player-actions"><span class="card-meta">字幕叠加：WebView</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
     playerLayer.hidden = false;
     playerLayer.querySelector('[data-focus="player-close"]').addEventListener('click', closePlayer);
@@ -206,7 +210,8 @@
     state.playerItem = item;
     state.subtitleChoices = [];
     state.subtitleCues = [];
-    subtitleOverlay.textContent = '';
+    state.translatedSubtitleCues = [];
+    clearSubtitles();
     playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(item.title) + '</strong><span>视频由 libmpv Android 播放，字幕由 WebView 叠加</span></div></div><div class="player-actions"><span class="card-meta">播放状态：准备中 · 本地媒体模式</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
     playerLayer.hidden = false;
     var close = playerLayer.querySelector('[data-focus="player-close"]');
@@ -222,7 +227,8 @@
     state.playerItem = null;
     state.subtitleChoices = [];
     state.subtitleCues = [];
-    subtitleOverlay.textContent = '';
+    state.translatedSubtitleCues = [];
+    clearSubtitles();
     focusById(state.previousFocus || 'nav-continue');
   }
 
@@ -258,14 +264,34 @@
 
   function applySubtitleText(text, extension) {
     state.subtitleCues = parseSubtitles(text, extension);
-    updateSubtitle(0);
+    updateSubtitle(state.subtitleSeconds || 0);
     showToast(state.subtitleCues.length ? '字幕已载入' : '未识别到字幕');
   }
 
-  function updateSubtitle(seconds) {
+  function applyTranslatedSubtitleText(text, extension) {
+    state.translatedSubtitleCues = parseSubtitles(text, extension);
+    updateSubtitle(state.subtitleSeconds || 0);
+  }
+
+  function cueAt(cues, seconds) {
     var current = Number(seconds) || 0;
-    var cue = state.subtitleCues.filter(function (item) { return current >= item.start && current < item.end; })[0];
-    subtitleOverlay.textContent = cue ? cue.text : '';
+    return cues.filter(function (item) { return current >= item.start && current < item.end; })[0] || null;
+  }
+
+  function clearSubtitles() {
+    state.subtitleSeconds = 0;
+    if (subtitlePrimary) subtitlePrimary.textContent = '';
+    if (subtitleSecondary) subtitleSecondary.textContent = '';
+    if (subtitleOverlay) subtitleOverlay.classList.remove('is-visible');
+  }
+
+  function updateSubtitle(seconds) {
+    state.subtitleSeconds = Number(seconds) || 0;
+    var primary = cueAt(state.subtitleCues, state.subtitleSeconds);
+    var secondary = cueAt(state.translatedSubtitleCues, state.subtitleSeconds);
+    if (subtitlePrimary) subtitlePrimary.textContent = primary ? primary.text : '';
+    if (subtitleSecondary) subtitleSecondary.textContent = secondary ? secondary.text : '';
+    if (subtitleOverlay) subtitleOverlay.classList.toggle('is-visible', !!(primary || secondary));
   }
 
   function searchSubtitles() {
@@ -309,6 +335,8 @@
   // leaves room for translated, dual-language and restyled subtitles.
   window.FlickTVPlayerTime = updateSubtitle;
   window.FlickTVSetSubtitleText = applySubtitleText;
+  window.FlickTVSetTranslatedSubtitleText = applyTranslatedSubtitleText;
+  window.FlickTVClearSubtitles = clearSubtitles;
 
   function bindNav() {
     var navItems = document.querySelectorAll('.nav-item');

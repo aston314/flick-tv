@@ -88,7 +88,10 @@ h1 { margin: 8px 0 0; font-size: 34px; letter-spacing: -.03em; }
 .player-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; }
 .player-button { padding: 12px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); cursor: pointer; }
 .subtitle-overlay { position: absolute; left: 50%; bottom: 38px; z-index: 8; width: min(980px, 82%); transform: translateX(-50%); color: #fff; text-align: center; font-size: 28px; line-height: 1.35; font-weight: 700; text-shadow: 0 2px 4px #000, 0 0 12px #000; pointer-events: none; }
-.subtitle-overlay:empty { display: none; }
+.subtitle-overlay { display: none; }
+.subtitle-overlay.is-visible { display: block; }
+.subtitle-line { white-space: pre-line; }
+.subtitle-secondary { margin-top: 5px; color: #c7f4ff; font-size: .78em; font-weight: 600; }
 .subtitle-menu { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; max-height: 110px; overflow: hidden; }
 .subtitle-choice { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(16,22,42,.8); text-align: left; cursor: pointer; }
 .toast { position: absolute; left: 50%; bottom: 28px; z-index: 20; transform: translateX(-50%); padding: 12px 18px; border: 1px solid rgba(113,217,233,.3); border-radius: 999px; background: #111a31; color: var(--text); opacity: 0; pointer-events: none; transition: opacity .2s; }

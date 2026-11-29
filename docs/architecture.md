@@ -28,7 +28,7 @@ WebView UI
   ├─ TV navigation and focus graph
   ├─ library, continue watching, transfer and settings pages
   ├─ player controls and normalized playback states
-  └─ parses SRT/ASS/VTT cues and renders the subtitle overlay
+  └─ parses SRT/ASS/VTT cues and renders original/translated subtitle overlays
 ```
 
 The native player boundary is deliberately independent of the Rust transfer
@@ -36,7 +36,12 @@ boundary. Torrent sources are exposed as loopback HTTP Range URLs, so mpv can
 probe and seek without receiving unverified sparse bytes. mpv renders the
 video surface only; WebView renders subtitles so later translation,
 dual-language layout and custom styles do not depend on mpv's subtitle
-renderer. The UI must receive the same
+renderer. The native player contract is intentionally one-way for subtitle
+timing: it calls `window.FlickTVPlayerTime(seconds)` and never sends a
+subtitle command to mpv. The WebView exposes
+`window.FlickTVSetSubtitleText(text, extension)`,
+`window.FlickTVSetTranslatedSubtitleText(text, extension)` and
+`window.FlickTVClearSubtitles()` for the subtitle pipeline. The UI must receive the same
 `preparing → presenting → playing → buffering → ended/failed` lifecycle for
 both local files and Torrent sources.
 

@@ -14,6 +14,12 @@ The first release line is deliberately narrow:
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 
+Subtitle rendering is deliberately independent from libmpv. libmpv supplies
+the video surface, audio and playback time; the WebView parses and renders
+subtitle cues. Do not add mpv subtitle commands or pass subtitle tracks to
+mpv. The WebView bridge is the extension point for original subtitles,
+translated subtitles, bilingual layout, styling and positioning.
+
 It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
 Tailscale, remote libraries, pairing or remote synchronization.
 

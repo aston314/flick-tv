@@ -19,6 +19,7 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "Unsupported NDK host: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 clang="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host_tag/bin"
+export PATH="$clang:$PATH"
 
 build_go() {
   abi=$1

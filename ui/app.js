@@ -394,6 +394,16 @@
     if (code === 23 || code === 66) { if (node && !node.disabled) node.click(); return true; }
     return false;
   }
+  function inputArrow(code) {
+    var node = document.activeElement;
+    var editing = !!(node && (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0)));
+    if (!editing || node.selectionStart == null) return key(code);
+    var direction = code === 21 ? 'left' : 'right';
+    var position = window.FlickTextInputFocus.nextCaret(node.value, node.selectionStart, node.selectionEnd, direction);
+    if (position == null) return key(code);
+    node.setSelectionRange(position, position);
+    return true;
+  }
   function back() {
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
@@ -409,20 +419,11 @@
     var node = document.activeElement;
     var editing = !!(node && (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0)));
     if (window.FlickTVApp && window.FlickTVApp.setTextEditing) window.FlickTVApp.setTextEditing(editing);
-    if (window.FlickTVApp && window.FlickTVApp.setTextSelection) {
-      var start = editing && node.selectionStart != null ? node.selectionStart : -1;
-      var end = editing && node.selectionEnd != null ? node.selectionEnd : -1;
-      var collapsed = start === end;
-      window.FlickTVApp.setTextSelection(collapsed && start === 0, collapsed && end === String(node.value || '').length);
-    }
     if (window.FlickTVApp && window.FlickTVApp.setSelectFocused) window.FlickTVApp.setSelectFocused(!!(node && node.tagName === 'SELECT'));
   }
   document.addEventListener('focusin', syncTextEditing);
   document.addEventListener('focusout', function () { window.setTimeout(syncTextEditing, 0); });
-  document.addEventListener('selectionchange', syncTextEditing);
-  document.addEventListener('input', syncTextEditing, true);
-  document.addEventListener('keyup', syncTextEditing, true);
-  window.FlickTVKey = key; window.FlickTVBack = back;
+  window.FlickTVKey = key; window.FlickTVInputArrow = inputArrow; window.FlickTVBack = back;
   window.MingmingTVKey = key; window.MingmingTVBack = back;
   document.addEventListener('keydown', function (event) {
     var node = event.target, editing = node && (node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0));

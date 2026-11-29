@@ -47,8 +47,6 @@ public final class MainActivity extends Activity {
     private boolean destroyed;
     private boolean confirming;
     private volatile boolean textEditing;
-    private volatile boolean textCaretAtStart;
-    private volatile boolean textCaretAtEnd;
     private volatile boolean selectFocused;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -143,14 +141,7 @@ public final class MainActivity extends Activity {
 
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
-        @JavascriptInterface public void setTextEditing(boolean editing) {
-            textEditing = editing;
-            if (!editing) { textCaretAtStart = false; textCaretAtEnd = false; }
-        }
-        @JavascriptInterface public void setTextSelection(boolean atStart, boolean atEnd) {
-            textCaretAtStart = atStart;
-            textCaretAtEnd = atEnd;
-        }
+        @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
         @JavascriptInterface public void setSelectFocused(boolean focused) { selectFocused = focused; }
         @JavascriptInterface public void openSource(String url, String title) {
             if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, "legacy", 0);
@@ -268,9 +259,7 @@ public final class MainActivity extends Activity {
                 return super.dispatchKeyEvent(event);
             }
             if (textEditing && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                boolean atBoundary = code == KeyEvent.KEYCODE_DPAD_LEFT ? textCaretAtStart : textCaretAtEnd;
-                if (!atBoundary) return super.dispatchKeyEvent(event);
-                web.evaluateJavascript("window.FlickTVKey&&window.FlickTVKey(" + code + ")", null);
+                web.evaluateJavascript("window.FlickTVInputArrow&&window.FlickTVInputArrow(" + code + ")", null);
                 return true;
             }
             if (textEditing && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {

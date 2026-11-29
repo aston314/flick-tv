@@ -21,6 +21,7 @@ func main() {
 	port := flag.Int("port", 0, "loopback port")
 	instance := flag.String("instance-id", "preview", "runtime identity")
 	fixture := flag.Bool("fixture", product.FixtureEnabled(), "serve deterministic data")
+	transferURL := flag.String("transfer-url", "", "loopback Flick Rust transfer sidecar URL")
 	flag.Parse()
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(*port))
@@ -31,7 +32,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	core := server.New(product.Load(), *instance, *fixture)
+	core := server.New(product.Load(), *instance, *fixture, *transferURL)
 	httpServer := &http.Server{
 		Handler:           core,
 		ReadHeaderTimeout: 5 * time.Second,

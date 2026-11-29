@@ -12,6 +12,7 @@ import java.util.List;
 public final class CoreService extends Service {
     private final IBinder binder = new LocalBinder();
     private CoreProcessSupervisor supervisor;
+    private TransferProcessSupervisor transfer;
     private boolean destroyed;
 
     final class LocalBinder extends Binder {
@@ -20,6 +21,8 @@ public final class CoreService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        transfer = new TransferProcessSupervisor(this,
+                line -> Log.i("FlickTV", "transferd: " + line));
         supervisor = new CoreProcessSupervisor(instance -> {
             File binary = new File(getApplicationInfo().nativeLibraryDir, "libflicktv.so");
             List<String> command = new ArrayList<>();
@@ -29,6 +32,10 @@ public final class CoreService extends Service {
             command.add("-instance-id");
             command.add(instance);
             if (BuildConfig.DEBUG) command.add("-fixture");
+            if (transfer != null && transfer.ensureRunning()) {
+                command.add("-transfer-url");
+                command.add(transfer.endpoint());
+            }
             return new ProcessBuilder(command).redirectErrorStream(true).start();
         }, new CoreProcessSupervisor.Listener() {
             @Override public void stopped() { Log.i("FlickTV", "core stopped"); }
@@ -47,6 +54,7 @@ public final class CoreService extends Service {
     @Override public void onDestroy() {
         destroyed = true;
         if (supervisor != null) supervisor.close();
+        if (transfer != null) transfer.close();
         super.onDestroy();
     }
 }

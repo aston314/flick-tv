@@ -8,27 +8,35 @@ download workers.
 Android Java shell
   ├─ starts the Go core on a dynamic loopback port
   ├─ owns lifecycle, Back/exit confirmation and the WebView
-  └─ will own the libmpv Android Surface/JNI adapter
+  ├─ owns the libmpv Android Surface/JNI adapter
+  └─ keeps a WebView subtitle overlay above the video surface
 
 Go core
   ├─ local library/index/progress API
   ├─ fixture and real local-data modes
-  └─ supervises the Rust transfer sidecar when Torrent support is enabled
+  ├─ proxies Torrent Range media and subtitle API calls
+  └─ passes the Rust transfer sidecar endpoint to the TV UI
 
 Rust transferd
   ├─ imports Flick upstream's torrent module with no desktop features
   ├─ owns librqbit sessions, verified pieces and transfer state
-  └─ exposes an Android-safe loopback contract
+  ├─ exposes an Android-safe loopback contract
+  ├─ serves verified HTTP Range reads for libmpv
+  └─ searches/downloads OpenSubtitles files into the app cache
 
 WebView UI
   ├─ TV navigation and focus graph
   ├─ library, continue watching, transfer and settings pages
-  └─ player controls and normalized playback states
+  ├─ player controls and normalized playback states
+  └─ parses SRT/ASS/VTT cues and renders the subtitle overlay
 ```
 
 The native player boundary is deliberately independent of the Rust transfer
-boundary. A Torrent source may eventually be exposed as a loopback HTTP Range
-URL or as a libmpv custom stream. The UI must receive the same
+boundary. Torrent sources are exposed as loopback HTTP Range URLs, so mpv can
+probe and seek without receiving unverified sparse bytes. mpv renders the
+video surface only; WebView renders subtitles so later translation,
+dual-language layout and custom styles do not depend on mpv's subtitle
+renderer. The UI must receive the same
 `preparing → presenting → playing → buffering → ended/failed` lifecycle for
 both local files and Torrent sources.
 

@@ -1,12 +1,17 @@
 (function () {
   'use strict';
 
+  var SINTEL_MAGNET = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
   var state = {
     page: 'continue',
     library: [],
     transfers: [],
     focused: 'nav-continue',
     previousFocus: null,
+    subtitleChoices: [],
+    subtitleCues: [],
+    subtitleTimer: null,
+    playerItem: null,
     loading: true
   };
   var stage = document.getElementById('stage');
@@ -14,6 +19,7 @@
   var app = document.getElementById('app');
   var content = document.getElementById('page-content');
   var playerLayer = document.getElementById('player-layer');
+  var subtitleOverlay = document.getElementById('subtitle-overlay');
   var toast = document.getElementById('toast');
 
   function fitCanvas() {
@@ -45,6 +51,21 @@
     };
     xhr.onerror = function () { done(new Error('network')); };
     xhr.send();
+  }
+
+  function requestJSON(path, method, payload, done) {
+    var xhr = new XMLHttpRequest();
+    xhr.open(method || 'GET', path, true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      var value = null;
+      try { value = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300) done(null, value);
+      else done(new Error((value && value.error) || ('HTTP ' + xhr.status)));
+    };
+    xhr.onerror = function () { done(new Error('network')); };
+    xhr.send(payload == null ? null : JSON.stringify(payload));
   }
 
   function focusById(id) {
@@ -88,10 +109,10 @@
   }
 
   function renderTransfers() {
-    content.innerHTML = '<div class="section-heading"><h2>Torrent 任务</h2><span>本地传输</span></div><div class="transfer-list">' +
+    content.innerHTML = '<div class="section-heading"><h2>Torrent 任务</h2><span>本地传输</span></div><div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" placeholder="粘贴 magnet 或 HTTPS .torrent 地址"><button class="player-button focusable" data-focus="torrent-sintel" data-action="sample-torrent">Sintel 测试</button><button class="player-button focusable" data-focus="torrent-start" data-action="start-torrent">添加 Torrent</button></div><div class="transfer-list">' +
       state.transfers.map(function (item) {
         var percent = Math.round((Number(item.progress) || 0) * 100);
-        return '<div class="transfer-row focusable" tabindex="0" data-focus="transfer-' + escapeHTML(item.id) + '">' +
+      return '<div class="transfer-row focusable" tabindex="0" data-action="play-transfer" data-id="' + escapeHTML(item.id) + '" data-file-index="' + escapeHTML(item.fileIndex == null ? 0 : item.fileIndex) + '" data-title="' + escapeHTML(item.name) + '" data-focus="transfer-' + escapeHTML(item.id) + '">' +
           '<div class="transfer-icon">↓</div><div class="transfer-main"><div class="transfer-name">' + escapeHTML(item.name) + '</div><div class="transfer-sub">' + escapeHTML(item.state) + ' · ' + item.peers + ' 个连接</div></div>' +
           '<div class="transfer-progress"><div class="transfer-sub">' + percent + '% · ' + formatBytes(item.verifiedBytes) + ' / ' + formatBytes(item.totalBytes) + '</div><div class="progress-track"><div class="progress-value" style="width:' + percent + '%"></div></div></div>' +
           '</div>';
@@ -126,24 +147,168 @@
       var item = cards[i];
       item.addEventListener('click', function () { openPlayer(this.getAttribute('data-id')); });
     }
+    Array.prototype.forEach.call(content.querySelectorAll('[data-action="play-transfer"]'), function (item) {
+      item.addEventListener('click', function () { openTransferPlayer(this.getAttribute('data-id'), this.getAttribute('data-title'), Number(this.getAttribute('data-file-index')) || 0); });
+    });
+    var sample = content.querySelector('[data-action="sample-torrent"]');
+    if (sample) sample.addEventListener('click', function () {
+      content.querySelector('#torrent-input').value = SINTEL_MAGNET;
+      startTorrent(SINTEL_MAGNET);
+    });
+    var start = content.querySelector('[data-action="start-torrent"]');
+    if (start) start.addEventListener('click', function () {
+      var input = content.querySelector('#torrent-input');
+      startTorrent(input && input.value);
+    });
+  }
+
+  function startTorrent(value) {
+    value = String(value || '').trim();
+    if (!value) { showToast('请粘贴 magnet 或 HTTPS .torrent 地址'); return; }
+    requestJSON('/api/torrent/resolve', 'POST', { input: value }, function (resolveError, resolved) {
+      if (resolveError) { showToast('Torrent 元数据失败：' + resolveError.message); return; }
+      var files = (resolved && resolved.files) || [];
+      var selected = files.filter(function (file) { return /\.(mp4|mkv|webm|mov|avi)$/i.test(file.path || ''); });
+      requestJSON('/api/torrent/start', 'POST', {
+        input: value,
+        files: selected.length ? [selected[0].index] : []
+      }, function (startError) {
+        if (startError) { showToast('Torrent 启动失败：' + startError.message); return; }
+        showToast('Torrent 已加入，等待首个已验证片段');
+        request('/api/transfers', function (_, transfers) {
+          state.transfers = transfers && transfers.items ? transfers.items : [];
+          renderPage();
+        });
+      });
+    });
+  }
+
+  function openTransferPlayer(id, title, index) {
+    state.playerItem = { id: id, title: title || 'Torrent', torrentId: id, index: index || 0, meta: 'Torrent · Verified Range' };
+    if (window.FlickTVApp && window.FlickTVApp.openSource) {
+      window.FlickTVApp.openSource('/api/torrent/media/' + encodeURIComponent(id) + '?index=' + encodeURIComponent(state.playerItem.index), state.playerItem.title);
+    }
+    state.previousFocus = state.focused;
+    state.subtitleChoices = [];
+    state.subtitleCues = [];
+    subtitleOverlay.textContent = '';
+    playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(state.playerItem.title) + '</strong><span>libmpv 将从已验证 HTTP Range 流读取</span></div></div><div class="player-actions"><span class="card-meta">字幕叠加：WebView</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+    playerLayer.hidden = false;
+    playerLayer.querySelector('[data-focus="player-close"]').addEventListener('click', closePlayer);
+    playerLayer.querySelector('[data-focus="subtitle-search"]').addEventListener('click', searchSubtitles);
+    focusById('player-close');
   }
 
   function openPlayer(id) {
     var item = state.library.filter(function (entry) { return entry.id === id; })[0];
     if (!item) return;
     state.previousFocus = state.focused;
-    playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(item.title) + '</strong><span>libmpv Android 播放适配层已预留</span></div></div><div class="player-actions"><span class="card-meta">播放状态：准备中 · 本地媒体模式</span><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div>';
+    state.playerItem = item;
+    state.subtitleChoices = [];
+    state.subtitleCues = [];
+    subtitleOverlay.textContent = '';
+    playerLayer.innerHTML = '<div class="player-panel"><div class="player-surface"><div><strong>' + escapeHTML(item.title) + '</strong><span>视频由 libmpv Android 播放，字幕由 WebView 叠加</span></div></div><div class="player-actions"><span class="card-meta">播放状态：准备中 · 本地媒体模式</span><div><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
     playerLayer.hidden = false;
     var close = playerLayer.querySelector('[data-focus="player-close"]');
     close.addEventListener('click', closePlayer);
+    var search = playerLayer.querySelector('[data-focus="subtitle-search"]');
+    search.addEventListener('click', searchSubtitles);
     focusById('player-close');
   }
 
   function closePlayer() {
     playerLayer.hidden = true;
     playerLayer.innerHTML = '';
+    state.playerItem = null;
+    state.subtitleChoices = [];
+    state.subtitleCues = [];
+    subtitleOverlay.textContent = '';
     focusById(state.previousFocus || 'nav-continue');
   }
+
+  function parseTime(value) {
+    var match = String(value || '').trim().replace(',', '.').match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);
+    if (!match) return 0;
+    return (Number(match[1] || 0) * 3600) + (Number(match[2] || 0) * 60) + Number(match[3] || 0) + Number(('0.' + (match[4] || '0')).slice(0, 5));
+  }
+
+  function parseSubtitles(text, extension) {
+    var source = String(text || '').replace(/\r/g, '');
+    var cues = [];
+    if (String(extension || '').toLowerCase() === 'ass' || String(extension || '').toLowerCase() === 'ssa') {
+      source.split('\n').forEach(function (line) {
+        if (line.indexOf('Dialogue:') !== 0) return;
+        var fields = line.slice(9).split(',');
+        if (fields.length < 10) return;
+        cues.push({ start: parseTime(fields[1]), end: parseTime(fields[2]), text: fields.slice(9).join(',').replace(/\\N/g, '\n').replace(/\{[^}]*\}/g, '') });
+      });
+      return cues;
+    }
+    source.split(/\n{2,}/).forEach(function (block) {
+      var lines = block.split('\n').filter(function (line) { return line.trim() !== ''; });
+      var timing = lines.filter(function (line) { return line.indexOf('-->') >= 0; })[0];
+      if (!timing) return;
+      var parts = timing.split('-->');
+      if (parts.length < 2) return;
+      var textLines = lines.slice(lines.indexOf(timing) + 1);
+      cues.push({ start: parseTime(parts[0]), end: parseTime(parts[1].split(/\s+/)[0]), text: textLines.join('\n').replace(/<[^>]+>/g, '') });
+    });
+    return cues.sort(function (a, b) { return a.start - b.start; });
+  }
+
+  function applySubtitleText(text, extension) {
+    state.subtitleCues = parseSubtitles(text, extension);
+    updateSubtitle(0);
+    showToast(state.subtitleCues.length ? '字幕已载入' : '未识别到字幕');
+  }
+
+  function updateSubtitle(seconds) {
+    var current = Number(seconds) || 0;
+    var cue = state.subtitleCues.filter(function (item) { return current >= item.start && current < item.end; })[0];
+    subtitleOverlay.textContent = cue ? cue.text : '';
+  }
+
+  function searchSubtitles() {
+    if (!state.playerItem) return;
+    requestJSON('/api/subtitles/search', 'POST', {
+      query: state.playerItem.title,
+      languages: 'en,zh'
+    }, function (error, result) {
+      var menu = document.getElementById('subtitle-menu');
+      if (error) { showToast('在线字幕不可用：' + error.message); return; }
+      state.subtitleChoices = (result && result.items) || [];
+      menu.innerHTML = state.subtitleChoices.slice(0, 4).map(function (item, index) {
+        return '<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + index + '" data-subtitle-index="' + index + '">' + escapeHTML(item.language + ' · ' + (item.release || item.fileName) + (item.hashMatch ? ' · 精确匹配' : '')) + '</button>';
+      }).join('');
+      Array.prototype.forEach.call(menu.querySelectorAll('[data-subtitle-index]'), function (button) {
+        button.addEventListener('click', function () { downloadSubtitle(state.subtitleChoices[Number(this.getAttribute('data-subtitle-index'))]); });
+      });
+      focusById('subtitle-choice-0');
+      showToast(state.subtitleChoices.length ? '请选择字幕' : '没有找到字幕');
+    });
+  }
+
+  function downloadSubtitle(choice) {
+    if (!choice || !state.playerItem) return;
+    requestJSON('/api/subtitles/download', 'POST', {
+      fileId: choice.fileId,
+      fileName: choice.fileName,
+      language: choice.language,
+      release: choice.release,
+      downloads: choice.downloads,
+      hashMatch: choice.hashMatch,
+      hearingImpaired: choice.hearingImpaired,
+      videoStem: state.playerItem.title
+    }, function (error, result) {
+      if (error) { showToast('字幕下载失败：' + error.message); return; }
+      applySubtitleText(result.text, result.extension);
+    });
+  }
+
+  // Called by the Android mpv bridge. Keeping the timing bridge in WebView
+  // leaves room for translated, dual-language and restyled subtitles.
+  window.FlickTVPlayerTime = updateSubtitle;
+  window.FlickTVSetSubtitleText = applySubtitleText;
 
   function bindNav() {
     var navItems = document.querySelectorAll('.nav-item');
@@ -173,7 +338,10 @@
       var index = nav.indexOf(current);
       if (direction === 'up') index = index <= 0 ? nav.length - 1 : index - 1;
       if (direction === 'down') index = index >= nav.length - 1 ? index : index + 1;
-      if (direction === 'right') return focusById(state.page === 'continue' ? 'card-' + (state.library[0] || {}).id : 'card-' + (state.library[0] || {}).id);
+      if (direction === 'right') {
+        if (state.page === 'transfers') return focusById('torrent-input');
+        return focusById('card-' + (state.library[0] || {}).id);
+      }
       if (nav[index]) { nav[index].click(); return; }
     }
     var rect = current.getBoundingClientRect();

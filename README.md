@@ -10,7 +10,9 @@ The first release line is deliberately narrow:
 - magnet and `.torrent` input;
 - play verified Torrent pieces while the transfer is still running;
 - libmpv Android playback with hardware decoding where the device supports it;
-- local and embedded subtitles, A–B looping, speed control and Android PiP.
+- online OpenSubtitles search/download plus local and embedded subtitle cues;
+  WebView renders the subtitle overlay so translation and dual-language
+  layouts can be added later; A–B looping, speed control and Android PiP.
 
 It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
 Tailscale, remote libraries, pairing or remote synchronization.

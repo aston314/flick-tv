@@ -23,6 +23,11 @@ translated subtitles, bilingual layout, styling and positioning.
 It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
 Tailscale, remote libraries, pairing or remote synchronization.
 
+The current bring-up build targets the SHIELD Android TV at `192.168.2.117:5555`
+(Android 11, `arm64-v8a`) so device playback can be validated quickly. The
+`armeabi-v7a` and `x86_64` packages will be added after the 117 playback path
+is stable.
+
 ## Rust upstream policy
 
 The Torrent engine is intentionally reused from Flick upstream rather than

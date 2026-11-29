@@ -12,7 +12,8 @@ fi
 
 adb connect "$DEVICE" >/dev/null
 adb wait-for-device
-adb install -r "$APK"
+adb uninstall tv.flick.local.debug >/dev/null 2>&1 || true
+adb install "$APK"
 adb shell am force-stop tv.flick.local.debug
 adb shell monkey -p tv.flick.local.debug 1 >/dev/null
 

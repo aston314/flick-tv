@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # First device target: SHIELD Android TV at 192.168.2.117:5555.
+  # Restore the three configured ABIs when the full-platform line starts.
+  FLICK_TV_ABIS: arm64-v8a
+  FLICK_TV_ABI: arm64-v8a
+
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -91,7 +97,7 @@ jobs:
         uses: gradle/gradle-build-action@v3
         with:
           gradle-version: "8.10.2"
-          arguments: -p android assembleDebug
+          arguments: -p android assembleDebug -PtargetAbi=arm64-v8a
       - name: Inspect APK contents
         if: always()
         run: |
@@ -100,7 +106,8 @@ jobs:
       - name: Verify APK identity
         run: |
           test -f android/app/build/outputs/apk/debug/app-debug.apk
-          unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86_64)/libflicktv\.so$'
+          unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep '^lib/arm64-v8a/libflicktv\.so$'
+          unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep '^lib/arm64-v8a/libflicktv-transferd\.so$'
       - name: Upload debug APK
         if: always()
         uses: actions/upload-artifact@v4

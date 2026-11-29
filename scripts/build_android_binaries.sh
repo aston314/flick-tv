@@ -5,7 +5,16 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 OUT="$ROOT/android/app/src/main/jniLibs"
-mkdir -p "$OUT/arm64-v8a" "$OUT/armeabi-v7a" "$OUT/x86_64"
+ABIS=${FLICK_TV_ABIS:-arm64-v8a,armeabi-v7a,x86_64}
+case ",$ABIS," in
+  *,arm64-v8a,*) mkdir -p "$OUT/arm64-v8a" ;;
+esac
+case ",$ABIS," in
+  *,armeabi-v7a,*) mkdir -p "$OUT/armeabi-v7a" ;;
+esac
+case ",$ABIS," in
+  *,x86_64,*) mkdir -p "$OUT/x86_64" ;;
+esac
 
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then
   echo "ANDROID_NDK_HOME is required for Android Go and Rust binaries." >&2
@@ -31,12 +40,20 @@ build_go() {
   chmod 0755 "$output"
 }
 
-build_go arm64-v8a arm64 aarch64-linux-android35-clang
-build_go x86_64 amd64 x86_64-linux-android35-clang
-GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$clang/armv7a-linux-androideabi35-clang" \
-  go build -buildmode=pie -trimpath -ldflags="-s -w" \
-  -o "$OUT/armeabi-v7a/libflicktv.so" ./core/cmd/flicktv
-chmod 0755 "$OUT/armeabi-v7a/libflicktv.so"
+case ",$ABIS," in
+  *,arm64-v8a,*) build_go arm64-v8a arm64 aarch64-linux-android35-clang ;;
+esac
+case ",$ABIS," in
+  *,x86_64,*) build_go x86_64 amd64 x86_64-linux-android35-clang ;;
+esac
+case ",$ABIS," in
+  *,armeabi-v7a,*)
+    GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$clang/armv7a-linux-androideabi35-clang" \
+      go build -buildmode=pie -trimpath -ldflags="-s -w" \
+      -o "$OUT/armeabi-v7a/libflicktv.so" ./core/cmd/flicktv
+    chmod 0755 "$OUT/armeabi-v7a/libflicktv.so"
+    ;;
+esac
 
 if command -v cargo >/dev/null 2>&1; then
   build_rust() {
@@ -56,9 +73,15 @@ if command -v cargo >/dev/null 2>&1; then
     chmod 0755 "$OUT/$abi/libflicktv-transferd.so"
   }
 
-  build_rust arm64-v8a aarch64-linux-android aarch64-linux-android35-clang aarch64-linux-android35-clang
-  build_rust armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi35-clang armv7a-linux-androideabi35-clang
-  build_rust x86_64 x86_64-linux-android x86_64-linux-android35-clang x86_64-linux-android35-clang
+  case ",$ABIS," in
+    *,arm64-v8a,*) build_rust arm64-v8a aarch64-linux-android aarch64-linux-android35-clang aarch64-linux-android35-clang ;;
+  esac
+  case ",$ABIS," in
+    *,armeabi-v7a,*) build_rust armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi35-clang armv7a-linux-androideabi35-clang ;;
+  esac
+  case ",$ABIS," in
+    *,x86_64,*) build_rust x86_64 x86_64-linux-android x86_64-linux-android35-clang x86_64-linux-android35-clang ;;
+  esac
 else
   echo "Cargo unavailable; built Go core only." >&2
 fi

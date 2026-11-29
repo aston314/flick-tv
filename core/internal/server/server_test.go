@@ -47,3 +47,16 @@ func TestTorrentMediaWithoutSidecarIsUnavailable(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNotImplemented)
 	}
 }
+
+func TestIsVideoPathSkipsTorrentSubtitles(t *testing.T) {
+	for _, path := range []string{"Sintel.de.srt", "Sintel.en.vtt", "cover.jpg"} {
+		if isVideoPath(path) {
+			t.Fatalf("isVideoPath(%q) = true", path)
+		}
+	}
+	for _, path := range []string{"Sintel.mp4", "Sintel.MKV", "folder/movie.webm"} {
+		if !isVideoPath(path) {
+			t.Fatalf("isVideoPath(%q) = false", path)
+		}
+	}
+}

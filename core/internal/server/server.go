@@ -126,8 +126,9 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 				DownloadBytesPerSecond uint64  `json:"download_bytes_per_second"`
 				Error                  *string `json:"error"`
 				Files                  []struct {
-					Index    int  `json:"index"`
-					Selected bool `json:"selected"`
+					Index    int    `json:"index"`
+					Path     string `json:"path"`
+					Selected bool   `json:"selected"`
 				} `json:"files"`
 			} `json:"items"`
 		}
@@ -147,7 +148,7 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 			}
 			fileIndex := 0
 			for _, file := range item.Files {
-				if file.Selected {
+				if file.Selected && isVideoPath(file.Path) {
 					fileIndex = file.Index
 					break
 				}
@@ -183,6 +184,16 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 		},
 		"total": 1,
 	})
+}
+
+func isVideoPath(path string) bool {
+	path = strings.ToLower(path)
+	for _, extension := range []string{".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".ts"} {
+		if strings.HasSuffix(path, extension) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path string) {

@@ -72,6 +72,9 @@ final class NativeMpvPlayerController {
                 surface = new Surface(texture);
                 if (initialized) {
                     MPVLib.attachSurface(surface);
+                    MPVLib.setOptionString("force-window", "yes");
+                    MPVLib.setPropertyString("vo", "gpu");
+                    MPVLib.setPropertyString("android-surface-size", width + "x" + height);
                     loadPending();
                 }
             }
@@ -81,7 +84,11 @@ final class NativeMpvPlayerController {
             }
 
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-                if (initialized) MPVLib.detachSurface();
+                if (initialized) {
+                    MPVLib.setPropertyString("vo", "null");
+                    MPVLib.setOptionString("force-window", "no");
+                    MPVLib.detachSurface();
+                }
                 if (surface != null) {
                     surface.release();
                     surface = null;
@@ -120,6 +127,8 @@ final class NativeMpvPlayerController {
         initialized = true;
         if (surface != null) {
             MPVLib.attachSurface(surface);
+            MPVLib.setOptionString("force-window", "yes");
+            MPVLib.setPropertyString("vo", "gpu");
             loadPending();
         }
     }

@@ -243,11 +243,12 @@ func (s *Server) proxyJSON(r *http.Request, path string, value interface{}) bool
 
 func (s *Server) capabilities(w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"remoteLibrary": false,
-		"linkDownloads": false,
-		"torrent":       true,
-		"nativePlayer":  "libmpv-android",
-		"status":        "native adapters are staged separately",
+		"remoteLibrary":  false,
+		"linkDownloads":  false,
+		"torrent":        true,
+		"torrentSidecar": s.transfer != "",
+		"nativePlayer":   "libmpv-android",
+		"status":         "native adapters are staged separately",
 	})
 }
 

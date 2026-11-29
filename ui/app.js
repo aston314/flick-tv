@@ -16,6 +16,7 @@
     playerItem: null,
     htmlVideo: null,
     playerMode: null,
+    torrentSidecar: false,
     loading: true
   };
   var stage = document.getElementById('stage');
@@ -178,12 +179,18 @@
       requestJSON('/api/torrent/start', 'POST', {
         input: value,
         files: selected.length ? [selected[0].index] : []
-      }, function (startError) {
+      }, function (startError, started) {
         if (startError) { showToast('Torrent 启动失败：' + startError.message); return; }
-        showToast('Torrent 已加入，等待首个已验证片段');
+        showToast('已解析视频，正在准备首个已验证片段');
         request('/api/transfers', function (_, transfers) {
           state.transfers = transfers && transfers.items ? transfers.items : [];
-          renderPage();
+          var startedID = started && (started.id || started.infohash || started.infoHash);
+          var current = state.transfers.filter(function (item) { return item.id === startedID; })[0] || state.transfers[0];
+          if (current) {
+            openTransferPlayer(current.id, current.name || 'Torrent', current.fileIndex || 0);
+          } else {
+            renderPage();
+          }
         });
       });
     });
@@ -235,7 +242,8 @@
     state.subtitleCues = [];
     state.translatedSubtitleCues = [];
     clearSubtitles();
-    playerLayer.innerHTML = playerMarkup(state.playerItem, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
+    var source = state.torrentSidecar ? '/api/torrent/media/' + encodeURIComponent(id) + '?index=' + encodeURIComponent(state.playerItem.index) : '/ui/assets/fixture.mp4';
+    playerLayer.innerHTML = playerMarkup(state.playerItem, native, source, native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
     playerLayer.hidden = false;
     playerLayer.querySelector('[data-focus="player-close"]').addEventListener('click', closePlayer);
     playerLayer.querySelector('[data-focus="subtitle-search"]').addEventListener('click', searchSubtitles);
@@ -478,9 +486,12 @@
       state.library = library.items || [];
       request('/api/transfers', function (_, transfers) {
         state.transfers = transfers && transfers.items ? transfers.items : [];
-        startup.hidden = true;
-        app.hidden = false;
-        renderPage();
+        request('/api/capabilities', function (_, capabilities) {
+          state.torrentSidecar = !!(capabilities && capabilities.torrentSidecar);
+          startup.hidden = true;
+          app.hidden = false;
+          renderPage();
+        });
       });
     });
   }

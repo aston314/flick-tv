@@ -87,6 +87,7 @@ h1 { margin: 8px 0 0; font-size: 34px; letter-spacing: -.03em; }
 .player-surface-html { background: #000; }
 .player-surface-native { min-height: 0; }
 .native-player-active { background: transparent; }
+.native-player-active .player-panel { background: transparent; }
 .native-player-active .player-surface-native { background: transparent; }
 .native-player-active .player-surface-native > div { display: none; }
 .html-video { display: block; width: 100%; height: 100%; background: #000; object-fit: contain; }

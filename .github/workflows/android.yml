@@ -92,7 +92,19 @@ jobs:
         with:
           gradle-version: "8.10.2"
           arguments: -p android assembleDebug
+      - name: Inspect APK contents
+        if: always()
+        run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
+          unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep '^lib/' || true
       - name: Verify APK identity
         run: |
           test -f android/app/build/outputs/apk/debug/app-debug.apk
-          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -E 'lib(arm64-v8a|armeabi-v7a|x86_64)/libflicktv.so'
+          unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86_64)/libflicktv\.so$'
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flick-tv-debug-apk-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

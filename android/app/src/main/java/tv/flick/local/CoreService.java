@@ -6,6 +6,8 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.util.Log;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class CoreService extends Service {
     private final IBinder binder = new LocalBinder();
@@ -20,12 +22,14 @@ public final class CoreService extends Service {
         super.onCreate();
         supervisor = new CoreProcessSupervisor(instance -> {
             File binary = new File(getApplicationInfo().nativeLibraryDir, "libflicktv.so");
-            return new ProcessBuilder(
-                    binary.getAbsolutePath(),
-                    "-port", "0",
-                    "-instance-id", instance,
-                    "-fixture"
-            ).redirectErrorStream(true).start();
+            List<String> command = new ArrayList<>();
+            command.add(binary.getAbsolutePath());
+            command.add("-port");
+            command.add("0");
+            command.add("-instance-id");
+            command.add(instance);
+            if (BuildConfig.DEBUG) command.add("-fixture");
+            return new ProcessBuilder(command).redirectErrorStream(true).start();
         }, new CoreProcessSupervisor.Listener() {
             @Override public void stopped() { Log.i("FlickTV", "core stopped"); }
             @Override public void log(String line) { Log.i("FlickTV", line); }

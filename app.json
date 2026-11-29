@@ -2,6 +2,7 @@
   "productId": "flick-tv",
   "displayName": "Flick TV",
   "applicationId": "tv.flick.local",
+  "privateRepository": "aston314/flick-tv",
   "versionName": "0.1.0",
   "versionCode": 1,
   "platform": "Android TV",

@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Build;
 import android.content.res.Configuration;
 import android.util.Rational;
+import android.util.Log;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;

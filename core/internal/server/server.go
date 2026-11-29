@@ -57,7 +57,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "missing torrent id", http.StatusBadRequest)
 			return
 		}
-		s.proxyTransfer(w, r, "/v1/torrents/"+url.PathEscape(id)+"/media")
+		// Media is a hot path. Redirect the player to the Rust sidecar so Go
+		// does not copy every verified byte through a second HTTP response.
+		// 307 preserves the method, query string and Range header used by
+		// libmpv while probing and seeking.
+		s.redirectTransfer(w, r, "/v1/torrents/"+url.PathEscape(id)+"/media")
 	case r.URL.Path == "/api/subtitles/search":
 		s.proxyTransfer(w, r, "/v1/subtitles/search")
 	case r.URL.Path == "/api/subtitles/download":
@@ -213,6 +217,19 @@ func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path stri
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+func (s *Server) redirectTransfer(w http.ResponseWriter, r *http.Request, path string) {
+	if s.transfer == "" {
+		http.Error(w, "torrent sidecar unavailable", http.StatusNotImplemented)
+		return
+	}
+	target := s.transfer + path
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 }
 
 func (s *Server) proxyJSON(r *http.Request, path string, value interface{}) bool {

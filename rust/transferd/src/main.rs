@@ -19,7 +19,7 @@ use flick_upstream::{
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 
@@ -226,37 +226,43 @@ async fn media(
             .map_err(ApiError::internal)?;
     }
     let length = range.1 - range.0 + 1;
-    let shared = Arc::new(Mutex::new(blocking));
-    let body = futures_util::stream::unfold(
-        (shared, length),
-        |(shared, remaining)| async move {
-            if remaining == 0 {
-                return None;
-            }
+    // Keep one blocking task per HTTP response instead of spawning one task
+    // for every 64 KiB read. A torrent read may wait for a verified piece, so
+    // the blocking side must stay off the Tokio worker threads; the channel
+    // gives the response backpressure without a mutex around every chunk.
+    let (sender, receiver) =
+        tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
+    tokio::task::spawn_blocking(move || {
+        let mut stream = blocking;
+        let mut remaining = length;
+        while remaining > 0 {
             let count = remaining.min(64 * 1024) as usize;
-            let reader = shared.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                let mut stream = reader
-                    .lock()
-                    .map_err(|_| std::io::Error::other("media stream lock poisoned"))?;
-                let mut bytes = vec![0; count];
-                let read = stream.read(&mut bytes)?;
-                bytes.truncate(read);
-                Ok::<_, std::io::Error>(bytes)
-            })
-            .await
-            .map_err(|error| std::io::Error::other(error.to_string()))
-            .and_then(|result| result);
-            match result {
-                Ok(bytes) if !bytes.is_empty() => {
-                    let read = bytes.len() as u64;
-                    Some((Ok::<Bytes, std::io::Error>(Bytes::from(bytes)), (shared, remaining - read)))
+            let mut bytes = vec![0; count];
+            let read = match stream.read(&mut bytes) {
+                Ok(read) => read,
+                Err(error) => {
+                    let _ = sender.blocking_send(Err(error));
+                    return;
                 }
-                Ok(_) => None,
-                Err(error) => Some((Err(error), (shared, 0))),
+            };
+            if read == 0 {
+                return;
             }
-        },
-    );
+            bytes.truncate(read);
+            remaining -= read as u64;
+            if sender
+                .blocking_send(Ok(Bytes::from(bytes)))
+                .is_err()
+            {
+                // The client disconnected. Dropping the verified stream
+                // cancels any pending piece read in the upstream engine.
+                return;
+            }
+        }
+    });
+    let body = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|item| (item, receiver))
+    });
     let mut response = Body::from_stream(body).into_response();
     *response.status_mut() = if range.0 == 0 && range.1 + 1 == total {
         StatusCode::OK
@@ -264,6 +270,11 @@ async fn media(
         StatusCode::PARTIAL_CONTENT
     };
     let headers = response.headers_mut();
+    // The browser preview normally reaches this endpoint through the Go
+    // redirect. Keep media readable after that cross-port redirect while the
+    // Android libmpv client remains unaffected.
+    headers.insert("access-control-allow-origin", "*".parse().unwrap());
+    headers.insert("cache-control", "no-store".parse().unwrap());
     headers.insert(ACCEPT_RANGES, "bytes".parse().unwrap());
     headers.insert(CONTENT_TYPE, "application/octet-stream".parse().unwrap());
     headers.insert(CONTENT_LENGTH, length.to_string().parse().unwrap());

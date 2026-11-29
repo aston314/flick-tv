@@ -14,7 +14,7 @@ Android Java shell
 Go core
   ├─ local library/index/progress API
   ├─ fixture and real local-data modes
-  ├─ proxies Torrent Range media and subtitle API calls
+  ├─ redirects Torrent media to the Rust sidecar and proxies JSON/subtitle calls
   └─ passes the Rust transfer sidecar endpoint to the TV UI
 
 Rust transferd
@@ -22,7 +22,7 @@ Rust transferd
   ├─ owns librqbit sessions, verified pieces and transfer state
   ├─ enables public DHT/tracker discovery for magnet playback only
   ├─ exposes an Android-safe loopback contract
-  ├─ serves verified HTTP Range reads for libmpv
+  ├─ serves verified HTTP Range reads directly to libmpv
   └─ searches/downloads OpenSubtitles files into the app cache
 
 WebView UI
@@ -33,9 +33,12 @@ WebView UI
 ```
 
 The native player boundary is deliberately independent of the Rust transfer
-boundary. Torrent sources are exposed as loopback HTTP Range URLs, so mpv can
-probe and seek without receiving unverified sparse bytes. mpv renders the
-video surface only; WebView renders subtitles so later translation,
+boundary. Torrent sources enter through the Go core only long enough to receive
+a local `307 Temporary Redirect`; libmpv then talks directly to the Rust
+sidecar for HTTP Range reads. Go does not copy the media body, so probing,
+seeking and steady-state playback avoid a second byte-transfer hop. The
+sidecar still exposes only verified Torrent bytes. mpv renders the video
+surface only; WebView renders subtitles so later translation,
 dual-language layout and custom styles do not depend on mpv's subtitle
 renderer. The native player contract is intentionally one-way for subtitle
 timing: it calls `window.FlickTVPlayerTime(seconds)` and never sends a

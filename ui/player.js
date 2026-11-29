@@ -249,6 +249,7 @@
   };
   Player.prototype.setFullscreen = function (value) {
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);
+    document.documentElement.classList.toggle('native-player-fullscreen', !!(value && this.native));
     this.root.querySelector('[data-player-action="fullscreen"]').textContent = value ? '退出全屏' : '全屏';
     this.resize(); this.showControls();
   };
@@ -267,7 +268,7 @@
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
     this.item = null; this.menu = ''; this.fullscreen = false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
-    document.documentElement.classList.remove('native-playing'); this.root.innerHTML = '';
+    document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
     if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-continue'); }
   };
   Player.prototype.menuHTML = function (title, body) {

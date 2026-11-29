@@ -160,6 +160,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .player-layer.is-fullscreen { left: 0; }
 html.native-playing, html.native-playing body, .native-playing .app-shell { background: transparent; }
 .native-playing .main-area { visibility: hidden; }.native-playing .sidebar { background: #080b19; }
+.native-player-fullscreen .sidebar { visibility: hidden; pointer-events: none; }
 .native-player-active .player-surface { background: transparent; }
 .dialog-layer { position: absolute; inset: 0; z-index: 15; background: #02050dc9; display: flex; align-items: center; justify-content: center; padding: 50px; }
 .dialog-card { width: 760px; max-height: 100%; padding: 30px; border: 1px solid var(--line); background: var(--panel); border-radius: 22px; display: flex; flex-direction: column; gap: 14px; }

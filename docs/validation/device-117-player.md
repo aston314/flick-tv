@@ -1,0 +1,59 @@
+# 117 playback verification — 2026-11-29
+
+Device: SHIELD Android TV, Android 11, arm64-v8a, WebView 120.0.6099.230.
+The device's own WebView viewport was 960×540 while ADB screenshots were
+3840×2160. Native video bounds use normalized viewport coordinates.
+
+## Baseline migration APK
+
+Source: `f1ada960dbf5fdc85e0fba806a179858ef6a046c`.
+GitHub run: https://github.com/aston314/flick-tv/actions/runs/46243353570.
+APK SHA256: `8152e68a530af2678ef44373fa71ebe128975f9290f9d2f4e919d6f2924d4ed9`.
+
+Observed through the exact installed APK:
+
+- `/health` and `/api/library` were real mode, with the Rust sidecar active.
+- Sintel selected file index 5; the page had **no HTML video element**.
+- Preparing showed a spinner, then native texture updates released the cover.
+- A screenshot after seek showed the actual Sintel scene, with WebView text
+  subtitles over the video. Initial opening frames were black content, so a
+  ticking clock or that first screenshot alone was not accepted as proof.
+- Pause, resume, 1.5× speed and seeking to approximately 11:53 worked.
+- Native audio track metadata supplied `eng` to the WebView menu.
+- Fullscreen and exit-fullscreen updated both the WebView and native bounds.
+- ASS was rendered by the local WebView libass worker. A later canvas check
+  counted 2103 nontransparent pixels while native video was playing.
+- Missing OpenSubtitles credentials produced an actionable error; no live
+  provider download is claimed without a personal API key.
+- PiP entered Android's `mode=pinned`. Returning through the launcher exposed
+  duplicate Activities; the subsequent source change selects one task owner.
+
+## Cold public-swarm measurement
+
+Source was the legal Sintel magnet `08ada5a7a6183aae1e09d831df6748d566095a10`.
+Both Torrent metadata/session and media directories were moved aside before
+launch. The initial `/api/transfers` was empty, and progress samples began at
+zero verified bytes. Resume was disabled for this test.
+
+| Measured event | Time from clicking the input test action |
+| --- | ---: |
+| Metadata and video choice ready | 913 ms |
+| First native texture frame | 15,166 ms |
+| Entire selected 129,241,752-byte video verified | 18,512 ms |
+
+The first frame occurred 14,253 ms after confirming the video selection. At
+that moment the engine reported 113,119,896 verified bytes, 37 peers and about
+6.62 MB/s. This demonstrates playback while the transfer was incomplete in
+this one run. It is not a universal startup guarantee or a measurement for
+other magnets. The test used the device's existing network configuration;
+proxy/no-proxy equivalence was not independently established.
+
+## User-supplied H.265 magnet
+
+The user supplied infohash `A7D01581391378011A6DF8C063FEA2B5EEEA24E2`.
+The first exact-link attempt exposed a separate Android HTTPS problem:
+`rustls-platform-verifier 0.7.1` panicked because the standalone executable
+has no JVM runtime initialized. The request ended with EOF. This is distinct
+from codec or media rendering failure. The compatibility fix and its TLS
+certificate tests are tracked in `rust/compat/README.md`; results after the
+fixed APK is installed must be appended below.

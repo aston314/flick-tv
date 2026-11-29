@@ -20,6 +20,12 @@ subtitle cues. Do not add mpv subtitle commands or pass subtitle tracks to
 mpv. The WebView bridge is the extension point for original subtitles,
 translated subtitles, bilingual layout, styling and positioning.
 
+The Android player uses the pinned arm64 native libraries from mpv-android
+`2026-09-17` during the release build. `scripts/fetch_mpv_android.sh` verifies
+the upstream APK SHA256 before extracting `libmpv`, `libplayer`, FFmpeg and
+`libc++_shared`. See `docs/mpv-android.md` for the integration boundary and
+license obligations.
+
 It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
 Tailscale, remote libraries, pairing or remote synchronization.
 

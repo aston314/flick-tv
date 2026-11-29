@@ -19,6 +19,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import org.json.JSONObject;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -32,6 +33,7 @@ public final class MainActivity extends Activity {
     private StartupView startup;
     private WebView web;
     private NativeMpvPlayerController nativePlayer;
+    private CoreEndpoint endpoint;
     private CoreService service;
     private boolean bound;
     private boolean destroyed;
@@ -50,7 +52,7 @@ public final class MainActivity extends Activity {
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
-        nativePlayer = new NativeMpvPlayerController(this, (event, detail) -> {});
+        nativePlayer = new NativeMpvPlayerController(this, root, this::dispatchPlaybackEvent);
         startup = new StartupView(this, this::startCore);
         root.addView(startup);
         setContentView(root);
@@ -106,6 +108,7 @@ public final class MainActivity extends Activity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void load(CoreEndpoint endpoint) {
+        this.endpoint = endpoint;
         if (web != null) {
             root.removeView(web);
             web.destroy();
@@ -128,7 +131,7 @@ public final class MainActivity extends Activity {
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
         @JavascriptInterface public void openSource(String url, String title) {
-            if (nativePlayer != null) nativePlayer.open(url, title);
+            if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title);
         }
         @JavascriptInterface public void closeSource() {
             if (nativePlayer != null) nativePlayer.close();
@@ -142,6 +145,27 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void seekPercentSource(double percent) {
             if (nativePlayer != null) nativePlayer.seekPercent(percent);
         }
+    }
+
+    private String absoluteSource(String source) {
+        if (source == null || source.startsWith("http://") || source.startsWith("https://")) {
+            return source;
+        }
+        if (endpoint == null) return source;
+        return endpoint.url + (source.startsWith("/") ? source.substring(1) : source);
+    }
+
+    private void dispatchPlaybackEvent(String event, String detail) {
+        if (web == null) return;
+        String eventJSON = JSONObject.quote(event);
+        String detailJSON = JSONObject.quote(detail == null ? "" : detail);
+        main.post(() -> {
+            if (web != null) {
+                web.evaluateJavascript(
+                        "window.FlickTVPlayerEvent&&window.FlickTVPlayerEvent(" + eventJSON + "," + detailJSON + ")",
+                        null);
+            }
+        });
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {

@@ -5,3 +5,4 @@ local.properties
 *.apk
 *.aab
 .DS_Store
+android/app/src/main/jniLibs/

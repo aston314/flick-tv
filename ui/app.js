@@ -312,6 +312,7 @@
     clearSubtitles();
     var source = state.torrentSidecar ? '/api/torrent/media/' + encodeURIComponent(id) + '?index=' + encodeURIComponent(state.playerItem.index) : '/ui/assets/fixture.mp4';
     playerLayer.innerHTML = playerMarkup(state.playerItem, native, source, native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
+    playerLayer.classList.toggle('native-player-active', native);
     playerLayer.hidden = false;
     bindPlayerControls();
     if (native) {
@@ -335,6 +336,7 @@
     state.translatedSubtitleCues = [];
     clearSubtitles();
     playerLayer.innerHTML = playerMarkup(item, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
+    playerLayer.classList.toggle('native-player-active', native);
     playerLayer.hidden = false;
     bindPlayerControls();
     if (native) {
@@ -357,6 +359,7 @@
       window.FlickTVApp.closeSource();
     }
     playerLayer.hidden = true;
+    playerLayer.classList.remove('native-player-active');
     playerLayer.innerHTML = '';
     state.playerItem = null;
     state.subtitleChoices = [];
@@ -469,6 +472,19 @@
   // Called by the Android mpv bridge. Keeping the timing bridge in WebView
   // leaves room for translated, dual-language and restyled subtitles.
   window.FlickTVPlayerTime = updateSubtitle;
+  window.FlickTVPlayerEvent = function (event, detail) {
+    var label = playerLayer.querySelector('[data-player-state]');
+    if (label) {
+      if (event === 'preparing') label.textContent = '准备播放';
+      else if (event === 'first-frame') label.textContent = '正在播放';
+      else if (event === 'playing') label.textContent = '正在播放';
+      else if (event === 'paused') label.textContent = '已暂停';
+      else if (event === 'buffering') label.textContent = '缓冲中';
+      else if (event === 'ended') label.textContent = '播放结束';
+      else if (event === 'failed') label.textContent = '播放失败';
+    }
+    if (event === 'time') updateSubtitle(Number(detail) || 0);
+  };
   window.FlickTVSetSubtitleText = applySubtitleText;
   window.FlickTVSetTranslatedSubtitleText = applyTranslatedSubtitleText;
   window.FlickTVClearSubtitles = clearSubtitles;

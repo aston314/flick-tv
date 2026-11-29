@@ -91,7 +91,9 @@ jobs:
       - name: Set NDK path
         run: echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Build ABI binaries
-        run: ./scripts/build_android_binaries.sh
+        run: |
+          ./scripts/fetch_mpv_android.sh
+          ./scripts/build_android_binaries.sh
       - name: Build debug APK
         uses: gradle/gradle-build-action@v3
         with:

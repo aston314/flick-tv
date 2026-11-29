@@ -10,12 +10,10 @@ use clap::Parser;
 use flick_upstream::torrent::{TorrentInput, TransferConfig, TransferSession};
 use serde::{Deserialize, Serialize};
 use std::{
-    net::SocketAddr,
     path::PathBuf,
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::RwLock;
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -114,7 +112,7 @@ async fn resolve(
 ) -> Result<impl IntoResponse, ApiError> {
     let resolved = state
         .session
-        .resolve(input(body.input)?, Vec::new(), Duration::from_secs(60))
+        .resolve(input(body.input).map_err(ApiError::internal)?, Vec::new(), Duration::from_secs(60))
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(resolved))
@@ -126,7 +124,7 @@ async fn start(
 ) -> Result<impl IntoResponse, ApiError> {
     let resolved = state
         .session
-        .resolve(input(body.input)?, Vec::new(), Duration::from_secs(60))
+        .resolve(input(body.input).map_err(ApiError::internal)?, Vec::new(), Duration::from_secs(60))
         .await
         .map_err(ApiError::internal)?;
     let id = state
@@ -158,7 +156,9 @@ async fn media(
         .open_stream(&id, query.index)
         .await
         .map_err(ApiError::internal)?;
-    ensure!(!stream.is_empty(), "empty media file").map_err(ApiError::internal)?;
+    if stream.is_empty() {
+        return Err(ApiError::internal(anyhow::anyhow!("empty media file")));
+    }
     // The first adapter milestone exposes the verified stream contract. The
     // native libmpv bridge will consume this stream directly in the next
     // change; keep the endpoint explicit so the HTTP API does not invent a
@@ -187,6 +187,12 @@ struct ApiError(anyhow::Error);
 impl ApiError {
     fn internal(error: impl Into<anyhow::Error>) -> Self {
         Self(error.into())
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(error: anyhow::Error) -> Self {
+        Self(error)
     }
 }
 

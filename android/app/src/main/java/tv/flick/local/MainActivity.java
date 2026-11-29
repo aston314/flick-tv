@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private boolean bound;
     private boolean destroyed;
     private boolean confirming;
+    private volatile boolean textEditing;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -135,6 +136,7 @@ public final class MainActivity extends Activity {
 
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
+        @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
         @JavascriptInterface public void openSource(String url, String title) {
             if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, "legacy", 0);
         }
@@ -197,6 +199,10 @@ public final class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (web != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
+            if (textEditing && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
+                return super.dispatchKeyEvent(event);
+            }
             if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
                     || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                     || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
@@ -236,6 +242,12 @@ public final class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(" + inPip + ")", null);
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        immersive();
+    }
+
     @Override protected void onStop() {
         if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode()) {
             if (nativePlayer != null) nativePlayer.pause();
@@ -250,7 +262,7 @@ public final class MainActivity extends Activity {
             nativePlayer.destroy();
             nativePlayer = null;
         }
-        if (web != null) web.destroy();
+        if (web != null) { root.removeView(web); web.destroy(); web = null; }
         if (bound) unbindService(connection);
         super.onDestroy();
     }

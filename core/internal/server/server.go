@@ -258,7 +258,7 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 
 func isVideoPath(path string) bool {
 	path = strings.ToLower(path)
-	for _, extension := range []string{".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".ts"} {
+	for _, extension := range []string{".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mpeg", ".mpg", ".ts", ".m2ts", ".mts", ".wmv", ".flv", ".ogv", ".3gp", ".vob"} {
 		if strings.HasSuffix(path, extension) {
 			return true
 		}

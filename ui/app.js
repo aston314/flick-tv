@@ -219,6 +219,13 @@
     if (state.page !== 'continue') { navigate('continue'); return true; }
     return false;
   }
+  function syncTextEditing() {
+    var node = document.activeElement;
+    var editing = !!(node && (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0)));
+    if (window.FlickTVApp && window.FlickTVApp.setTextEditing) window.FlickTVApp.setTextEditing(editing);
+  }
+  document.addEventListener('focusin', syncTextEditing);
+  document.addEventListener('focusout', function () { window.setTimeout(syncTextEditing, 0); });
   window.FlickTVKey = key; window.FlickTVBack = back;
   window.MingmingTVKey = key; window.MingmingTVBack = back;
   document.addEventListener('keydown', function (event) {

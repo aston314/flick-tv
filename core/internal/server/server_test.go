@@ -55,7 +55,7 @@ func TestIsVideoPathSkipsTorrentSubtitles(t *testing.T) {
 			t.Fatalf("isVideoPath(%q) = true", path)
 		}
 	}
-	for _, path := range []string{"Sintel.mp4", "Sintel.MKV", "folder/movie.webm"} {
+	for _, path := range []string{"Sintel.mp4", "Sintel.MKV", "folder/movie.webm", "folder/movie.m2ts", "movie.wmv"} {
 		if !isVideoPath(path) {
 			t.Fatalf("isVideoPath(%q) = false", path)
 		}

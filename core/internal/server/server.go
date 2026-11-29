@@ -115,29 +115,27 @@ func (s *Server) library(w http.ResponseWriter) {
 
 func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 	if s.transfer != "" {
-		var payload struct {
-			Items []struct {
-				ID                     string  `json:"infohash"`
-				Name                   string  `json:"name"`
-				State                  string  `json:"state"`
-				VerifiedBytes          uint64  `json:"verified_bytes"`
-				TotalBytes             uint64  `json:"total_bytes"`
-				Peers                  uint32  `json:"peers"`
-				DownloadBytesPerSecond uint64  `json:"download_bytes_per_second"`
-				Error                  *string `json:"error"`
-				Files                  []struct {
-					Index    int    `json:"index"`
-					Path     string `json:"path"`
-					Selected bool   `json:"selected"`
-				} `json:"files"`
-			} `json:"items"`
+		var payload []struct {
+			ID                     string  `json:"infohash"`
+			Name                   string  `json:"name"`
+			State                  string  `json:"state"`
+			VerifiedBytes          uint64  `json:"verified_bytes"`
+			TotalBytes             uint64  `json:"total_bytes"`
+			Peers                  uint32  `json:"peers"`
+			DownloadBytesPerSecond uint64  `json:"download_bytes_per_second"`
+			Error                  *string `json:"error"`
+			Files                  []struct {
+				Index    int    `json:"index"`
+				Path     string `json:"path"`
+				Selected bool   `json:"selected"`
+			} `json:"files"`
 		}
 		if !s.proxyJSON(r, "/v1/torrents", &payload) {
 			http.Error(w, "torrent sidecar unavailable", http.StatusBadGateway)
 			return
 		}
-		items := make([]map[string]interface{}, 0, len(payload.Items))
-		for _, item := range payload.Items {
+		items := make([]map[string]interface{}, 0, len(payload))
+		for _, item := range payload {
 			progress := float64(0)
 			if item.TotalBytes > 0 {
 				progress = float64(item.VerifiedBytes) / float64(item.TotalBytes)

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -58,5 +59,49 @@ func TestIsVideoPathSkipsTorrentSubtitles(t *testing.T) {
 		if !isVideoPath(path) {
 			t.Fatalf("isVideoPath(%q) = false", path)
 		}
+	}
+}
+
+func TestTransfersAdaptsUpstreamArrayAndSelectsVideo(t *testing.T) {
+	transfer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/torrents" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]interface{}{
+			{
+				"infohash":                  "abc",
+				"name":                      "Sintel",
+				"state":                     "seeding",
+				"verified_bytes":            100,
+				"total_bytes":               100,
+				"peers":                     2,
+				"download_bytes_per_second": 0,
+				"files": []map[string]interface{}{
+					{"index": 0, "path": "Sintel.en.srt", "selected": true},
+					{"index": 5, "path": "Sintel.mp4", "selected": true},
+				},
+			},
+		})
+	}))
+	defer transfer.Close()
+
+	s := New(product.Load(), "test", false, transfer.URL)
+	recorder := httptest.NewRecorder()
+	s.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/transfers", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d: %s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	var response struct {
+		Items []struct {
+			FileIndex int `json:"fileIndex"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Items) != 1 || response.Items[0].FileIndex != 5 {
+		t.Fatalf("response = %+v, want one item with fileIndex 5", response.Items)
 	}
 }

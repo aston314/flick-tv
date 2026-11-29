@@ -62,11 +62,12 @@
     this.primary = element.querySelector('[data-subtitle-primary]');
     this.secondary = element.querySelector('[data-subtitle-secondary]');
     this.canvas = element.querySelector('canvas');
-    this.original = index([]); this.translation = index([]); this.renderer = null;
+    this.original = index([]); this.translation = index([]); this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.renderer = null;
     this.delay = 0; this.visible = true; this.seconds = 0; this.generation = 0; this.controls = true; this.fontSize = 28; this.styles = null; this.playResY = 720;
   }
   Overlay.prototype.set = function (text, extension, translated) {
     var cues = parse(text, extension);
+    this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false;
     if (translated) this.translation = index(cues);
     else {
       this.original = index(cues); this.disposeASS();
@@ -89,6 +90,13 @@
     }
     this.update(this.seconds);
     return cues.length;
+  };
+  Overlay.prototype.setLiveText = function (text, secondary) {
+    this.liveOriginal = String(text || ''); this.liveTranslation = String(secondary || ''); this.liveActive = true;
+    this.update(this.seconds);
+  };
+  Overlay.prototype.clearLiveText = function () {
+    this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(this.seconds);
   };
   Overlay.prototype.disposeASS = function () {
     this.generation += 1;
@@ -124,7 +132,8 @@
   Overlay.prototype.update = function (seconds) {
     this.seconds = Math.max(0, Number(seconds) || 0);
     var at = this.seconds - this.delay;
-    var a = this.visible ? active(this.original, at) : '', b = this.visible ? active(this.translation, at) : '';
+    var a = this.visible ? (this.liveActive ? this.liveOriginal : active(this.original, at)) : '';
+    var b = this.visible ? (this.liveActive ? this.liveTranslation : active(this.translation, at)) : '';
     this.primary.textContent = this.renderer ? '' : a;
     this.secondary.textContent = b;
     this.canvas.style.visibility = this.visible ? 'visible' : 'hidden';
@@ -132,7 +141,7 @@
     this.element.classList.toggle('has-text', !!(a || b));
   };
   Overlay.prototype.clear = function () {
-    this.disposeASS(); this.original = index([]); this.translation = index([]); this.update(0);
+    this.disposeASS(); this.original = index([]); this.translation = index([]); this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
   };
   return { time: time, parse: parse, index: index, active: active, Overlay: Overlay };
 }));

@@ -46,3 +46,29 @@ test('MicroDVD uses the file FPS and invalid cues are rejected', () => {
   assert.equal(srt[0].text, 'bad()你好');
   assert.equal(S.time('1:02:03.04'), 3723.04);
 });
+test('live embedded subtitle text is rendered and can be cleared', () => {
+  const element = {
+    querySelector(selector) {
+      if (selector === '[data-subtitle-primary]') return this.primary;
+      if (selector === '[data-subtitle-secondary]') return this.secondary;
+      if (selector === 'canvas') return this.canvas;
+      return null;
+    },
+    classList: { toggle() {} },
+    style: {},
+    clientWidth: 1280,
+    clientHeight: 720,
+    primary: { textContent: '' },
+    secondary: { textContent: '' },
+    canvas: { hidden: true, style: {} }
+  };
+  const overlay = new S.Overlay(element);
+  overlay.set('00:00:01,000 --> 00:00:02,000\nexternal', 'srt', false);
+  overlay.update(1.5);
+  overlay.setLiveText('embedded', 'translated');
+  assert.equal(element.primary.textContent, 'embedded');
+  assert.equal(element.secondary.textContent, 'translated');
+  overlay.clearLiveText();
+  assert.equal(element.primary.textContent, 'external');
+  assert.equal(element.secondary.textContent, '');
+});

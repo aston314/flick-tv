@@ -26,6 +26,8 @@ final class NativeMpvPlayerController {
     private boolean firstFrame;
     private double startAt;
     private volatile String lastError = "";
+    private String subtitleText = "";
+    private String secondarySubtitleText = "";
 
     private final MPVLib.EventObserver observer = new MPVLib.EventObserver() {
         @Override public void eventProperty(String property) {}
@@ -39,7 +41,16 @@ final class NativeMpvPlayerController {
             else if ("eof-reached".equals(property) && value) emit("ended", "");
             else if ("mute".equals(property)) emit("muted", Boolean.toString(value));
         }
-        @Override public void eventProperty(String property, String value) {}
+        @Override public void eventProperty(String property, String value) {
+            if (!active || !fileLoaded) return;
+            if ("sub-text".equals(property)) {
+                subtitleText = value == null ? "" : value;
+                publishSubtitleCue();
+            } else if ("secondary-sub-text".equals(property)) {
+                secondarySubtitleText = value == null ? "" : value;
+                publishSubtitleCue();
+            }
+        }
         @Override public void eventProperty(String property, double value) {
             if (!active || !fileLoaded) return;
             if ("time-pos".equals(property)) emit("time", Double.toString(value));
@@ -51,6 +62,8 @@ final class NativeMpvPlayerController {
                 String path = MPVLib.getPropertyString("path");
                 if (path == null || !path.equals(expectedUrl)) return;
                 fileLoaded = true;
+                subtitleText = "";
+                secondarySubtitleText = "";
                 if (startAt > 0) MPVLib.command(new String[]{"seek", Double.toString(startAt), "absolute+exact"});
                 startAt = 0;
                 publishMetadata();
@@ -129,6 +142,9 @@ final class NativeMpvPlayerController {
         MPVLib.setOptionString("hwdec", "auto-safe");
         MPVLib.setOptionString("osd-level", "0");
         MPVLib.setOptionString("sub-auto", "no");
+        // libmpv parses the selected subtitle track and exposes sub-text, but
+        // the visible subtitle surface belongs to the WebView.
+        MPVLib.setOptionString("sub-visibility", "no");
         MPVLib.setOptionString("sid", "no");
         MPVLib.setOptionString("secondary-sid", "no");
         MPVLib.setOptionString("cache", "no");
@@ -140,6 +156,7 @@ final class NativeMpvPlayerController {
         for (String property : new String[]{"time-pos", "duration", "speed", "volume"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
         for (String property : new String[]{"pause", "paused-for-cache", "eof-reached", "mute"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_FLAG);
         for (String property : new String[]{"track-list/count", "chapter-list/count"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_INT64);
+        for (String property : new String[]{"sub-text", "secondary-sub-text"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_STRING);
         initialized = true;
         if (surface != null) attach(texture.getWidth(), texture.getHeight());
     }
@@ -179,6 +196,15 @@ final class NativeMpvPlayerController {
                 else if ("volume".equals(name)) MPVLib.setPropertyDouble("volume", clamp(((Number)value).doubleValue(), 0, 100));
                 else if ("mute".equals(name) || "pause".equals(name)) MPVLib.setPropertyBoolean(name, (Boolean)value);
                 else if ("audio".equals(name)) { MPVLib.setPropertyInt("aid", ((Number)value).intValue()); publishMetadata(); }
+                else if ("subtitle".equals(name)) {
+                    int id = ((Number)value).intValue();
+                    if (id < 0) MPVLib.setPropertyString("sid", "no");
+                    else MPVLib.setPropertyInt("sid", id);
+                    subtitleText = "";
+                    secondarySubtitleText = "";
+                    publishSubtitleCue();
+                    publishMetadata();
+                }
                 else if ("seek".equals(name)) MPVLib.command(new String[]{"seek", Double.toString(Math.max(0, ((Number)value).doubleValue())), "absolute+exact"});
                 else if ("repeat".equals(name)) MPVLib.setPropertyString("loop-file", Boolean.TRUE.equals(value) ? "inf" : "no");
                 else if ("ab-loop".equals(name)) {
@@ -229,10 +255,17 @@ final class NativeMpvPlayerController {
             Integer count = MPVLib.getPropertyInt("track-list/count");
             for (int i = 0; count != null && i < Math.min(128, count); i++) {
                 String base = "track-list/" + i + "/";
-                if (!"audio".equals(MPVLib.getPropertyString(base + "type"))) continue;
+                String type = MPVLib.getPropertyString(base + "type");
+                if (!"audio".equals(type) && !"sub".equals(type)) continue;
+                String codec = MPVLib.getPropertyString(base + "codec");
                 tracks.put(new JSONObject().put("id", MPVLib.getPropertyInt(base + "id"))
+                        .put("type", type)
                         .put("title", MPVLib.getPropertyString(base + "title"))
                         .put("language", MPVLib.getPropertyString(base + "lang"))
+                        .put("codec", codec)
+                        .put("image", "sub".equals(type) && isBitmapSubtitle(codec))
+                        .put("forced", MPVLib.getPropertyBoolean(base + "forced"))
+                        .put("default", MPVLib.getPropertyBoolean(base + "default"))
                         .put("selected", MPVLib.getPropertyBoolean(base + "selected")));
             }
             count = MPVLib.getPropertyInt("chapter-list/count");
@@ -243,9 +276,24 @@ final class NativeMpvPlayerController {
             emit("tracks", tracks.toString()); emit("chapters", chapters.toString()); publishVideoSize();
         } catch (Exception error) { Log.w("FlickMPV", "Could not read track metadata", error); }
     }
+    private static boolean isBitmapSubtitle(String codec) {
+        if (codec == null) return false;
+        String value = codec.toLowerCase(java.util.Locale.ROOT);
+        return value.contains("pgs") || value.contains("dvd_subtitle") || value.contains("dvb_subtitle")
+                || value.contains("vobsub") || value.contains("xsub") || value.contains("hdmv");
+    }
+    private void publishSubtitleCue() {
+        try {
+            emit("subtitle-cue", new JSONObject()
+                    .put("text", subtitleText)
+                    .put("secondary", secondarySubtitleText)
+                    .toString());
+        } catch (Exception error) { Log.w("FlickMPV", "Could not publish subtitle cue", error); }
+    }
     void close() {
         main.post(() -> {
             active = false; fileLoaded = false; firstFrame = false; pendingUrl = null; session = "";
+            subtitleText = ""; secondarySubtitleText = "";
             if (initialized) MPVLib.command(new String[]{"stop"});
             texture.setVisibility(TextureView.INVISIBLE);
         });

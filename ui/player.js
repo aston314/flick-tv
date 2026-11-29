@@ -7,7 +7,7 @@
     this.menu = ''; this.keyboard = false; this.controlsAt = Date.now(); this.hiddenControls = false;
     this.fullscreen = false; this.loopA = null; this.loopB = null; this.repeat = false;
     this.runtime = { speed: 1, volume: 100, muted: false };
-    this.historyAt = 0; this.subtitleName = ''; this.audioTracks = []; this.chapters = [];
+    this.historyAt = 0; this.subtitleName = ''; this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false;
     var self = this;
     window.FlickTVPlayerEvent = function (event, detail, session) {
       if (self.item && String(session) === String(self.session)) self.event(event, detail);
@@ -15,9 +15,9 @@
     window.FlickTVPlayerTime = function (seconds, session) {
       if (self.item && (session == null || String(session) === String(self.session))) self.event('time', seconds);
     };
-    window.FlickTVSetSubtitleText = function (text, ext) { return self.overlay && self.overlay.set(text, ext, false); };
-    window.FlickTVSetTranslatedSubtitleText = function (text, ext) { return self.overlay && self.overlay.set(text, ext, true); };
-    window.FlickTVClearSubtitles = function () { if (self.overlay) self.overlay.clear(); };
+    window.FlickTVSetSubtitleText = function (text, ext) { self.externalSubtitleActive = true; return self.overlay && self.overlay.set(text, ext, false); };
+    window.FlickTVSetTranslatedSubtitleText = function (text, ext) { self.externalSubtitleActive = true; return self.overlay && self.overlay.set(text, ext, true); };
+    window.FlickTVClearSubtitles = function () { self.externalSubtitleActive = false; if (self.overlay) self.overlay.clear(); };
     window.FlickTVPipMode = function (enabled) {
       window.FlickTVInPip = enabled;
       if (self.item) { self.setFullscreen(enabled); self.root.classList.toggle('pip-mode', enabled); }
@@ -44,7 +44,7 @@
     var self = this, wasFullscreen = this.fullscreen, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
     this.close(true); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
-    this.audioTracks = []; this.chapters = []; this.subtitleName = ''; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
+    this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
@@ -132,8 +132,21 @@
     }
     if (event === 'command-error') { this.options.toast(detail); return; }
     if (event === 'tracks' || event === 'chapters') {
-      try { if (event === 'tracks') this.audioTracks = JSON.parse(detail); else this.chapters = JSON.parse(detail); } catch (_) {}
-      if (this.menu === 'audio' || this.menu === 'chapters') this.showMenu(this.menu);
+      try {
+        if (event === 'tracks') {
+          var tracks = JSON.parse(detail);
+          this.audioTracks = tracks.filter(function (track) { return track.type === 'audio' || !track.type; });
+          this.subtitleTracks = tracks.filter(function (track) { return track.type === 'sub'; });
+        } else this.chapters = JSON.parse(detail);
+      } catch (_) {}
+      if (this.menu === 'audio' || this.menu === 'chapters' || this.menu === 'subtitles') this.showMenu(this.menu);
+      return;
+    }
+    if (event === 'subtitle-cue') {
+      try {
+        var cue = JSON.parse(detail || '{}');
+        if (!this.externalSubtitleActive && this.overlay) this.overlay.setLiveText(cue.text || '', cue.secondary || '');
+      } catch (_) {}
       return;
     }
     if (event === 'video-size') {
@@ -299,9 +312,17 @@
       title = '播放列表'; body = this.queue.map(function (item, i) { return b('queue-' + i, e(item.title) + (item.id === self.item.id ? ' · 正在播放' : ''), 'queue-' + i); }).join('');
     } else if (name === 'subtitles') {
       title = '字幕';
+      var embedded = this.subtitleTracks || [];
+      var embeddedBody = embedded.length ? '<div class="menu-divider"></div><p class="menu-note">种子内置字幕</p>' + embedded.map(function (track) {
+        var label = track.title || track.language || ('字幕轨道 ' + track.id);
+        if (track.image) label += ' · 图像字幕（暂不支持 WebView 翻译）';
+        else if (track.codec) label += ' · 内置文本';
+        return b('embedded-subtitle-' + track.id, e(label) + (track.selected ? ' ✓' : ''), 'embedded-subtitle-' + track.id, track.image ? 'disabled' : '');
+      }).join('') + b('embedded-subtitle-off', '关闭内置字幕', 'embedded-subtitle-off') : '<div class="menu-divider"></div><p class="menu-note">这个视频没有可识别的内置文本字幕轨道。</p>';
       body = '<label class="menu-label">搜索片名<input class="focusable" id="subtitle-query" data-focus="subtitle-query" value="' + e(this.item.query || this.item.title) + '"></label>' +
         '<label class="menu-label">语言<input class="focusable" id="subtitle-languages" data-focus="subtitle-languages" value="' + e(this.prefs().subtitleLanguages) + '" placeholder="zh,en"></label>' +
         b('subtitle-run-search', '搜索在线字幕', 'subtitle-run-search') + '<div class="subtitle-results" role="status"></div>' +
+        embeddedBody +
         '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle') +
         '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
         '<label class="menu-label">字幕字号<input class="focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" value="' + this.prefs().subtitleSize + '"></label>' + b('subtitle-settings', '字幕服务设置', 'subtitle-settings');
@@ -328,6 +349,16 @@
       value = Number(action.slice(6));
       if (this.video && this.video.audioTracks) { for (var i = 0; i < this.video.audioTracks.length; i += 1) this.video.audioTracks[i].enabled = i === value; }
       else this.command('audio', value); this.closeMenu();
+    } else if (action.indexOf('embedded-subtitle-') === 0) {
+      var embeddedId = action.slice('embedded-subtitle-');
+      this.externalSubtitleActive = false; this.overlay.clear();
+      if (embeddedId === 'off') { this.command('subtitle', -1); this.subtitleName = ''; }
+      else {
+        value = Number(embeddedId); this.command('subtitle', value); this.subtitleName = '内置字幕';
+        var selected = this.subtitleTracks.filter(function (track) { return track.id === value; })[0];
+        if (selected) this.subtitleName = (selected.language || selected.title || '内置字幕') + ' · 内置';
+      }
+      this.closeMenu(); this.render();
     } else if (action.indexOf('chapter-') === 0) { this.seek(this.chapters[Number(action.slice(8))].time); this.closeMenu(); }
     else if (action.indexOf('queue-') === 0) { this.open(this.queue[Number(action.slice(6))], this.queue); }
     else if (action === 'loop-ab') {
@@ -380,6 +411,7 @@
       if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitles') return;
       Array.prototype.forEach.call(self.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = false; });
       if (error) { button.querySelector('span').textContent = '下载失败，点击重试：' + error.message; return; }
+      self.externalSubtitleActive = true;
       var count = self.overlay.set(result.text, result.extension, false);
       if (!count && !/^(ass|ssa)$/i.test(result.extension)) { button.querySelector('span').textContent = '未识别到字幕时间轴，请选择其他版本'; return; }
       self.subtitleName = choice.language.toUpperCase() + ' · ' + (choice.release || choice.fileName);

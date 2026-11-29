@@ -57,3 +57,36 @@ has no JVM runtime initialized. The request ended with EOF. This is distinct
 from codec or media rendering failure. The compatibility fix and its TLS
 certificate tests are tracked in `rust/compat/README.md`; results after the
 fixed APK is installed must be appended below.
+
+## Bounded playback-cache verification — 2026-11-30
+
+Source: `f0cecfa6c30ebc7d2a348d8f33defbb83b80db41` on
+`codex/upstream-player-parity`.
+GitHub run: https://github.com/aston314/flick-tv/actions/runs/46285457475.
+The Go/WebView, Rust transfer-core and Android ARM64 APK jobs all passed. The
+APK installed on the SHIELD was the CI artifact (SHA256
+`c2bf9bb909a43d2ba63053dd67690d4b6d9c7498d77874d416457dddcec3e692`).
+
+On Android 11 / WebView 120:
+
+- Resolved the legal Sintel magnet, selected `Sintel.mp4` (129,241,752 bytes),
+  and played it through the native libmpv surface while the Torrent was still
+  downloading. A sampled transfer had 33 peers and 31,462,040 verified bytes.
+- Sought to 12:05; playback continued and the verified byte count advanced to
+  95,818,392. The piece-cache directory measured 93,912 KiB at that sample,
+  below the configured 512 MiB per-torrent ceiling. The media itself is smaller
+  than that ceiling, so the device run does not exercise a full 512 MiB of
+  churn; the local engine end-to-end test exercises eviction and refetch with a
+  512 KiB cap on a 4 MiB file.
+- Closing the player removed the torrent from `/api/transfers` and left only
+  empty cache directories. A second run was force-stopped while playing; after
+  relaunch, sidecar startup removed the retained cache and `/api/transfers` was
+  empty, so the old playback did not resume.
+- Sintel frames were visible on the native surface. The transfer used piece
+  files below `.flick-playback-cache`; no complete media file appeared in the
+  download directory.
+
+The local bounded-cache test reads a complete file larger than its cap, checks
+physical bytes written stay within budget, seeks back to an evicted piece and
+compares the refetched bytes with the seed, then releases the session. It passed
+alongside all Flick/librqbit/transferd Rust suites and the Go/JavaScript checks.

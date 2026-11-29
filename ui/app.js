@@ -16,6 +16,10 @@
     playerItem: null,
     htmlVideo: null,
     playerMode: null,
+    playerStreaming: false,
+    lastNativeTime: 0,
+    lastNativeTimeAt: 0,
+    nativeBufferTimer: null,
     torrentSidecar: false,
     loading: true
   };
@@ -224,14 +228,59 @@
     video.addEventListener('play', updatePlayerControls);
     video.addEventListener('pause', updatePlayerControls);
     video.addEventListener('ended', updatePlayerControls);
+    video.addEventListener('loadedmetadata', function () {
+      setPlayerLoading(false);
+    });
+    video.addEventListener('playing', function () {
+      setPlayerLoading(false);
+      updatePlayerControls();
+    });
+    video.addEventListener('waiting', function () {
+      if (state.playerStreaming) setPlayerLoading(true, '正在等待种子分片');
+    });
+    video.addEventListener('stalled', function () {
+      if (state.playerStreaming) setPlayerLoading(true, '正在等待种子分片');
+    });
     video.addEventListener('error', function () { showToast('HTML 视频加载失败'); });
     if (video.readyState >= 1) seekAndPlay();
     updatePlayerControls();
   }
 
-  function playerMarkup(item, native, source, status) {
+  function playerMarkup(item, native, source, status, streaming) {
+    var loadingClass = streaming ? ' is-visible' : '';
     return '<div class="player-panel"><div class="player-header"><div class="player-kicker">NOW PLAYING</div><strong>' + escapeHTML(item.title) + '</strong></div>' + playerSurface(item.title, native, source) +
+      '<div class="player-loading' + loadingClass + '" data-player-loading><div class="loading-spinner" aria-hidden="true"></div><span data-player-loading-label>' + (streaming ? '等待首个已验证片段' : '准备播放') + '</span></div>' +
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span class="card-meta">' + escapeHTML(status) + '</span></div><div class="player-controls"><button class="player-button focusable" data-focus="player-rewind" data-player-action="rewind">↶ 10 秒</button><button class="player-button focusable" data-focus="player-toggle" data-player-action="toggle">播放</button><button class="player-button focusable" data-focus="player-forward" data-player-action="forward">10 秒 ↷</button><button class="player-button focusable" data-focus="subtitle-search">在线字幕</button><button class="player-button focusable" data-focus="player-close">返回媒体库</button></div><input id="player-seek" class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" value="0" aria-label="播放进度"></div><div class="subtitle-menu" id="subtitle-menu"></div></div>';
+  }
+
+  function setPlayerLoading(visible, label) {
+    var loading = playerLayer.querySelector('[data-player-loading]');
+    if (!loading) return;
+    loading.classList.toggle('is-visible', !!visible);
+    if (label) {
+      var text = loading.querySelector('[data-player-loading-label]');
+      if (text) text.textContent = label;
+    }
+  }
+
+  function stopNativeBufferTimer() {
+    if (state.nativeBufferTimer) window.clearInterval(state.nativeBufferTimer);
+    state.nativeBufferTimer = null;
+  }
+
+  function startNativeBufferTimer() {
+    stopNativeBufferTimer();
+    if (!state.playerStreaming || state.htmlVideo) return;
+    state.lastNativeTime = 0;
+    state.lastNativeTimeAt = Date.now();
+    state.nativeBufferTimer = window.setInterval(function () {
+      var label = playerLayer.querySelector('[data-player-state]');
+      if (!label || label.textContent !== '正在播放') return;
+      if (Date.now() - state.lastNativeTimeAt > 1200) {
+        setPlayerLoading(true, '正在等待种子分片');
+        label.textContent = '缓冲中';
+      }
+    }, 250);
   }
 
   function nativePlayerCall(method, value) {
@@ -300,6 +349,7 @@
 
   function openTransferPlayer(id, title, index) {
     state.playerItem = { id: id, title: title || 'Torrent', torrentId: id, index: index || 0, meta: 'Torrent · Verified Range' };
+    state.playerStreaming = true;
     var native = hasNativePlayer();
     state.playerMode = native ? 'native' : 'html';
     if (native) {
@@ -311,7 +361,7 @@
     state.translatedSubtitleCues = [];
     clearSubtitles();
     var source = state.torrentSidecar ? '/api/torrent/media/' + encodeURIComponent(id) + '?index=' + encodeURIComponent(state.playerItem.index) : '/ui/assets/fixture.mp4';
-    playerLayer.innerHTML = playerMarkup(state.playerItem, native, source, native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
+    playerLayer.innerHTML = playerMarkup(state.playerItem, native, source, native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览', true);
     playerLayer.classList.toggle('native-player-active', native);
     playerLayer.hidden = false;
     bindPlayerControls();
@@ -321,6 +371,7 @@
       applySubtitleText(SAMPLE_SRT, 'srt');
       attachHtmlPlayer(0);
     }
+    startNativeBufferTimer();
     focusById('player-toggle');
   }
 
@@ -329,13 +380,14 @@
     if (!item) return;
     state.previousFocus = state.focused;
     state.playerItem = item;
+    state.playerStreaming = false;
     var native = hasNativePlayer();
     state.playerMode = native ? 'native' : 'html';
     state.subtitleChoices = [];
     state.subtitleCues = [];
     state.translatedSubtitleCues = [];
     clearSubtitles();
-    playerLayer.innerHTML = playerMarkup(item, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览');
+    playerLayer.innerHTML = playerMarkup(item, native, '/ui/assets/fixture.mp4', native ? '字幕叠加：WebView · Native mpv' : '字幕叠加：WebView · HTML 预览', false);
     playerLayer.classList.toggle('native-player-active', native);
     playerLayer.hidden = false;
     bindPlayerControls();
@@ -345,10 +397,13 @@
       applySubtitleText(SAMPLE_SRT, 'srt');
       attachHtmlPlayer(0);
     }
+    stopNativeBufferTimer();
     focusById('player-toggle');
   }
 
   function closePlayer() {
+    stopNativeBufferTimer();
+    state.playerStreaming = false;
     if (state.htmlVideo) {
       state.htmlVideo.pause();
       state.htmlVideo.removeAttribute('src');
@@ -475,15 +530,42 @@
   window.FlickTVPlayerEvent = function (event, detail) {
     var label = playerLayer.querySelector('[data-player-state]');
     if (label) {
-      if (event === 'preparing') label.textContent = '准备播放';
-      else if (event === 'first-frame') label.textContent = '正在播放';
-      else if (event === 'playing') label.textContent = '正在播放';
-      else if (event === 'paused') label.textContent = '已暂停';
-      else if (event === 'buffering') label.textContent = '缓冲中';
-      else if (event === 'ended') label.textContent = '播放结束';
-      else if (event === 'failed') label.textContent = '播放失败';
+      if (event === 'preparing') {
+        label.textContent = state.playerStreaming ? '等待种子分片' : '准备播放';
+        setPlayerLoading(true, state.playerStreaming ? '等待首个已验证片段' : '准备播放');
+      } else if (event === 'first-frame') {
+        label.textContent = '正在播放';
+        setPlayerLoading(false);
+      } else if (event === 'playing') {
+        label.textContent = '正在播放';
+        setPlayerLoading(false);
+      } else if (event === 'paused') {
+        label.textContent = '已暂停';
+        setPlayerLoading(false);
+      } else if (event === 'buffering') {
+        label.textContent = '缓冲中';
+        setPlayerLoading(true, '正在等待种子分片');
+      } else if (event === 'ended') {
+        label.textContent = '播放结束';
+        setPlayerLoading(false);
+      } else if (event === 'failed') {
+        label.textContent = '播放失败';
+        setPlayerLoading(false);
+      }
     }
-    if (event === 'time') updateSubtitle(Number(detail) || 0);
+    if (event === 'time') {
+      var position = Number(detail) || 0;
+      updateSubtitle(position);
+      if (state.playerStreaming) {
+        if (Math.abs(position - state.lastNativeTime) > 0.01) {
+          state.lastNativeTime = position;
+          state.lastNativeTimeAt = Date.now();
+          setPlayerLoading(false);
+          var stateLabel = playerLayer.querySelector('[data-player-state]');
+          if (stateLabel && stateLabel.textContent === '缓冲中') stateLabel.textContent = '正在播放';
+        }
+      }
+    }
   };
   window.FlickTVSetSubtitleText = applySubtitleText;
   window.FlickTVSetTranslatedSubtitleText = applyTranslatedSubtitleText;

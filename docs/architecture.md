@@ -53,3 +53,12 @@ The first Android milestone is not a complete release. It is a physical
 arm64 TV check that opens one legal test Torrent, waits for a verified piece,
 renders a first frame through libmpv and survives pause, seek, Back and
 process shutdown.
+
+Torrent playback uses the same visible player states as local playback, with
+two additional stream states: `waiting-first-piece` before the first verified
+piece reaches libmpv, and `buffering` when `paused-for-cache` is reported or a
+stream that was playing stops advancing for about 1.2 seconds. Both states
+keep the player surface and control bar in place and show a centered spinner;
+the overlay is removed only after a first frame or a resumed playback-time
+update. This follows upstream Flick's stream behavior rather than treating a
+Torrent URL like an already-local file.

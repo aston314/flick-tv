@@ -40,6 +40,7 @@ final class NativeMpvPlayerController {
 
         @Override public void eventProperty(String property, boolean value) {
             if ("pause".equals(property)) emit(value ? "paused" : "playing", "");
+            else if ("paused-for-cache".equals(property)) emit(value ? "buffering" : "playing", "");
             else if ("eof-reached".equals(property) && value) emit("ended", "");
         }
 
@@ -123,6 +124,7 @@ final class NativeMpvPlayerController {
         MPVLib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
         MPVLib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
         MPVLib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+        MPVLib.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
         MPVLib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
         initialized = true;
         if (surface != null) {

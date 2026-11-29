@@ -91,6 +91,10 @@ h1 { margin: 8px 0 0; font-size: 34px; letter-spacing: -.03em; }
 .native-player-active .player-surface-native { background: transparent; }
 .native-player-active .player-surface-native > div { display: none; }
 .html-video { display: block; width: 100%; height: 100%; background: #000; object-fit: contain; }
+.player-loading { position: absolute; inset: 0; z-index: 6; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--text); background: rgba(3, 6, 14, .28); pointer-events: none; }
+.player-loading.is-visible { display: flex; }
+.loading-spinner { width: 42px; height: 42px; border: 4px solid rgba(255,255,255,.22); border-top-color: var(--cyan); border-right-color: var(--violet); border-radius: 50%; animation: flick-spin .9s linear infinite; box-shadow: 0 0 24px rgba(113,217,233,.2); }
+@keyframes flick-spin { to { transform: rotate(360deg); } }
 .player-surface strong { display: block; margin-bottom: 8px; color: var(--text); font-size: 24px; }
 .player-header { position: absolute; left: 0; right: 0; top: 0; z-index: 7; padding: 32px 42px 54px; background: linear-gradient(180deg, rgba(0,0,0,.82), transparent); pointer-events: none; }
 .player-kicker { color: var(--cyan); font-size: 11px; letter-spacing: .2em; }

@@ -21,7 +21,6 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -142,15 +141,7 @@ public final class MainActivity extends Activity {
 
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) {}
-        @JavascriptInterface public void setTextEditing(boolean editing) {
-            textEditing = editing;
-            if (!editing) main.post(() -> {
-                if (web == null || destroyed) return;
-                InputMethodManager input = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                if (input != null) input.hideSoftInputFromWindow(web.getWindowToken(), 0);
-                web.requestFocus();
-            });
-        }
+        @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
         @JavascriptInterface public void setSelectFocused(boolean focused) { selectFocused = focused; }
         @JavascriptInterface public void openSource(String url, String title) {
             if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, "legacy", 0);

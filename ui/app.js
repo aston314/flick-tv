@@ -340,7 +340,6 @@
     if (direction === 'down') {
       var first = content.querySelector('.transfer-row.focusable');
       if (first) focusNode(first);
-      else focus('torrent-add', content);
       return true;
     }
     return true;

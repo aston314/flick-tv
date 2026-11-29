@@ -20,6 +20,7 @@ Go core
 Rust transferd
   ├─ imports Flick upstream's torrent module with no desktop features
   ├─ owns librqbit sessions, verified pieces and transfer state
+  ├─ enables public DHT/tracker discovery for magnet playback only
   ├─ exposes an Android-safe loopback contract
   ├─ serves verified HTTP Range reads for libmpv
   └─ searches/downloads OpenSubtitles files into the app cache

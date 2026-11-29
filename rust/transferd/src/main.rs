@@ -115,12 +115,14 @@ async fn main() -> Result<()> {
         .init();
 
     let subtitle_dir = args.state_dir.join("subtitles");
-    let session = TransferSession::start(TransferConfig::local(
-        args.download_dir,
-        args.state_dir,
-    ))
-    .await
-    .context("start upstream Flick transfer session")?;
+    let mut transfer_config = TransferConfig::local(args.download_dir, args.state_dir);
+    // The product is local-first: no remote library or Tailscale service is
+    // exposed. Magnet playback still needs public BitTorrent discovery, so
+    // let the upstream core use DHT and its fallback trackers.
+    transfer_config.public_discovery = true;
+    let session = TransferSession::start(transfer_config)
+        .await
+        .context("start upstream Flick transfer session")?;
     let state = Arc::new(AppState {
         session: Arc::new(session),
         instance_id: args.instance_id.clone(),

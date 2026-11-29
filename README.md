@@ -23,6 +23,10 @@ translated subtitles, bilingual layout, styling and positioning.
 It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
 Tailscale, remote libraries, pairing or remote synchronization.
 
+“本地模式” still permits the public BitTorrent DHT and tracker path required
+to discover peers for a magnet. It does not expose a remote media-library
+service or a Tailscale control path.
+
 The current bring-up build targets the SHIELD Android TV at `192.168.2.117:5555`
 (Android 11, `arm64-v8a`) so device playback can be validated quickly. The
 `armeabi-v7a` and `x86_64` packages will be added after the 117 playback path

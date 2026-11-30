@@ -11,7 +11,7 @@ test('icon controls retain accessible names and do not render text labels at res
   const html = Player.prototype.button.call({}, 'player-toggle', '暂停', 'toggle');
   assert.match(html, /aria-label="暂停"/);
   assert.match(html, /<svg viewBox=/);
-  assert.match(html, /player-control-hint/);
+  assert.doesNotMatch(html, /player-control-hint| title=/);
 });
 
 test('the explicit playback focus route connects the timeline and control row', () => {
@@ -78,7 +78,8 @@ test('subtitle selection has no network request; download uses its own icon and 
   player.showMenu('subtitles');assert.equal(searches,0);assert.doesNotMatch(panel.innerHTML,/subtitle-query/);
   player.showMenu('subtitle-download');assert.equal(searches,1);assert.match(panel.innerHTML,/subtitle-query/);
   const selection=player.button('selection','选择字幕','subtitles'),download=player.button('download','下载字幕','subtitle-download');
-  assert.match(selection,/data-icon="subtitles"/);assert.match(download,/data-icon="download"/);
+  assert.match(selection,/data-icon="subtitles"/);assert.match(download,/data-icon="subtitleDownload"/);
+  assert.match(download,/aria-label="下载字幕"/);assert.doesNotMatch(download,/player-control-hint| title=/);
 });
 
 test('identified videos only ask for language and send IMDb episode context without keyword input', () => {

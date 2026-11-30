@@ -20,7 +20,7 @@
     window.FlickTVClearSubtitles = function () { self.externalSubtitleActive = false; if (self.overlay) self.overlay.clear(); };
     window.FlickTVPipMode = function (enabled) {
       window.FlickTVInPip = enabled;
-      if (self.item) { self.setFullscreen(enabled); self.root.classList.toggle('pip-mode', enabled); }
+      if (self.item) { self.setFullscreen(self.native || enabled); self.root.classList.toggle('pip-mode', enabled); }
     };
     document.addEventListener('visibilitychange', function () {
       if (document.hidden && !window.FlickTVInPip && self.item) { self.save(); self.pause(); }
@@ -47,7 +47,7 @@
       next: '<path d="M5 5v14l10-7z" fill="currentColor" stroke="none"/><path d="M19 5v14"/>',
       speed: '<path d="M4.9 19a9 9 0 1 1 14.2 0"/><path d="m12 13 4-5M7 17h10"/>',
       subtitles: '<path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M6 11h5m2 0h5M6 15h3m2 0h7"/>',
-      download: '<path d="M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+      subtitleDownload: '<path d="M13 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M6 9h4m3 0h5M6 13h7M19 13v8m-3-3 3 3 3-3"/>',
       more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
       fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/>',
       exitFullscreen: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m13-5h-3a2 2 0 0 0-2 2v3"/>',
@@ -58,15 +58,15 @@
   Player.prototype.paintButton = function (button, label, icon) {
     if (!button) return;
     if (button.getAttribute('aria-label') === label && button.getAttribute('data-icon') === icon) return;
-    button.setAttribute('aria-label', label); button.setAttribute('title', label); button.setAttribute('data-icon', icon);
-    button.innerHTML = '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span class="player-control-hint" aria-hidden="true">' + label + '</span>';
+    button.setAttribute('aria-label', label); button.removeAttribute('title'); button.setAttribute('data-icon', icon);
+    button.innerHTML = '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>';
   };
   Player.prototype.button = function (id, text, action, extra) {
-    var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', speed: 'speed', subtitles: 'subtitles', 'subtitle-download': 'download', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
+    var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', speed: 'speed', subtitles: 'subtitles', 'subtitle-download': 'subtitleDownload', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
     var icon = icons[action];
     var safe = String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    var content = icon ? '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span class="player-control-hint" aria-hidden="true">' + text + '</span>' : text;
-    return '<button type="button" class="player-button focusable' + (icon ? ' player-icon-button' : '') + '" data-focus="' + id + '" data-player-action="' + action + '" aria-label="' + safe + '" title="' + safe + '" ' + (icon ? 'data-icon="' + icon + '"' : '') + ' ' + (extra || '') + '>' + content + '</button>';
+    var content = icon ? '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>' : text;
+    return '<button type="button" class="player-button focusable' + (icon ? ' player-icon-button' : '') + '" data-focus="' + id + '" data-player-action="' + action + '" aria-label="' + safe + '" ' + (icon ? 'data-icon="' + icon + '"' : '') + ' ' + (extra || '') + '>' + content + '</button>';
   };
   Player.prototype.open = function (item, queue) {
     var self = this, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
@@ -89,7 +89,7 @@
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
       '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-track" aria-hidden="true"><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
       '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
-      b('player-next', '下一集', 'next') + '<span class="player-control-space"></span>' + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-more', '更多', 'more') + b('player-fullscreen', '全屏', 'fullscreen') + '</div></div>' +
+      b('player-next', '下一集', 'next') + '<span class="player-control-space"></span>' + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-more', '更多', 'more') + (this.native ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
       '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
     this.root.hidden = false; this.root.classList.toggle('native-player-active', this.native);
     document.documentElement.classList.toggle('native-playing', this.native);
@@ -99,7 +99,7 @@
     this.root.querySelector('[data-player-action="next"]').disabled = !Model.next(this.queue, item.id);
     this.root.querySelector('.player-panel').addEventListener('mousemove', function () { self.showControls(); });
     this.root.querySelector('.player-surface').addEventListener('click', function () { if (self.hiddenControls) { self.showControls(); self.options.focus('player-toggle'); } else self.toggle(); });
-    this.root.querySelector('.player-surface').addEventListener('dblclick', function () { self.setFullscreen(!self.fullscreen); });
+    this.root.querySelector('.player-surface').addEventListener('dblclick', function () { if (!self.native) self.setFullscreen(!self.fullscreen); });
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-player-action]'), function (button) {
       button.addEventListener('click', function () { self.action(this.getAttribute('data-player-action')); });
     });

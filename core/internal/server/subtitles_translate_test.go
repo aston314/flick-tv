@@ -219,6 +219,11 @@ func TestTranslationEndpointValidationAndPrivateErrors(t *testing.T) {
 	if v, ok := translationLanguage("no", false); ok || v == "nl" {
 		t.Fatal("Norwegian must not become Dutch")
 	}
+	for _, alias := range []string{"zht", "zh-TW", "zh-TR", "zh-Hant"} {
+		if v, ok := translationLanguage(alias, false); !ok || v != "zh-TW" {
+			t.Fatal("HY requires zh-TW", alias, v, ok)
+		}
+	}
 }
 
 func TestTranslationCacheBoundedAndExpired(t *testing.T) {

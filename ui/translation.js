@@ -5,7 +5,7 @@
   else root.FlickTranslation = api;
 }(typeof window === 'object' ? window : this, function () {
   'use strict';
-  var targets = [['zh','简体中文'],['zh-TR','繁体中文'],['en','英语'],['ja','日语'],['ko','韩语'],['fr','法语'],['de','德语'],['es','西班牙语']];
+  var targets = [['zh','简体中文'],['zh-TW','繁体中文'],['en','英语'],['ja','日语'],['ko','韩语'],['fr','法语'],['de','德语'],['es','西班牙语']];
   function normalized(cues) {
     return cues.filter(function (c) { return isFinite(c.start) && isFinite(c.end) && c.end > c.start && String(c.text || '').trim(); }).map(function (c) {
       var text = String(c.text).trim();

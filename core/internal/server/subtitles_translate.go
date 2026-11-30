@@ -59,14 +59,14 @@ func newTranslationService() *translationService {
 
 func translationLanguage(value string, source bool) (string, bool) {
 	v := strings.ToLower(strings.TrimSpace(value))
-	aliases := map[string]string{"chi": "zh", "zho": "zh", "zh-cn": "zh", "zht": "zh-TR", "zh-tw": "zh-TR", "zh-tr": "zh-TR", "eng": "en", "jpn": "ja", "kor": "ko", "fre": "fr", "fra": "fr", "ger": "de", "deu": "de", "spa": "es", "rus": "ru", "ita": "it", "por": "pt", "pob": "pt", "pt-br": "pt", "dut": "nl", "nld": "nl", "ara": "ar", "tur": "tr", "vie": "vi", "pol": "pl", "cze": "cs", "ces": "cs", "tha": "th", "hin": "hi", "ind": "id", "heb": "he", "ukr": "uk"}
+	aliases := map[string]string{"chi": "zh", "zho": "zh", "zh-cn": "zh", "zht": "zh-TW", "zh-tw": "zh-TW", "zh-tr": "zh-TW", "zh-hant": "zh-TW", "eng": "en", "jpn": "ja", "kor": "ko", "fre": "fr", "fra": "fr", "ger": "de", "deu": "de", "spa": "es", "rus": "ru", "ita": "it", "por": "pt", "pob": "pt", "pt-br": "pt", "dut": "nl", "nld": "nl", "ara": "ar", "tur": "tr", "vie": "vi", "pol": "pl", "cze": "cs", "ces": "cs", "tha": "th", "hin": "hi", "ind": "id", "heb": "he", "ukr": "uk"}
 	if alias, ok := aliases[v]; ok {
 		v = alias
 	}
 	if source && (v == "" || v == "auto" || v == "und") {
 		return "auto", true
 	}
-	for _, supported := range strings.Fields("zh zh-TR yue en ja ko fr de es pt ru ar it th tr vi ms id fil hi pl cs nl km my fa gu ur te mr he bn ta uk bo kk mn ug") {
+	for _, supported := range strings.Fields("zh zh-TW yue en ja ko fr de es pt ru ar it th tr vi ms id fil hi pl cs nl km my fa gu ur te mr he bn ta uk bo kk mn ug") {
 		if v == supported {
 			return v, true
 		}

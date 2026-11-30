@@ -6,6 +6,11 @@ commit `29b4438b19321e9b71266e109171cdfb8321b56f` (MIT). The bundled
 API emulation are not runtime dependencies. Translation uses Tencent's hosted
 service, not an on-device model, and needs an internet connection.
 
+The adapter uses the verified traditional Chinese code `zh-TW`. The pinned
+plugin documents `zh-TR`, but live HY requests rejected that code with HTTP 400;
+legacy `zh-TR` input is normalized to `zh-TW`. All eight displayed target codes
+were accepted by the actual service during validation.
+
 Select a downloaded or embedded text subtitle, then open **选择字幕 → 字幕翻译**.
 Translation defaults to off. Choose bilingual or translated-only display and a
 target language from the list; no API key or text input is needed. The panel

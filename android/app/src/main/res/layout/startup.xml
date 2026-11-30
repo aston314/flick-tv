@@ -1,30 +1,19 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="#090C18">
-  <LinearLayout
-      android:layout_width="match_parent" android:layout_height="match_parent"
-      android:gravity="center" android:orientation="vertical">
-    <TextView
-        android:id="@+id/startup_logo"
-        android:layout_width="112dp" android:layout_height="112dp"
-        android:gravity="center" android:text="✦" android:textColor="#9B8CFF"
-        android:textSize="58sp" android:background="#151D36" />
-    <ProgressBar
-        android:layout_width="48dp" android:layout_height="48dp"
-        android:layout_marginTop="-80dp" android:indeterminate="true" />
-    <TextView
-        android:id="@+id/startup_status"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="110dp" android:text="正在启动 Flick TV…"
-        android:textColor="#F5F7FF" android:textSize="18sp" />
-    <TextView
-        android:id="@+id/startup_version"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp" android:text="版本 0.1.0"
-        android:textColor="#9DA9C8" android:textSize="12sp" />
-    <Button
-        android:id="@+id/startup_retry"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="24dp" android:text="重试" android:visibility="gone" />
-  </LinearLayout>
-</FrameLayout>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+  <TextView
+      android:id="@+id/startup_status"
+      android:layout_width="match_parent" android:layout_height="32dp"
+      android:gravity="center" android:singleLine="true" android:ellipsize="end"
+      android:includeFontPadding="false" android:textColor="#F5F7FF" />
+  <TextView
+      android:id="@+id/startup_version"
+      android:layout_width="match_parent" android:layout_height="20dp"
+      android:gravity="center" android:includeFontPadding="false"
+      android:textColor="#9DA9C8" />
+  <Button
+      android:id="@+id/startup_retry"
+      android:layout_width="140dp" android:layout_height="48dp"
+      android:background="@drawable/startup_retry" android:text="@string/startup_retry"
+      android:textColor="#F5F7FF" android:textAllCaps="false"
+      android:minHeight="0dp" android:minWidth="0dp" android:padding="0dp"
+      android:visibility="gone" />
+</merge>

@@ -7,14 +7,15 @@
   <title>Flick TV</title>
   <link rel="icon" href="/ui/assets/flick-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/startup.js"></script>
 </head>
 <body>
   <div id="stage">
     <div id="startup" class="startup">
-      <div class="startup-logo"><span class="logo-mark">✦</span></div>
-      <div class="startup-ring" aria-hidden="true"></div>
+      <div class="startup-brand"><div class="startup-logo"><span class="logo-mark">✦</span></div><div class="startup-ring" aria-hidden="true"></div></div>
       <div class="startup-status">正在启动 Flick TV…</div>
       <div class="startup-version">版本 0.1.0</div>
+      <button class="startup-retry" data-startup-retry hidden>重试</button>
     </div>
     <div id="app" class="app-shell" hidden>
       <aside class="sidebar" aria-label="主导航">

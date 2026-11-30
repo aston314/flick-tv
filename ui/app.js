@@ -472,15 +472,16 @@
   function start() {
     fit();
     request('/api/settings', 'GET', null, function (error, settings) {
-      if (error) { document.querySelector('.startup-status').textContent = '设置读取失败，请重新打开应用'; return; }
+      if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
       state.preferences = settings.preferences; state.keyConfigured = settings.keyConfigured;
       request('/api/capabilities', 'GET', null, function (error, caps) {
-        if (error) { document.querySelector('.startup-status').textContent = '服务尚未就绪'; return; }
+        if (error) { window.FlickStartup.fail('服务尚未就绪，请重试'); return; }
         state.capabilities = caps;
         document.getElementById('status-chip').innerHTML = '<span class="status-dot"></span>' + (caps.fixture ? '预览模式' : '本地模式');
         loadLibrary(function (error) {
-          if (error) { document.querySelector('.startup-status').textContent = '媒体库读取失败，请重新打开应用'; return; }
-          document.getElementById('startup').hidden = true; document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers();
+          if (error) { window.FlickStartup.fail('媒体库读取失败，请重试'); return; }
+          document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers();
+          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); });
         });
       });
     });

@@ -24,6 +24,8 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.widget.FrameLayout;
 import org.json.JSONObject;
 import java.io.InputStream;
@@ -46,6 +48,9 @@ public final class MainActivity extends Activity {
     private boolean bound;
     private boolean destroyed;
     private boolean confirming;
+    private boolean uiReady;
+    private int startupGeneration;
+    private Runnable startupTimeout;
     private volatile boolean textEditing;
     private volatile boolean selectFocused;
 
@@ -79,7 +84,8 @@ public final class MainActivity extends Activity {
     }
 
     private void startCore() {
-        startup.setStatus("正在重启 Flick TV…", true);
+        startup.setVisibility(View.VISIBLE);
+        startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
         if (service != null) service.ensureRunning();
         waitForCore();
     }
@@ -95,7 +101,7 @@ public final class MainActivity extends Activity {
                 }
                 try { Thread.sleep(160); } catch (InterruptedException ignored) { return; }
             }
-            main.post(() -> startup.setStatus("Flick TV 启动失败", false));
+            main.post(() -> { if (!destroyed) startup.setStatus(getString(R.string.product_name) + " 启动失败", false); });
         });
     }
 
@@ -118,6 +124,7 @@ public final class MainActivity extends Activity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void load(CoreEndpoint endpoint) {
+        if (destroyed) return;
         this.endpoint = endpoint;
         if (web != null) {
             root.removeView(web);
@@ -126,20 +133,78 @@ public final class MainActivity extends Activity {
         web = new WebView(this);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         web.setBackgroundColor(Color.TRANSPARENT);
-        web.setFocusable(true);
-        web.setFocusableInTouchMode(true);
+        web.setFocusable(false);
+        web.setFocusableInTouchMode(false);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
-        web.addJavascriptInterface(new AppBridge(), "FlickTVApp");
-        web.setWebViewClient(new WebViewClient());
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        web.addJavascriptInterface(new AppBridge(web), "FlickTVApp");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (view == web) showStartup(view);
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (view == web && request.isForMainFrame()) failStartup("界面加载失败，请重试");
+            }
+        });
+        // The native startup stays above the live WebView until its first
+        // ready frame. Hiding the WebView would prevent visual-state delivery.
+        root.addView(web, root.indexOfChild(startup), new FrameLayout.LayoutParams(-1, -1));
+        showStartup(web);
         web.loadUrl(endpoint.url);
-        startup.setVisibility(View.GONE);
-        web.requestFocus();
+    }
+
+    private void showStartup(WebView owner) {
+        uiReady = false;
+        int generation = ++startupGeneration;
+        startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
+        startup.setVisibility(View.VISIBLE);
+        owner.setFocusable(false);
+        owner.setFocusableInTouchMode(false);
+        textEditing = false;
+        selectFocused = false;
+        owner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+        startupTimeout = () -> {
+            if (!destroyed && web == owner && generation == startupGeneration && startup.getVisibility() == View.VISIBLE) failStartup("界面加载超时，请重试");
+        };
+        main.postDelayed(startupTimeout, 30000);
+    }
+
+    private void failStartup(String message) {
+        if (destroyed || startup.getVisibility() != View.VISIBLE) return;
+        uiReady = false;
+        if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+        startup.setStatus(message, false);
+    }
+
+    private void finishStartup(WebView owner) {
+        final int generation = startupGeneration;
+        uiReady = true;
+        owner.postVisualStateCallback(generation, new WebView.VisualStateCallback() {
+            @Override public void onComplete(long requestId) {
+                if (destroyed || web != owner || generation != startupGeneration || !uiReady) return;
+                if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+                startup.setVisibility(View.GONE);
+                owner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                owner.setFocusableInTouchMode(true);
+                owner.setFocusable(true);
+                owner.requestFocus();
+                Log.i("FlickTV", "Startup ready: native cover released after WebView frame");
+            }
+        });
     }
 
     private final class AppBridge {
+        private final WebView owner;
+        AppBridge(WebView owner) { this.owner = owner; }
+        @JavascriptInterface public void startupState(String state, String message) {
+            main.post(() -> {
+                if (destroyed || web != owner || startup.getVisibility() != View.VISIBLE) return;
+                if ("ready".equals(state)) finishStartup(owner);
+                else if ("error".equals(state)) failStartup(message == null || message.length() > 160 ? "界面加载失败，请重试" : message);
+            });
+        }
         @JavascriptInterface public void diagnostics(String value) {}
         @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
         @JavascriptInterface public void setSelectFocused(boolean focused) { selectFocused = focused; }
@@ -251,6 +316,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (startup != null && startup.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(event);
         if (web != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
             if (selectFocused && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
@@ -277,7 +343,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web == null) { confirmExit(); return; }
+        if (web == null || startup.getVisibility() == View.VISIBLE) { confirmExit(); return; }
         web.evaluateJavascript("window.FlickTVBack&&window.FlickTVBack()", value -> {
             if (!"true".equals(value)) confirmExit();
         });
@@ -316,6 +382,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (startupTimeout != null) main.removeCallbacks(startupTimeout);
         worker.shutdownNow();
         if (nativePlayer != null) {
             nativePlayer.destroy();

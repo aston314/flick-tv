@@ -64,13 +64,22 @@ case ",$ABIS," in
 esac
 
 python3 "$ROOT/scripts/prepare_torrserver.py"
+# Fetch modules before cross-compilation; retry transient proxy stream failures.
+(cd "$ROOT/torrent/engine"
+  attempt=0
+  until go mod download; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 3 ]; then exit 1; fi
+    sleep 2
+  done
+)
 
 build_torrserver() {
   abi=$1
   goarch=$2
   compiler=$3
   (cd "$ROOT/torrent/engine" && GOOS=android GOARCH="$goarch" CGO_ENABLED=1 CC="$clang/$compiler" \
-    go build -mod=readonly -tags=nosqlite -buildmode=pie -trimpath -ldflags="-s -w" \
+    go build -mod=readonly -tags=nosqlite -buildmode=pie -trimpath -ldflags="-s -w -checklinkname=0 -X server/version.Version=MatriX.152" \
       -o "$OUT/$abi/libflicktv-torrserver.so" .)
   chmod 0755 "$OUT/$abi/libflicktv-torrserver.so"
   # Never accidentally package a previous local Rust build with the new engine.

@@ -53,7 +53,8 @@ go build -tags=nosqlite -o /tmp/flick-torrserver .
 ```
 
 Android binaries are built only by GitHub Actions with NDK, CGO and PIE, and
-packaged as `libflicktv-torrserver.so`. `scripts/preview.sh real` runs the same
+packaged as `libflicktv-torrserver.so`. As in upstream build-all.sh, the Android
+linker uses `-checklinkname=0` for anet's Android network-interface compatibility. `scripts/preview.sh real` runs the same
 adapter locally for browser verification.
 
 ## Distribution and source

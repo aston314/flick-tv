@@ -9,7 +9,15 @@ flow in the Go core; the upstream Rust subtitle client stays unchanged.
 Search paths use `imdbid-<number>` or `query-<title>`. Series paths also include
 `episode-<number>` and `season-<number>`. Language aliases map `zh` to `chi`
 and `en` to `eng`; the configured language order takes priority over provider
-ranking. Results with a conflicting IMDb ID or episode are excluded.
+ranking. For movies, `IDMovieImdb` must match the requested movie. For series,
+the request contains the **series** IMDb ID while `IDMovieImdb` in each row
+identifies the **episode**. Match the series against `SeriesIMDBParent` instead.
+Reject known conflicting parents/seasons/episodes; when season or episode
+fields are missing, derive them from the release/file name as the supplied
+`subtitles.js` does. Rows with no parent field remain scoped by the provider's
+IMDb/season/episode query. Library `show` and `series` kinds also use the TV
+path. Season and episode parameters are independent, and a filename cannot
+overwrite known TMDB episode context.
 
 TMDB source selections pass original title, IMDb ID and episode context to
 the player. History persists that context so reopening a library item can use
@@ -28,7 +36,8 @@ searches that language. With an IMDb ID the download panel has no keyword
 editor; manually added videos without an ID retain a title fallback. The
 default download language is also a selectable settings list. Successful
 downloads are applied and become selectable for the current video session.
-Text is rendered by WebView; selected image tracks stay on libmpv.
+Text is rendered by WebView; selected image tracks stay on libmpv. Translation
+has its own control-bar icon and does not require opening subtitle selection.
 
 Control visibility depends on activity time rather than input device. During
 playback or buffering after the first frame, the controls hide after three

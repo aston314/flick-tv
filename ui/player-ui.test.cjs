@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Model = require('./player-model.js');
 
-global.window = { FlickPlayerModel: Model, FlickSubtitles: require('./subtitles.js') };
+global.window = { FlickPlayerModel: Model, FlickSubtitles: require('./subtitles.js'), FlickTranslation: require('./translation.js') };
 global.document = {};
 require('./player.js');
 const Player = window.FlickPlayer;
@@ -96,6 +96,27 @@ test('identified videos only ask for language and send IMDb episode context with
   player.menuAction('subtitle-language-chi');
   assert.doesNotMatch(panel.innerHTML,/<input/);assert.match(panel.innerHTML,/Breaking Bad · S1E2/);
   assert.equal(requests.length,1);assert.equal(requests[0].body.languages,'chi');assert.equal(requests[0].body.subtitleContext.imdbId,'tt0903747');assert.equal(requests[0].body.subtitleContext.episode,2);
+});
+
+test('translation has a separate icon, direct menu and its own return focus', () => {
+  const panel={hidden:true,innerHTML:''};let focused='',searches=0;
+  const player=Object.assign(Object.create(Player.prototype),{
+    menu:'',menuGeneration:0,item:{id:'episode'},root:{querySelector:()=>panel},
+    translator:{mode:'bilingual',target:'zh',status:()=>''},
+    options:{escape:String,focus:id=>focused=id,preferences:()=>({subtitleOrder:'original-first'})},bindMenu(){},showControls(){},searchSubtitles(){searches++;}
+  });
+  const icon=player.button('translation','字幕翻译','subtitle-translation');
+  assert.match(icon,/data-icon="subtitleTranslate"/);assert.match(icon,/aria-label="字幕翻译"/);assert.doesNotMatch(icon,/title=|player-control-hint/);
+  player.action('subtitle-translation');
+  assert.equal(player.menuReturnFocus,'player-subtitle-translation');assert.match(panel.innerHTML,/原文在上 · 译文在下/);assert.match(panel.innerHTML,/译文在上 · 原文在下/);assert.equal(searches,0);
+  player.options.persistPreferences=()=>{};player.closeMenu();assert.equal(focused,'player-subtitle-translation');
+});
+
+test('changing subtitle order updates the overlay without restarting translation or losing preferences',()=>{
+  const prefs={subtitleOrder:'original-first'},orders=[];let focused='';
+  const player=Object.assign(Object.create(Player.prototype),{options:{preferences:()=>prefs,focus:id=>focused=id},overlay:{setOrder:order=>orders.push(order)},showMenu(){}});
+  player.menuAction('translation-order-translation-first');assert.equal(prefs.subtitleOrder,'translation-first');assert.deepEqual(orders,['translation-first']);assert.equal(focused,'translation-order-translation-first');
+  player.menuAction('translation-order-original-first');assert.equal(prefs.subtitleOrder,'original-first');
 });
 
 test('embedded buffer events accept only the selected text track and never replace native originals', () => {

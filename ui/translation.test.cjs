@@ -97,3 +97,12 @@ test('ASS layout rebuild preserves authored color/events and reserves space for 
   o.mode='bilingual';o.layoutStyles();o.layoutStyles();assert.equal(resets,1);
   o.mode='off';o.layoutStyles();assert.equal(resets,2);
 });
+test('swapping bilingual order preserves cue identity and keeps ASS and DOM captions apart',()=>{
+  const {o,primary,secondary}=overlay();const classes={};o.element.classList.toggle=(name,value)=>classes[name]=value;
+  o.text={style:{}};o.set('1\n00:00:01,000 --> 00:00:05,000\nOriginal','srt');o.update(2);
+  o.setTranslations([{start:1,end:5,text:'译文'}],'bilingual');o.setOrder('translation-first');
+  assert.equal(classes['translation-first'],true);assert.equal(primary.textContent,'Original');assert.equal(secondary.textContent,'译文');
+  o.renderer={setCurrentTime(){}};o.update(2);assert.equal(o.text.style.paddingBottom,'50.4px');
+  o.setOrder('original-first');assert.equal(classes['translation-first'],false);assert.equal(o.text.style.paddingBottom,'0px');
+  o.setOrder('translation-first');o.setTranslations([{start:1,end:5,text:'译文'}],'translated');assert.equal(o.text.style.paddingBottom,'0px');assert.equal(primary.textContent,'译文');
+});

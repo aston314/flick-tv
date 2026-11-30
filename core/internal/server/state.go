@@ -19,6 +19,7 @@ type Preferences struct {
 	SubtitleLanguages string  `json:"subtitleLanguages"`
 	SubtitleSize      int     `json:"subtitleSize"`
 	SubtitleDelay     float64 `json:"subtitleDelay"`
+	SubtitleOrder     string  `json:"subtitleOrder"`
 }
 
 type HistoryEntry struct {
@@ -40,7 +41,7 @@ type diskState struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:    Preferences{SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28},
+		Settings:    Preferences{SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first"},
 		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry),
 	}
 }
@@ -96,8 +97,15 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p := body.Preferences
+		if p.SubtitleOrder == "" {
+			p.SubtitleOrder = "original-first"
+		}
 		if (p.SeekStep != 5 && p.SeekStep != 10 && p.SeekStep != 15 && p.SeekStep != 30) || p.SubtitleSize < 16 || p.SubtitleSize > 56 || math.Abs(p.SubtitleDelay) > 60 || len(p.SubtitleLanguages) > 100 || p.SubtitleLanguages == "" {
 			http.Error(w, "invalid preferences", http.StatusBadRequest)
+			return
+		}
+		if p.SubtitleOrder != "original-first" && p.SubtitleOrder != "translation-first" {
+			http.Error(w, "invalid subtitle order", http.StatusBadRequest)
 			return
 		}
 		s.mu.Lock()

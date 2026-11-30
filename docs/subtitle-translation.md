@@ -11,13 +11,22 @@ plugin documents `zh-TR`, but live HY requests rejected that code with HTTP 400;
 legacy `zh-TR` input is normalized to `zh-TW`. All eight displayed target codes
 were accepted by the actual service during validation.
 
-Select a downloaded or embedded text subtitle, then open **选择字幕 → 字幕翻译**.
+Select a downloaded or embedded text subtitle, then open the separate
+**字幕翻译** icon in the player controls, beside subtitle selection/download.
 Translation defaults to off. Choose bilingual or translated-only display and a
 target language from the list; no API key or text input is needed. The panel
 explains that enabled translation sends subtitle text to HY. When a translation
 is pending, original subtitles remain visible, including in translated-only
 mode. Disabling translation restores originals. PGS/image subtitles remain
 selectable and rendered by MPV, without translation or OCR.
+
+The translation panel also lets the user choose **原文在上 · 译文在下** or
+**译文在上 · 原文在下**. The `subtitleOrder` preference persists across videos
+and core restarts. Text subtitles keep separate original/translation layers;
+CSS changes only their visual order. ASS originals keep their canvas styling:
+the original and DOM translation reserve space on the appropriate sides when
+the order changes. Translated-only and pending-original fallback stay at the
+normal caption position without an unused bilingual gap.
 
 `ui/translation.js` schedules up to eight cues per request and normally at most
 1,200 UTF-16 units, within a 60-second playback window. A single longer cue can

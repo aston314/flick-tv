@@ -313,7 +313,7 @@
     content.querySelector('[data-action="save-settings"]').onclick = function () {
       var saveButton = this, status = document.getElementById('settings-status');
       if (saveButton.disabled) return;
-      var prefs = { seekStep: Number(document.getElementById('setting-step').value), resume: document.getElementById('setting-resume').checked, autoNext: document.getElementById('setting-next').checked, autohide: document.getElementById('setting-hide').checked, subtitleLanguages: document.getElementById('setting-languages').value.trim(), subtitleSize: Number(document.getElementById('setting-size').value), subtitleDelay: p.subtitleDelay || 0 };
+      var prefs = { seekStep: Number(document.getElementById('setting-step').value), resume: document.getElementById('setting-resume').checked, autoNext: document.getElementById('setting-next').checked, autohide: document.getElementById('setting-hide').checked, subtitleLanguages: document.getElementById('setting-languages').value.trim(), subtitleSize: Number(document.getElementById('setting-size').value), subtitleDelay: p.subtitleDelay || 0, subtitleOrder: p.subtitleOrder || 'original-first' };
       saveButton.disabled = true; saveButton.textContent = '正在保存…'; status.textContent = '';
       request('/api/settings', 'PUT', prefs, function (error, response) {
         saveButton.disabled = false; saveButton.textContent = '保存设置';

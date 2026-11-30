@@ -51,6 +51,57 @@ func TestSubtitleQueryEncodesTitleAndKeepsMovieOutOfEpisodeSearch(t *testing.T) 
 		t.Fatal(got)
 	}
 }
+func TestSeriesSubtitleSearchMatchesParentIMDBInsteadOfEpisodeIMDB(t *testing.T) {
+	var requested string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = r.URL.Path
+		fmt.Fprint(w, `[
+{"IDSubtitleFile":"1962573127","IDMovieImdb":"32752613","SeriesIMDBParent":"26545992","SeriesSeason":"1","SeriesEpisode":"2","SubLanguageID":"chi","MovieReleaseName":"Simplified_Chinese","Score":10.00785},
+{"IDSubtitleFile":"2","IDMovieImdb":32752613,"SeriesIMDBParent":26545992,"SubLanguageID":"chi","SubFileName":"Lanterns.S01E02.srt"},
+{"IDSubtitleFile":"3","IDMovieImdb":"32752613","SeriesIMDBParent":"99999999","SeriesSeason":"1","SeriesEpisode":"2","SubLanguageID":"chi"},
+{"IDSubtitleFile":"4","IDMovieImdb":"26546824","SeriesIMDBParent":"26545992","SeriesSeason":"1","SeriesEpisode":"1","SubLanguageID":"chi"},
+{"IDSubtitleFile":"5","SeriesIMDBParent":"26545992","SubFileName":"Lanterns.S02E02.srt","SubLanguageID":"chi"},
+{"IDSubtitleFile":"6","IDMovieImdb":"32752613","SeriesSeason":"1","SeriesEpisode":"2","SubLanguageID":"chi"}
+]`)
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.publicSubs.search = upstream.URL
+	w := send(t, s, "POST", "/api/subtitles/search", `{"query":"Lanterns","languages":"chi","subtitleContext":{"kind":"tv","imdbId":"tt26545992","title":"Lanterns","season":1,"episode":2}}`)
+	var result struct {
+		Items []struct {
+			FileID uint64 `json:"fileId"`
+		} `json:"items"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if requested != "/episode-2/imdbid-26545992/season-1/sublanguageid-chi" {
+		t.Fatal(requested)
+	}
+	if len(result.Items) != 3 || result.Items[0].FileID != 1962573127 || result.Items[1].FileID != 2 || result.Items[2].FileID != 6 {
+		t.Fatal(w.Body.String())
+	}
+}
+
+func TestSubtitleIdentityUsesKnownSeasonEpisodeAndKeepsMovieIDStrict(t *testing.T) {
+	series := subtitleIdentity{Kind: "tv", IMDB: "tt0903747", Season: 1, Episode: 2}
+	if !matchesSubtitleIdentity(publicSubtitle{IMDB: 1054724, ParentIMDB: 903747, Season: 1, Episode: 2}, series) {
+		t.Fatal("episode ID rejected")
+	}
+	if matchesSubtitleIdentity(publicSubtitle{IMDB: 1054724}, subtitleIdentity{Kind: "movie", IMDB: "tt0903747"}) {
+		t.Fatal("unrelated movie accepted")
+	}
+	if subtitleSearchPath("Show", subtitleIdentity{Kind: "show", IMDB: "tt0903747", Season: 1, Episode: 2}, "eng") != "/episode-2/imdbid-0903747/season-1/sublanguageid-eng" {
+		t.Fatal("library show kind lost season/episode")
+	}
+	if subtitleSearchPath("Show", subtitleIdentity{Kind: "tv", Season: 2}, "chi") != "/query-Show/season-2/sublanguageid-chi" {
+		t.Fatal("season-only path")
+	}
+	if !matchesSubtitleIdentity(publicSubtitle{FileName: "Show.1x02.srt"}, series) || matchesSubtitleIdentity(publicSubtitle{FileName: "Show.1x03.srt"}, series) {
+		t.Fatal("filename episode fallback")
+	}
+}
 func TestPublicSubtitleDownloadDecodesGzipCachesTextAndRejectsHTML(t *testing.T) {
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

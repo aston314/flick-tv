@@ -190,7 +190,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .subtitle-delay { display: flex; gap: 8px; }.subtitle-delay button { padding: 10px 12px; font-size: 13px; flex: 1; }
 .subtitle-overlay { position: absolute; inset: 0; left: 0; width: 100%; height: 100%; display: block; z-index: 5; font-size: 28px; font-weight: 600; }
 .subtitle-overlay canvas { position: absolute; pointer-events: none; }
-.subtitle-text { position: absolute; left: 5%; right: 5%; bottom: 185px; text-align: center; white-space: pre-line; line-height: 1.4; transition: bottom .2s; }
+.subtitle-text { position: absolute; display: flex; flex-direction: column; left: 5%; right: 5%; bottom: 185px; text-align: center; white-space: pre-line; line-height: 1.4; transition: bottom .2s; }
+.subtitle-text [data-subtitle-primary] { order: 1; }
+.subtitle-text [data-subtitle-secondary] { order: 2; }
+.subtitle-text [data-subtitle-primary]:empty, .subtitle-text [data-subtitle-secondary]:empty { display: none; }
+.translation-first [data-subtitle-primary] { order: 2; }
+.translation-first [data-subtitle-secondary] { order: 1; margin-top: 0; margin-bottom: 5px; }
 .controls-hidden .subtitle-text { bottom: 40px; }
 .subtitle-secondary { color: #bceaf3; }
 .player-layer.is-fullscreen { left: 0; }

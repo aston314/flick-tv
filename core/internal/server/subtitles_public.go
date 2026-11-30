@@ -44,17 +44,19 @@ func newPublicSubtitleService() publicSubtitleService {
 }
 
 type publicSubtitle struct {
-	FileID    sourceNumber `json:"IDSubtitleFile"`
-	FileName  string       `json:"SubFileName"`
-	Language  string       `json:"SubLanguageID"`
-	Release   string       `json:"MovieReleaseName"`
-	Downloads sourceNumber `json:"SubDownloadsCnt"`
-	Hearing   string       `json:"SubHearingImpaired"`
-	Match     string       `json:"MatchedBy"`
-	Season    sourceNumber `json:"SeriesSeason"`
-	Episode   sourceNumber `json:"SeriesEpisode"`
-	IMDB      string       `json:"IDMovieImdb"`
-	Score     float64      `json:"Score"`
+	FileID     sourceNumber `json:"IDSubtitleFile"`
+	FileName   string       `json:"SubFileName"`
+	Language   string       `json:"SubLanguageID"`
+	Release    string       `json:"MovieReleaseName"`
+	Downloads  sourceNumber `json:"SubDownloadsCnt"`
+	Hearing    string       `json:"SubHearingImpaired"`
+	Match      string       `json:"MatchedBy"`
+	Season     sourceNumber `json:"SeriesSeason"`
+	Episode    sourceNumber `json:"SeriesEpisode"`
+	IMDB       sourceNumber `json:"IDMovieImdb"`
+	ParentIMDB sourceNumber `json:"SeriesIMDBParent"`
+	Name       string       `json:"MovieName"`
+	Score      float64      `json:"Score"`
 }
 
 var episodeInSubtitleQuery = regexp.MustCompile(`(?i)(?:s(\d{1,2})e(\d{1,3})|\b(\d{1,2})x(\d{1,3})\b)`)
@@ -92,7 +94,8 @@ func subtitleLanguage(code string) string {
 }
 func subtitleSearchPath(query string, identity subtitleIdentity, language string) string {
 	parts := []string{}
-	if identity.Kind == "tv" && identity.Episode > 0 {
+	series := subtitleIsSeries(identity)
+	if series && identity.Episode > 0 {
 		parts = append(parts, "episode-"+strconv.Itoa(identity.Episode))
 	}
 	imdb := normalizeIMDB(identity.IMDB)
@@ -101,10 +104,44 @@ func subtitleSearchPath(query string, identity subtitleIdentity, language string
 	} else {
 		parts = append(parts, "query-"+url.PathEscape(query))
 	}
-	if identity.Kind == "tv" && identity.Episode > 0 {
+	if series && (identity.Season > 0 || identity.Episode > 0) {
 		parts = append(parts, "season-"+strconv.Itoa(identity.Season))
 	}
 	return "/" + strings.Join(append(parts, "sublanguageid-"+language), "/")
+}
+
+func subtitleIsSeries(identity subtitleIdentity) bool {
+	return identity.Kind == "tv" || identity.Kind == "show" || identity.Kind == "series" || (identity.Kind == "" && (identity.Season > 0 || identity.Episode > 0))
+}
+
+func matchesSubtitleIdentity(row publicSubtitle, identity subtitleIdentity) bool {
+	requested, _ := strconv.ParseInt(strings.TrimPrefix(normalizeIMDB(identity.IMDB), "tt"), 10, 64)
+	if !subtitleIsSeries(identity) {
+		return requested == 0 || row.IMDB == 0 || int64(row.IMDB) == requested
+	}
+	// IDMovieImdb identifies the episode, not the series used in our request.
+	// The legacy search endpoint scopes missing-parent rows to that series;
+	// reject a known conflicting parent, never a valid episode's own IMDb ID.
+	if requested > 0 && row.ParentIMDB > 0 && int64(row.ParentIMDB) != requested {
+		return false
+	}
+	season, episode := int(row.Season), int(row.Episode)
+	if match := episodeInSubtitleQuery.FindStringSubmatch(row.FileName + " " + row.Release + " " + row.Name); match != nil {
+		i := 1
+		if match[1] == "" {
+			i = 3
+		}
+		if season == 0 {
+			season, _ = strconv.Atoi(match[i])
+		}
+		if episode == 0 {
+			episode, _ = strconv.Atoi(match[i+1])
+		}
+	}
+	if (identity.Season > 0 || identity.Episode > 0) && season > 0 && season != identity.Season {
+		return false
+	}
+	return identity.Episode == 0 || episode == 0 || episode == identity.Episode
 }
 func (p *publicSubtitleService) get(ctx context.Context, target string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -142,6 +179,9 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 		query = strings.TrimSpace(payload.Title)
 	}
 	identity := payload.Context
+	if subtitleIsSeries(identity) {
+		identity.Kind = "tv"
+	}
 	if identity.Title != "" && payload.Query != "" && !strings.EqualFold(strings.TrimSpace(payload.Query), strings.TrimSpace(identity.Title)) {
 		identity.IMDB = ""
 	}
@@ -158,9 +198,11 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 		if match[1] == "" {
 			i = 3
 		}
-		identity.Kind = "tv"
-		identity.Season, _ = strconv.Atoi(match[i])
-		identity.Episode, _ = strconv.Atoi(match[i+1])
+		if identity.Episode == 0 {
+			identity.Kind = "tv"
+			identity.Season, _ = strconv.Atoi(match[i])
+			identity.Episode, _ = strconv.Atoi(match[i+1])
+		}
 		query = strings.Trim(query[:strings.Index(strings.ToLower(query), strings.ToLower(match[0]))], " ._-·")
 	}
 	var all []publicSubtitle
@@ -177,15 +219,8 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 			if int64(row.FileID) <= 0 || row.Language != language {
 				continue
 			}
-			if identity.Kind == "tv" && identity.Episode > 0 && (int(row.Season) != identity.Season || int(row.Episode) != identity.Episode) {
+			if !matchesSubtitleIdentity(row, identity) {
 				continue
-			}
-			if imdb := normalizeIMDB(identity.IMDB); imdb != "" && row.IMDB != "" {
-				a, _ := strconv.ParseUint(strings.TrimPrefix(imdb, "tt"), 10, 64)
-				b, _ := strconv.ParseUint(row.IMDB, 10, 64)
-				if a != b {
-					continue
-				}
 			}
 			all = append(all, row)
 		}

@@ -89,9 +89,10 @@
     this.element = element; this.notify = notify || function () {};
     this.primary = element.querySelector('[data-subtitle-primary]');
     this.secondary = element.querySelector('[data-subtitle-secondary]');
+    this.text = element.querySelector('.subtitle-text');
     this.canvas = element.querySelector('canvas');
     this.original = index([]); this.translation = index([]); this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.renderer = null;
-    this.delay = 0; this.visible = true; this.mode = 'off'; this.seconds = 0; this.generation = 0; this.controls = true; this.fontSize = 28; this.styles = null; this.playResY = 720;
+    this.delay = 0; this.visible = true; this.mode = 'off'; this.order = 'original-first'; this.seconds = 0; this.generation = 0; this.controls = true; this.fontSize = 28; this.styles = null; this.playResY = 720;
   }
   Overlay.prototype.set = function (text, extension, translated) {
     var cues = parse(text, extension);
@@ -123,6 +124,11 @@
   Overlay.prototype.setTranslations = function (cues, mode) {
     this.translation = index(cues); this.mode = mode; this.layoutStyles(); this.update(this.seconds);
   };
+  Overlay.prototype.setOrder = function (order) {
+    this.order = order === 'translation-first' ? order : 'original-first';
+    this.element.classList.toggle('translation-first', this.order === 'translation-first');
+    this.layoutStyles(); this.update(this.seconds);
+  };
   Overlay.prototype.setLiveText = function (text, secondary, start, end) {
     this.liveOriginal = String(text || ''); this.liveTranslation = String(secondary || ''); this.liveActive = true;
     this.liveStart = typeof start === 'number' ? start : -Infinity; this.liveEnd = typeof end === 'number' ? end : Infinity;
@@ -153,7 +159,7 @@
     if (!this.renderer || !this.assReady) return;
     var height = this.element.clientHeight, width = this.element.clientWidth;
     var videoHeight = Math.min(height, width / (this.videoAspect || 16 / 9));
-    var reservePixels = (this.controls ? 195 : 24) + (this.mode === 'bilingual' ? this.fontSize * 1.8 : 0);
+    var reservePixels = (this.controls ? 195 : 24) + (this.mode === 'bilingual' && this.order === 'original-first' ? this.fontSize * 1.8 : 0);
     var reserve = Math.max(0, reservePixels - (height - videoHeight) / 2) * this.playResY / videoHeight;
     var content = layoutASS(this.assSource, reserve, this.fontSize / 28);
     // setStyle alone leaves libass's current event layout cached. Recreate the
@@ -171,6 +177,9 @@
     var translatedOnly = this.mode === 'translated' && !!b;
     this.primary.textContent = translatedOnly ? b : this.renderer ? '' : a;
     this.secondary.textContent = translatedOnly ? '' : b;
+    // The authored ASS original is a canvas; move the DOM translation above it
+    // when the user swaps the order. Text-only originals use CSS flex order.
+    if (this.text && this.text.style) this.text.style.paddingBottom = (this.renderer && this.order === 'translation-first' && this.mode === 'bilingual' && a && b ? this.fontSize * 1.8 : 0) + 'px';
     this.canvas.style.visibility = this.visible && !translatedOnly ? 'visible' : 'hidden';
     if (this.renderer) this.renderer.setCurrentTime(Math.max(0, at));
     this.element.classList.toggle('has-text', !!(a || b));

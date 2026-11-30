@@ -30,13 +30,21 @@ esac
 clang="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host_tag/bin"
 export PATH="$clang:$PATH"
 
+go_ldflags="-s -w"
+if [ -n "${FLICK_TMDB_TOKEN:-}" ]; then
+  case "$FLICK_TMDB_TOKEN" in
+    *[!A-Za-z0-9._-]*) echo "Invalid TMDB credential format" >&2; exit 1 ;;
+  esac
+  go_ldflags="$go_ldflags -X tv.flick.local/core/internal/server.BundledTMDBToken=$FLICK_TMDB_TOKEN"
+fi
+
 build_go() {
   abi=$1
   goarch=$2
   compiler=$3
   output="$OUT/$abi/libflicktv.so"
   GOOS=android GOARCH="$goarch" CGO_ENABLED=1 CC="$clang/$compiler" \
-    go build -buildmode=pie -trimpath -ldflags="-s -w" -o "$output" ./core/cmd/flicktv
+    go build -buildmode=pie -trimpath -ldflags="$go_ldflags" -o "$output" ./core/cmd/flicktv
   chmod 0755 "$output"
 }
 
@@ -49,7 +57,7 @@ esac
 case ",$ABIS," in
   *,armeabi-v7a,*)
     GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$clang/armv7a-linux-androideabi35-clang" \
-      go build -buildmode=pie -trimpath -ldflags="-s -w" \
+      go build -buildmode=pie -trimpath -ldflags="$go_ldflags" \
       -o "$OUT/armeabi-v7a/libflicktv.so" ./core/cmd/flicktv
     chmod 0755 "$OUT/armeabi-v7a/libflicktv.so"
     ;;

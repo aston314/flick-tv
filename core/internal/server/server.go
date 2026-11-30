@@ -26,6 +26,8 @@ type Server struct {
 	stateDir      string
 	client        *http.Client
 	previewVideos []map[string]interface{}
+	catalog       catalogService
+	sources       sourceService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -37,6 +39,8 @@ func New(cfg product.Config, instance string, fixture bool, transferURL string) 
 		transfer: strings.TrimRight(transferURL, "/"),
 		state:    defaultState(),
 		client:   &http.Client{Timeout: 75 * time.Second},
+		catalog:  newCatalogService(),
+		sources:  newSourceService(),
 	}
 }
 
@@ -61,6 +65,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.asset(w, r, strings.TrimPrefix(r.URL.Path, "/ui/"))
 	case r.URL.Path == "/api/library":
 		s.library(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/catalog/"):
+		s.serveCatalog(w, r)
 	case r.URL.Path == "/api/settings":
 		s.settings(w, r)
 	case r.URL.Path == "/api/history":
@@ -215,7 +221,7 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 			} `json:"files"`
 		}
 		if !s.proxyJSON(r, "/v1/torrents", &payload) {
-			http.Error(w, "torrent sidecar unavailable", http.StatusBadGateway)
+			transferUnavailable(w)
 			return
 		}
 		items := make([]map[string]interface{}, 0, len(payload))
@@ -285,7 +291,7 @@ func isVideoPath(path string) bool {
 
 func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path string) {
 	if s.transfer == "" {
-		http.Error(w, "torrent sidecar unavailable", http.StatusNotImplemented)
+		transferUnavailable(w)
 		return
 	}
 	target := s.transfer + path
@@ -304,7 +310,7 @@ func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path stri
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		transferUnavailable(w)
 		return
 	}
 	defer resp.Body.Close()
@@ -319,7 +325,7 @@ func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path stri
 
 func (s *Server) redirectTransfer(w http.ResponseWriter, r *http.Request, path string) {
 	if s.transfer == "" {
-		http.Error(w, "torrent sidecar unavailable", http.StatusNotImplemented)
+		transferUnavailable(w)
 		return
 	}
 	target := s.transfer + path
@@ -328,6 +334,13 @@ func (s *Server) redirectTransfer(w http.ResponseWriter, r *http.Request, path s
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+}
+
+func transferUnavailable(w http.ResponseWriter) {
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+		"code":  "torrent_engine_unavailable",
+		"error": "种子播放引擎未就绪，请重新启动应用后重试",
+	})
 }
 
 func (s *Server) proxyJSON(r *http.Request, path string, value interface{}) bool {

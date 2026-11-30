@@ -1,0 +1,510 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Catalog data is metadata only. No TMDB request starts a media transfer.
+// CI supplies this value with -X; the source repository contains no credential.
+var BundledTMDBToken string
+
+type catalogService struct {
+	base   string
+	client *http.Client
+	mu     sync.Mutex
+	cache  map[string]catalogCacheEntry
+	bytes  int
+}
+type catalogCacheEntry struct {
+	body  []byte
+	until time.Time
+}
+
+func newCatalogService() catalogService {
+	return catalogService{base: "https://api.themoviedb.org/3", client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]catalogCacheEntry)}
+}
+
+// A build or private state supplies the credential; it is never returned to UI.
+func (s *Server) tmdbCredentialLocked() string {
+	if v := strings.TrimSpace(os.Getenv("FLICK_TMDB_TOKEN")); v != "" {
+		return v
+	}
+	if token := strings.TrimSpace(s.state.TMDBToken); token != "" {
+		return token
+	}
+	return strings.TrimSpace(BundledTMDBToken)
+}
+func (s *Server) tmdbCredential() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tmdbCredentialLocked()
+}
+func (c *catalogService) get(ctx context.Context, token, path string, query url.Values, value interface{}) (int, error) {
+	query.Set("language", "zh")
+	digest := sha256.Sum256([]byte(token))
+	key := hex.EncodeToString(digest[:]) + path + "?" + query.Encode()
+	c.mu.Lock()
+	cached, ok := c.cache[key]
+	c.mu.Unlock()
+	if ok && time.Now().Before(cached.until) {
+		return 200, json.Unmarshal(cached.body, value)
+	}
+	target := c.base + path
+	if len(token) == 32 && !strings.Contains(token, ".") {
+		query.Set("api_key", token)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", target+"?"+query.Encode(), nil)
+	if err != nil {
+		return 502, fmt.Errorf("无法创建媒体库请求")
+	}
+	if query.Get("api_key") == "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(token, "Bearer "))
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return 502, fmt.Errorf("无法连接媒体库，请稍后重试")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return 401, fmt.Errorf("TMDB 凭据暂时无法使用")
+	}
+	if resp.StatusCode == 404 {
+		return 404, fmt.Errorf("没有找到该影片或剧集")
+	}
+	if resp.StatusCode == 429 {
+		return 429, fmt.Errorf("片库请求较多，请稍后重试")
+	}
+	if resp.StatusCode != 200 {
+		return 502, fmt.Errorf("片库暂时不可用，请重试")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
+	if err != nil || len(data) > 2*1024*1024 {
+		return 502, fmt.Errorf("媒体库响应过大或不完整")
+	}
+	if err = json.Unmarshal(data, value); err != nil {
+		return 502, fmt.Errorf("无法读取 TMDB 数据")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if old, exists := c.cache[key]; exists {
+		c.bytes -= len(old.body)
+		delete(c.cache, key)
+	}
+	for k, entry := range c.cache {
+		if time.Now().After(entry.until) {
+			delete(c.cache, k)
+			c.bytes -= len(entry.body)
+		}
+	}
+	for len(c.cache) >= 128 || c.bytes+len(data) > 10*1024*1024 {
+		for k, entry := range c.cache {
+			delete(c.cache, k)
+			c.bytes -= len(entry.body)
+			break
+		}
+	}
+	c.cache[key] = catalogCacheEntry{body: data, until: time.Now().Add(15 * time.Minute)}
+	c.bytes += len(data)
+	return 200, nil
+}
+
+type catalogPerson struct {
+	Name        string `json:"name"`
+	Character   string `json:"character"`
+	ProfilePath string `json:"profile_path"`
+}
+type catalogEpisode struct {
+	ID       int    `json:"id"`
+	Number   int    `json:"episode_number"`
+	Name     string `json:"name"`
+	Overview string `json:"overview"`
+	Date     string `json:"air_date"`
+	Still    string `json:"still_path"`
+	Runtime  int    `json:"runtime"`
+}
+type catalogSeason struct {
+	ID           int    `json:"id"`
+	Number       int    `json:"season_number"`
+	Name         string `json:"name"`
+	EpisodeCount int    `json:"episode_count"`
+	Date         string `json:"air_date"`
+	Poster       string `json:"poster_path"`
+}
+type tmdbTitle struct {
+	ID            int     `json:"id"`
+	Title         string  `json:"title"`
+	Name          string  `json:"name"`
+	OriginalTitle string  `json:"original_title"`
+	OriginalName  string  `json:"original_name"`
+	Overview      string  `json:"overview"`
+	Poster        string  `json:"poster_path"`
+	Backdrop      string  `json:"backdrop_path"`
+	Release       string  `json:"release_date"`
+	AirDate       string  `json:"first_air_date"`
+	Score         float64 `json:"vote_average"`
+	Runtime       int     `json:"runtime"`
+	Status        string  `json:"status"`
+	Tagline       string  `json:"tagline"`
+	IMDB          string  `json:"imdb_id"`
+	Genres        []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	} `json:"genres"`
+	Seasons  []catalogSeason  `json:"seasons"`
+	Episodes []catalogEpisode `json:"episodes"`
+	Credits  struct {
+		Cast []catalogPerson `json:"cast"`
+	} `json:"credits"`
+	ExternalIDs struct {
+		IMDB string `json:"imdb_id"`
+	} `json:"external_ids"`
+}
+type catalogTitle struct {
+	TMDBID        int             `json:"tmdbId"`
+	Kind          string          `json:"kind"`
+	Title         string          `json:"title"`
+	OriginalTitle string          `json:"originalTitle"`
+	Overview      string          `json:"overview"`
+	Poster        string          `json:"posterUrl"`
+	Backdrop      string          `json:"backdropUrl"`
+	Date          string          `json:"date"`
+	Year          string          `json:"year"`
+	Score         float64         `json:"score"`
+	Runtime       int             `json:"runtime"`
+	Status        string          `json:"status"`
+	Tagline       string          `json:"tagline"`
+	IMDB          string          `json:"imdbId"`
+	Genres        []string        `json:"genres"`
+	Seasons       []catalogSeason `json:"seasons,omitempty"`
+	Cast          []catalogPerson `json:"cast,omitempty"`
+}
+
+func tmdbImage(path, size string) string {
+	if !strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "?#:") {
+		return ""
+	}
+	return "https://image.tmdb.org/t/p/" + size + path
+}
+func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
+	title, original, date := t.Title, t.OriginalTitle, t.Release
+	if kind == "tv" {
+		title, original, date = t.Name, t.OriginalName, t.AirDate
+	}
+	if title == "" {
+		title = original
+	}
+	year := ""
+	if len(date) >= 4 {
+		year = date[:4]
+	}
+	genres := []string{}
+	for _, g := range t.Genres {
+		genres = append(genres, g.Name)
+	}
+	imdb := t.IMDB
+	if imdb == "" {
+		imdb = t.ExternalIDs.IMDB
+	}
+	cast := t.Credits.Cast
+	if len(cast) > 12 {
+		cast = cast[:12]
+	}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast}
+}
+func catalogError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+func catalogInt(raw string, min, max int) (int, bool) {
+	v, e := strconv.Atoi(raw)
+	return v, e == nil && v >= min && v <= max
+}
+
+func validCatalogCategory(kind, provider, category string) bool {
+	if kind == "movie" {
+		return provider == "" && (category == "popular" || category == "top_rated" || category == "new")
+	}
+	if kind != "tv" {
+		return false
+	}
+	switch provider {
+	case "", "all":
+		return category == "popular" || category == "top_rated" || category == "new"
+	case "netflix", "hbo", "prime", "apple":
+		return category == "popular" || category == "new"
+	case "paramount":
+		return category == "original"
+	default:
+		return false
+	}
+}
+
+func providerCatalog(provider, category string, now time.Time) (string, url.Values) {
+	params := url.Values{"page": {"1"}, "include_adult": {"false"}}
+	switch provider {
+	case "netflix":
+		params.Set("with_networks", "213")
+	case "hbo":
+		if category == "new" {
+			params.Set("with_networks", "49|3186")
+		} else {
+			params.Set("with_networks", "49")
+		}
+	case "prime":
+		params.Set("with_networks", "1024")
+	case "apple":
+		params.Set("with_watch_providers", "350")
+		params.Set("watch_region", "UA")
+	case "paramount":
+		params.Set("with_networks", "4330")
+	}
+	if category == "new" {
+		params.Set("sort_by", "first_air_date.desc")
+		params.Set("first_air_date.lte", now.Format("2006-01-02"))
+		if provider != "netflix" {
+			params.Set("vote_count.gte", "5")
+		}
+	} else {
+		params.Set("sort_by", "popularity.desc")
+	}
+	return "/discover/tv", params
+}
+
+func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/catalog/sources" {
+		s.catalogSources(w, r)
+		return
+	}
+	if r.Method != "GET" {
+		catalogError(w, 405, "GET required")
+		return
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/catalog/"), "/")
+	kind := parts[0]
+	if kind != "movie" && kind != "tv" {
+		catalogError(w, 400, "请选择电影或剧集")
+		return
+	}
+	if len(parts) != 1 && len(parts) != 2 && !(len(parts) == 4 && kind == "tv" && parts[2] == "season") {
+		catalogError(w, 404, "未知媒体库请求")
+		return
+	}
+	id, season := 0, -1
+	if len(parts) > 1 {
+		var ok bool
+		id, ok = catalogInt(parts[1], 1, 2147483647)
+		if !ok {
+			catalogError(w, 400, "无效的 TMDB ID")
+			return
+		}
+	}
+	if len(parts) == 4 {
+		var ok bool
+		season, ok = catalogInt(parts[3], 0, 10000)
+		if !ok {
+			catalogError(w, 400, "无效的季数")
+			return
+		}
+	}
+	page := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		var ok bool
+		page, ok = catalogInt(raw, 1, 500)
+		if !ok {
+			catalogError(w, 400, "页码应为 1–500")
+			return
+		}
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	if len(query) > 400 {
+		catalogError(w, 400, "搜索文字过长")
+		return
+	}
+	category := r.URL.Query().Get("category")
+	if category == "" {
+		category = "popular"
+	}
+	provider := r.URL.Query().Get("provider")
+	if !validCatalogCategory(kind, provider, category) {
+		catalogError(w, 400, "未知的影片分类")
+		return
+	}
+	if s.fixture {
+		s.fixtureCatalog(w, kind, id, season, page, query)
+		return
+	}
+	token := s.tmdbCredential()
+	if token == "" {
+		catalogError(w, 503, "TMDB 连接尚未就绪")
+		return
+	}
+	params := url.Values{}
+	path := "/" + kind
+	if id > 0 {
+		path += "/" + strconv.Itoa(id)
+		if season >= 0 {
+			path += "/season/" + strconv.Itoa(season)
+		} else {
+			params.Set("append_to_response", "credits,external_ids")
+		}
+		var title tmdbTitle
+		status, err := s.catalog.get(r.Context(), token, path, params, &title)
+		if err != nil {
+			catalogError(w, status, err.Error())
+			return
+		}
+		if season >= 0 {
+			writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": title.Episodes, "fixture": false})
+			return
+		}
+		writeJSON(w, 200, normalizeTitle(title, kind))
+		return
+	}
+	params.Set("page", strconv.Itoa(page))
+	params.Set("include_adult", "false")
+	if query != "" {
+		path = "/search/" + kind
+		params.Set("query", query)
+	} else if kind == "tv" && provider != "" && provider != "all" {
+		path, params = providerCatalog(provider, category, time.Now())
+		params.Set("page", strconv.Itoa(page))
+	} else {
+		path += "/" + category
+		if category == "new" {
+			if kind == "movie" {
+				path = "/movie/now_playing"
+			} else {
+				path = "/tv/on_the_air"
+			}
+		}
+	}
+	var list struct {
+		Page       int         `json:"page"`
+		TotalPages int         `json:"total_pages"`
+		Total      int         `json:"total_results"`
+		Results    []tmdbTitle `json:"results"`
+	}
+	status, err := s.catalog.get(r.Context(), token, path, params, &list)
+	if err != nil {
+		catalogError(w, status, err.Error())
+		return
+	}
+	items := []catalogTitle{}
+	for _, t := range list.Results {
+		items = append(items, normalizeTitle(t, kind))
+	}
+	writeJSON(w, 200, map[string]interface{}{"items": items, "page": list.Page, "totalPages": min(list.TotalPages, 500), "total": list.Total, "hasMore": page < min(list.TotalPages, 500), "fixture": false})
+
+}
+
+type sourceIdentity struct {
+	Kind    string `json:"kind"`
+	TMDBID  int    `json:"tmdbId"`
+	Season  *int   `json:"season,omitempty"`
+	Episode *int   `json:"episode,omitempty"`
+}
+type magnetChoice struct {
+	Title     string   `json:"title"`
+	Magnet    string   `json:"magnet"`
+	Quality   string   `json:"quality"`
+	Size      string   `json:"size"`
+	Seeders   int      `json:"seeders"`
+	Hash      string   `json:"hash,omitempty"`
+	Filename  string   `json:"filename,omitempty"`
+	Provider  string   `json:"provider,omitempty"`
+	Providers []string `json:"providers,omitempty"`
+	Release   string   `json:"release,omitempty"`
+	Codec     string   `json:"codec,omitempty"`
+	BitDepth  string   `json:"bitDepth,omitempty"`
+	Audio     string   `json:"audio,omitempty"`
+	Peers     int      `json:"peers"`
+	SizeBytes int64    `json:"sizeBytes,omitempty"`
+	Uploaded  int64    `json:"uploaded,omitempty"`
+	Season    int      `json:"season,omitempty"`
+	Episode   int      `json:"episode,omitempty"`
+	Pack      bool     `json:"pack,omitempty"`
+}
+
+func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		catalogError(w, 405, "POST required")
+		return
+	}
+	var identity sourceIdentity
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&identity); err != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
+		catalogError(w, 400, "无效的影片标识")
+		return
+	}
+	if identity.Kind == "tv" {
+		if (identity.Season == nil) != (identity.Episode == nil) || (identity.Season != nil && (*identity.Season < 0 || *identity.Season > 10000 || *identity.Episode < 1 || *identity.Episode > 10000)) {
+			catalogError(w, 400, "请选择季和集")
+			return
+		}
+	} else if identity.Season != nil || identity.Episode != nil {
+		catalogError(w, 400, "电影请求不应包含季集")
+		return
+	}
+	endpoint := strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL"))
+	if endpoint == "" {
+		s.nativeSources(w, r, identity)
+		return
+	}
+	target, err := url.Parse(endpoint)
+	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+		catalogError(w, 503, "磁力搜索服务配置无效")
+		return
+	}
+	query := target.Query()
+	query.Set("kind", identity.Kind)
+	query.Set("tmdbId", strconv.Itoa(identity.TMDBID))
+	if identity.Kind == "tv" && identity.Season != nil {
+		query.Set("season", strconv.Itoa(*identity.Season))
+		query.Set("episode", strconv.Itoa(*identity.Episode))
+	}
+	target.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(r.Context(), "GET", target.String(), nil)
+	if err != nil {
+		catalogError(w, 502, "无法创建资源搜索请求")
+		return
+	}
+	resp, err := s.catalog.client.Do(req)
+	if err != nil {
+		catalogError(w, 502, "资源搜索暂时无法连接，请重试")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		catalogError(w, 502, "资源搜索暂时不可用，请重试")
+		return
+	}
+	var payload struct {
+		Items []magnetChoice `json:"items"`
+	}
+	if err = json.NewDecoder(io.LimitReader(resp.Body, 1024*1024)).Decode(&payload); err != nil {
+		catalogError(w, 502, "无法读取资源搜索结果")
+		return
+	}
+	items := []magnetChoice{}
+	for _, item := range payload.Items {
+		m, e := url.Parse(item.Magnet)
+		if e == nil && m.Scheme == "magnet" && strings.HasPrefix(m.Query().Get("xt"), "urn:btih:") {
+			items = append(items, item)
+		}
+		if len(items) >= 50 {
+			break
+		}
+	}
+	writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "items": items})
+}

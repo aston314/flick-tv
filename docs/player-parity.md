@@ -17,10 +17,11 @@ completed feature or a visible frame.
 | Title cleanup and exact hash | `subtitles.rs` | Upstream `query_from_title` and `movie_hash`; first/last 64 KiB read through VerifiedStream; bounded two-second hash attempt then title fallback | Rust adapter tests/build; verified device probe required |
 | SRT/VTT/MicroDVD, overlapping original/translated cues | libmpv in desktop | Indexed WebView cues, subtitle delay, text size, visibility, translation bridge | Node parser tests; browser Chinese subtitle display |
 | ASS/SSA layout and effects | libmpv/libass in desktop | libass-wasm 4.1.0 inside WebView; bundled CJK fallback font; controls raise bottom styles without discarding author formatting | Browser canvas contains rendered styled glyphs |
+| Embedded PGS/bitmap subtitles | libmpv in upstream | Track labels and selection in the shared subtitle menu; selected PGS is composited by libmpv, with no OCR or translation | Track metadata and command tests; device media with PGS still required |
 | Player area/fullscreen/PiP | GPUI/window integration | Fill right area; fullscreen fills stage; Android PiP keeps WebView overlay | Browser geometry; Android PiP check required |
 
 The following are **not** claimed equivalent: arbitrary folder/SAF imports,
-embedded bitmap subtitle extraction, desktop screenshot and timeline thumbnail
+bitmap subtitle extraction/OCR, desktop screenshot and timeline thumbnail
 features, desktop window settings, advanced equalizer/video-filter settings.
 They need separate migration and media/device evidence. YouTube/X download,
 Tailscale, remote libraries and pairing remain intentionally excluded.
@@ -38,9 +39,12 @@ fills only the verified first/last 64 KiB of a temporary sparse probe, calls
 upstream `movie_hash`, removes the probe, and cancels a stalled read after two
 seconds. This avoids delaying title search behind unavailable Torrent pieces.
 
-libmpv subtitle auto-selection, primary/secondary tracks and OSD are disabled.
-No player adapter is allowed to issue `sub-add`. ASS uses libass in a WebView
-worker, while original and translated cue entry points remain stable:
+libmpv subtitle auto-selection and OSD stay disabled. Text subtitle tracks
+feed the WebView cue renderer; selecting PGS or another bitmap track enables
+libmpv subtitle visibility so the image is composited with video. Bitmap tracks
+are shown as authored and are not translated. No player adapter issues
+`sub-add`. ASS uses libass in a WebView worker, while original and translated
+text cue entry points remain stable:
 
 - `FlickTVSetSubtitleText(text, extension)`
 - `FlickTVSetTranslatedSubtitleText(text, extension)`
@@ -54,9 +58,13 @@ six-second test clip. Its Torrent and subtitle fixtures cover the complete
 request flow, empty/error/retry and styled ASS. They do not demonstrate public
 swarm speed or a successful OpenSubtitles account request.
 
-`FLICK_TV_TRANSFER_URL=http://127.0.0.1:PORT ./scripts/preview.sh real` connects
-the same UI to a real local Rust sidecar. Real mode never silently substitutes
-the fixture video or a fabricated library.
+`./scripts/preview.sh real` builds and starts the local Rust sidecar, checks its
+health endpoint, then starts the same Go/WebView UI with the sidecar connected.
+Set `FLICK_TV_TRANSFER_URL` only when connecting to an already-running local
+sidecar. Real mode never silently substitutes the fixture video or a fabricated
+library. `FLICK_TV_TRANSFER_DIR` selects the sidecar's persistent download and
+state directories; playback cache defaults to 512 MiB and can be changed with
+`FLICK_TV_PLAYBACK_CACHE_MIB`.
 
 `./scripts/validate.sh` runs Go contracts/persistence, JS syntax and meaningful
 subtitle/player-model regressions. GitHub additionally tests the Rust adapter,
@@ -65,8 +73,8 @@ track changes, PiP and background cleanup require the exact APK on 117.
 
 ## Torrent fullscreen and poster frames
 
-Torrent selection and subsequent Torrent card clicks now open fullscreen by
-default. Back first leaves fullscreen; the next Back returns to the library.
+Torrent selection and subsequent Torrent card clicks open fullscreen by
+default. Back closes the player and returns to the invoking list in one step.
 Other sources may still use the right-side player area.
 
 Upstream desktop `thumbnails.rs` uses a separate silent decoder at 20%, then

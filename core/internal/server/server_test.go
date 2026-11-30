@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	product "tv.flick.local"
@@ -44,8 +45,63 @@ func TestTorrentMediaWithoutSidecarIsUnavailable(t *testing.T) {
 
 	s.ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusNotImplemented {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNotImplemented)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
+	}
+}
+
+func TestTorrentResolveWithoutRunningEngineReturnsRecoverableError(t *testing.T) {
+	stopped := httptest.NewServer(http.NotFoundHandler())
+	stopped.Close()
+	for _, test := range []struct {
+		name     string
+		endpoint string
+	}{{"unconfigured", ""}, {"unreachable", stopped.URL}} {
+		t.Run(test.name, func(t *testing.T) {
+			s := New(product.Load(), "test", false, test.endpoint)
+			response := send(t, s, http.MethodPost, "/api/torrent/resolve", `{"input":"magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10"}`)
+			var body map[string]string
+			if response.Code != http.StatusServiceUnavailable || json.Unmarshal(response.Body.Bytes(), &body) != nil {
+				t.Fatalf("response = %d %q", response.Code, response.Body.String())
+			}
+			if body["code"] != "torrent_engine_unavailable" || !strings.Contains(body["error"], "种子播放引擎") {
+				t.Fatalf("missing actionable engine error: %v", body)
+			}
+			if strings.Contains(response.Body.String(), "127.0.0.1") {
+				t.Fatal("internal connection details leaked into user error")
+			}
+		})
+	}
+}
+
+func TestTorrentResolvePreservesEngineMetadataAndSwarmFailures(t *testing.T) {
+	for _, failure := range []bool{false, true} {
+		t.Run(map[bool]string{false: "metadata", true: "swarm failure"}[failure], func(t *testing.T) {
+			transfer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/torrents/resolve" {
+					t.Errorf("unexpected engine request: %s %s", r.Method, r.URL.Path)
+				}
+				var payload map[string]string
+				if json.NewDecoder(r.Body).Decode(&payload) != nil || payload["input"] != "test-magnet" {
+					t.Error("resolve payload was not forwarded")
+				}
+				if failure {
+					writeJSON(w, http.StatusBadGateway, map[string]string{"error": "No peers supplied torrent details"})
+				} else {
+					writeJSON(w, http.StatusOK, map[string]interface{}{"name": "Sintel", "files": []map[string]interface{}{{"index": 0, "relative_path": "Sintel.mp4", "length": 129000000}}})
+				}
+			}))
+			defer transfer.Close()
+			s := New(product.Load(), "test", false, transfer.URL)
+			response := send(t, s, http.MethodPost, "/api/torrent/resolve", `{"input":"test-magnet"}`)
+			want := http.StatusOK
+			if failure {
+				want = http.StatusBadGateway
+			}
+			if response.Code != want || strings.Contains(response.Body.String(), "torrent_engine_unavailable") {
+				t.Fatalf("engine result was lost: %d %q", response.Code, response.Body.String())
+			}
+		})
 	}
 }
 

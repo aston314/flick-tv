@@ -33,6 +33,7 @@ type HistoryEntry struct {
 type diskState struct {
 	Settings    Preferences             `json:"settings"`
 	SubtitleKey string                  `json:"subtitleKey"`
+	TMDBToken   string                  `json:"tmdbToken,omitempty"`
 	History     map[string]HistoryEntry `json:"history"`
 }
 

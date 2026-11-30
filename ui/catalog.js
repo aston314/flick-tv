@@ -1,0 +1,398 @@
+(function () {
+  'use strict';
+  var TV_PROVIDERS = [
+    { id: 'all', label: '全部平台' },
+    { id: 'netflix', label: 'Netflix' },
+    { id: 'hbo', label: 'HBO' },
+    { id: 'prime', label: 'Prime Video' },
+    { id: 'apple', label: 'Apple TV+' },
+    { id: 'paramount', label: 'Paramount+' }
+  ];
+  function categoryOptions(kind, provider) {
+    if (kind !== 'tv') return [['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
+    if (provider === 'all') return [['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
+    if (provider === 'paramount') return [['original', '原创剧集']];
+    if (provider === 'hbo') return [['popular', '热门电视剧'], ['new', 'HBO/Max 新剧集']];
+    return [['popular', '热门电视剧'], ['new', '新上映剧集']];
+  }
+  function Catalog(root, options) {
+    this.root = root; this.options = options; this.kind = 'movie'; this.active = false;
+    this.states = {}; this.pending = []; this.generation = 0; this.seasonGeneration = 0; this.sourceGeneration = 0; this.detail = null;
+    this.loading = false; this.loadError = false; this.pendingDown = null;
+    var self = this;
+    root.addEventListener('scroll', function () { self.scheduleMore(); });
+  }
+  Catalog.prototype.cancel = function () {
+    this.generation += 1; this.seasonGeneration += 1; this.sourceGeneration += 1;
+    this.pending.forEach(function (xhr) { if (xhr && xhr.abort) xhr.abort(); }); this.pending = [];
+    this.loading = false; this.pendingDown = null;
+  };
+  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.active = false; this.detail = null; };
+  Catalog.prototype.remember = function () {
+    if (this.active && !this.detail && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
+  };
+  Catalog.prototype.mount = function (kind) {
+    this.cancel(); this.kind = kind; this.active = true; this.detail = null;
+    this.view = this.states[kind] || (this.states[kind] = { items: [], page: 0, provider: 'all', category: 'popular', query: '', hasMore: false, scroll: 0, focus: '', loaded: false });
+    this.renderList(); if (!this.view.loaded) this.load(false);
+  };
+  Catalog.prototype.e = function (text) { return this.options.escape(text); };
+  Catalog.prototype.button = function (id, label, attrs) {
+    return '<button ' + ((attrs || '').indexOf('type=') >= 0 ? '' : 'type="button"') + ' class="catalog-button focusable" data-focus="' + id + '" ' + (attrs || '') + '>' + label + '</button>';
+  };
+  Catalog.prototype.renderList = function () {
+    var self = this, v = this.view, b = this.button.bind(this), noun = this.kind === 'movie' ? '电影' : '剧集';
+    this.root.innerHTML = '<section class="catalog-browser"><form class="catalog-search" role="search"><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="search" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.query) + '">' + b('catalog-search', '搜索', 'type="submit"') + '</form>' +
+      '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
+      '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="5"></div><div class="catalog-list-footer"></div>' +
+      '<p class="tmdb-attribution">影片信息来自 TMDB。本产品使用 TMDB API，但未经 TMDB 认可或认证。</p></section>';
+    var form = this.root.querySelector('.catalog-search');
+    form.onsubmit = function (event) {
+      event.preventDefault();
+      self.view.query = form.querySelector('input').value.trim();
+      if (self.view.query) { self.view.provider = 'all'; self.view.category = 'popular'; }
+      self.renderFilters();
+      self.load(false, true);
+    };
+    this.renderFilters();
+    this.appendCards(v.items, false); this.listFooter(); this.root.scrollTop = v.scroll;
+  };
+  Catalog.prototype.renderFilters = function () {
+    var self = this, v = this.view, panel = this.root.querySelector('.catalog-filter-panel');
+    if (!panel) return;
+    function row(name, label, choices, selected, attribute) {
+      return '<div class="catalog-filter-row" data-filter-row="' + name + '" role="group" aria-label="' + label + '"><span class="catalog-filter-label">' + label + '</span><div class="catalog-filter-choices">' + choices.map(function (choice) {
+        var value = choice.id || choice[0], text = choice.label || choice[1], key = attribute === 'provider' ? 'provider' : 'category';
+        return self.button('catalog-' + key + '-' + value, text, 'data-' + key + '="' + value + '" aria-pressed="' + (!v.query && selected === value) + '"');
+      }).join('') + '</div></div>';
+    }
+    var markup = '';
+    if (this.kind === 'tv') markup += row('provider', '平台', TV_PROVIDERS, v.provider || 'all', 'provider');
+    markup += row('category', this.kind === 'tv' ? '分类' : '类型', categoryOptions(this.kind, v.provider || 'all'), v.category, 'category');
+    panel.innerHTML = markup;
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-provider]'), function (button) {
+      button.onclick = function () {
+        v.query = '';
+        v.provider = this.getAttribute('data-provider');
+        v.category = v.provider === 'paramount' ? 'original' : 'popular';
+        self.root.querySelector('.catalog-search input').value = '';
+        self.renderFilters();
+        self.options.focus('catalog-provider-' + v.provider);
+        self.load(false);
+      };
+    });
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-category]'), function (button) {
+      button.onclick = function () {
+        v.query = '';
+        v.category = this.getAttribute('data-category');
+        self.root.querySelector('.catalog-search input').value = '';
+        self.renderFilters();
+        self.options.focus('catalog-category-' + v.category);
+        self.load(false);
+      };
+    });
+  };
+  Catalog.prototype.appendCards = function (items, append) {
+    var self = this, grid = this.root.querySelector('.catalog-grid'); if (!grid) return;
+    var html = items.map(function (item) {
+      return '<button type="button" class="media-card catalog-card focusable" data-focus="catalog-' + item.kind + '-' + item.tmdbId + '" data-tmdb-id="' + item.tmdbId + '" aria-label="' + self.e(item.title + (item.year ? '，' + item.year : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + self.e(item.posterUrl) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + self.e(item.title) + '</div><div class="card-meta">' + self.e(item.year || '待定') + ' · ' + (item.kind === 'movie' ? '电影' : '剧集') + '</div></div></button>';
+    }).join('');
+    if (append) grid.insertAdjacentHTML('beforeend', html); else grid.innerHTML = html;
+    Array.prototype.forEach.call(grid.querySelectorAll('[data-tmdb-id]'), function (button) { button.onclick = function () { self.open(Number(this.getAttribute('data-tmdb-id'))); }; });
+    this.imageFallbacks(grid);
+  };
+  Catalog.prototype.imageFallbacks = function (root) {
+    Array.prototype.forEach.call(root.querySelectorAll('img'), function (img) { img.onerror = function () { this.hidden = true; this.parentNode.classList.add('image-missing'); }; });
+  };
+  Catalog.prototype.listFooter = function () {
+    var self = this, footer = this.root.querySelector('.catalog-list-footer'); if (!footer) return;
+    footer.innerHTML = this.view.hasMore ? this.button('catalog-load-more', '加载更多', '') : this.view.items.length ? '<span>已显示全部结果</span>' : '';
+    var more = footer.querySelector('button'); if (more) more.onclick = function () { self.load(true, true); };
+    var count = this.root.querySelector('.catalog-count'); if (count) count.textContent = this.view.items.length ? this.view.items.length + ' 部' + (this.view.total ? ' / ' + this.view.total + ' 部' : '') : '';
+  };
+  Catalog.prototype.scheduleMore = function () {
+    var self = this; if (this.scrollScheduled) return;
+    this.scrollScheduled = true;
+    (window.requestAnimationFrame || function (fn) { window.setTimeout(fn, 16); })(function () {
+      self.scrollScheduled = false;
+      if (self.active && !self.detail && self.view && self.view.hasMore && !self.loading && !self.loadError && self.root.scrollHeight - self.root.scrollTop - self.root.clientHeight < 260) self.load(true, false);
+    });
+  };
+  Catalog.prototype.onFocus = function (node) {
+    if (!this.active || this.detail || !this.view || !this.view.hasMore || this.loading || this.loadError) return;
+    var grid = this.root.querySelector('.catalog-grid'); if (!grid || node.parentNode !== grid) return;
+    var index = Array.prototype.indexOf.call(grid.children, node);
+    if (index >= Math.floor((grid.children.length - 1) / 5) * 5) this.load(true, false);
+  };
+  Catalog.prototype.listPath = function (page) {
+    var v = this.view, query = 'category=' + encodeURIComponent(v.category) + '&query=' + encodeURIComponent(v.query) + '&page=' + page;
+    if (this.kind === 'tv') query += '&provider=' + encodeURIComponent(v.provider || 'all');
+    return '/api/catalog/' + this.kind + '?' + query;
+  };
+  Catalog.prototype.load = function (append, focusResults) {
+    if (append && (this.loading || !this.view.hasMore)) return;
+    var self = this; this.cancel(); var generation = this.generation, v = this.view, page = append ? v.page + 1 : 1;
+    this.loading = true; this.loadError = false;
+    var note = this.root.querySelector(append ? '.catalog-list-footer' : '.catalog-notice'), more = this.root.querySelector('[data-focus="catalog-load-more"]');
+    if (!note) return; if (more) more.disabled = true;
+    if (!append) Array.prototype.forEach.call(this.root.querySelectorAll('.catalog-card'), function (card) { card.disabled = true; });
+    note.innerHTML = '<span class="catalog-inline-spinner" aria-hidden="true"></span>' + (append ? '正在加载更多…' : '正在加载媒体库…');
+    this.pending.push(this.options.request(this.listPath(page), 'GET', null, function (error, result) {
+      if (!self.active || generation !== self.generation || self.detail) return;
+      self.loading = false;
+      if (more) more.disabled = false;
+      if (!append) Array.prototype.forEach.call(self.root.querySelectorAll('.catalog-card'), function (card) { card.disabled = false; });
+      if (error) {
+        self.loadError = true;
+        note.innerHTML = '<div class="catalog-message"><strong>' + (append ? '更多影片加载失败' : '媒体库暂时无法加载') + '</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-retry','重试') + '</div>';
+        note.querySelector('[data-focus="catalog-retry"]').onclick = function () { self.load(append, true); };
+        if (self.pendingDown) { self.pendingDown = null; self.options.focus('catalog-retry'); }
+        return;
+      }
+      var rows = result.items || [], seen = {};
+      if (append) v.items.forEach(function (item) { seen[item.tmdbId] = true; });
+      rows = rows.filter(function (item) { if (seen[item.tmdbId]) return false; seen[item.tmdbId] = true; return true; });
+      v.items = append ? v.items.concat(rows) : rows; v.page = result.page; v.hasMore = result.hasMore; v.total = result.total; v.loaded = true;
+      var notice = self.root.querySelector('.catalog-notice');
+      notice.innerHTML = !v.items.length ? '<div class="catalog-message"><strong>没有找到相关影片</strong><p>试试其他名称，或返回热门分类。</p></div>' : result.fixture ? '<span class="catalog-preview-label">预览数据 · 用于验证浏览和选集</span>' : '';
+      self.appendCards(rows, append); self.listFooter();
+      Array.prototype.forEach.call(self.root.querySelectorAll('[data-category]'),function (button) { button.setAttribute('aria-pressed', !v.query && button.getAttribute('data-category') === v.category); });
+      Array.prototype.forEach.call(self.root.querySelectorAll('[data-provider]'),function (button) { button.setAttribute('aria-pressed', !v.query && button.getAttribute('data-provider') === (v.provider || 'all')); });
+      if (focusResults) self.options.focus(rows.length ? 'catalog-' + self.kind + '-' + rows[0].tmdbId : 'catalog-query');
+      var pending = self.pendingDown; self.pendingDown = null;
+      if (pending && self.options.currentFocus() === pending.from) {
+        var cards = self.root.querySelector('.catalog-grid').children;
+        var target = cards[Math.min(pending.index, cards.length - 1)]; if (target) self.options.focus(target.getAttribute('data-focus'));
+      }
+      self.scheduleMore();
+    }));
+  };
+  Catalog.prototype.open = function (id) {
+    this.remember(); this.cancel(); this.detail = { id: id }; this.loadDetail(id);
+  };
+  Catalog.prototype.loadDetail = function (id) {
+    var self = this, generation = this.generation;
+    this.root.scrollTop = 0;
+    this.root.innerHTML = '<section class="catalog-detail"><div class="catalog-detail-toolbar">' + this.button('catalog-back','‹ 返回片库') + '</div><div class="catalog-detail-body"><div class="catalog-message"><span class="catalog-inline-spinner"></span>正在加载影片详情…</div></div></section>';
+    this.root.querySelector('[data-focus="catalog-back"]').onclick = function () { self.back(); }; this.options.focus('catalog-back');
+    this.pending.push(this.options.request('/api/catalog/' + this.kind + '/' + id, 'GET', null, function (error, result) {
+      if (!self.active || generation !== self.generation || !self.detail) return;
+      if (error) { self.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-message"><strong>详情暂时无法加载</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-detail-retry','重试') + '</div>'; self.root.querySelector('[data-focus="catalog-detail-retry"]').onclick = function () { self.loadDetail(id); }; return; }
+      self.detail = result; self.renderDetail();
+    }));
+  };
+  Catalog.prototype.renderDetail = function () {
+    var self = this, t = this.detail, e = this.e.bind(this), b = this.button.bind(this), tv = t.kind === 'tv';
+    var meta = [t.year, Number(t.score) > 0 ? '评分 ' + Number(t.score).toFixed(1) : '', t.runtime ? t.runtime + ' 分钟' : '', (t.genres || []).join(' / ')].filter(function (v) { return !!v; }).join(' · ');
+    this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><span class="catalog-type">' + (tv ? '电视剧' : '电影') + '</span><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><p class="catalog-overview">' + e(t.overview || '暂无剧情简介。') + '</p><div class="catalog-detail-actions">' + b('catalog-find',tv ? '查看剧集种子' : '查找播放资源') + '</div><span class="catalog-id">TMDB · ' + (tv ? 'TV' : 'Movie') + ' · ' + t.tmdbId + '</span></div></div>' +
+      (t.cast && t.cast.length ? '<div class="catalog-cast"><h3>主要演员</h3><p>' + t.cast.map(function (person) { return e(person.name); }).join('　·　') + '</p></div>' : '') +
+      (tv ? '<section class="catalog-episodes"><h3>选集</h3><div class="catalog-seasons" aria-label="选择季">' + (t.seasons || []).map(function (season) { return b('catalog-season-' + season.season_number,e(season.name || '第 ' + season.season_number + ' 季'),'data-season="' + season.season_number + '" aria-pressed="false"'); }).join('') + '</div><div class="catalog-episode-content" aria-live="polite"></div></section>' : '') +
+      '<section class="catalog-sources" aria-live="polite" hidden></section>';
+    var find = this.root.querySelector('[data-focus="catalog-find"]'); if (find) find.onclick = function () { self.findSources(tv); };
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.onclick = function () { self.loadSeason(Number(this.getAttribute('data-season'))); }; });
+    this.imageFallbacks(this.root);
+    if (tv) { var seasons = t.seasons || [], first = seasons.filter(function (s) { return s.season_number > 0; })[0] || seasons[0]; if (first) this.loadSeason(first.season_number); else this.root.querySelector('.catalog-episode-content').innerHTML = '<p class="menu-note">暂无可浏览的季集信息。</p>'; }
+    this.options.focus('catalog-find');
+  };
+  Catalog.prototype.loadSeason = function (number) {
+    var self = this, generation = this.generation, seasonGeneration = ++this.seasonGeneration, t = this.detail, container = this.root.querySelector('.catalog-episode-content');
+    this.sourceGeneration += 1; this.selectedEpisode = null;
+    if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort(); this.sourceRequest = null;
+    var sources = this.root.querySelector('.catalog-sources'); if (sources) sources.hidden = true;
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.setAttribute('aria-pressed',Number(button.getAttribute('data-season')) === number); });
+    container.innerHTML = '<p class="menu-note"><span class="catalog-inline-spinner"></span>正在加载选集…</p>';
+    this.pending.push(this.options.request('/api/catalog/tv/' + t.tmdbId + '/season/' + number,'GET',null,function (error,result) {
+      if (!self.active || generation !== self.generation || seasonGeneration !== self.seasonGeneration) return;
+      if (error) { container.innerHTML = '<div class="catalog-message"><p>' + self.e(error.message) + '</p>' + self.button('catalog-season-retry','重新加载选集') + '</div>'; container.querySelector('button').onclick = function () { self.loadSeason(number); }; return; }
+      var episodes = result.episodes || [];
+      container.innerHTML = episodes.length ? '<div class="catalog-episode-grid">' + episodes.map(function (ep) { return self.button('catalog-episode-' + ep.episode_number,'<span class="episode-number">' + ep.episode_number + '</span><span class="episode-copy"><strong>' + self.e(ep.name || '第 ' + ep.episode_number + ' 集') + '</strong><small>' + self.e(ep.air_date || '播出时间未定') + (ep.runtime ? ' · ' + ep.runtime + ' 分钟' : '') + '</small></span><span class="episode-play" aria-hidden="true">▷</span>','data-episode="' + ep.episode_number + '"'); }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
+      Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () { self.selectedEpisode = { season: number, episode: Number(this.getAttribute('data-episode')) }; self.findSources(); }; });
+    }));
+  };
+  Catalog.prototype.findSources = function (browseAll) {
+    var self = this, t = this.detail, generation = this.generation, sourceGeneration = ++this.sourceGeneration;
+    if (!t || !t.tmdbId) return;
+    if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
+    var identity = { kind: t.kind, tmdbId: t.tmdbId };
+    if (t.kind === 'tv' && !browseAll) { if (!this.selectedEpisode) return; identity.season = this.selectedEpisode.season; identity.episode = this.selectedEpisode.episode; }
+    this.sourceBrowseAll = !!browseAll;
+    var sources = this.root.querySelector('.catalog-sources'); sources.hidden = false;
+    sources.innerHTML = '<h3>种子 · ' + this.e(t.title) + '</h3><p class="menu-note"><span class="catalog-inline-spinner"></span>正在匹配影片并查找种子…</p>';
+    this.sourceReturn = this.options.currentFocus();
+    this.sourceRequest = this.options.request('/api/catalog/sources','POST',identity,function (error,result) {
+      if (!self.active || generation !== self.generation || sourceGeneration !== self.sourceGeneration) return;
+      if (error) {
+        sources.innerHTML = '<h3>种子 · ' + self.e(t.title) + '</h3><p class="menu-error">' + self.e(error.message) + '</p>' + self.button('catalog-source-retry','重试');
+        sources.querySelector('button').onclick = function () { self.findSources(browseAll); }; self.options.focus('catalog-source-retry'); return;
+      }
+      self.sourceData = result;
+      self.sourceFilters = { quality: 'all', provider: 'all', codec: 'all', release: 'all', season: identity.season != null ? String(identity.season) : 'all', episode: identity.episode != null ? String(identity.episode) : 'all', order: 'asc' };
+      self.renderSources();
+      var first = sources.querySelector('.source-grid .focusable') || sources.querySelector('.focusable'); if (first) self.options.focus(first.getAttribute('data-focus'));
+    });
+    this.pending.push(this.sourceRequest);
+  };
+  Catalog.prototype.renderSources = function () {
+    var self = this, data = this.sourceData, sources = this.root.querySelector('.catalog-sources'), t = this.detail;
+    if (!sources || !data || !t) return;
+    var items = data.items || [], tv = t.kind === 'tv', f = this.sourceFilters;
+    var fields = tv ? [['season','季'],['episode','集'],['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']] : [['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']];
+    sources.innerHTML = '<div class="source-heading"><div><h3>种子 · ' + this.e(t.title) + '</h3><span class="source-summary"></span></div>' + this.button('source-refresh','重新搜索') + '</div>' +
+      '<div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' +
+      (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
+      ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) +
+      '<div class="source-filterbar">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort','集数正序') : '') + this.button('source-reset','重置筛选') + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
+    sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll); };
+    sources.querySelector('[data-focus="source-reset"]').onclick = function () { Object.keys(f).forEach(function (key) { f[key] = key === 'order' ? 'asc' : 'all'; }); self.updateSources(); };
+    var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.onclick = function () { f.order = f.order === 'asc' ? 'desc' : 'asc'; self.updateSources(); };
+    Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) { button.onclick = function () { self.sourceFilter(this.getAttribute('data-source-filter')); }; });
+    this.updateSources();
+  };
+  Catalog.prototype.sourceFilter = function (field) {
+    var self = this, sources = this.root.querySelector('.catalog-sources'), panel = sources.querySelector('.source-filter-options');
+    var items = this.sourceData.items || [];
+    if (field === 'episode' && this.sourceFilters.season !== 'all') items = items.filter(function (item) { return String(item.season) === self.sourceFilters.season; });
+    var values = ['all'].concat(window.FlickSourceModel.options(items,field));
+    panel.hidden = false; this.sourceFilterField = field;
+    panel.innerHTML = values.map(function (value,i) { var label = value === 'all' ? '全部' : field === 'season' ? '第 ' + value + ' 季' : field === 'episode' ? value === '0' ? '合集 / 未标集' : '第 ' + value + ' 集' : value; return self.button('source-option-' + i,self.e(label),'data-source-value="' + self.e(value) + '" aria-pressed="' + (self.sourceFilters[field] === value) + '"'); }).join('');
+    Array.prototype.forEach.call(panel.querySelectorAll('button'),function (button) { button.onclick = function () { self.sourceFilters[field] = this.getAttribute('data-source-value'); if (field === 'season') self.sourceFilters.episode = 'all'; self.closeSourceFilter(); self.updateSources(); }; });
+    this.options.focus('source-option-' + Math.max(0,values.indexOf(this.sourceFilters[field])));
+  };
+  Catalog.prototype.closeSourceFilter = function () {
+    var panel = this.root.querySelector('.source-filter-options'); if (!panel || panel.hidden) return false;
+    panel.hidden = true; this.options.focus('source-filter-' + this.sourceFilterField); this.sourceFilterField = ''; return true;
+  };
+  Catalog.prototype.updateSources = function () {
+    var self = this, sources = this.root.querySelector('.catalog-sources'), data = this.sourceData, t = this.detail, f = this.sourceFilters;
+    if (!sources || !data || !t) return;
+    var groups = window.FlickSourceModel.group(data.items || [],t.kind,f), visible = 0;
+    groups.forEach(function (group) { visible += group.items.length; });
+    sources.querySelector('.source-summary').textContent = visible + ' 个结果 / 共 ' + (data.items || []).length + ' 个种子';
+    Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) {
+      var field = button.getAttribute('data-source-filter'), label = { season:'季',episode:'集',quality:'清晰度',codec:'编码',release:'版本',provider:'来源' }[field];
+      button.textContent = label + ' · ' + (f[field] === 'all' ? '全部' : f[field]); button.setAttribute('aria-pressed',f[field] !== 'all');
+    });
+    var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.textContent = f.order === 'asc' ? '集数正序' : '集数倒序';
+    this.visibleSources = [];
+    sources.querySelector('.source-results').innerHTML = groups.map(function (group,index) {
+      return '<section class="source-group"><div class="source-group-heading"><strong>' + self.e(group.label) + '</strong><span>' + group.items.length + ' 个版本</span></div><div class="source-grid" data-focus-columns="2">' + group.items.map(function (item) {
+        var i = self.visibleSources.length; self.visibleSources.push(item);
+        var meta = [item.size, '做种 ' + (item.seeders || 0), '连接 ' + (item.peers || 0), item.audio ? item.audio + ' 声道' : '', item.bitDepth ? item.bitDepth + ' bit' : ''].filter(function (v) { return !!v; }).join(' · ');
+        var tags = [item.pack ? '合集' : '',item.quality,item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });
+        return '<button type="button" class="source-card focusable source-accent-' + (index % 4) + '" data-focus="catalog-source-' + i + '" data-source="' + i + '"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta">' + self.e(meta) + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span></button>';
+      }).join('') + '</div></section>';
+    }).join('') || '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>';
+    Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () { self.options.playMagnet(self.visibleSources[Number(this.getAttribute('data-source'))].magnet); }; });
+  };
+  Catalog.prototype.back = function () {
+    if (!this.active || !this.detail) return false;
+    if (this.closeSourceFilter()) return true;
+    this.cancel(); this.detail = null; this.renderList(); this.root.scrollTop = this.view.scroll || 0;
+    if (this.view.focus) this.options.focus(this.view.focus);
+    return true;
+  };
+  Catalog.prototype.move = function (current,direction) {
+    if (!this.active || !this.root.contains(current)) return false;
+    var self = this;
+    function focusNode(node) { return node && self.options.focus(node.getAttribute('data-focus')); }
+    function parentClass(node,name) { while (node && node !== self.root) { if (node.classList && node.classList.contains(name)) return node; node = node.parentNode; } return null; }
+    var optionPanel = this.root.querySelector('.source-filter-options');
+    if (optionPanel && !optionPanel.hidden) {
+      var choices = optionPanel.querySelectorAll('.focusable'), selected = Array.prototype.indexOf.call(choices,current);
+      var optionTarget = window.FlickFocusModel.grid(selected,choices.length,4,direction);
+      if (optionTarget >= 0) focusNode(choices[optionTarget]);
+      else if (direction === 'up') this.closeSourceFilter();
+      return true;
+    }
+    var sourceGrid = parentClass(current,'source-grid');
+    if (sourceGrid) {
+      var sourceCards = sourceGrid.children, sourceIndex = Array.prototype.indexOf.call(sourceCards,current);
+      var sourceNext = window.FlickFocusModel.grid(sourceIndex,sourceCards.length,2,direction);
+      if (sourceNext >= 0) focusNode(sourceCards[sourceNext]);
+      else if (direction === 'up' || direction === 'down') {
+        var grids = this.root.querySelectorAll('.source-grid'), gridIndex = Array.prototype.indexOf.call(grids,sourceGrid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
+        if (nextGrid) focusNode(nextGrid.children[direction === 'up' ? Math.max(0,nextGrid.children.length - 2 + sourceIndex % 2) : Math.min(sourceIndex % 2,nextGrid.children.length - 1)] || nextGrid.children[0]);
+        else if (direction === 'up') this.options.focus('source-filter-quality');
+      }
+      return true;
+    }
+    if (!this.detail) {
+      var grid = parentClass(current,'catalog-grid');
+      if (grid) {
+        var cards = grid.children, index = Array.prototype.indexOf.call(cards,current), target = window.FlickFocusModel.grid(index,cards.length,5,direction);
+        if (target >= 0) focusNode(cards[target]);
+        else if (direction === 'left' && index % 5 === 0) this.options.sidebar();
+        else if (direction === 'up') this.options.focus('catalog-category-' + this.view.category);
+        else if (direction === 'down' && this.view.hasMore && !this.loadError) {
+          if (!this.loading) this.load(true, false);
+          this.pendingDown = { from: current.getAttribute('data-focus'), index: index + 5 };
+        }
+        else if (direction === 'down' && this.loadError) this.options.focus('catalog-retry');
+        return true;
+      }
+      var search = parentClass(current,'catalog-search'), filterRow = parentClass(current,'catalog-filter-row');
+      if (search) {
+        var searchNodes = search.querySelectorAll('.focusable'), searchPosition = Array.prototype.indexOf.call(searchNodes,current);
+        if (direction === 'left' || direction === 'right') {
+          var searchNext = searchPosition + (direction === 'left' ? -1 : 1);
+          if (searchNodes[searchNext]) focusNode(searchNodes[searchNext]);
+          else if (direction === 'left') this.options.sidebar();
+        } else if (direction === 'down') {
+          var firstFilter = this.root.querySelector('.catalog-filter-row .focusable');
+          if (firstFilter) focusNode(firstFilter);
+        }
+        return true;
+      }
+      if (filterRow) {
+        var rows = this.root.querySelectorAll('.catalog-filter-row'), rowIndex = Array.prototype.indexOf.call(rows,filterRow);
+        var nodes = filterRow.querySelectorAll('.focusable'), pos = Array.prototype.indexOf.call(nodes,current);
+        if (direction === 'left' || direction === 'right') {
+          var next = pos + (direction === 'left' ? -1 : 1);
+          if (nodes[next]) focusNode(nodes[next]);
+          else if (direction === 'left' && rowIndex === 0) this.options.sidebar();
+          else if (direction === 'left' && rowIndex > 0) {
+            var providers = rows[rowIndex - 1].querySelectorAll('.focusable');
+            focusNode(providers[Math.min(pos,providers.length - 1)]);
+          }
+        } else if (direction === 'up') {
+          if (rowIndex === 0) this.options.focus('catalog-query');
+          else {
+            var above = rows[rowIndex - 1].querySelectorAll('.focusable');
+            var provider = rows[rowIndex - 1].querySelector('[data-provider="' + (this.view.provider || 'all') + '"]');
+            focusNode(provider || above[0]);
+          }
+        } else if (direction === 'down') {
+          if (rows[rowIndex + 1]) {
+            var below = rows[rowIndex + 1].querySelectorAll('.focusable');
+            var category = rows[rowIndex + 1].querySelector('[data-category="' + this.view.category + '"]');
+            focusNode(category || below[0]);
+          } else {
+            var first = this.root.querySelector('.catalog-grid .focusable') || this.root.querySelector('.catalog-notice .focusable');
+            if (first) focusNode(first);
+          }
+        }
+        return true;
+      }
+      if (current.getAttribute('data-focus') === 'catalog-load-more') {
+        if (direction === 'up') { var all = this.root.querySelectorAll('.catalog-grid .focusable'); if (all.length) focusNode(all[all.length-1]); } else if (direction === 'left') this.options.sidebar();
+        return true;
+      }
+    } else {
+      var episodes = parentClass(current,'catalog-episode-grid'), seasons = parentClass(current,'catalog-seasons');
+      if (episodes) {
+        var eps = episodes.children, at = Array.prototype.indexOf.call(eps,current), to = window.FlickFocusModel.grid(at,eps.length,2,direction);
+        if (to >= 0) focusNode(eps[to]); else if (direction === 'up') focusNode(this.root.querySelector('.catalog-seasons [aria-pressed="true"]')); else if (direction === 'down') focusNode(this.root.querySelector('.catalog-sources:not([hidden]) .focusable'));
+        return true;
+      }
+      if (seasons) {
+        var choices = seasons.children, n = Array.prototype.indexOf.call(choices,current);
+        if (direction === 'left' || direction === 'right') focusNode(choices[n + (direction === 'left' ? -1 : 1)]);
+        else if (direction === 'down') focusNode(this.root.querySelector('.catalog-episode-grid .focusable'));
+        else if (direction === 'up') this.options.focus('catalog-find');
+        return true;
+      }
+    }
+    return false;
+  };
+  window.FlickCatalog = Catalog;
+}());

@@ -1,0 +1,261 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	product "tv.flick.local"
+)
+
+func TestCatalogUsesNativeTMDBLanguageAndTruePageNumbers(t *testing.T) {
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/movie/popular" || r.URL.Query().Get("language") != "zh" || r.Header.Get("Authorization") != "Bearer private-test-token" {
+			t.Errorf("wrong TMDB request path/language/authorization")
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		writeJSON(w, 200, map[string]interface{}{"page": page, "total_pages": 3, "total_results": 60, "results": []interface{}{map[string]interface{}{"id": 100 + page, "title": "片名", "original_title": "Original", "release_date": "2020-01-01", "poster_path": "/poster.jpg", "vote_average": 8.5}}})
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.catalog.base = upstream.URL
+	s.state.TMDBToken = "private-test-token"
+	for page := 1; page <= 2; page++ {
+		w := send(t, s, "GET", "/api/catalog/movie?page="+strconv.Itoa(page), "")
+		var result struct {
+			Page    int            `json:"page"`
+			HasMore bool           `json:"hasMore"`
+			Items   []catalogTitle `json:"items"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Page != page || !result.HasMore || len(result.Items) != 1 || result.Items[0].TMDBID != 100+page || result.Items[0].Year != "2020" {
+			t.Fatalf("bad page: %d %s", w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "private-test-token") {
+			t.Fatal("credential exposed")
+		}
+	}
+	_ = send(t, s, "GET", "/api/catalog/movie?page=2", "")
+	if calls != 2 {
+		t.Fatalf("metadata cache missed: %d", calls)
+	}
+}
+
+func TestTVProviderCategoriesBuildOfficialDiscoverQueries(t *testing.T) {
+	tests := []struct {
+		name           string
+		provider       string
+		category       string
+		network        string
+		watchProviders string
+		watchRegion    string
+		newReleases    bool
+		minVotes       string
+	}{
+		{name: "Netflix popular", provider: "netflix", category: "popular", network: "213"},
+		{name: "Netflix new", provider: "netflix", category: "new", network: "213", newReleases: true},
+		{name: "HBO popular", provider: "hbo", category: "popular", network: "49"},
+		{name: "HBO Max new", provider: "hbo", category: "new", network: "49|3186", newReleases: true, minVotes: "5"},
+		{name: "Prime popular", provider: "prime", category: "popular", network: "1024"},
+		{name: "Prime new", provider: "prime", category: "new", network: "1024", newReleases: true, minVotes: "5"},
+		{name: "Apple TV popular", provider: "apple", category: "popular", watchProviders: "350", watchRegion: "UA"},
+		{name: "Apple TV new", provider: "apple", category: "new", watchProviders: "350", watchRegion: "UA", newReleases: true, minVotes: "5"},
+		{name: "Paramount originals", provider: "paramount", category: "original", network: "4330"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query := r.URL.Query()
+				if r.URL.Path != "/discover/tv" || query.Get("language") != "zh" || query.Get("page") != "2" {
+					t.Errorf("wrong TMDB discover request: %s?%s", r.URL.Path, query.Encode())
+				}
+				if query.Get("with_networks") != test.network ||
+					query.Get("with_watch_providers") != test.watchProviders ||
+					query.Get("watch_region") != test.watchRegion {
+					t.Errorf("provider conditions were not preserved: %s", query.Encode())
+				}
+				if test.newReleases {
+					if query.Get("sort_by") != "first_air_date.desc" ||
+						query.Get("first_air_date.lte") != time.Now().Format("2006-01-02") ||
+						query.Get("vote_count.gte") != test.minVotes {
+						t.Errorf("invalid new-release query: %s", query.Encode())
+					}
+				} else if query.Get("sort_by") != "popularity.desc" {
+					t.Errorf("popular query has wrong sort: %s", query.Encode())
+				}
+				if query.Get("api_key") != "" || r.Header.Get("Authorization") != "Bearer private-test-token" {
+					t.Error("TMDB credential was not kept in the core authorization header")
+				}
+				writeJSON(w, http.StatusOK, map[string]interface{}{
+					"page": 2, "total_pages": 3, "total_results": 45,
+					"results": []interface{}{map[string]interface{}{"id": 100 + len(test.name), "name": "剧集", "original_name": "Series"}},
+				})
+			}))
+			defer upstream.Close()
+
+			s := New(product.Load(), "test", false, "")
+			s.catalog.base = upstream.URL
+			s.state.TMDBToken = "private-test-token"
+			path := "/api/catalog/tv?page=2&provider=" + test.provider + "&category=" + test.category
+			response := send(t, s, http.MethodGet, path, "")
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "private-test-token") {
+				t.Fatalf("response = %d %s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestTVProviderAndSubcategoryAllowlist(t *testing.T) {
+	for _, query := range []string{
+		"provider=unknown&category=popular",
+		"provider=netflix&category=original",
+		"provider=paramount&category=new",
+		"provider=apple&category=top_rated",
+	} {
+		s := New(product.Load(), "test", false, "")
+		s.state.TMDBToken = "private"
+		response := send(t, s, http.MethodGet, "/api/catalog/tv?"+query, "")
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want %d", query, response.Code, http.StatusBadRequest)
+		}
+	}
+	s := New(product.Load(), "test", false, "")
+	s.state.TMDBToken = "private"
+	if response := send(t, s, http.MethodGet, "/api/catalog/movie?provider=netflix", ""); response.Code != http.StatusBadRequest {
+		t.Fatalf("movie provider filter status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if got := newCatalogService().base; got != "https://api.themoviedb.org/3" {
+		t.Fatalf("catalog API host = %q", got)
+	}
+}
+
+func TestCatalogSearchAndTVSeasonsKeepSeriesIdentity(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("language") != "zh" {
+			t.Error("missing zh")
+		}
+		switch r.URL.Path {
+		case "/search/tv":
+			if r.URL.Query().Get("query") != "绝命毒师" || r.URL.Query().Get("page") != "2" {
+				t.Error("lost search pagination")
+			}
+			writeJSON(w, 200, map[string]interface{}{"page": 2, "total_pages": 2, "results": []interface{}{map[string]interface{}{"id": 1396, "name": "绝命毒师", "original_name": "Breaking Bad"}}})
+		case "/tv/1396":
+			writeJSON(w, 200, map[string]interface{}{"id": 1396, "name": "绝命毒师", "seasons": []interface{}{map[string]interface{}{"id": 3572, "season_number": 1, "episode_count": 7}}, "credits": map[string]interface{}{"cast": []interface{}{map[string]string{"name": "演员"}}}})
+		case "/tv/1396/season/1":
+			writeJSON(w, 200, map[string]interface{}{"id": 3572, "episodes": []interface{}{map[string]interface{}{"id": 62085, "episode_number": 1, "name": "试播集"}}})
+		default:
+			t.Error("wrong path", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.catalog.base = upstream.URL
+	s.state.TMDBToken = "private"
+	for _, path := range []string{"/api/catalog/tv?query=" + url.QueryEscape("绝命毒师") + "&page=2", "/api/catalog/tv/1396", "/api/catalog/tv/1396/season/1"} {
+		w := send(t, s, "GET", path, "")
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		if path == "/api/catalog/tv/1396/season/1" && !strings.Contains(w.Body.String(), `"tmdbId":1396`) {
+			t.Fatal("season or episode ID replaced series identity")
+		}
+	}
+}
+
+func TestCatalogAPIKeyStaysInCoreAndInvalidInputsNeverReachTMDB(t *testing.T) {
+	calls := 0
+	key := strings.Repeat("a", 32)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Query().Get("api_key") != key {
+			t.Error("v3 key missing")
+		}
+		w.WriteHeader(401)
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.catalog.base = upstream.URL
+	s.state.TMDBToken = key
+	for _, path := range []string{"/api/catalog/movie?page=501", "/api/catalog/tv/0", "/api/catalog/movie/1/season/1", "/api/catalog/tv/1/season/-1", "/api/catalog/tv?category=evil"} {
+		if w := send(t, s, "GET", path, ""); w.Code < 400 {
+			t.Fatal(path, w.Code)
+		}
+	}
+	if calls != 0 {
+		t.Fatal("invalid requests sent upstream")
+	}
+	w := send(t, s, "GET", "/api/catalog/movie", "")
+	if w.Code != 401 || strings.Contains(w.Body.String(), key) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := send(t, s, "GET", "/api/settings", ""); strings.Contains(w.Body.String(), key) {
+		t.Fatal("credential leaked in settings")
+	}
+}
+
+func TestCatalogSourcesPassMovieOrSeriesAndSeasonEpisode(t *testing.T) {
+	called := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		q := r.URL.Query()
+		if q.Get("kind") != "tv" || q.Get("tmdbId") != "1396" || q.Get("season") != "1" || q.Get("episode") != "2" {
+			t.Error("wrong source identity", q)
+		}
+		writeJSON(w, 200, map[string]interface{}{"items": []magnetChoice{{Title: "Episode", Magnet: "magnet:?xt=urn:btih:0123456789012345678901234567890123456789"}, {Title: "invalid", Magnet: "https://example.com"}}})
+	}))
+	defer upstream.Close()
+	t.Setenv("FLICK_MAGNET_SEARCH_URL", upstream.URL)
+	s := New(product.Load(), "test", false, "")
+	w := send(t, s, "POST", "/api/catalog/sources", `{"kind":"tv","tmdbId":1396,"season":1,"episode":2}`)
+	var result struct {
+		Items []magnetChoice `json:"items"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Items) != 1 || called != 1 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, body := range []string{`{"kind":"tv","tmdbId":1396,"season":1}`, `{"kind":"movie","tmdbId":11,"season":1,"episode":2}`, `{"kind":"tv","tmdbId":1396,"season":1,"episode":0}`} {
+		if w := send(t, s, "POST", "/api/catalog/sources", body); w.Code != 400 {
+			t.Fatal(body, w.Code)
+		}
+	}
+	t.Setenv("FLICK_MAGNET_SEARCH_URL", "")
+	if w := send(t, s, "POST", "/api/catalog/sources", `{"kind":"movie","tmdbId":11}`); w.Code != 503 {
+		t.Fatal(w.Body.String())
+	}
+}
+
+func TestCatalogMetadataCacheIsBoundedAndDoesNotStoreMedia(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]interface{}{"page": 1, "results": []interface{}{}})
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.catalog.base = upstream.URL
+	s.state.TMDBToken = "private"
+	for i := 1; i <= 140; i++ {
+		w := send(t, s, "GET", "/api/catalog/movie?query="+strconv.Itoa(i), "")
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	if len(s.catalog.cache) > 128 || s.catalog.bytes > 10*1024*1024 {
+		t.Fatal("unbounded metadata cache")
+	}
+}
+
+func TestCatalogFixtureIsDeterministicEvenWithAConfiguredCredential(t *testing.T) {
+	s := New(product.Load(), "test", true, "")
+	s.state.TMDBToken = "private-fixture-token"
+	s.catalog.base = "http://127.0.0.1:1"
+	w := send(t, s, "GET", "/api/catalog/movie", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"fixture":true`) || !strings.Contains(w.Body.String(), `"tmdbId":157336`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

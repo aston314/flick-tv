@@ -7,7 +7,7 @@
     this.menu = ''; this.keyboard = false; this.controlsAt = Date.now(); this.hiddenControls = false;
     this.fullscreen = false; this.loopA = null; this.loopB = null; this.repeat = false;
     this.runtime = { speed: 1, volume: 100, muted: false };
-    this.historyAt = 0; this.subtitleName = ''; this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false;
+    this.historyAt = 0; this.subtitleName = ''; this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false; this.activeImageSubtitleId = null;
     var self = this;
     window.FlickTVPlayerEvent = function (event, detail, session) {
       if (self.item && String(session) === String(self.session)) self.event(event, detail);
@@ -37,14 +37,41 @@
     if (this.native && window.FlickTVApp.playerCommand) window.FlickTVApp.playerCommand(name, JSON.stringify(value));
   };
   Player.prototype.prefs = function () { return this.options.preferences(); };
+  function iconMarkup(name) {
+    var paths = {
+      close: '<path d="m18 6-12 12M6 6l12 12"/>',
+      rewind: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 8v8m-2-2 2 2 2-2"/>',
+      play: '<path d="m8 5 11 7-11 7z" fill="currentColor" stroke="none"/>',
+      pause: '<path d="M8 5h3v14H8zM15 5h3v14h-3z" fill="currentColor" stroke="none"/>',
+      forward: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5M12 8v8m-2-2 2 2 2-2"/>',
+      next: '<path d="M5 5v14l10-7z" fill="currentColor" stroke="none"/><path d="M19 5v14"/>',
+      speed: '<path d="M4.9 19a9 9 0 1 1 14.2 0"/><path d="m12 13 4-5M7 17h10"/>',
+      subtitles: '<path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M6 11h5m2 0h5M6 15h3m2 0h7"/>',
+      more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+      fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/>',
+      exitFullscreen: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m13-5h-3a2 2 0 0 0-2 2v3"/>',
+      retry: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/>'
+    };
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.more) + '</g></svg>';
+  }
+  Player.prototype.paintButton = function (button, label, icon) {
+    if (!button) return;
+    if (button.getAttribute('aria-label') === label && button.getAttribute('data-icon') === icon) return;
+    button.setAttribute('aria-label', label); button.setAttribute('title', label); button.setAttribute('data-icon', icon);
+    button.innerHTML = '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span class="player-control-hint" aria-hidden="true">' + label + '</span>';
+  };
   Player.prototype.button = function (id, text, action, extra) {
-    return '<button class="player-button focusable" data-focus="' + id + '" data-player-action="' + action + '" ' + (extra || '') + '>' + text + '</button>';
+    var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', speed: 'speed', subtitles: 'subtitles', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
+    var icon = icons[action];
+    var safe = String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    var content = icon ? '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span class="player-control-hint" aria-hidden="true">' + text + '</span>' : text;
+    return '<button type="button" class="player-button focusable' + (icon ? ' player-icon-button' : '') + '" data-focus="' + id + '" data-player-action="' + action + '" aria-label="' + safe + '" title="' + safe + '" ' + (icon ? 'data-icon="' + icon + '"' : '') + ' ' + (extra || '') + '>' + content + '</button>';
   };
   Player.prototype.open = function (item, queue) {
-    var self = this, wasFullscreen = this.fullscreen, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
+    var self = this, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
     this.close(true, item); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
-    this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
+    this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
@@ -56,7 +83,7 @@
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
-      '<div class="player-timeline"><span data-position>00:00</span><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" value="0" aria-label="播放进度"><span data-duration>00:00</span></div>' +
+      '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-track" aria-hidden="true"><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
       '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
       b('player-next', '下一集', 'next') + '<span class="player-control-space"></span>' + b('player-speed', '1×', 'speed') + b('player-subtitles', '字幕', 'subtitles') + b('player-more', '更多', 'more') + b('player-fullscreen', '全屏', 'fullscreen') + '</div></div>' +
       '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
@@ -73,8 +100,11 @@
       button.addEventListener('click', function () { self.action(this.getAttribute('data-player-action')); });
     });
     var seek = this.root.querySelector('.player-seek');
-    seek.addEventListener('input', function () { if (self.model.duration > 0) self.seek(Number(this.value) / 1000 * self.model.duration); });
-    this.setFullscreen(!!item.torrentId || wasFullscreen); this.showControls(); this.resize();
+    seek.addEventListener('focus', function () { self.root.querySelector('.player-timeline').classList.add('is-seek-focused'); });
+    seek.addEventListener('blur', function () { self.root.querySelector('.player-timeline').classList.remove('is-seek-focused'); });
+    seek.addEventListener('input', function () { self.paintSeek(this); });
+    seek.addEventListener('change', function () { if (self.model.duration > 0) self.seek(Number(this.value) / 1000 * self.model.duration); });
+    this.setFullscreen(true); this.showControls(); this.resize();
     var at = this.prefs().resume ? Model.resume(Number(item.position) || 0, Number(item.duration) || 0, item.completed) : 0;
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
     if (this.native) { window.FlickTVApp.openSourceSession(source, item.title, String(this.session), at); this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted); }
@@ -180,16 +210,23 @@
     this.root.querySelector('[data-player-error]').textContent = m.error;
     var names = { preparing: '准备中', playing: '正在播放', paused: '已暂停', buffering: '缓冲中', ended: '播放结束', failed: '播放失败' };
     this.root.querySelector('[data-player-state]').textContent = names[m.phase] || '';
-    this.root.querySelector('[data-player-action="toggle"]').textContent = m.phase === 'ended' ? '重播' : m.paused ? '播放' : '暂停';
-    this.root.querySelector('[data-player-action="speed"]').textContent = m.speed + '×';
+    var toggleLabel = m.phase === 'ended' ? '重播' : m.paused ? '播放' : '暂停';
+    this.paintButton(this.root.querySelector('[data-player-action="toggle"]'), toggleLabel, m.phase === 'ended' || m.paused ? 'play' : 'pause');
+    this.paintButton(this.root.querySelector('[data-player-action="speed"]'), '播放速度 ' + m.speed + ' 倍', 'speed');
     this.root.querySelector('[data-position]').textContent = formatTime(m.position);
     this.root.querySelector('[data-duration]').textContent = formatTime(m.duration);
     var seek = this.root.querySelector('.player-seek');
     seek.disabled = m.duration <= 0;
     if (document.activeElement !== seek) seek.value = m.duration ? Math.round(m.position / m.duration * 1000) : 0;
+    this.paintSeek(seek);
     this.root.querySelector('[data-loop-label]').textContent = this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB);
     this.root.querySelector('[data-subtitle-name]').textContent = this.subtitleName;
     if (m.phase === 'failed' || m.phase === 'ended' || m.paused) this.showControls();
+  };
+  Player.prototype.paintSeek = function (seek) {
+    if (!seek) return;
+    var fill = this.root.querySelector('[data-seek-fill]');
+    if (fill) fill.style.width = (this.model.duration > 0 ? Math.max(0, Math.min(100, Number(seek.value) / 10)) : 0) + '%';
   };
   Player.prototype.seek = function (seconds) {
     if (!isFinite(seconds) || this.model.duration <= 0) return;
@@ -263,7 +300,7 @@
   Player.prototype.setFullscreen = function (value) {
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);
     document.documentElement.classList.toggle('native-player-fullscreen', !!(value && this.native));
-    this.root.querySelector('[data-player-action="fullscreen"]').textContent = value ? '退出全屏' : '全屏';
+    this.paintButton(this.root.querySelector('[data-player-action="fullscreen"]'), value ? '退出全屏' : '全屏', value ? 'exitFullscreen' : 'fullscreen');
     this.resize(); this.showControls();
   };
   Player.prototype.resize = function () {
@@ -296,6 +333,7 @@
   };
   Player.prototype.showMenu = function (name) {
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
+    if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || (name === 'subtitles' ? 'player-subtitles' : 'player-more');
     this.menu = name; this.menuGeneration += 1;
     if (name === 'speed') {
       title = '播放速度';
@@ -322,10 +360,10 @@
       var embedded = this.subtitleTracks || [];
       var embeddedBody = embedded.length ? '<div class="menu-divider"></div><p class="menu-note">种子内置字幕</p>' + embedded.map(function (track) {
         var label = track.title || track.language || ('字幕轨道 ' + track.id);
-        if (track.image) label += ' · 图像字幕（暂不支持 WebView 翻译）';
-        else if (track.codec) label += ' · 内置文本';
-        return b('embedded-subtitle-' + track.id, e(label) + (track.selected ? ' ✓' : ''), 'embedded-subtitle-' + track.id, track.image ? 'disabled' : '');
-      }).join('') + b('embedded-subtitle-off', '关闭内置字幕', 'embedded-subtitle-off') : '<div class="menu-divider"></div><p class="menu-note">这个视频没有可识别的内置文本字幕轨道。</p>';
+        if (track.image) label += ' · PGS 图像字幕';
+        else if (track.codec) label += ' · 内置文本字幕';
+        return b('embedded-subtitle-' + track.id, e(label) + (track.selected ? ' ✓' : ''), 'embedded-subtitle-' + track.id);
+      }).join('') + b('embedded-subtitle-off', '关闭内置字幕', 'embedded-subtitle-off') : '<div class="menu-divider"></div><p class="menu-note">没有检测到内置字幕轨道。</p>';
       body = '<label class="menu-label">搜索片名<input class="focusable" id="subtitle-query" data-focus="subtitle-query" value="' + e(this.item.query || this.item.title) + '"></label>' +
         '<label class="menu-label">语言<input class="focusable" id="subtitle-languages" data-focus="subtitle-languages" value="' + e(this.prefs().subtitleLanguages) + '" placeholder="zh,en"></label>' +
         b('subtitle-run-search', '搜索在线字幕', 'subtitle-run-search') + '<div class="subtitle-results" role="status"></div>' +
@@ -357,13 +395,20 @@
       if (this.video && this.video.audioTracks) { for (var i = 0; i < this.video.audioTracks.length; i += 1) this.video.audioTracks[i].enabled = i === value; }
       else this.command('audio', value); this.closeMenu();
     } else if (action.indexOf('embedded-subtitle-') === 0) {
-      var embeddedId = action.slice('embedded-subtitle-');
+      var embeddedId = action.slice('embedded-subtitle-'.length);
       this.externalSubtitleActive = false; this.overlay.clear();
-      if (embeddedId === 'off') { this.command('subtitle', -1); this.subtitleName = ''; }
+      this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
+      if (embeddedId === 'off') {
+        this.command('subtitle', { id: -1, image: false }); this.activeImageSubtitleId = null; this.subtitleName = '';
+        this.subtitleTracks.forEach(function (track) { track.selected = false; });
+      }
       else {
-        value = Number(embeddedId); this.command('subtitle', value); this.subtitleName = '内置字幕';
+        value = Number(embeddedId);
         var selected = this.subtitleTracks.filter(function (track) { return track.id === value; })[0];
-        if (selected) this.subtitleName = (selected.language || selected.title || '内置字幕') + ' · 内置';
+        this.command('subtitle', { id: value, image: !!(selected && selected.image) });
+        this.activeImageSubtitleId = selected && selected.image ? value : null;
+        this.subtitleTracks.forEach(function (track) { track.selected = track.id === value; });
+        this.subtitleName = (selected && (selected.language || selected.title) || '内置字幕') + (selected && selected.image ? ' · PGS' : ' · 内置');
       }
       this.closeMenu(); this.render();
     } else if (action.indexOf('chapter-') === 0) { this.seek(this.chapters[Number(action.slice(8))].time); this.closeMenu(); }
@@ -376,7 +421,11 @@
     } else if (action === 'repeat') { this.repeat = !this.repeat; this.command('repeat', this.repeat); this.closeMenu(); this.render(); }
     else if (action === 'pip') this.pip();
     else if (action === 'subtitle-run-search') this.searchSubtitles();
-    else if (action === 'subtitle-toggle') { this.overlay.visible = !this.overlay.visible; this.overlay.update(this.model.position); this.closeMenu(); }
+    else if (action === 'subtitle-toggle') {
+      this.overlay.visible = !this.overlay.visible;
+      if (this.activeImageSubtitleId != null) this.command('subtitle', { id: this.activeImageSubtitleId, image: this.overlay.visible });
+      this.overlay.update(this.model.position); this.closeMenu();
+    }
     else if (action === 'subtitle-earlier' || action === 'subtitle-later') {
       this.overlay.delay = Math.max(-60, Math.min(60, Math.round((this.overlay.delay + (action === 'subtitle-earlier' ? -0.1 : 0.1)) * 10) / 10));
       this.prefs().subtitleDelay = this.overlay.delay; this.overlay.update(this.model.position);
@@ -386,7 +435,7 @@
   Player.prototype.closeMenu = function () {
     if (!this.item) return;
     this.menu = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
-    this.options.persistPreferences(); this.options.focus('player-toggle'); this.showControls();
+    this.options.persistPreferences(); this.options.focus(this.menuReturnFocus || 'player-toggle'); this.menuReturnFocus = ''; this.showControls();
   };
   Player.prototype.searchSubtitles = function () {
     var self = this, session = this.session, generation = ++this.menuGeneration;
@@ -418,7 +467,10 @@
       if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitles') return;
       Array.prototype.forEach.call(self.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = false; });
       if (error) { button.querySelector('span').textContent = '下载失败，点击重试：' + error.message; return; }
+      if (self.activeImageSubtitleId != null) self.command('subtitle', { id: -1, image: false });
+      self.activeImageSubtitleId = null;
       self.externalSubtitleActive = true;
+      self.overlay.visible = true; self.overlay.configure(true, self.prefs().subtitleSize);
       var count = self.overlay.set(result.text, result.extension, false);
       if (!count && !/^(ass|ssa)$/i.test(result.extension)) { button.querySelector('span').textContent = '未识别到字幕时间轴，请选择其他版本'; return; }
       self.subtitleName = choice.language.toUpperCase() + ' · ' + (choice.release || choice.fileName);
@@ -441,12 +493,69 @@
     if (code === 89 || code === 90) { this.seek(this.model.position + (code === 89 ? -1 : 1) * this.prefs().seekStep); return true; }
     if (this.hiddenControls && [19, 20, 21, 22, 23, 66].indexOf(code) >= 0) { this.showControls(); this.options.focus('player-toggle'); return true; }
     this.showControls();
-    if (document.activeElement === this.root.querySelector('.player-seek') && (code === 21 || code === 22)) { this.seek(this.model.position + (code === 21 ? -1 : 1) * this.prefs().seekStep); return true; }
+    var active = document.activeElement;
+    if (active === this.root.querySelector('.player-seek')) {
+      if (code === 21 || code === 22) { this.seek(this.model.position + (code === 21 ? -1 : 1) * this.prefs().seekStep); return true; }
+      if (code === 23 || code === 66) { this.toggle(); return true; }
+    }
+    if (this.menu && active && active.tagName === 'INPUT' && active.type === 'range' && (code === 21 || code === 22)) {
+      var min = Number(active.min) || 0, max = Number(active.max) || 100, step = Number(active.step) || 1;
+      active.value = Math.max(min, Math.min(max, Number(active.value) + (code === 21 ? -step : step)));
+      var change = document.createEvent('Event'); change.initEvent('input', true, true); active.dispatchEvent(change); return true;
+    }
     return false;
+  };
+  Player.prototype.moveFocus = function (current, direction) {
+    var self = this;
+    function moveTo(node) { return !!(node && !node.disabled && self.options.focus(node.getAttribute('data-focus'))); }
+    function moveId(id) { return self.options.focus(id); }
+    if (!current) return true;
+    if (this.menu) {
+      var panel = this.root.querySelector('.player-menu');
+      if ((direction === 'left' || direction === 'right') && current.parentNode && current.parentNode.classList && current.parentNode.classList.contains('subtitle-delay')) {
+        var pair = current.parentNode.querySelectorAll('.focusable');
+        moveTo(pair[direction === 'left' ? 0 : 1]); return true;
+      }
+      if (direction === 'left' || direction === 'right') return true;
+      var items = Array.prototype.filter.call(panel.querySelectorAll('.focusable'), function (node) { return !node.disabled && node.offsetWidth + node.offsetHeight > 0; });
+      var index = Array.prototype.indexOf.call(items, current), next = index + (direction === 'up' ? -1 : 1);
+      if (next >= 0 && next < items.length) moveTo(items[next]);
+      return true;
+    }
+    var seek = this.root.querySelector('.player-seek'), controls = this.root.querySelector('.player-controls');
+    if (current === seek) {
+      if (direction === 'down') moveId('player-toggle');
+      else if (direction === 'up') moveId('player-close');
+      return true;
+    }
+    if (controls && controls.contains(current)) {
+      if (direction === 'up') {
+        if (seek && !seek.disabled) moveTo(seek); else moveId('player-close');
+        return true;
+      }
+      if (direction === 'left' || direction === 'right') {
+        var buttons = Array.prototype.filter.call(controls.querySelectorAll('.player-button'), function (node) { return !node.disabled; });
+        var buttonIndex = Array.prototype.indexOf.call(buttons, current), buttonNext = buttonIndex + (direction === 'left' ? -1 : 1);
+        if (buttonNext >= 0 && buttonNext < buttons.length) moveTo(buttons[buttonNext]);
+      }
+      return true;
+    }
+    var close = this.root.querySelector('[data-focus="player-close"]');
+    if (current === close && direction === 'down') {
+      if (seek && !seek.disabled) moveTo(seek); else moveId('player-toggle');
+      return true;
+    }
+    var error = this.root.querySelector('.player-error');
+    if (error && error.contains(current) && (direction === 'left' || direction === 'right')) {
+      var errorButtons = error.querySelectorAll('.player-button'), errorIndex = Array.prototype.indexOf.call(errorButtons, current);
+      var errorNext = errorIndex + (direction === 'left' ? -1 : 1);
+      if (errorNext >= 0 && errorNext < errorButtons.length) moveTo(errorButtons[errorNext]);
+    }
+    return true;
   };
   Player.prototype.back = function () {
     if (!this.item) return false;
-    if (this.menu) this.closeMenu(); else if (this.fullscreen) this.setFullscreen(false); else this.close();
+    if (this.menu) this.closeMenu(); else this.close();
     return true;
   };
   function formatTime(seconds) {

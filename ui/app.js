@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
-  var state = { page: 'continue', library: [], transfers: [], focused: 'nav-continue', pageScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
+  var state = { page: 'movies', library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, historyQueue = [], savingHistory = false, focusedNode = null;
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -49,16 +49,21 @@
     if (!node || !visible(node)) return false;
     if (focusedNode && focusedNode !== node) {
       focusedNode.classList.remove('is-focused');
+      var oldTimeline = ancestor(focusedNode, 'player-timeline', null);
+      if (oldTimeline) oldTimeline.classList.remove('is-seek-focused');
       var oldRow = ancestor(focusedNode, 'file-choice', null);
       if (oldRow) oldRow.classList.remove('has-focused-control');
     }
     focusedNode = node;
     state.focused = node.getAttribute('data-focus');
     node.classList.add('is-focused');
+    var timeline = ancestor(node, 'player-timeline', null);
+    if (timeline) timeline.classList.add('is-seek-focused');
     var row = ancestor(node, 'file-choice', null);
     if (row) row.classList.add('has-focused-control');
     node.focus();
     reveal(node);
+    if (catalog && catalog.active) catalog.onFocus(node);
     return true;
   }
   function focus(id, root) {
@@ -81,6 +86,11 @@
     save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
     closed: function () { if (state.page === 'library' || state.page === 'continue') renderLibrary(); },
     settings: function () { navigate('settings'); focus('setting-key'); }
+  });
+  var catalog = new window.FlickCatalog(content, {
+    request: request, escape: escape, focus: focus, currentFocus: function () { return state.focused; },
+    sidebar: function () { focusNav(state.page); },
+    playMagnet: function (magnet) { resolveTorrent(magnet, state.focused); }
   });
   function fit() {
     var width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
@@ -106,8 +116,8 @@
   function renderLibrary() {
     var items = state.library.filter(function (item) { return state.page !== 'continue' || (item.position > 0 && !item.completed); });
     if (!items.length) {
-      content.innerHTML = '<div class="empty-state"><h2>' + (state.page === 'continue' ? '接着上次的故事。' : '你的私人放映室。') + '</h2><p>' + (state.page === 'continue' ? '播放后会自动保存进度，你可以随时回来继续。' : '添加磁力链接，选择视频，就能边加载边观看。') + '</p>' + button('library-add', '添加 Torrent', 'add') + '</div>';
-      content.querySelector('[data-action="add"]').onclick = function () { navigate('transfers'); focus('torrent-input'); }; return;
+      content.innerHTML = '<div class="empty-state"><h2>' + (state.page === 'continue' ? '接着上次的故事。' : '你的私人放映室。') + '</h2><p>' + (state.page === 'continue' ? '播放后会自动保存进度，你可以随时回来继续。' : '从左侧 Torrent 任务添加磁力链接，视频会边加载边播放。') + '</p></div>';
+      return;
     }
     var groups = {}, keys = [];
     items.forEach(function (item) { var key = item.seriesKey || ''; if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
@@ -124,6 +134,7 @@
   }
   function navigate(page) {
     if (player.item) player.close(true);
+    catalog.unmount();
     state.pageScroll[state.page] = content.scrollTop;
     state.page = page; state.focused = 'nav-' + page; renderPage();
     content.scrollTop = state.pageScroll[page] || 0;
@@ -136,8 +147,9 @@
       node.classList.toggle('is-active', active);
       if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
     });
-    document.getElementById('page-title').textContent = { continue: '继续观看', library: '我的媒体库', transfers: 'Torrent 任务', settings: '设置' }[state.page];
-    if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
+    document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', continue: '继续观看', library: '我的媒体库', transfers: 'Torrent 任务', settings: '设置' }[state.page];
+    if (state.page === 'movies' || state.page === 'shows') catalog.mount(state.page === 'movies' ? 'movie' : 'tv');
+    else if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
   function renderTransfers() {
     content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', 'Sintel 测试', 'sintel') + '</div><p class="menu-note">只选择想看的视频。开始后无需等待完整下载。</p><div class="transfer-list"></div>';
@@ -206,11 +218,11 @@
   function loadLibrary(done) { request('/api/library', 'GET', null, function (error, data) { if (!error) state.library = data.items || []; if (done) done(error); }); }
   function closeDialog(restoreFocus) {
     state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = '';
-    var target = restoreFocus || state.dialogReturnFocus || 'torrent-input';
+    var target = (typeof restoreFocus === 'string' && restoreFocus) || state.dialogReturnFocus || 'torrent-input';
     state.dialogReturnFocus = '';
-    if (!focus(target, content)) focus('torrent-input', content);
+    if (!focus(target, content) && !focus('torrent-input', content)) focusNav(state.page);
   }
-  function resolveTorrent(input) {
+  function resolveTorrent(input, returnTarget) {
     if (state.busy) return;
     input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
     state.dialogReturnFocus = state.focused;
@@ -240,7 +252,7 @@
             if (generation !== state.resolveGeneration) return;
             if (error) { dialog.querySelector('[data-resolve-error]').textContent = '视频已添加，媒体库加载失败，请重试'; return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
-            closeDialog('torrent-add'); refreshTransfers();
+            closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
             if (queue.length) player.open(queue[0], queue); else toast('未找到刚选定的视频，请刷新任务');
           });
         });
@@ -371,9 +383,9 @@
     var current = document.activeElement;
     if (state.dialog) return moveDialog(current, direction);
     if (player.item) {
-      var playerRoot = player.menu ? player.root.querySelector('.player-menu') : player.root;
-      return focusNearest(playerRoot, current, direction);
+      return player.moveFocus(current, direction);
     }
+    if (catalog.active && catalog.move(current, direction)) return true;
     if (ancestor(current, 'nav-list', document.getElementById('app'))) return moveNav(current, direction);
     if (ancestor(current, 'media-card', content)) return moveCard(current, direction);
     if (ancestor(current, 'transfer-row', content)) return moveTransferList(current, direction);
@@ -397,12 +409,13 @@
   function back() {
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
+    if (catalog.back()) return true;
     if (document.activeElement && document.activeElement.tagName === 'SELECT') {
       document.activeElement.blur();
       focusNav(state.page);
       return true;
     }
-    if (state.page !== 'continue') { navigate('continue'); return true; }
+    if (state.page !== 'movies') { navigate('movies'); return true; }
     return false;
   }
   function syncTextEditing() {
@@ -420,6 +433,9 @@
     if (editing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && node.selectionStart != null && node.selectionStart === node.selectionEnd) {
       var atBoundary = event.key === 'ArrowLeft' ? node.selectionStart === 0 : node.selectionEnd >= node.value.length;
       if (atBoundary) { move(event.key === 'ArrowLeft' ? 'left' : 'right'); event.preventDefault(); return; }
+    }
+    if (editing && catalog.active && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      move(event.key === 'ArrowDown' ? 'down' : 'up'); event.preventDefault(); return;
     }
     if (editing && event.key !== 'Escape') return;
     if (event.key === 'Escape' || event.key === 'Backspace') { if (back()) event.preventDefault(); return; }
@@ -441,7 +457,7 @@
         document.getElementById('status-chip').innerHTML = '<span class="status-dot"></span>' + (caps.fixture ? '预览模式' : '本地模式');
         loadLibrary(function (error) {
           if (error) { document.querySelector('.startup-status').textContent = '媒体库读取失败，请重新打开应用'; return; }
-          document.getElementById('startup').hidden = true; document.getElementById('app').hidden = false; renderPage(); focus('nav-continue'); refreshTransfers();
+          document.getElementById('startup').hidden = true; document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers();
         });
       });
     });

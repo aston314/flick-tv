@@ -104,6 +104,8 @@ jobs:
           key: ${{ runner.os }}-flick-rust-arm64-v2-${{ hashFiles('rust/patches/librqbit/Cargo.toml', 'rust/patches/librqbit/Cargo.lock', 'rust/patches/flick/Cargo.toml', 'rust/patches/flick/Cargo.lock', 'rust/transferd/Cargo.toml', 'rust/transferd/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-flick-rust-arm64-v2-
       - name: Build ABI binaries
+        env:
+          FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
         run: |
           ./scripts/fetch_mpv_android.sh
           ./scripts/build_android_binaries.sh

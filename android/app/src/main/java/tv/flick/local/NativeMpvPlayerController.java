@@ -204,9 +204,19 @@ final class NativeMpvPlayerController {
                 else if ("mute".equals(name) || "pause".equals(name)) MPVLib.setPropertyBoolean(name, (Boolean)value);
                 else if ("audio".equals(name)) { MPVLib.setPropertyInt("aid", ((Number)value).intValue()); publishMetadata(); }
                 else if ("subtitle".equals(name)) {
-                    int id = ((Number)value).intValue();
-                    if (id < 0) MPVLib.setPropertyString("sid", "no");
-                    else MPVLib.setPropertyInt("sid", id);
+                    JSONObject selection = value instanceof JSONObject ? (JSONObject)value : new JSONObject().put("id", ((Number)value).intValue()).put("image", false);
+                    int id = selection.getInt("id");
+                    boolean image = selection.optBoolean("image", false);
+                    if (id < 0) {
+                        MPVLib.setPropertyString("sid", "no");
+                        MPVLib.setPropertyBoolean("sub-visibility", false);
+                    } else {
+                        MPVLib.setPropertyInt("sid", id);
+                        // PGS and other bitmap tracks cannot be converted to
+                        // text cues. Let libmpv composite those image subtitles
+                        // into its video surface; text tracks remain in WebView.
+                        MPVLib.setPropertyBoolean("sub-visibility", image);
+                    }
                     subtitleText = "";
                     secondarySubtitleText = "";
                     publishSubtitleCue();

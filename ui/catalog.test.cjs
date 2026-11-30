@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+global.window = { setTimeout, requestAnimationFrame: fn => fn() };
+require('./catalog.js');
+const Catalog = window.FlickCatalog;
+
+function harness() {
+ const note = { innerHTML:'', querySelector:()=>({}) }, footer={innerHTML:'',querySelector:()=>({})};
+ const root = { scrollHeight:2000,scrollTop:0,clientHeight:600,addEventListener(){},querySelector:s=>s==='.catalog-notice'?note:s==='.catalog-list-footer'?footer:null,querySelectorAll:()=>[] };
+ const requests=[],focused=[],prefs={};
+ const c=new Catalog(root,{escape:s=>String(s),focus:id=>focused.push(id),currentFocus:()=>prefs.focus||'nav-movies',request:(path,method,body,done)=>{const req={path,done,aborted:false,abort(){this.aborted=true;}};requests.push(req);return req;}});
+ Object.assign(c,{active:true,kind:'movie',view:{items:[],page:0,category:'popular',query:'',hasMore:false},appendCards(){},listFooter(){}});
+ return {c,requests,focused,root,prefs,note};
+}
+function response(page,ids,hasMore=true){return {page,items:ids.map(tmdbId=>({kind:'movie',tmdbId})),total:60,hasMore};}
+test('one lazy request runs at a time and uses the next upstream page',()=>{
+ const {c,requests}=harness();c.load(false);requests[0].done(null,response(1,[11,12]));
+ c.load(true,false);c.load(true,false);
+ assert.equal(requests.length,2);assert.match(requests[1].path,/page=2$/);
+ requests[1].done(null,response(2,[12,13]));
+ assert.deepEqual(c.view.items.map(i=>i.tmdbId),[11,12,13]);
+ assert.equal(c.view.page,2);
+});
+test('automatic append preserves focus and scroll; stale search responses are ignored',()=>{
+ const {c,requests,focused,root}=harness();root.scrollTop=750;
+ c.load(false);const old=requests[0];c.view.query='新搜索';c.load(false,true);
+ old.done(null,response(1,[99]));assert.equal(c.view.items.length,0);assert.equal(old.aborted,true);
+ requests[1].done(null,response(1,[42]));focused.length=0;
+ c.load(true,false);requests[2].done(null,response(2,[43],false));
+ assert.deepEqual(focused,[]);assert.equal(root.scrollTop,750);assert.equal(c.view.hasMore,false);
+ const count=requests.length;c.load(true,false);assert.equal(requests.length,count);
+});
+test('near-bottom scrolling loads once and pagination failure requires a retry',()=>{
+ const {c,requests,root}=harness();c.view.page=1;c.view.hasMore=true;root.scrollTop=1250;
+ c.scheduleMore();c.scheduleMore();assert.equal(requests.length,1);
+ requests[0].done(new Error('offline'));
+ c.scheduleMore();assert.equal(requests.length,1);assert.equal(c.loadError,true);
+ c.load(true,true);assert.equal(requests.length,2);assert.match(requests[1].path,/page=2$/);
+});
+test('TV provider and child category stay in the paged native catalog request',()=>{
+ const {c}=harness();
+ c.kind='tv';c.view={page:2,provider:'hbo',category:'new',query:'',hasMore:true};
+ assert.equal(c.listPath(3),'/api/catalog/tv?category=new&query=&page=3&provider=hbo');
+ c.view.provider='apple';c.view.category='popular';
+ assert.equal(c.listPath(1),'/api/catalog/tv?category=popular&query=&page=1&provider=apple');
+});
+test('TV filter vertical movement follows the selected provider and category',()=>{
+ const {c,focused}=harness();
+ function makeButton(focus,attrs){return {parentNode:null,getAttribute:name=>name==='data-focus'?focus:attrs[name]||null};}
+ function makeRow(buttons){const row={classList:{contains:name=>name==='catalog-filter-row'},querySelectorAll:()=>buttons,querySelector:selector=>{const match=selector.match(/data-(provider|category)="([^"]+)"/);return match?buttons.find(button=>button.getAttribute('data-'+match[1])===match[2]):null;}};buttons.forEach(button=>{button.parentNode=row;});return row;}
+ const providerRow=makeRow([makeButton('catalog-provider-all',{'data-provider':'all'}),makeButton('catalog-provider-netflix',{'data-provider':'netflix'}),makeButton('catalog-provider-hbo',{'data-provider':'hbo'})]);
+ const categoryRow=makeRow([makeButton('catalog-category-popular',{'data-category':'popular'}),makeButton('catalog-category-new',{'data-category':'new'})]);
+ c.root={contains:()=>true,querySelector:()=>null,querySelectorAll:()=>[providerRow,categoryRow]};
+ c.view={provider:'netflix',category:'popular'};c.options.focus=id=>{focused.push(id);return true;};
+ c.move(providerRow.querySelector('[data-provider="netflix"]'),'down');
+ assert.equal(focused[focused.length-1],'catalog-category-popular');
+ c.view={provider:'hbo',category:'new'};
+ c.move(categoryRow.querySelector('[data-category="new"]'),'up');
+ assert.equal(focused[focused.length-1],'catalog-provider-hbo');
+});
+(function () {
+ 'use strict';
+ const c=Object.create(Catalog.prototype);
+ c.e=String;
+ c.button=Catalog.prototype.button;
+ c.view={provider:'hbo',category:'new',query:''};
+ c.kind='tv';
+ const root={
+   innerHTML:'',
+   querySelectorAll(){return [];},
+   querySelector(selector){return selector==='.catalog-filter-panel'?this.panel:null;},
+   panel:{innerHTML:'',querySelectorAll(){return [];}}
+ };
+ c.root=root;
+ c.renderFilters();
+ assert.match(root.panel.innerHTML,/HBO\/Max 新剧集/);
+ assert.match(root.panel.innerHTML,/data-provider="netflix"/);
+ assert.match(root.panel.innerHTML,/aria-pressed="true"/);
+ c.kind='movie';c.view={provider:'all',category:'popular',query:''};
+ c.renderFilters();
+ assert.ok(root.panel.innerHTML.indexOf('data-category="new"')<root.panel.innerHTML.indexOf('data-category="popular"'));
+ assert.ok(root.panel.innerHTML.indexOf('data-category="popular"')<root.panel.innerHTML.indexOf('data-category="top_rated"'));
+})();

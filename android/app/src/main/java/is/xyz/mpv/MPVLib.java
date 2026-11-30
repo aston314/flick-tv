@@ -9,8 +9,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Small Java surface for the pinned mpv-android libplayer JNI binary.
  *
- * Subtitle rendering is deliberately disabled in the native player. The
- * WebView receives time updates from the controller and renders subtitle cues.
+ * Text subtitle cues are rendered by the WebView. Bitmap tracks such as PGS
+ * stay on libmpv's video surface because they cannot be represented as text.
  */
 public final class MPVLib {
     static {

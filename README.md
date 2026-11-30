@@ -3,6 +3,14 @@
 Flick TV is a standalone Android TV application for local media libraries and
 Torrent playback. It is intentionally separate from the sports-live product.
 
+The app now opens on a Chinese TMDB movie catalog with a separate TV catalog,
+search, popular/top-rated/current lists, poster details, season/episode selection
+and incremental page loading. Details pass a typed TMDB identity to the magnet
+search extension. Native movie lookup uses YTS + Torrentio; native TV lookup
+uses EZTV after resolving the IMDb ID. See
+[TMDB catalog](docs/tmdb-catalog.md) and [magnet lookup](docs/magnet-sources.md) for configuration,
+pagination, validation and current limits.
+
 The current playback migration targets:
 
 - local video library and episode grouping;
@@ -14,11 +22,11 @@ The current playback migration targets:
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 
-Subtitle rendering is deliberately independent from libmpv. libmpv supplies
-the video surface, audio and playback time; the WebView parses and renders
-subtitle cues. Do not add mpv subtitle commands or pass subtitle tracks to
-mpv. The WebView bridge is the extension point for original subtitles,
-translated subtitles, bilingual layout, styling and positioning.
+Subtitle handling keeps text and bitmap tracks on the renderer suited to each
+format. The WebView parses and renders SRT/VTT/ASS text cues and remains the
+extension point for translated text, bilingual layout, styling and positioning.
+PGS and other image tracks remain selectable and are composited by libmpv into
+the video surface; they are displayed as supplied and are not translated.
 
 The Android player uses the pinned arm64 native libraries from mpv-android
 `2026-09-17` during the release build. `scripts/fetch_mpv_android.sh` verifies
@@ -55,12 +63,17 @@ notices when distributing this application.
 
 ```sh
 ./scripts/preview.sh fixture
+./scripts/preview.sh real
 ```
 
 The preview uses the same Go HTTP service and embedded WebView assets as the
 Android shell. It serves deterministic fixture data, plays the six-second
 HTML video fixture, advances the WebView subtitle clock, and exposes the
 online-subtitle and Torrent UI states before native adapters are packaged.
+
+Real mode builds and supervises the local Rust transfer sidecar automatically.
+Set `FLICK_TMDB_TOKEN` for the live TMDB catalog, or `FLICK_TV_TRANSFER_URL` to
+reuse a sidecar that is already running.
 
 Android CI is intentionally release-oriented now. Ordinary WebView/core
 changes are checked locally with `./scripts/validate.sh` and previewed in the

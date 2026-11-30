@@ -23,9 +23,12 @@ HTTP-source loading, pause/seek commands and normalized playback events.
 supplies a relative `/api/...` source. The WebView stays above the texture
 surface and receives `FlickTVPlayerTime(seconds)` plus playback state events.
 
-Native subtitle rendering is disabled with `sub-auto=no`, `sid=no` and
-`osd-level=0`. Subtitles stay in the WebView so online downloads, translation,
-bilingual layout, styling and accessibility can evolve independently.
+Automatic native subtitle selection and OSD remain disabled with
+`sub-auto=no`, `sid=no` and `osd-level=0`. Text subtitle tracks are selected
+through the shared WebView menu and rendered by its cue overlay. PGS and other
+bitmap tracks use libmpv's subtitle compositor after the user selects them;
+they display as authored and are not translated. Online text downloads,
+translation, bilingual layout, styling and accessibility remain in WebView.
 
 The extracted mpv, FFmpeg and C++ runtime binaries retain their upstream
 licenses. Keep the mpv-android and FFmpeg notices with any distributed APK;

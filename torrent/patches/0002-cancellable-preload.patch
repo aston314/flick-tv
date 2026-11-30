@@ -124,31 +124,16 @@
  	}
  
  	// startend -> 8/16 MB
-@@ -130,14 +133,17 @@
- 		startend = 8 << 20
- 	}
- 
--	readerStart := file.NewReader()
-+	readerStart := t.NewReader(file)
+@@ -133,7 +136,7 @@
+ 	readerStart := file.NewReader()
  	if readerStart == nil {
  		log.TLogln("End preload: null reader")
 -		return
--	}
--	defer readerStart.Close()
--
--	readerStart.SetResponsive()
 +		return errors.New("cannot create preload reader")
-+	}
-+	defer t.CloseReader(readerStart)
-+	readerStart.SetContext(ctx)
-+
-+	if settings.BTsets.ResponsiveMode {
-+		readerStart.SetResponsive()
-+	}
- 	readerStart.SetReadahead(0)
- 	readerStartEnd := size - startend
+ 	}
+ 	defer readerStart.Close()
  
-@@ -152,9 +158,27 @@
+@@ -152,9 +155,27 @@
  
  	readerEndStart := file.Length() - startend
  	readerEndEnd := file.Length()
@@ -176,30 +161,16 @@
  
  	// Start end range preload if needed
  	if readerEndStart > readerStartEnd {
-@@ -171,15 +195,18 @@
- 				return
- 			}
- 
--			readerEnd := file.NewReader()
-+			readerEnd := t.NewReader(file)
- 			if readerEnd == nil {
- 				log.TLogln("Err preload: null reader")
+@@ -177,7 +198,7 @@
  				preloadErr = fmt.Errorf("null reader for end range")
  				return
  			}
 -			defer readerEnd.Close() // Ensure reader is always closed
--
--			readerEnd.SetResponsive()
-+			defer t.CloseReader(readerEnd)
-+			readerEnd.SetContext(ctx)
-+
-+			if settings.BTsets.ResponsiveMode {
-+				readerEnd.SetResponsive()
-+			}
- 			readerEnd.SetReadahead(0)
++			defer readerEnd.Close()
  
- 			_, err := readerEnd.Seek(readerEndStart, io.SeekStart)
-@@ -191,16 +218,22 @@
+ 			readerEnd.SetResponsive()
+ 			readerEnd.SetReadahead(0)
+@@ -191,16 +212,22 @@
  
  			offset := readerEndStart
  			tmp := make([]byte, 32768)
@@ -207,7 +178,7 @@
 -				n, err := readerEnd.Read(tmp)
 +			for offset < readerEndEnd {
 +				want := min(int64(len(tmp)), readerEndEnd-offset)
-+				n, err := readerEnd.Read(tmp[:want])
++				n, err := readerEnd.ReadContext(ctx, tmp[:want])
 +				offset += int64(n)
 +				report(n)
 +				if err == io.EOF && offset == readerEndEnd {
@@ -229,7 +200,7 @@
  
  				// Check if we should continue
  				t.muTorrent.Lock()
-@@ -224,7 +257,7 @@
+@@ -224,7 +251,7 @@
  
  	offset := int64(0)
  	tmp := make([]byte, 32768)
@@ -238,7 +209,7 @@
  		// Check if we should continue
  		t.muTorrent.Lock()
  		shouldContinue := t.Stat == state.TorrentPreload
-@@ -232,17 +265,25 @@
+@@ -232,17 +259,25 @@
  
  		if !shouldContinue {
  			log.TLogln("Preload cancelled")
@@ -251,7 +222,7 @@
 +		}
 +
 +		want := min(int64(len(tmp)), readerStartEnd-offset)
-+		n, err := readerStart.Read(tmp[:want])
++		n, err := readerStart.ReadContext(ctx, tmp[:want])
 +		offset += int64(n)
 +		report(n)
 +		if err == io.EOF && offset == readerStartEnd {
@@ -274,7 +245,7 @@
  
  		if readahead > 0 && readerStartEnd-(offset+int64(len(tmp))) < readahead {
  			readahead = 0
-@@ -255,7 +296,13 @@
+@@ -255,7 +290,13 @@
  
  	// Check if end range preload failed
  	if preloadErr != nil {
@@ -289,7 +260,7 @@
  	}
  
  	// Final log
-@@ -270,6 +317,7 @@
+@@ -270,6 +311,7 @@
  			st.TotalPeers, "[ Seeds:",
  			st.ConnectedSeeders, "]")
  	}

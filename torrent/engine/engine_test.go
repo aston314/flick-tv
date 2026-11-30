@@ -20,6 +20,7 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"golang.org/x/time/rate"
 	"server/settings"
 	"server/torr"
 )
@@ -79,6 +80,8 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	seedCfg.DisableIPv6 = true
 	seedCfg.ListenPort = 0
 	seedCfg.Seed = true
+	uploadLimiter := rate.NewLimiter(rate.Inf, 16<<10)
+	seedCfg.UploadRateLimiter = uploadLimiter
 	seed, err := torrent.NewClient(seedCfg)
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +248,9 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	}
 	e.mu.Lock()
 	s = e.session
+	if _, hasDeadline := s.preparation.ctx.Deadline(); hasDeadline {
+		t.Fatal("preparation has an added wall-clock timeout")
+	}
 	s.tor.Torrent.AddClientPeer(seed)
 	e.mu.Unlock()
 	deadline = time.Now().Add(30 * time.Second)
@@ -308,6 +314,65 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	directSession.tor.Torrent.AddClientPeer(seed)
 	readRange(0, 1<<20)
 	e.releaseAll()
+	// A fast LAN swarm completing every piece immediately hid our previous
+	// divergence from TorrServer. On a slow swarm, preload must advance from
+	// received chunks without waiting for the entire 8 MiB piece to verify.
+	slowInfo := metainfo.Info{PieceLength: 8 << 20}
+	if err := slowInfo.BuildFromFilePath(file); err != nil {
+		t.Fatal(err)
+	}
+	slowBytes, err := bencode.Marshal(slowInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slowMeta := &metainfo.MetaInfo{InfoBytes: slowBytes}
+	if _, err := seed.AddTorrent(slowMeta); err != nil {
+		t.Fatal(err)
+	}
+	uploadLimiter.SetLimit(128 << 10)
+	slow, err := torr.NewTorrent(&torrent.TorrentSpec{InfoHash: slowMeta.HashInfoBytes(), InfoBytes: slowBytes}, bt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slow.GotInfo() {
+		t.Fatal("slow preload metadata missing")
+	}
+	slow.Torrent.AddClientPeer(seed)
+	preloadCtx, cancelPreload := context.WithCancel(context.Background())
+	progressed := make(chan int64, 1)
+	finished := make(chan error, 1)
+	go func() {
+		finished <- slow.PreloadContext(preloadCtx, 1, 32<<20, func(done, total int64) {
+			if done > 0 {
+				select {
+				case progressed <- done:
+				default:
+				}
+			}
+		})
+	}()
+	select {
+	case n := <-progressed:
+		for _, piece := range slow.GetCache().GetState().Pieces {
+			if piece.Completed {
+				t.Fatal("test did not exercise an incomplete piece")
+			}
+		}
+		t.Logf("preload advanced %d bytes before any complete 8 MiB piece at 128 KiB/s", n)
+	case <-time.After(10 * time.Second):
+		cancelPreload()
+		slow.Close()
+		t.Fatal("preload waited for a whole piece instead of using TorrServer responsive reads")
+	}
+	cancelPreload()
+	select {
+	case <-finished:
+	case <-time.After(3 * time.Second):
+		slow.Close()
+		t.Fatal("responsive preload did not cancel")
+	}
+	slow.Close()
+	uploadLimiter.SetLimit(rate.Inf)
 	restarted, err := openEngine(dir, bt)
 	if err != nil {
 		t.Fatal(err)

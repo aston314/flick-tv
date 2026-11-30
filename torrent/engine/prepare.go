@@ -23,6 +23,7 @@ type preparation struct {
 	target   int64
 	direct   bool
 	cancel   context.CancelFunc
+	ctx      context.Context
 	buffered int64
 }
 
@@ -136,8 +137,11 @@ func (e *engine) prepare(w http.ResponseWriter, r *http.Request) {
 	}
 	target = min(target, v.Files[body.Index].Length)
 	job := &preparation{id: body.RequestID, index: body.Index, phase: "preparing", target: target}
-	ctx, cancel := context.WithTimeout(s.ctx, 120*time.Second)
+	// TorrServer has no fixed total prebuffer deadline. Slow but progressing
+	// sources must remain available until the user plays now or cancels.
+	ctx, cancel := context.WithCancel(s.ctx)
 	job.cancel = cancel
+	job.ctx = ctx
 	s.preparation = job
 	fileID := 0
 	for _, f := range s.tor.Status().FileStats {

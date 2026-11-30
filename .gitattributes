@@ -1,0 +1,2 @@
+# Unified-diff context lines intentionally begin with a space before Go tabs.
+torrent/patches/*.patch -whitespace

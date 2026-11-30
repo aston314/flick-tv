@@ -45,6 +45,10 @@ build:
 The final source build is
 [46405598620](https://github.com/aston314/flick-tv/actions/runs/46405598620),
 commit `da60d3a` (including cue-time guard and `zh-TW` normalization).
+All three jobs passed. Following the user's approval to stop the current
+episode, that exact APK was installed on 117. The installed base.apk and local
+CI artifact both hashed to
+`1a720884fda33d240f3214406842d80dc95ccc1d8deaca1cc4cbdeb2ae39426c`.
 
 That exact CI APK was installed as `tv.flick.local.debug.preview117`.
 SHA256: `9a66b5ec2011191e4c02dd584e630920a5092abbdbb907cbf4bb22e90bb9bf73`.
@@ -78,9 +82,26 @@ The TV's system TalkBack service caused the green accessibility rectangle and
 spoken announcements. At the user's request it and its shortcut were disabled;
 `dumpsys accessibility` then reported no enabled/bound services and touch
 exploration false. This is a device setting, not a product focus-color change.
-The user subsequently opened a real episode on 117. Its playback and current
-state were preserved; the two final text-only fixes have browser/automated
-coverage and await installation of the latest build once playback is idle.
+The user subsequently opened a real episode on 117, then explicitly approved
+stopping it to install the latest build. Playback was closed through the player
+cleanup path (the transfer list became empty), and current user data was backed
+up and restored around the debug-signature replacement. The installed final
+build displayed embedded English and traditional Chinese at playback 2 seconds;
+the real one-cue request took 1.346 seconds. An eight-cue complete SRT supplied
+through the existing downloaded-subtitle apply path translated in one real
+request in 2.405 seconds, with all eight IDs mapped. This latter test exercises
+the downloaded-subtitle path; it is not a claim of eight future native cues
+being available at the beginning of a stream. Native lookahead remains limited
+to already demuxed data.
+
+With TalkBack off, actual ADB D-pad Down/OK selected translated-only display:
+the primary layer became Chinese and the secondary layer cleared. The final
+native screenshot has video, correctly paired English/Chinese, and no green
+system rectangle. Down/OK then selected off and restored the English original.
+Two actual Back presses closed the menu, then the player. The acceptance source
+was closed and its tunnel removed. Test-only history/poster data was removed
+while preserving the 15 remaining history entries; the preview app restarted
+normally. Torrent media storage remained 8 KiB after playback cleanup.
 
 The lookahead limit is material: with MPV's existing media-cache policy, only
 already demuxed subtitles were available, sometimes only the current cue.
@@ -93,3 +114,5 @@ part of this test.
 Temporary evidence is under `/tmp/flick-translation-117-46403139862/`, including
 `embedded-bilingual.png`. The fixture sources and CDP acceptance scripts are
 under `/tmp/flick-translation-fixtures/` and are not product endpoints.
+Final installed evidence is under `/tmp/flick-translation-117-46405598620/`,
+including `final-embedded-bilingual.png` and its smaller viewing copy.

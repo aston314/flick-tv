@@ -226,6 +226,10 @@
     var previous = this.model.phase;
     Model.reduce(this.model, event, detail);
     this.runtime = { speed: this.model.speed, volume: this.model.volume, muted: this.model.muted };
+    if (event === 'volume' && this.menu === 'audio') {
+      var volume = this.root.querySelector('#menu-volume');
+      if (volume) { volume.value = this.model.volume; this.paintVolume(volume); }
+    }
     if (event === 'time') {
       this.overlay.update(this.model.position);
       if (this.loopB != null && this.model.position >= this.loopB && !this.native && this.model.phase !== 'failed') this.seek(this.loopA);
@@ -401,7 +405,8 @@
         b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + b('menu-pip', '画中画', 'pip');
     } else if (name === 'audio') {
       title = '音轨与音量';
-      body = '<label class="menu-label">音量 ' + Math.round(this.model.volume) + '%<input class="focusable" data-focus="menu-volume" id="menu-volume" type="range" min="0" max="100" value="' + this.model.volume + '"></label>' + b('menu-mute', this.model.muted ? '取消静音' : '静音', 'mute');
+      body = '<section class="volume-setting"><label class="volume-heading" for="menu-volume">音量<output data-volume-value for="menu-volume">' + Math.round(this.model.volume) + '%</output></label>' +
+        '<div class="volume-control" data-volume-control><span aria-hidden="true">0</span><div class="volume-slider"><div class="volume-track" aria-hidden="true"><div data-volume-fill></div></div><input class="volume-range focusable" data-focus="menu-volume" id="menu-volume" type="range" min="0" max="100" step="1" aria-label="音量" value="' + this.model.volume + '"></div><span aria-hidden="true">100</span></div></section>' + b('menu-mute', this.model.muted ? '取消静音' : '静音', 'mute');
       var tracks = this.audioTracks;
       if (!this.native && this.video && this.video.audioTracks) {
         tracks = []; for (var i = 0; i < this.video.audioTracks.length; i += 1) { var track = this.video.audioTracks[i]; tracks.push({ id: i, title: track.label || track.language || '音轨 ' + (i + 1), selected: track.enabled }); }
@@ -470,7 +475,17 @@
     var self = this, panel = this.root.querySelector('.player-menu');
     Array.prototype.forEach.call(panel.querySelectorAll('[data-player-action]'), function (button) { button.addEventListener('click', function () { self.menuAction(this.getAttribute('data-player-action')); }); });
     var volume = panel.querySelector('#menu-volume');
-    if (volume) volume.addEventListener('input', function () { if (self.video) self.video.volume = Number(this.value) / 100; else self.command('volume', Number(this.value)); });
+    if (volume) {
+      var volumeControl = panel.querySelector('[data-volume-control]');
+      volume.addEventListener('focus', function () { volumeControl.classList.add('is-volume-focused'); });
+      volume.addEventListener('blur', function () { volumeControl.classList.remove('is-volume-focused'); });
+      volume.addEventListener('input', function () {
+        var value = self.paintVolume(this);
+        self.model.volume = value; self.runtime.volume = value;
+        if (self.video) self.video.volume = value / 100; else self.command('volume', value);
+      });
+      self.paintVolume(volume);
+    }
     var size = panel.querySelector('#subtitle-size');
     if (size) {
       var sizeControl = panel.querySelector('[data-subtitle-size-control]');
@@ -486,6 +501,13 @@
       size.addEventListener('input', function () { self.updateSubtitleSize(this); });
       self.updateSubtitleSize(size);
     }
+  };
+  Player.prototype.paintVolume = function (input) {
+    var value = Math.max(0, Math.min(100, Math.round(Number(input.value) || 0)));
+    input.value = value; input.setAttribute('aria-valuetext', value + '%');
+    this.root.querySelector('[data-volume-value]').textContent = value + '%';
+    this.root.querySelector('[data-volume-fill]').style.width = value + '%';
+    return value;
   };
   Player.prototype.updateSubtitleSize = function (input) {
     var size = Math.max(16, Math.min(56, Number(input.value) || 28));

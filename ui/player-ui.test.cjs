@@ -69,6 +69,25 @@ test('remote size adjustment updates preview, value, fill and visible subtitles 
  finally {global.document=prior;}
 });
 
+test('volume remote adjustments keep focus, clamp limits and synchronize native feedback without resending it',()=>{
+ const prior=global.document,events={},classes=new Set(),commands=[],label={},fill={style:{}};
+ const input={tagName:'INPUT',type:'range',min:0,max:100,step:1,value:100,setAttribute(k,v){this[k]=v;},addEventListener:(name,fn)=>events[name]=fn,dispatchEvent(){events.input.call(this);}};
+ const control={classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)}};
+ const panel={querySelectorAll:()=>[],querySelector:s=>({'#menu-volume':input,'[data-volume-control]':control})[s]||null};
+ const player=Object.assign(Object.create(Player.prototype),{item:{id:'clip'},menu:'audio',runtime:{volume:100},model:Model.create(),
+  root:{querySelector:s=>({'.player-menu':panel,'#menu-volume':input,'[data-volume-value]':label,'[data-volume-fill]':fill})[s]||null},
+  command:(...args)=>commands.push(args),showControls(){},render(){}});
+ global.document={activeElement:input,createEvent:()=>({initEvent(){}})};
+ try {
+  player.bindMenu();assert.deepEqual(commands,[]);events.focus();assert.equal(classes.has('is-volume-focused'),true);
+  player.key(21);assert.equal(input.value,99);assert.equal(label.textContent,'99%');assert.equal(fill.style.width,'99%');assert.equal(input['aria-valuetext'],'99%');assert.deepEqual(commands.at(-1),['volume',99]);assert.equal(player.runtime.volume,99);
+  input.value=0;player.key(21);assert.equal(input.value,0);assert.equal(label.textContent,'0%');
+  input.value=100;player.key(22);assert.equal(input.value,100);
+  const count=commands.length;player.event('volume',37);assert.equal(input.value,37);assert.equal(label.textContent,'37%');assert.equal(fill.style.width,'37%');assert.equal(commands.length,count);assert.equal(document.activeElement,input);
+  events.blur();assert.equal(classes.has('is-volume-focused'),false);
+ } finally {global.document=prior;}
+});
+
 test('PGS selection requests native image rendering and can be turned off', () => {
   const commands = [];
   const player = Object.assign(Object.create(Player.prototype), {

@@ -82,3 +82,12 @@ test('downloaded ASS/SRT timed overlays apply the same delay to originals and tr
   o.update(3.5);assert.equal(primary.textContent,'Hello');assert.equal(secondary.textContent,'你好');
   o.visible=false;o.update(4);assert.equal(primary.textContent,'');assert.equal(secondary.textContent,'');
 });
+test('ASS layout rebuild preserves authored color/events and reserves space for bilingual captions',()=>{
+  const source='[V4+ Styles]\nFormat: Name, Fontsize, PrimaryColour, Alignment, MarginV\nStyle: Default,42,&H0000FFFF,2,40\n[Events]\nDialogue: 0,0:00:00.00,0:00:06.00,Default,,0,0,0,,{\\i1}A journey begins.{\\i0}';
+  const layout=Subs.layoutASS(source,245,1.5);
+  assert.match(layout,/Default,63,&H0000FFFF,2,245/);assert.equal(layout.split('[Events]')[1],source.split('[Events]')[1]);
+  const {o}=overlay();let resets=0;o.element.clientHeight=720;o.element.clientWidth=1280;
+  o.renderer={setTrack(){resets++;},setCurrentTime(){}};o.assReady=true;o.assSource=source;o.assApplied=source;o.playResY=720;
+  o.mode='bilingual';o.layoutStyles();o.layoutStyles();assert.equal(resets,1);
+  o.mode='off';o.layoutStyles();assert.equal(resets,2);
+});

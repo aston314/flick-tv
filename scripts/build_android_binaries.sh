@@ -17,7 +17,7 @@ case ",$ABIS," in
 esac
 
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then
-  echo "ANDROID_NDK_HOME is required for Android Go and Rust binaries." >&2
+  echo "ANDROID_NDK_HOME is required for Android Go binaries." >&2
   exit 1
 fi
 
@@ -63,33 +63,25 @@ case ",$ABIS," in
     ;;
 esac
 
-if command -v cargo >/dev/null 2>&1; then
-  build_rust() {
-    abi=$1
-    target=$2
-    linker=$3
-    compiler=$4
-    target_key=$(printf '%s' "$target" | tr '[:lower:]-' '[:upper:]_')
-    cc_key=$(printf '%s' "$target" | tr '[:upper:]-' '[:lower:]_')
-    env \
-      "CARGO_TARGET_${target_key}_LINKER=$clang/$linker" \
-      "CC_${cc_key}=$clang/$compiler" \
-      cargo build --locked --manifest-path rust/transferd/Cargo.toml \
-        --release --target "$target"
-    cp "rust/transferd/target/$target/release/flick-tv-transferd" \
-      "$OUT/$abi/libflicktv-transferd.so"
-    chmod 0755 "$OUT/$abi/libflicktv-transferd.so"
-  }
+python3 "$ROOT/scripts/prepare_torrserver.py"
 
-  case ",$ABIS," in
-    *,arm64-v8a,*) build_rust arm64-v8a aarch64-linux-android aarch64-linux-android35-clang aarch64-linux-android35-clang ;;
-  esac
-  case ",$ABIS," in
-    *,armeabi-v7a,*) build_rust armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi35-clang armv7a-linux-androideabi35-clang ;;
-  esac
-  case ",$ABIS," in
-    *,x86_64,*) build_rust x86_64 x86_64-linux-android x86_64-linux-android35-clang x86_64-linux-android35-clang ;;
-  esac
-else
-  echo "Cargo unavailable; built Go core only." >&2
-fi
+build_torrserver() {
+  abi=$1
+  goarch=$2
+  compiler=$3
+  (cd "$ROOT/torrent/engine" && GOOS=android GOARCH="$goarch" CGO_ENABLED=1 CC="$clang/$compiler" \
+    go build -mod=readonly -tags=nosqlite -buildmode=pie -trimpath -ldflags="-s -w" \
+      -o "$OUT/$abi/libflicktv-torrserver.so" .)
+  chmod 0755 "$OUT/$abi/libflicktv-torrserver.so"
+  # Never accidentally package a previous local Rust build with the new engine.
+  rm -f "$OUT/$abi/libflicktv-transferd.so"
+}
+case ",$ABIS," in
+  *,arm64-v8a,*) build_torrserver arm64-v8a arm64 aarch64-linux-android23-clang ;;
+esac
+case ",$ABIS," in
+  *,x86_64,*) build_torrserver x86_64 amd64 x86_64-linux-android23-clang ;;
+esac
+case ",$ABIS," in
+  *,armeabi-v7a,*) GOARM=7 build_torrserver armeabi-v7a arm armv7a-linux-androideabi23-clang ;;
+esac

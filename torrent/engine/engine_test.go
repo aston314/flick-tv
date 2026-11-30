@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/bencode"
+	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
+	"server/settings"
+	"server/torr"
+)
+
+func TestTitlesAndMetainfoIdentity(t *testing.T) {
+	for p, want := range map[string]string{
+		"The.Odyssey.2026.IMAX.1080p.RIFEAI.H265.mkv": "The Odyssey (2026)",
+		"The Odyssey (2026) IMAX 1080p H265.mkv":      "The Odyssey (2026)",
+		"tv/The.Expanse.S01E02.1080p.mkv":             "The Expanse · S01E02",
+		"tv/Dark/Season 2/03 - Lost.mkv":              "Dark · S02E03",
+		"tv/Show - 3x07 - Name.mkv":                   "Show · S03E07",
+	} {
+		if got := displayTitle(p); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
+	}
+}
+
+// Actual local BitTorrent transfer, not an HTTP mock: a file 3x the cache
+// target exercises verification, Range, eviction, refetch and stop/restart.
+func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	seedDir := t.TempDir()
+	file := filepath.Join(seedDir, "Playback.2026.1080p.mkv")
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	random := rand.New(rand.NewSource(5))
+	block := make([]byte, 1<<20)
+	for i := 0; i < 192; i++ {
+		_, _ = random.Read(block)
+		if _, err = f.Write(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = f.Close()
+	info := metainfo.Info{PieceLength: 1 << 20}
+	if err = info.BuildFromFilePath(file); err != nil {
+		t.Fatal(err)
+	}
+	ib, err := bencode.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mi := &metainfo.MetaInfo{InfoBytes: ib}
+	seedCfg := torrent.NewDefaultClientConfig()
+	seedCfg.DataDir = seedDir
+	seedFile, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seedFile.Close()
+	seedCfg.DefaultStorage = &seedStorage{file: seedFile}
+	seedCfg.NoDHT = true
+	seedCfg.NoDefaultPortForwarding = true
+	seedCfg.DisableIPv6 = true
+	seedCfg.ListenPort = 0
+	seedCfg.Seed = true
+	seed, err := torrent.NewClient(seedCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seed.Close()
+	st, err := seed.AddTorrent(mi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.VerifyData()
+	deadline := time.Now().Add(30 * time.Second)
+	for st.BytesCompleted() < info.TotalLength() {
+		if time.Now().After(deadline) {
+			t.Fatal("seed verification timeout")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	settings.Embedded = true
+	settings.Path = dir
+	settings.Args = &settings.ExecArgs{Path: dir}
+	if err = settings.InitSets(false, false); err != nil {
+		t.Fatal(err)
+	}
+	defer settings.CloseDB()
+	settings.SetBTSets(&settings.BTSets{CacheSize: 64 << 20, ReaderReadAHead: 75, TorrentDisconnectTimeout: 300, ConnectionsLimit: 8, DisableDHT: true, DisableUPNP: true, DisableUTP: true, RetrackersMode: 2, ResponsiveMode: false})
+	bt := torr.NewBTS()
+	if err = bt.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	defer bt.Disconnect()
+	e, err := openEngine(dir, bt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.releaseAll()
+	// Supply a deterministic local peer for metadata discovery; resolution still
+	// goes through the real magnet parsing and metadata-exchange path.
+	tr, err := torr.NewTorrent(&torrent.TorrentSpec{InfoHash: mi.HashInfoBytes()}, bt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.Torrent.AddClientPeer(seed)
+	input := "magnet:?xt=urn:btih:" + mi.HashInfoBytes().HexString()
+	v, err := e.resolve(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Files) != 1 || v.Files[0].Index != 0 || v.Files[0].Length != 192<<20 {
+		t.Fatalf("bad metadata: %+v", v)
+	}
+	if len(bt.ListTorrents()) != 0 {
+		t.Fatal("resolve left a live torrent")
+	}
+	v.Selected = []int{0}
+	e.library[v.Hash] = v
+	if err = e.save(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := e.activate(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.tor.Torrent.AddClientPeer(seed)
+	h := httptest.NewServer(e)
+	defer h.Close()
+	client := &http.Client{Timeout: 40 * time.Second}
+	source := h.URL + "/v1/torrents/" + v.Hash + "/media?index=0"
+	readRange := func(start, length int64) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", source, nil)
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, start+length-1))
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		got, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != 206 || int64(len(got)) != length {
+			t.Fatalf("bad range %d len=%d: %s", start, len(got), res.Status)
+		}
+		original, _ := os.Open(file)
+		defer original.Close()
+		want := make([]byte, length)
+		_, _ = original.ReadAt(want, start)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("corrupted range at %d", start)
+		}
+	}
+	readRange(0, 1<<20)
+	readRange(191<<20, 1<<20)
+	readRange(16<<20, 112<<20)
+	// Wait for the upstream asynchronous sweeper and inspect allocated cache.
+	time.Sleep(1500 * time.Millisecond)
+	cache := s.tor.GetCache().GetState()
+	if cache.Filled > 96<<20 {
+		t.Fatalf("cache did not stabilize: %d", cache.Filled)
+	}
+	evicted := -1
+	for id := 16; id < 112; id++ {
+		if cache.Pieces[id].Size == 0 {
+			evicted = id
+			break
+		}
+	}
+	if evicted < 0 {
+		t.Fatal("no previously read interior piece was evicted")
+	}
+	before := s.tor.Status().BytesReadData
+	readRange(int64(evicted)<<20, 1<<20) // bytes must be fetched again after eviction
+	if s.tor.Status().BytesReadData <= before {
+		t.Fatal("evicted read did not fetch data again")
+	}
+	t.Logf("192 MiB seed, 112 MiB sequential read, cache after sweep %.1f MiB, evicted range refetched correctly", float64(cache.Filled)/(1<<20))
+	// Close while a request is actively streaming and leave its client unread.
+	res, err := client.Get(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { e.releaseAll(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("release blocked on active HTTP reader")
+	}
+	_ = res.Body.Close()
+	if len(bt.ListTorrents()) != 0 || e.session != nil {
+		t.Fatal("release retained media session")
+	}
+	restarted, err := openEngine(dir, bt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.active != "" || restarted.session != nil || len(bt.ListTorrents()) != 0 || len(restarted.library) != 1 {
+		t.Fatal("restart resumed a torrent or lost metadata")
+	}
+	data, _ := json.Marshal(e.libraryItems())
+	if !bytes.Contains(data, []byte(v.Hash+":0")) {
+		t.Fatal("history identity changed")
+	}
+	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && info.Size() > 2<<20 {
+			t.Errorf("media persisted on disk: %s (%d)", p, info.Size())
+		}
+		return err
+	})
+}
+
+// The TorrServer fork intentionally omits generic disk storage. This read-only
+// seed backend exposes an already generated fixture; the receiver uses the
+// unmodified upstream torrstor cache and must verify every received piece.
+type seedStorage struct{ file *os.File }
+
+func (s *seedStorage) OpenTorrent(*metainfo.Info, metainfo.Hash) (storage.TorrentImpl, error) {
+	return s, nil
+}
+func (s *seedStorage) Close() error { return nil }
+func (s *seedStorage) Piece(p metainfo.Piece) storage.PieceImpl {
+	return &seedPiece{s.file, p.Offset()}
+}
+
+type seedPiece struct {
+	file   *os.File
+	offset int64
+}
+
+func (p *seedPiece) ReadAt(b []byte, off int64) (int, error) { return p.file.ReadAt(b, p.offset+off) }
+func (p *seedPiece) WriteAt([]byte, int64) (int, error)      { return 0, fmt.Errorf("read-only seed") }
+func (p *seedPiece) MarkComplete() error                     { return nil }
+func (p *seedPiece) MarkNotComplete() error                  { return nil }
+func (p *seedPiece) Completion() storage.Completion {
+	return storage.Completion{Complete: true, Ok: true}
+}

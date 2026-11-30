@@ -1,0 +1,66 @@
+# Embedded TorrServer engine
+
+The active torrent engine is TorrServer **MatriX.152**, commit
+`cfefc6c99699471d96d781fe3a3e30f300fc56a5` (2026-11-27):
+https://github.com/yourok/TorrServer/tree/cfefc6c99699471d96d781fe3a3e30f300fc56a5
+
+`upstream/` is a byte-identical subset of that revision: torrent/cache/reader,
+settings, parsing, logging and their dependencies/tests, original go.mod/go.sum
+and GPL-3.0 license. `upstream-files.json` records SHA256 for every imported
+file. Run `python3 scripts/prepare_torrserver.py` before building. This verifies the
+pristine subset, copies it to ignored `patched/`, then applies the isolated
+`patches/0001-cache-reader-synchronization.patch`. The patch synchronizes
+piece metadata, cache accounting, reader position/lifecycle and speed timestamps;
+it does not replace upstream eviction or read scheduling. A real seeded
+eviction/refetch test runs with Go race detection. To update,
+replace the same source directories from a reviewed revision, regenerate the
+manifest, update the revision constant and rerun upstream plus adapter tests.
+Retain TorrServer's `tsynik/torrent` and `tsynik/upnp` replacements in both modules.
+
+`engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
+existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
+requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote
+API, Telegram, DLNA, mDNS and filesystem servers are not started. Public
+BitTorrent discovery still runs; UPnP and LAN service advertising are disabled.
+
+Playback policy:
+
+- 64 MiB **RAM cache target** per active torrent; disk media storage disabled.
+- One active media torrent. Switching cancels its HTTP readers before dropping it.
+- Use upstream verified-piece reads (`ResponsiveMode=false`), Range/seek,
+  priority scheduling and eviction/refetch. No custom piece-cache implementation.
+- Resolve reads metadata only; selecting videos saves metadata, no `DownloadAll`.
+- Library filenames, original metainfo indices, specs and selection persist in
+  `library.json`. Restart loads only that metadata, never starts a torrent job.
+- Replaying a library item lazily recreates its session. Stop cancels readers and
+  drops media storage; app exit and parent death also stop the engine.
+- Upstream eviction is asynchronous and protects active reader/file header/tail
+  windows: 64 MiB is not a whole-process RSS cap. Go GC target is cache+96 MiB;
+  native MPV/WebView memory is additional. Device RSS must be measured.
+
+The previous `rust/` engine is retained only for rollback/reference and is no
+longer built, launched or packaged. Original-index identities keep existing
+app history keys compatible. Old Rust session files are not imported or resumed.
+
+Build/test the host adapter:
+
+```sh
+python3 scripts/prepare_torrserver.py
+cd torrent/engine
+go test -race -tags=nosqlite ./...
+go test -race -tags=nosqlite server/torr/storage/torrstor server/torr/utils
+go build -tags=nosqlite -o /tmp/flick-torrserver .
+```
+
+Android binaries are built only by GitHub Actions with NDK, CGO and PIE, and
+packaged as `libflicktv-torrserver.so`. `scripts/preview.sh real` runs the same
+adapter locally for browser verification.
+
+## Distribution and source
+
+The embedded TorrServer code is GPL-3.0; see [LICENSE](upstream/LICENSE).
+The accompanying engine adapter and imported source are distributed under
+GPL-3.0 as well. Distribute the corresponding source at the exact APK commit,
+including these sources, Go module locks, scripts, Java integration and build
+workflow. Preserve upstream attribution and license when redistributing APKs.
+The public source repository is https://github.com/aston314/flick-tv .

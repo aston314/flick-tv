@@ -111,7 +111,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "missing torrent id", http.StatusBadRequest)
 			return
 		}
-		// Media is a hot path. Redirect the player to the Rust sidecar so Go
+		// Media is a hot path. Redirect the player to the TorrServer engine so Go
 		// does not copy every verified byte through a second HTTP response.
 		// 307 preserves the method, query string and Range header used by
 		// libmpv while probing and seeking.
@@ -222,6 +222,10 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 			Peers                  uint32  `json:"peers"`
 			DownloadBytesPerSecond uint64  `json:"download_bytes_per_second"`
 			Error                  *string `json:"error"`
+			CacheBytes             int64   `json:"cache_bytes"`
+			CacheLimitBytes        int64   `json:"cache_limit_bytes"`
+			CacheMode              string  `json:"cache_mode"`
+			Readers                int     `json:"readers"`
 			Files                  []struct {
 				Index    int    `json:"index"`
 				Path     string `json:"path"`
@@ -262,6 +266,7 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 				"error":                  item.Error,
 				"fileIndex":              fileIndex,
 				"files":                  item.Files,
+				"cacheBytes":             item.CacheBytes, "cacheLimitBytes": item.CacheLimitBytes, "cacheMode": item.CacheMode, "readers": item.Readers,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"items": items, "total": len(items)})

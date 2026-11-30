@@ -1,0 +1,485 @@
+--- a/torr/storage/torrstor/cache.go
++++ b/torr/storage/torrstor/cache.go
+@@ -47,17 +47,18 @@
+ 	// muPrio serializes clearPriority and setLoadPriority so that the priority
+ 	// reset of a reader that has just closed cannot wipe the priorities a
+ 	// freshly created reader has already set.
+-	muPrio  sync.Mutex
+-	torrent *torrent.Torrent
++	muPrio    sync.Mutex
++	torrent   *torrent.Torrent
++	muTorrent sync.RWMutex
+ }
+ 
+ func NewCache(capacity int64, storage *Storage) *Cache {
+ 	ret := &Cache{
+ 		capacity: capacity,
+-		filled:   0,
+-		pieces:   make(map[int]*Piece),
+-		storage:  storage,
+-		readers:  make(map[*Reader]struct{}),
++
++		pieces:  make(map[int]*Piece),
++		storage: storage,
++		readers: make(map[*Reader]struct{}),
+ 	}
+ 
+ 	return ret
+@@ -103,7 +104,7 @@
+ 		if c.isClosed.Load() {
+ 			return
+ 		}
+-		if c.torrent == nil {
++		if c.torrentRef() == nil {
+ 			continue
+ 		}
+ 		if c.GetUseReaders() > 0 {
+@@ -116,7 +117,9 @@
+ 	if c == nil {
+ 		return
+ 	}
++	c.muTorrent.Lock()
+ 	c.torrent = torr
++	c.muTorrent.Unlock()
+ }
+ 
+ func (c *Cache) getPieces() map[int]*Piece {
+@@ -143,8 +146,8 @@
+ }
+ 
+ func (c *Cache) Close() error {
+-	if c.torrent != nil {
+-		log.TLogln("Close cache for:", c.torrent.Name(), c.hash)
++	if c.torrentRef() != nil {
++		log.TLogln("Close cache for:", c.torrentRef().Name(), c.hash)
+ 	} else {
+ 		log.TLogln("Close cache for:", c.hash)
+ 	}
+@@ -201,14 +204,15 @@
+ 	var fill int64 = 0
+ 
+ 	for _, p := range c.getPieces() {
+-		if p.Size > 0 {
+-			fill += p.Size
++		size, complete, _ := p.snapshot()
++		if size > 0 {
++			fill += p.memCost()
+ 			piecesState[p.Id] = state.ItemState{
+ 				Id:        p.Id,
+-				Size:      p.Size,
++				Size:      size,
+ 				Length:    c.pieceLength,
+-				Completed: p.Complete,
+-				Priority:  int(c.torrent.PieceState(p.Id).Priority),
++				Completed: complete,
++				Priority:  int(c.torrentRef().PieceState(p.Id).Priority),
+ 			}
+ 		}
+ 	}
+@@ -250,8 +254,8 @@
+ 	defer func() { c.isRemove.Store(false) }()
+ 
+ 	remPieces := c.getRemPieces()
+-	if c.filled > c.capacity {
+-		rems := (c.filled-c.capacity)/c.pieceLength + 1
++	if filled := atomic.LoadInt64(&c.filled); filled > c.capacity {
++		rems := (filled-c.capacity)/c.pieceLength + 1
+ 		for _, p := range remPieces {
+ 			c.removePiece(p)
+ 			rems--
+@@ -270,7 +274,7 @@
+ 	ranges := make([]Range, 0)
+ 	for _, r := range readers {
+ 		r.checkReader()
+-		if r.isUse {
++		if r.active() {
+ 			ranges = append(ranges, r.getPiecesRange())
+ 		}
+ 	}
+@@ -281,18 +285,19 @@
+ 
+ 	// Determine which chunks can be deleted
+ 	for id, p := range c.getPieces() {
+-		if p.Size > 0 {
++		size, _, _ := p.snapshot()
++		if size > 0 {
+ 			fill += p.memCost()
+ 		}
+ 		if len(ranges) > 0 {
+ 			if !inRanges(ranges, id) {
+-				if p.Size > 0 && !c.isIdInFileBE(ranges, id) {
++				if size > 0 && !c.isIdInFileBE(ranges, id) {
+ 					piecesRemove = append(piecesRemove, p)
+ 				}
+ 			}
+ 		} else {
+ 			// When preloading, clear everything except the beginning and end of the file
+-			if p.Size > 0 && !c.isIdInFileBE(ranges, id) {
++			if size > 0 && !c.isIdInFileBE(ranges, id) {
+ 				piecesRemove = append(piecesRemove, p)
+ 			}
+ 		}
+@@ -305,13 +310,15 @@
+ 	// client never re-requests chunks it has received, so evicting their bytes makes a
+ 	// responsive reader that comes back to them read zeros.
+ 	sort.Slice(piecesRemove, func(i, j int) bool {
+-		if piecesRemove[i].Complete != piecesRemove[j].Complete {
+-			return piecesRemove[i].Complete
+-		}
+-		return piecesRemove[i].Accessed < piecesRemove[j].Accessed
++		_, ci, ai := piecesRemove[i].snapshot()
++		_, cj, aj := piecesRemove[j].snapshot()
++		if ci != cj {
++			return ci
++		}
++		return ai < aj
+ 	})
+ 
+-	c.filled = fill
++	atomic.StoreInt64(&c.filled, fill)
+ 	return piecesRemove
+ }
+ 
+@@ -324,7 +331,7 @@
+ 	c.muPrio.Lock()
+ 	defer c.muPrio.Unlock()
+ 	for _, r := range readers {
+-		if !r.isUse {
++		if !r.active() {
+ 			continue
+ 		}
+ 		if c.isIdInFileBE(ranges, r.getReaderPiece()) {
+@@ -336,17 +343,17 @@
+ 		count := settings.BTsets.ConnectionsLimit / len(readers) // max concurrent loading blocks
+ 		limit := 0
+ 		for i := readerPos; i < end && limit < count; i++ {
+-			if !pieces[i].Complete {
++			if !pieces[i].Completion().Complete {
+ 				if i == readerPos {
+-					c.torrent.Piece(i).SetPriority(torrent.PiecePriorityNow)
++					c.torrentRef().Piece(i).SetPriority(torrent.PiecePriorityNow)
+ 				} else if i == readerPos+1 {
+-					c.torrent.Piece(i).SetPriority(torrent.PiecePriorityNext)
++					c.torrentRef().Piece(i).SetPriority(torrent.PiecePriorityNext)
+ 				} else if i > readerPos && i <= readerRAHPos {
+-					c.torrent.Piece(i).SetPriority(torrent.PiecePriorityReadahead)
+-				} else if i > readerRAHPos && i <= readerRAHPos+5 && c.torrent.PieceState(i).Priority != torrent.PiecePriorityHigh {
+-					c.torrent.Piece(i).SetPriority(torrent.PiecePriorityHigh)
+-				} else if i > readerRAHPos+5 && c.torrent.PieceState(i).Priority != torrent.PiecePriorityNormal {
+-					c.torrent.Piece(i).SetPriority(torrent.PiecePriorityNormal)
++					c.torrentRef().Piece(i).SetPriority(torrent.PiecePriorityReadahead)
++				} else if i > readerRAHPos && i <= readerRAHPos+5 && c.torrentRef().PieceState(i).Priority != torrent.PiecePriorityHigh {
++					c.torrentRef().Piece(i).SetPriority(torrent.PiecePriorityHigh)
++				} else if i > readerRAHPos+5 && c.torrentRef().PieceState(i).Priority != torrent.PiecePriorityNormal {
++					c.torrentRef().Piece(i).SetPriority(torrent.PiecePriorityNormal)
+ 				}
+ 				limit++
+ 			}
+@@ -391,7 +398,7 @@
+ 	defer c.muReaders.RUnlock()
+ 	readers := 0
+ 	for reader := range c.readers {
+-		if reader.isUse {
++		if reader.active() {
+ 			readers++
+ 		}
+ 	}
+@@ -417,7 +424,7 @@
+ }
+ 
+ func (c *Cache) clearPriority() {
+-	if c.torrent == nil {
++	if c.torrentRef() == nil {
+ 		return
+ 	}
+ 	// This used to sleep for a second before clearing priorities. A reader
+@@ -429,7 +436,7 @@
+ 	ranges := make([]Range, 0)
+ 	for _, r := range c.readersSnapshot() {
+ 		r.checkReader()
+-		if r.isUse {
++		if r.active() {
+ 			ranges = append(ranges, r.getPiecesRange())
+ 		}
+ 	}
+@@ -438,13 +445,13 @@
+ 	for id := range c.getPieces() {
+ 		if len(ranges) > 0 {
+ 			if !inRanges(ranges, id) {
+-				if c.torrent.PieceState(id).Priority != torrent.PiecePriorityNone {
+-					c.torrent.Piece(id).SetPriority(torrent.PiecePriorityNone)
++				if c.torrentRef().PieceState(id).Priority != torrent.PiecePriorityNone {
++					c.torrentRef().Piece(id).SetPriority(torrent.PiecePriorityNone)
+ 				}
+ 			}
+ 		} else {
+-			if c.torrent.PieceState(id).Priority != torrent.PiecePriorityNone {
+-				c.torrent.Piece(id).SetPriority(torrent.PiecePriorityNone)
++			if c.torrentRef().PieceState(id).Priority != torrent.PiecePriorityNone {
++				c.torrentRef().Piece(id).SetPriority(torrent.PiecePriorityNone)
+ 			}
+ 		}
+ 	}
+@@ -456,3 +463,9 @@
+ 	}
+ 	return c.capacity
+ }
++
++func (c *Cache) torrentRef() *torrent.Torrent {
++	c.muTorrent.RLock()
++	defer c.muTorrent.RUnlock()
++	return c.torrent
++}
+--- a/torr/storage/torrstor/piece.go
++++ b/torr/storage/torrstor/piece.go
+@@ -4,9 +4,11 @@
+ 	"github.com/anacrolix/torrent"
+ 	"github.com/anacrolix/torrent/storage"
+ 	"server/settings"
++	"sync"
+ )
+ 
+ type Piece struct {
++	mu                sync.RWMutex
+ 	storage.PieceImpl `json:"-"`
+ 
+ 	Id   int   `json:"-"`
+@@ -40,6 +42,8 @@
+ // was active: SetSettings switches BTsets first and drops torrents after, and in between the
+ // engine keeps writing and reading the old pieces, whose other backend is nil.
+ func (p *Piece) WriteAt(b []byte, off int64) (n int, err error) {
++	p.mu.Lock()
++	defer p.mu.Unlock()
+ 	if p.mPiece != nil {
+ 		return p.mPiece.WriteAt(b, off)
+ 	}
+@@ -47,6 +51,8 @@
+ }
+ 
+ func (p *Piece) ReadAt(b []byte, off int64) (n int, err error) {
++	p.mu.Lock()
++	defer p.mu.Unlock()
+ 	if p.mPiece != nil {
+ 		return p.mPiece.ReadAt(b, off)
+ 	}
+@@ -57,6 +63,8 @@
+ // (a whole piece from the first written byte), not the bytes received; Size stays the logical
+ // downloaded size used for progress reporting. Disk pieces cost their file size.
+ func (p *Piece) memCost() int64 {
++	p.mu.RLock()
++	defer p.mu.RUnlock()
+ 	if p.mPiece != nil {
+ 		return p.mPiece.allocated()
+ 	}
+@@ -64,16 +72,22 @@
+ }
+ 
+ func (p *Piece) MarkComplete() error {
++	p.mu.Lock()
++	defer p.mu.Unlock()
+ 	p.Complete = true
+ 	return nil
+ }
+ 
+ func (p *Piece) MarkNotComplete() error {
++	p.mu.Lock()
++	defer p.mu.Unlock()
+ 	p.Complete = false
+ 	return nil
+ }
+ 
+ func (p *Piece) Completion() storage.Completion {
++	p.mu.RLock()
++	defer p.mu.RUnlock()
+ 	return storage.Completion{
+ 		Complete: p.Complete,
+ 		Ok:       true,
+@@ -81,13 +95,21 @@
+ }
+ 
+ func (p *Piece) Release() {
++	p.mu.Lock()
+ 	if p.mPiece != nil {
+ 		p.mPiece.Release()
+ 	} else {
+ 		p.dPiece.Release()
+ 	}
++	p.mu.Unlock()
+ 	// if !p.cache.isClosed {
+ 	p.cache.torrent.Piece(p.Id).SetPriority(torrent.PiecePriorityNone)
+ 	p.cache.torrent.Piece(p.Id).UpdateCompletion()
+ 	//}
+ }
++
++func (p *Piece) snapshot() (int64, bool, int64) {
++	p.mu.RLock()
++	defer p.mu.RUnlock()
++	return p.Size, p.Complete, p.Accessed
++}
+--- a/torr/storage/torrstor/reader.go
++++ b/torr/storage/torrstor/reader.go
+@@ -50,28 +50,28 @@
+ }
+ 
+ func (r *Reader) Seek(offset int64, whence int) (n int64, err error) {
+-	if r.isClosed {
++	r.mu.Lock()
++	closed := r.isClosed
++	r.mu.Unlock()
++	if closed {
+ 		return 0, io.EOF
+-	}
+-	switch whence {
+-	case io.SeekStart:
+-		r.offset = offset
+-	case io.SeekCurrent:
+-		r.offset += offset
+-	case io.SeekEnd:
+-		r.offset = r.file.Length() + offset
+ 	}
+ 	r.beginIO()
+ 	defer r.endIO()
+ 	n, err = r.Reader.Seek(offset, whence)
++	r.mu.Lock()
+ 	r.offset = n
+ 	r.lastAccess = time.Now().Unix()
++	r.mu.Unlock()
+ 	return
+ }
+ 
+ func (r *Reader) Read(p []byte) (n int, err error) {
+ 	err = io.EOF
+-	if r.isClosed {
++	r.mu.Lock()
++	closed := r.isClosed
++	r.mu.Unlock()
++	if closed {
+ 		return
+ 	}
+ 	if r.file.Torrent() != nil && r.file.Torrent().Info() != nil {
+@@ -97,8 +97,10 @@
+ 		//	}
+ 		//}
+ 
++		r.mu.Lock()
+ 		r.offset += int64(n)
+ 		r.lastAccess = time.Now().Unix()
++		r.mu.Unlock()
+ 	} else {
+ 		log.TLogln("Torrent closed and readed")
+ 	}
+@@ -122,6 +124,12 @@
+ }
+ 
+ func (r *Reader) SetReadahead(length int64) {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	r.setReadaheadLocked(length)
++}
++
++func (r *Reader) setReadaheadLocked(length int64) {
+ 	if r.cache != nil && length > r.cache.capacity {
+ 		length = r.cache.capacity
+ 	}
+@@ -132,17 +140,23 @@
+ }
+ 
+ func (r *Reader) Offset() int64 {
++	r.mu.Lock()
++	defer r.mu.Unlock()
+ 	return r.offset
+ }
+ 
+ func (r *Reader) Readahead() int64 {
++	r.mu.Lock()
++	defer r.mu.Unlock()
+ 	return r.readahead
+ }
+ 
+ func (r *Reader) Close() {
+ 	// file reader close in gotorrent
+ 	// this struct close in cache
++	r.mu.Lock()
+ 	r.isClosed = true
++	r.mu.Unlock()
+ 	if len(r.file.Torrent().Files()) > 0 {
+ 		r.Reader.Close()
+ 	}
+@@ -155,11 +169,14 @@
+ }
+ 
+ func (r *Reader) getReaderPiece() int {
+-	return r.getPieceNum(r.offset)
++	return r.getPieceNum(r.Offset())
+ }
+ 
+ func (r *Reader) getReaderRAHPiece() int {
+-	return r.getPieceNum(r.offset + r.readahead)
++	r.mu.Lock()
++	offset, ra := r.offset, r.readahead
++	r.mu.Unlock()
++	return r.getPieceNum(offset + ra)
+ }
+ 
+ func (r *Reader) getPieceNum(offset int64) int {
+@@ -173,8 +190,9 @@
+ 		readers = 1
+ 	}
+ 
+-	beginOffset := r.offset - (r.cache.capacity/readers)*(100-prc)/100
+-	endOffset := r.offset + (r.cache.capacity/readers)*prc/100
++	offset := r.Offset()
++	beginOffset := offset - (r.cache.capacity/readers)*(100-prc)/100
++	endOffset := offset + (r.cache.capacity/readers)*prc/100
+ 
+ 	if beginOffset < 0 {
+ 		beginOffset = 0
+@@ -187,7 +205,10 @@
+ }
+ 
+ func (r *Reader) checkReader() {
+-	if time.Now().Unix() > r.lastAccess+60 && r.cache.Readers() > 1 {
++	r.mu.Lock()
++	last := r.lastAccess
++	r.mu.Unlock()
++	if time.Now().Unix() > last+60 && r.cache.Readers() > 1 {
+ 		r.readerOff()
+ 	} else {
+ 		r.readerOn()
+@@ -221,7 +242,7 @@
+ 		if pos, err := r.Reader.Seek(0, io.SeekCurrent); err == nil && pos == 0 {
+ 			r.Reader.Seek(r.offset, io.SeekStart)
+ 		}
+-		r.SetReadahead(r.readahead)
++		r.setReadaheadLocked(r.readahead)
+ 		r.isUse = true
+ 	}
+ }
+@@ -235,7 +256,7 @@
+ 		return
+ 	}
+ 	if r.isUse {
+-		r.SetReadahead(0)
++		r.setReadaheadLocked(0)
+ 		r.isUse = false
+ 		if r.offset > 0 {
+ 			r.Reader.Seek(0, io.SeekStart)
+@@ -246,3 +267,5 @@
+ func (r *Reader) getUseReaders() int {
+ 	return r.cache.GetUseReaders()
+ }
++
++func (r *Reader) active() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.isUse && !r.isClosed }
+--- a/torr/torrent.go
++++ b/torr/torrent.go
+@@ -268,9 +268,8 @@
+ 		t.DownloadSpeed = 0
+ 		t.UploadSpeed = 0
+ 	}
+-	t.muTorrent.Unlock()
+-
+ 	t.lastTimeSpeed = time.Now()
++	t.muTorrent.Unlock()
+ 	t.updateRA()
+ }
+ 

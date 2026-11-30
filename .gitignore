@@ -6,3 +6,5 @@ local.properties
 *.aab
 .DS_Store
 android/app/src/main/jniLibs/
+
+torrent/patched/

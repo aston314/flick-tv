@@ -29,13 +29,8 @@ final class TransferProcessSupervisor implements AutoCloseable {
         if (running(process) && endpoint != null) return true;
         endpoint = null;
         File binary = new File(context.getApplicationInfo().nativeLibraryDir,
-                "libflicktv-transferd.so");
-        File downloadDir = new File(context.getFilesDir(), "torrent-downloads");
-        File stateDir = new File(context.getFilesDir(), "torrent-state");
-        if (!downloadDir.mkdirs() && !downloadDir.isDirectory()) {
-            listener.log("torrent download directory unavailable");
-            return false;
-        }
+                "libflicktv-torrserver.so");
+        File stateDir = new File(context.getFilesDir(), "torrserver-state");
         if (!stateDir.mkdirs() && !stateDir.isDirectory()) {
             listener.log("torrent state directory unavailable");
             return false;
@@ -46,12 +41,12 @@ final class TransferProcessSupervisor implements AutoCloseable {
         command.add("0");
         command.add("--instance-id");
         command.add(UUID.randomUUID().toString());
-        command.add("--download-dir");
-        command.add(downloadDir.getAbsolutePath());
         command.add("--state-dir");
         command.add(stateDir.getAbsolutePath());
         command.add("--playback-cache-mib");
-        command.add("512");
+        command.add("64");
+        command.add("--parent-pid");
+        command.add(Integer.toString(android.os.Process.myPid()));
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
         } catch (IOException error) {

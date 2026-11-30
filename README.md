@@ -46,18 +46,13 @@ The current bring-up build targets the SHIELD Android TV at `192.168.2.117:5555`
 `armeabi-v7a` and `x86_64` packages will be added after the 117 playback path
 is stable.
 
-## Rust upstream policy
+## Torrent engine
 
-The Torrent engine is intentionally reused from Flick upstream rather than
-reimplemented here. `rust/transferd/Cargo.toml` pins the upstream Flick crate
-with `default-features = false`. The adapter owns only the Android-facing
-process and HTTP contract. Upgrade the pinned `rev` after reviewing upstream
-changes, then run the transfer and playback checks.
-
-Playback migration coverage and evidence are tracked in [docs/player-parity.md](docs/player-parity.md).
-
-The upstream core is MIT licensed. Keep upstream attribution and third-party
-notices when distributing this application.
+Playback uses embedded TorrServer MatriX.152 with a bounded RAM cache and
+verified streaming reads. See [torrent/README.md](torrent/README.md) for the
+pinned revision, isolated synchronization patch, GPL-3.0 notices and upgrade
+procedure. The former Flick/librqbit Rust source remains for rollback/reference;
+it is no longer packaged or started.
 
 ## Local preview
 
@@ -71,7 +66,7 @@ Android shell. It serves deterministic fixture data, plays the six-second
 HTML video fixture, advances the WebView subtitle clock, and exposes the
 online-subtitle and Torrent UI states before native adapters are packaged.
 
-Real mode builds and supervises the local Rust transfer sidecar automatically.
+Real mode builds and supervises the local TorrServer engine automatically.
 Set `FLICK_TMDB_TOKEN` for the live TMDB catalog, or `FLICK_TV_TRANSFER_URL` to
 reuse a sidecar that is already running.
 
@@ -86,7 +81,8 @@ Android build for every UI iteration.
 ```text
 android/       Java Android TV shell and native-player boundary
 core/          Go HTTP API and local library state
-rust/transferd Rust sidecar around Flick's Torrent core
+torrent/       pinned TorrServer source and app adapter
+rust/          previous Flick/librqbit implementation (rollback only)
 ui/            WebView TV interface
 scripts/       preview and validation helpers
 tests/         browser and service checks

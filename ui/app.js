@@ -183,7 +183,7 @@
     else if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
   function renderTransfers() {
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', '试播短片', 'sintel') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。退出播放后释放会话缓存。</p><div class="transfer-list"></div>';
+    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', '试播短片', 'sintel') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-list"></div>';
     var input = content.querySelector('#torrent-input');
     input.oninput = function () { state.torrentInput = this.value; };
     content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
@@ -222,8 +222,10 @@
       var label = item.files && item.files.filter(function (file) { return file.selected; })[0];
       var filePath = label && (label.relative_path || label.path);
       var displayName = movie && movie.title || filePath && filePath.split(/[\\/]/).pop() || item.name;
-      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + Math.round(item.progress * 100) + '%');
-      row.innerHTML = '<div class="transfer-icon">▶</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes) + '</div><div class="progress-track"><div class="progress-value" style="width:' + Math.round(item.progress * 100) + '%"></div></div></div>';
+      var cacheProgress = item.cacheMode === 'ram' ? Math.min(100, Math.round(item.cacheBytes / Math.max(1, item.cacheLimitBytes) * 100)) : Math.round(item.progress * 100);
+      var cacheLabel = item.cacheMode === 'ram' ? '内存缓存 ' + bytes(item.cacheBytes) : Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes);
+      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + cacheLabel);
+      row.innerHTML = '<div class="transfer-icon">▶</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
       if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
       delete existing[item.id];
     });
@@ -241,7 +243,7 @@
       if (player.item && player.item.torrentId) {
         var current = state.transfers.filter(function (item) { return item.id === player.item.torrentId; })[0];
         var node = player.root.querySelector('.player-buffer-detail');
-        if (current && node) node.textContent = current.peers + ' 个连接 · ' + bytes(current.downloadBytesPerSecond) + '/s · 已验证 ' + bytes(current.verifiedBytes);
+        if (current && node) node.textContent = current.peers + ' 个连接 · ' + bytes(current.downloadBytesPerSecond) + '/s · ' + (current.cacheMode === 'ram' ? '内存缓存 ' + bytes(current.cacheBytes) : '已验证 ' + bytes(current.verifiedBytes));
         if (current && current.error) player.event('failed', current.error);
       }
     });

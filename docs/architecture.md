@@ -14,17 +14,17 @@ Android Java shell
 Go core
   ├─ local library/index/progress API
   ├─ fixture and real local-data modes
-  ├─ redirects Torrent media to the Rust sidecar and proxies transfer JSON
+  ├─ redirects Torrent media to the TorrServer engine and proxies transfer JSON
   ├─ searches public OpenSubtitles and caches Stremio UTF-8 subtitle downloads
-  └─ passes the Rust transfer sidecar endpoint to the TV UI
+  └─ passes the TorrServer engine endpoint to the TV UI
 
-Rust transferd
-  ├─ imports Flick upstream's torrent module with no desktop features
-  ├─ owns librqbit sessions, verified pieces and transfer state
+TorrServer engine (Go, separate supervised process)
+  ├─ imports pinned TorrServer torrent/cache/reader packages
+  ├─ uses 64 MiB RAM cache target and no disk media backend
   ├─ enables public DHT/tracker discovery for magnet playback only
-  ├─ exposes an Android-safe loopback contract
-  ├─ serves verified HTTP Range reads directly to libmpv
-  └─ retains the upstream OpenSubtitles v1 adapter for upstream compatibility
+  ├─ serves the existing loopback /v1 contract and verified Range reads
+  ├─ retains original torrent file indices for playback-history identity
+  └─ stops old readers before dropping a playback session; never auto-resumes
 
 WebView UI
   ├─ TV navigation and focus graph
@@ -33,10 +33,10 @@ WebView UI
   └─ parses SRT/ASS/VTT cues and renders original/translated subtitle overlays
 ```
 
-The native player boundary is deliberately independent of the Rust transfer
+The native player boundary is deliberately independent of the torrent engine
 boundary. Torrent sources enter through the Go core only long enough to receive
-a local `307 Temporary Redirect`; libmpv then talks directly to the Rust
-sidecar for HTTP Range reads. Go does not copy the media body, so probing,
+a local `307 Temporary Redirect`; libmpv then talks directly to the TorrServer
+engine for HTTP Range reads. Go does not copy the media body, so probing,
 seeking and steady-state playback avoid a second byte-transfer hop. The
 sidecar still exposes only verified Torrent bytes. mpv renders the video
 surface only; WebView renders subtitles so later translation,

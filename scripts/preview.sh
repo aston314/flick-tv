@@ -9,15 +9,16 @@ case "$MODE" in
   real)
     if [ -n "${FLICK_TV_TRANSFER_URL:-}" ]; then
       if ! curl -fsS --max-time 3 "${FLICK_TV_TRANSFER_URL%/}/health" >/dev/null; then
-        echo "Rust transfer sidecar is not healthy at FLICK_TV_TRANSFER_URL" >&2
+        echo "TorrServer engine is not healthy at FLICK_TV_TRANSFER_URL" >&2
         exit 1
       fi
       exec go run ./core/cmd/flicktv -state-dir "$STATE_DIR" -port "${FLICK_TV_PORT:-0}" -transfer-url "$FLICK_TV_TRANSFER_URL" -instance-id preview
     fi
 
     TRANSFER_DIR=${FLICK_TV_TRANSFER_DIR:-${TMPDIR:-/tmp}/flick-tv-preview-transfer}
-    mkdir -p "$TRANSFER_DIR/downloads" "$TRANSFER_DIR/state"
-    cargo build --locked --manifest-path rust/transferd/Cargo.toml
+    mkdir -p "$TRANSFER_DIR/state"
+    python3 scripts/prepare_torrserver.py
+    (cd torrent/engine && go build -mod=readonly -tags=nosqlite -o "$TRANSFER_DIR/flick-torrserver" .)
     RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/flick-tv-preview.XXXXXX")
     TRANSFER_LOG=$RUN_DIR/transferd.log
     CORE_BIN=$RUN_DIR/flicktv
@@ -45,12 +46,11 @@ case "$MODE" in
     trap 'exit 143' TERM
 
     go build -o "$CORE_BIN" ./core/cmd/flicktv
-    ./rust/transferd/target/debug/flick-tv-transferd \
+    "$TRANSFER_DIR/flick-torrserver" \
       --instance-id preview \
       --port "${FLICK_TV_TRANSFER_PORT:-0}" \
-      --download-dir "$TRANSFER_DIR/downloads" \
       --state-dir "$TRANSFER_DIR/state" \
-      --playback-cache-mib "${FLICK_TV_PLAYBACK_CACHE_MIB:-512}" \
+      --playback-cache-mib "${FLICK_TV_PLAYBACK_CACHE_MIB:-64}" \
       >"$TRANSFER_LOG" 2>&1 &
     TRANSFER_PID=$!
 
@@ -62,7 +62,7 @@ case "$MODE" in
       fi
       if ! kill -0 "$TRANSFER_PID" 2>/dev/null; then
         cat "$TRANSFER_LOG" >&2
-        echo "Rust transfer sidecar exited before becoming ready" >&2
+        echo "TorrServer engine exited before becoming ready" >&2
         exit 1
       fi
       sleep 0.2
@@ -70,16 +70,16 @@ case "$MODE" in
     done
     if [ -z "$TRANSFER_URL" ]; then
       cat "$TRANSFER_LOG" >&2
-      echo "Timed out waiting for the Rust transfer sidecar" >&2
+      echo "Timed out waiting for the TorrServer engine" >&2
       exit 1
     fi
     if ! curl -fsS --max-time 3 "$TRANSFER_URL/health" >/dev/null; then
       cat "$TRANSFER_LOG" >&2
-      echo "Rust transfer sidecar did not pass its health check" >&2
+      echo "TorrServer engine did not pass its health check" >&2
       exit 1
     fi
-    echo "Rust transfer sidecar ready at $TRANSFER_URL"
-    echo "Rust transfer log: $TRANSFER_LOG"
+    echo "TorrServer engine ready at $TRANSFER_URL"
+    echo "TorrServer engine log: $TRANSFER_LOG"
     "$CORE_BIN" -state-dir "$STATE_DIR" -port "${FLICK_TV_PORT:-0}" -transfer-url "$TRANSFER_URL" -instance-id preview &
     CORE_PID=$!
     wait "$CORE_PID"

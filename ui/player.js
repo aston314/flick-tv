@@ -90,7 +90,7 @@
     var b = this.button.bind(this), step = this.prefs().seekStep;
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
-      '<div class="player-header"><div><span class="player-kicker">正在观看</span><strong>' + this.options.escape(item.title) + '</strong><span class="player-subheading">' + this.options.escape(item.series ? item.series + ' · S' + item.season + 'E' + item.episode : item.meta || '') + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
+      '<div class="player-header"><div><strong>' + this.options.escape(item.title) + '</strong><span class="player-subheading">' + this.options.escape(item.series ? item.series + ' · S' + item.season + 'E' + item.episode : item.meta || '') + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
@@ -418,6 +418,7 @@
         '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
         '<section class="subtitle-size-setting"><label class="subtitle-size-heading" for="subtitle-size">字幕字号<output data-subtitle-size-value for="subtitle-size">' + this.prefs().subtitleSize + '</output></label>' +
         '<div class="subtitle-size-control" data-subtitle-size-control><span aria-hidden="true">小</span><div class="subtitle-size-slider"><div class="subtitle-size-track" aria-hidden="true"><div data-subtitle-size-fill></div></div><input class="subtitle-size-range focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" step="1" aria-label="字幕字号" value="' + this.prefs().subtitleSize + '"></div><span aria-hidden="true">大</span></div>' +
+        '<div class="subtitle-size-reset">' + b('subtitle-size-reset', '恢复默认字号（28）', 'subtitle-size-reset') + '</div>' +
         '<div class="subtitle-size-preview" aria-label="字幕字号预览"><span data-subtitle-size-preview>字幕预览 Aa</span></div><p class="menu-note">' + (this.android ? '左右键调整字号' : '拖动或用左右键调整字号') + '</p></section>';
     } else if (name === 'subtitle-translation') {
       title = '字幕翻译';
@@ -488,6 +489,9 @@
   Player.prototype.menuAction = function (action) {
     var value;
     if (action === 'menu-close') this.closeMenu();
+    else if (action === 'subtitle-size-reset') {
+      var size = this.root.querySelector('#subtitle-size'); size.value = 28; this.updateSubtitleSize(size);
+    }
     else if (action === 'translation-language') this.showMenu('translation-language');
     else if (action.indexOf('translation-order-') === 0) {
       this.prefs().subtitleOrder = action.slice('translation-order-'.length);

@@ -432,7 +432,7 @@
     } else if (name === 'subtitle-translation') {
       title = '字幕翻译';
       var translation = this.translator;
-      body = '<p class="menu-note">混元翻译 · 无需 API Key。开启后将发送字幕文本进行翻译。</p>' +
+      body = '<p class="menu-note">开启后将发送字幕文本进行翻译。</p>' +
         [['off','关闭'],['bilingual','双语字幕'],['translated','仅显示译文']].map(function (item) { return b('translation-mode-' + item[0],item[1] + (translation.mode === item[0] ? ' ✓' : ''),'translation-mode-' + item[0],'aria-pressed="' + (translation.mode === item[0]) + '"'); }).join('') +
         '<div class="menu-divider"></div>' + b('translation-language', '翻译为：' + e((window.FlickTranslation.targets.filter(function (item) { return item[0] === translation.target; })[0] || [0,'简体中文'])[1]) + ' ▾','translation-language') +
         '<div class="menu-divider"></div><p class="menu-note">双语排列</p>' + [['original-first','原文在上 · 译文在下'],['translation-first','译文在上 · 原文在下']].map(function (item) { var selected = (self.prefs().subtitleOrder || 'original-first') === item[0]; return b('translation-order-' + item[0],item[1] + (selected ? ' ✓' : ''),'translation-order-' + item[0],'aria-pressed="' + selected + '"'); }).join('') +

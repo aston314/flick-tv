@@ -90,3 +90,37 @@ The local bounded-cache test reads a complete file larger than its cap, checks
 physical bytes written stay within budget, seeks back to an evicted piece and
 compares the refetched bytes with the seed, then releases the session. It passed
 alongside all Flick/librqbit/transferd Rust suites and the Go/JavaScript checks.
+
+## Native video cover and subtitle workflow — 2026-11-30
+
+Source `7ec27b35fa605f67299a28e43d46ef4b45e16053`, GitHub run
+https://github.com/aston314/flick-tv/actions/runs/46378672434.
+APK SHA256: `bd157965e1ffc1565bc9d458c917ca822807cc5a1fc984b3fad4e181335472d0`.
+Installed as `tv.flick.local.debug.preview117`; the original debug package was
+kept. Preview preferences/history/posters were backed up and restored across
+the debug-signature replacement.
+
+The audio-only regression was an opaque WebView player container:
+`.player-layer { background: #000 }` appeared after the generic native-active
+transparent rule. Inspecting computed style on 117 showed black. Temporarily
+making that container transparent immediately revealed the existing native
+video and subtitles, without changing libmpv or reopening the media. The
+permanent rule is `.player-layer.native-player-active`. The attempted
+SurfaceView replacement was reverted; the verified TextureView path remains.
+The MediaCodec NULL-window log alone was insufficient to identify the cover.
+
+The CI-built APK subsequently showed real video with no HTML video element.
+A current-session sample advanced from 01:36 to 01:40 with controls hidden.
+TMDB metadata persisted IMDb identity for the selected titles in history.
+The subtitle selection menu contained a downloaded Chinese result while
+`keyConfigured` was false. The online flow uses the public provider adapter.
+The browser and provider tests separately verified named language selection,
+IMDb plus episode requests, no keyword input for identified titles, decoded
+Chinese download, cache reuse and rejected non-subtitle responses.
+
+Hiding controls focuses the non-actionable player panel. On 117 that panel
+received the WebView's default yellow outline. Adding
+`.player-panel:focus { outline: none; box-shadow: none }` to the running page
+removed the outline and preserved visible native playback; the change is
+committed as `1a2884e`. That observation was a live style check against the
+installed APK, not an installation claim for the later build.

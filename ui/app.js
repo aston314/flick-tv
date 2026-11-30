@@ -3,7 +3,8 @@
   var SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
   var state = { page: 'movies', library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
-  var toastTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
+  var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
+  var scrollRegions = ['settings-options', 'source-filter-options', 'nav-list', 'catalog-sources', 'file-choices', 'menu-body', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -39,14 +40,20 @@
     return null;
   }
   function reveal(node) {
-    var container = ancestor(node, 'nav-list', null) || ancestor(node, 'catalog-sources', null) || ancestor(node, 'file-choices', null) || ancestor(node, 'menu-body', null) || ancestor(node, 'page-content', null);
-    if (!container) return;
-    var itemRect = node.getBoundingClientRect(), viewRect = container.getBoundingClientRect(), margin = 12;
-    var scaleY = viewRect.height / container.offsetHeight || 1, scaleX = viewRect.width / container.offsetWidth || 1;
-    if (itemRect.top < viewRect.top + margin) container.scrollTop -= (viewRect.top + margin - itemRect.top) / scaleY;
-    else if (itemRect.bottom > viewRect.bottom - margin) container.scrollTop += (itemRect.bottom - viewRect.bottom + margin) / scaleY;
-    if (itemRect.left < viewRect.left + margin) container.scrollLeft -= (viewRect.left + margin - itemRect.left) / scaleX;
-    else if (itemRect.right > viewRect.right - margin) container.scrollLeft += (itemRect.right - viewRect.right + margin) / scaleX;
+    for (var container = node.parentNode; container && container !== stage; container = container.parentNode) {
+      if (!container.classList || !scrollRegions.some(function (name) { return container.classList.contains(name); })) continue;
+      var itemRect = node.getBoundingClientRect(), viewRect = container.getBoundingClientRect();
+      var scaleY = viewRect.height / container.offsetHeight || 1, scaleX = viewRect.width / container.offsetWidth || 1;
+      var marginY = 10 * scaleY, marginX = 6 * scaleX;
+      if (container.scrollHeight > container.clientHeight) {
+        if (itemRect.top < viewRect.top + marginY) container.scrollTop -= (viewRect.top + marginY - itemRect.top) / scaleY;
+        else if (itemRect.bottom > viewRect.bottom - marginY) container.scrollTop += (itemRect.bottom - viewRect.bottom + marginY) / scaleY;
+      }
+      if (container.scrollWidth > container.clientWidth) {
+        if (itemRect.left < viewRect.left + marginX) container.scrollLeft -= (viewRect.left + marginX - itemRect.left) / scaleX;
+        else if (itemRect.right > viewRect.right - marginX) container.scrollLeft += (itemRect.right - viewRect.right + marginX) / scaleX;
+      }
+    }
   }
   function focusNode(node) {
     if (!node || !visible(node)) return false;
@@ -110,6 +117,10 @@
     var scale = Math.min(width / 1280, height / 720);
     stage.style.width = width / scale + 'px'; stage.style.height = height / scale + 'px'; stage.style.transform = 'scale(' + scale + ')';
     player.resize();
+    (window.requestAnimationFrame || window.setTimeout)(function () {
+      var active = document.activeElement;
+      if (active && active.classList && active.classList.contains('focusable') && visible(active)) reveal(active);
+    });
   }
   function saveHistory(entry) {
     state.library.forEach(function (item) { if (item.id === entry.id) { item.position = entry.position; item.duration = entry.duration; item.completed = entry.completed; item.progress = entry.position / entry.duration; } });
@@ -128,14 +139,16 @@
   function renderLibrary() {
     var items = state.library.filter(function (item) { return state.page !== 'continue' || (item.position > 0 && !item.completed); });
     if (!items.length) {
-      content.innerHTML = '<div class="empty-state"><h2>' + (state.page === 'continue' ? '接着上次的故事。' : '你的私人放映室。') + '</h2><p>' + (state.page === 'continue' ? '播放后会自动保存进度，你可以随时回来继续。' : '从左侧 Torrent 任务添加磁力链接，视频会边加载边播放。') + '</p></div>';
+      content.innerHTML = '<div class="empty-state"><h2>' + (state.page === 'continue' ? '接着上次的故事。' : '你的私人放映室。') + '</h2><p>' + (state.page === 'continue' ? '播放后会自动保存进度，你可以随时回来继续。' : '添加磁力链接，选择想看的视频，即可开始播放。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + button('empty-magnet', '添加磁力链接', 'magnet') + '</div></div>';
+      content.querySelector('[data-action="browse"]').onclick = function () { navigate('movies'); };
+      content.querySelector('[data-action="magnet"]').onclick = function () { navigate('transfers'); focus('torrent-input'); };
       return;
     }
     var groups = {}, keys = [];
     items.forEach(function (item) { var key = item.seriesKey || ''; if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
     content.innerHTML = keys.map(function (key) {
       var rows = groups[key];
-      return '<div class="section-heading"><h2>' + escape(key ? rows[0].series : state.page === 'continue' ? '继续观看' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid" data-focus-columns="4">' + rows.map(card).join('') + '</div>';
+      return '<div class="section-heading"><h2>' + escape(key ? rows[0].series : state.page === 'continue' ? '最近播放' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid library-grid" data-focus-columns="4">' + rows.map(card).join('') + '</div>';
     }).join('');
     Array.prototype.forEach.call(content.querySelectorAll('[data-id]'), function (node) { node.onclick = function () { openItem(this.getAttribute('data-id')); }; });
   }
@@ -160,11 +173,12 @@
       if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
     });
     document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', continue: '继续观看', library: '我的媒体库', transfers: '种子播放', settings: '设置' }[state.page];
+    content.setAttribute('data-view', state.page);
     if (state.page === 'movies' || state.page === 'shows') catalog.mount(state.page === 'movies' ? 'movie' : 'tv');
     else if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
   function renderTransfers() {
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', 'Sintel 测试', 'sintel') + '</div><p class="menu-note">只选择想看的视频。开始后无需等待完整下载。</p><div class="transfer-list"></div>';
+    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', '试播短片', 'sintel') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。退出播放后释放会话缓存。</p><div class="transfer-list"></div>';
     var input = content.querySelector('#torrent-input');
     input.oninput = function () { state.torrentInput = this.value; };
     content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
@@ -179,7 +193,7 @@
     Array.prototype.forEach.call(list.querySelectorAll('.transfer-row'), function (row) { existing[row.getAttribute('data-id')] = row; });
     if (!state.transfers.length) {
       Object.keys(existing).forEach(function (id) { existing[id].remove(); });
-      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state">还没有 Torrent 任务。添加链接开始观看。</div>';
+      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state"><h2>还没有添加种子</h2><p>粘贴磁力链接开始观看，或使用上方短片测试播放。</p></div>';
       if (hadRowFocus) focus('torrent-add', content);
       return;
     }
@@ -277,17 +291,51 @@
     });
   }
   function renderSettings() {
-    var p = state.preferences;
-    function select(id, values, current) { return '<select id="' + id + '" data-focus="' + id + '" class="focusable">' + values.map(function (v) { return '<option value="' + v[0] + '"' + (String(v[0]) === String(current) ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select>'; }
+    var p = state.preferences, choices = {};
+    function select(id, values, current) {
+      choices[id] = values;
+      var selected = values.filter(function (v) { return String(v[0]) === String(current); })[0] || values[0];
+      return '<button type="button" id="' + id + '" data-focus="' + id + '" class="settings-choice focusable" aria-haspopup="dialog" value="' + escape(selected[0]) + '"><span class="settings-choice-content"><span class="settings-choice-label">' + escape(selected[1]) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button>';
+    }
     function toggle(id, label, checked) { return '<label class="settings-row"><span>' + label + '</span><input type="checkbox" id="' + id + '" class="focusable" data-focus="' + id + '"' + (checked ? ' checked' : '') + '></label>'; }
     content.innerHTML = '<div class="settings-grid"><section class="settings-card"><h2>播放</h2><label class="settings-row"><span>快进 / 快退</span>' + select('setting-step', [[5, '5 秒'], [10, '10 秒'], [15, '15 秒'], [30, '30 秒']], p.seekStep) + '</label>' + toggle('setting-resume', '记住播放位置', p.resume) + toggle('setting-next', '自动播放下一集', p.autoNext) + toggle('setting-hide', '自动隐藏控制栏', p.autohide) + '</section><section class="settings-card"><h2>在线字幕</h2><label class="settings-row"><span>默认下载语言</span>' + select('setting-languages',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + '</label><label class="settings-row"><span>字幕字号</span>' + select('setting-size', [[20, '小'], [28, '标准'], [36, '大'], [44, '特大']], p.subtitleSize) + '</label>' + '</section></div><div class="settings-save">' + button('settings-save', '保存设置', 'save-settings') + '<span role="status" id="settings-status"></span></div>';
+    Object.keys(choices).forEach(function (id) {
+      var choice = document.getElementById(id);
+      var label = choice.parentNode.querySelector('span').textContent;
+      choice.setAttribute('aria-label', label + '，' + choice.querySelector('.settings-choice-label').textContent);
+      choice.onclick = function () { openSettingChoices(choice, label, choices[id]); };
+    });
     content.querySelector('[data-action="save-settings"]').onclick = function () {
+      var saveButton = this, status = document.getElementById('settings-status');
+      if (saveButton.disabled) return;
       var prefs = { seekStep: Number(document.getElementById('setting-step').value), resume: document.getElementById('setting-resume').checked, autoNext: document.getElementById('setting-next').checked, autohide: document.getElementById('setting-hide').checked, subtitleLanguages: document.getElementById('setting-languages').value.trim(), subtitleSize: Number(document.getElementById('setting-size').value), subtitleDelay: p.subtitleDelay || 0 };
+      saveButton.disabled = true; saveButton.textContent = '正在保存…'; status.textContent = '';
       request('/api/settings', 'PUT', prefs, function (error, response) {
-        if (error) { toast('保存失败：' + error.message); return; }
-        state.preferences = response.preferences; state.keyConfigured = response.keyConfigured; renderSettings(); focus('settings-save'); toast('设置已保存');
+        saveButton.disabled = false; saveButton.textContent = '保存设置';
+        if (!error) { state.preferences = response.preferences; state.keyConfigured = response.keyConfigured; }
+        if (!content.contains(saveButton)) return;
+        if (error) { status.textContent = '保存失败，请重试'; toast('保存失败：' + error.message); focus('settings-save'); return; }
+        renderSettings(); focus('settings-save'); toast('设置已保存');
       });
     };
+  }
+  function openSettingChoices(choice, label, values) {
+    state.dialogReturnFocus = choice.getAttribute('data-focus'); state.dialog = true;
+    dialog.hidden = false;
+    dialog.innerHTML = '<section class="dialog-card settings-options-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-options-title"><header class="settings-options-header"><h2 id="settings-options-title">' + escape(label) + '</h2>' + button('settings-options-close', '取消', 'cancel') + '</header><div class="settings-options">' + values.map(function (value, index) {
+      return '<button type="button" class="player-button settings-option focusable" data-focus="settings-option-' + index + '" data-setting-value="' + escape(value[0]) + '" aria-pressed="' + (String(value[0]) === choice.value) + '">' + escape(value[1]) + '</button>';
+    }).join('') + '</div></section>';
+    dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
+    Array.prototype.forEach.call(dialog.querySelectorAll('[data-setting-value]'), function (node, index) {
+      node.onclick = function () {
+        choice.value = String(values[index][0]);
+        choice.querySelector('.settings-choice-label').textContent = values[index][1];
+        choice.setAttribute('aria-label', label + '，' + values[index][1]);
+        closeDialog();
+      };
+    });
+    var selected = dialog.querySelector('[aria-pressed="true"]') || dialog.querySelector('[data-setting-value]');
+    if (selected) focusNode(selected);
   }
   function focusables(root) {
     return Array.prototype.filter.call(root.querySelectorAll('.focusable'), visible);
@@ -383,6 +431,15 @@
     return true;
   }
   function moveDialog(current, direction) {
+    var options = dialog.querySelector('.settings-options');
+    if (options) {
+      var choices = options.querySelectorAll('.focusable'), index = focusIndex(choices, current);
+      var target = window.FlickFocusModel.grid(index, choices.length, 2, direction);
+      if (current === dialog.querySelector('[data-focus="settings-options-close"]') && direction === 'down') focusNode(options.querySelector('[aria-pressed="true"]') || choices[0]);
+      else if (target >= 0) focusNode(choices[target]);
+      else if (direction === 'up') focus('settings-options-close', dialog);
+      return true;
+    }
     if (moveFileChoices(current, direction)) return true;
     var actions = dialog.querySelector('.dialog-actions');
     if (!actions) return true;
@@ -471,6 +528,29 @@
     if (code && key(code)) event.preventDefault();
   });
   document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { focusNode(node); } });
+  document.addEventListener('wheel', function (event) {
+    var container = event.target, active = document.activeElement;
+    while (container && container !== stage) {
+      if (container.classList && scrollRegions.some(function (name) { return container.classList.contains(name); }) && container.scrollHeight > container.clientHeight) break;
+      container = container.parentNode;
+    }
+    if (!container || container === stage || !container.contains(active)) return;
+    window.clearTimeout(wheelTimer);
+    wheelTimer = window.setTimeout(function () {
+      if (document.activeElement !== active || !document.documentElement.contains(container) || !visible(active)) return;
+      var bounds = container.getBoundingClientRect(), rect = active.getBoundingClientRect();
+      var margin = 10 * (bounds.height / container.offsetHeight || 1);
+      if (rect.top >= bounds.top + margin && rect.bottom <= bounds.bottom - margin) return;
+      var nearest = null, distance = Infinity;
+      focusables(container).forEach(function (node) {
+        var candidate = node.getBoundingClientRect();
+        if (candidate.top < bounds.top + margin || candidate.bottom > bounds.bottom - margin) return;
+        var score = Math.abs(candidate.top + candidate.height / 2 - rect.top - rect.height / 2) + Math.abs(candidate.left - rect.left) * 2;
+        if (score < distance) { nearest = node; distance = score; }
+      });
+      if (nearest) focusNode(nearest);
+    }, 32);
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page')); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }

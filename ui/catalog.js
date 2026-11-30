@@ -19,7 +19,7 @@
     this.root = root; this.options = options; this.kind = 'movie'; this.active = false;
     this.states = {}; this.pending = []; this.generation = 0; this.seasonGeneration = 0; this.sourceGeneration = 0; this.detail = null;
     this.loading = false; this.loadError = false; this.pendingDown = null;
-    this.sourceLayer = options.sourceLayer; this.sourceOpen = false;
+    this.sourceLayer = options.sourceLayer; this.sourceOpen = false; this.sourceSuspended = false;
     var self = this;
     root.addEventListener('scroll', function () { self.scheduleMore(); });
     if (this.sourceLayer) this.sourceLayer.addEventListener('click', function (event) { if (event.target === self.sourceLayer) self.closeSources(); });
@@ -218,7 +218,7 @@
     if (t.kind === 'tv' && !browseAll) { if (!this.selectedEpisode) return; identity.season = this.selectedEpisode.season; identity.episode = this.selectedEpisode.episode; }
     this.sourceBrowseAll = !!browseAll;
     if (!this.sourceOpen) this.sourceReturn = this.options.currentFocus();
-    this.sourceOpen = true; this.sourceFilterField = '';
+    this.sourceOpen = true; this.sourceSuspended = false; this.sourceFilterField = '';
     this.sourceLayer.hidden = false;
     this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><span class="catalog-type">播放资源</span><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div>' + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
@@ -239,9 +239,25 @@
     });
     this.pending.push(this.sourceRequest);
   };
+  Catalog.prototype.suspendSources = function () {
+    if (!this.sourceOpen || this.sourceSuspended) return false;
+    var sources = this.sourceLayer.querySelector('.catalog-sources');
+    this.sourceScroll = sources ? sources.scrollTop : 0;
+    this.sourceSuspended = true;
+    this.sourceLayer.hidden = true;
+    return true;
+  };
+  Catalog.prototype.resumeSources = function () {
+    if (!this.active || !this.detail || !this.sourceOpen || !this.sourceSuspended) return false;
+    this.sourceSuspended = false;
+    this.sourceLayer.hidden = false;
+    var sources = this.sourceLayer.querySelector('.catalog-sources');
+    if (sources) sources.scrollTop = this.sourceScroll || 0;
+    return true;
+  };
   Catalog.prototype.closeSources = function (restoreFocus) {
     if (!this.sourceOpen) return false;
-    this.sourceOpen = false; this.sourceGeneration += 1; this.sourceFilterField = '';
+    this.sourceOpen = false; this.sourceSuspended = false; this.sourceScroll = 0; this.sourceGeneration += 1; this.sourceFilterField = '';
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     this.sourceRequest = null; this.sourceLayer.hidden = true; this.sourceLayer.innerHTML = '';
     if (restoreFocus !== false) {

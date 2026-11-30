@@ -81,3 +81,34 @@ test('TV filter vertical movement follows the selected provider and category',()
  assert.ok(root.panel.innerHTML.indexOf('data-category="new"')<root.panel.innerHTML.indexOf('data-category="popular"'));
  assert.ok(root.panel.innerHTML.indexOf('data-category="popular"')<root.panel.innerHTML.indexOf('data-category="top_rated"'));
 })();
+
+test('a playback round trip preserves source results, filters and scroll without a new search',()=>{
+ const {c,requests}=harness();
+ const resultNodes={scrollTop:640},layer={hidden:false,innerHTML:'existing resource cards',querySelector:()=>resultNodes};
+ const data={items:[{magnet:'magnet:?xt=urn:btih:first'},{magnet:'magnet:?xt=urn:btih:second'}]},filters={quality:'1080p',provider:'Torrentio'};
+ Object.assign(c,{detail:{tmdbId:157336},sourceLayer:layer,sourceOpen:true,sourceData:data,sourceFilters:filters});
+ assert.equal(c.suspendSources(),true);
+ assert.equal(layer.hidden,true);
+ resultNodes.scrollTop=0;
+ assert.equal(c.suspendSources(),false); // A next-episode transition must not replace the saved scroll.
+ assert.equal(c.resumeSources(),true);
+ assert.equal(layer.hidden,false);
+ assert.equal(layer.innerHTML,'existing resource cards');
+ assert.equal(resultNodes.scrollTop,640);
+ assert.equal(c.sourceData,data);
+ assert.equal(c.sourceFilters,filters);
+ assert.equal(requests.length,0);
+ assert.equal(c.resumeSources(),false);
+});
+
+test('leaving the detail while sources are suspended cannot reopen a stale resource dialog',()=>{
+ const {c,focused}=harness();
+ const layer={hidden:false,innerHTML:'old resource cards',querySelector:()=>({scrollTop:200})};
+ Object.assign(c,{detail:{tmdbId:157336},sourceLayer:layer,sourceOpen:true,sourceGeneration:0});
+ c.suspendSources();
+ c.unmount();
+ assert.equal(c.resumeSources(),false);
+ assert.equal(layer.hidden,true);
+ assert.equal(layer.innerHTML,'');
+ assert.deepEqual(focused,[]);
+});

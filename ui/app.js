@@ -88,7 +88,10 @@
     preferences: function () { return state.preferences; }, currentFocus: function () { return state.focused; },
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
-    closed: function () { if (state.page === 'library' || state.page === 'continue') renderLibrary(); },
+    closed: function () {
+      if (state.page === 'library' || state.page === 'continue') renderLibrary();
+      if (catalog) catalog.resumeSources();
+    },
     settings: function () { navigate('settings'); focus('setting-key'); }
   });
   var catalog = new window.FlickCatalog(content, {
@@ -99,7 +102,7 @@
   });
   function modalScope() {
     if (state.dialog) return dialog;
-    return catalog && catalog.sourceOpen ? catalog.sourceLayer : null;
+    return catalog && catalog.sourceOpen && !catalog.sourceSuspended ? catalog.sourceLayer : null;
   }
   function fit() {
     var width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
@@ -266,7 +269,7 @@
               if (item.subtitleContext.kind === 'tv') { item.subtitleContext.season = item.season || subtitleContext.season; item.subtitleContext.episode = item.episode || subtitleContext.episode; }
             });
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
-            if (queue.length) { catalog.closeSources(); player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
+            if (queue.length) { catalog.suspendSources(); player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
           });
         });
       };

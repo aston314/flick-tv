@@ -2,11 +2,9 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -56,30 +54,6 @@ func TestPreferencesAndHistorySurviveCoreRestartWithoutExposingKey(t *testing.T)
 	}
 	if w := send(t, restarted, "GET", "/api/settings", ""); strings.Contains(w.Body.String(), "test-private-value") {
 		t.Fatal("key exposed")
-	}
-}
-func TestSubtitleDownloadContractPassesCamelCaseAndInjectsPrivateKey(t *testing.T) {
-	called := false
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		var body map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		if body["fileId"] != float64(42) || body["videoStem"] != "Movie" || body["apiKey"] != "private-key" {
-			t.Errorf("bad request: %+v", body)
-		}
-		if r.URL.Path != "/v1/subtitles/download" {
-			t.Error(r.URL.Path)
-		}
-		writeJSON(w, 200, map[string]string{"text": "subtitle", "extension": "srt"})
-	}))
-	defer upstream.Close()
-	s := New(product.Load(), "test", false, upstream.URL)
-	s.state.SubtitleKey = "private-key"
-	w := send(t, s, "POST", "/api/subtitles/download", `{"fileId":42,"fileName":"Movie.zh.srt","videoStem":"Movie","language":"zh"}`)
-	if !called || w.Code != 200 || strings.Contains(w.Body.String(), "private-key") {
-		t.Fatalf("bad response %d %s", w.Code, w.Body.String())
 	}
 }
 func TestRealModeDoesNotInventFixtureLibraryOrMedia(t *testing.T) {

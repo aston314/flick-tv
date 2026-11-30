@@ -300,7 +300,10 @@
         return '<button type="button" class="source-card focusable source-accent-' + (index % 4) + '" data-focus="catalog-source-' + i + '" data-source="' + i + '"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta">' + self.e(meta) + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span></button>';
       }).join('') + '</div></section>';
     }).join('') || '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>';
-    Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () { self.options.playMagnet(self.visibleSources[Number(this.getAttribute('data-source'))].magnet,this.getAttribute('data-focus')); }; });
+    Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
+      var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
+      self.options.playMagnet(selected.magnet,this.getAttribute('data-focus'),{ kind:t.kind,imdbId:data.imdbId || t.imdbId,title:t.originalTitle || t.title,year:t.year,season:selected.season || (self.selectedEpisode || {}).season || 0,episode:selected.episode || (self.selectedEpisode || {}).episode || 0 });
+    }; });
   };
   Catalog.prototype.back = function () {
     if (!this.active || !this.detail) return false;

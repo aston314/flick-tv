@@ -13,7 +13,7 @@ completed feature or a visible frame.
 | Preparing, first frame, cache wait, stall, failure, EOF | `ui.rs`, `playback_actor.rs` | Shared state model; texture update is native first-frame evidence; session tokens reject previous-source callbacks | Model tests and browser transitions; native device check required |
 | Queue, next episode, resume | `queue.rs`, `ui.rs` | Series ordering from upstream metadata; natural EOF triggers next; Go persists progress after first frame | Persistence tests and browser flow |
 | A–B loop, repeat, chapters, audio tracks | `player_ui.rs`, `playback.rs` | WebView menus and typed native commands; HTML capabilities shown honestly | Browser A–B/repeat; native tracks/chapters need suitable media |
-| Online subtitle search/download/save | `subtitles.rs` | Direct calls to upstream `Client`; private write-only API key settings; decoded cache prevents repeat quota use | API contract tests; live provider requires a personal API key |
+| Online subtitle search/download/save | Product adapter based on the supplied `subtitles.js` | Go searches the public OpenSubtitles REST endpoint and downloads Stremio UTF-8 files by ID; no personal API key; a separate 32 MiB decoded subtitle cache | Provider contract/cache tests; live Chinese search and download verified |
 | Title cleanup and exact hash | `subtitles.rs` | Upstream `query_from_title` and `movie_hash`; first/last 64 KiB read through VerifiedStream; bounded two-second hash attempt then title fallback | Rust adapter tests/build; verified device probe required |
 | SRT/VTT/MicroDVD, overlapping original/translated cues | libmpv in desktop | Indexed WebView cues, subtitle delay, text size, visibility, translation bridge | Node parser tests; browser Chinese subtitle display |
 | ASS/SSA layout and effects | libmpv/libass in desktop | libass-wasm 4.1.0 inside WebView; bundled CJK fallback font; controls raise bottom styles without discarding author formatting | Browser canvas contains rendered styled glyphs |
@@ -29,8 +29,10 @@ Tailscale, remote libraries and pairing remain intentionally excluded.
 ## Subtitle contract
 
 The WebView sends camelCase (`fileId`, `fileName`, `videoStem`, `torrentId`).
-Rust accepts that shape (and legacy snake_case download aliases). Go injects
-the private API key and never includes it in GET responses or page assets.
+Go uses the public provider flow described in [public-subtitles.md](public-subtitles.md).
+IMDb identity, original title and episode context follow TMDB selections and
+persist with playback history. The original keyed Rust client is retained for
+upstream sync, while the application uses the public adapter.
 Search and download states have stale-request generations. Closing a player
 or a menu invalidates its in-flight responses.
 

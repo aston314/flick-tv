@@ -94,7 +94,7 @@
     sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
-    playMagnet: function (magnet, returnTarget) { resolveTorrent(magnet, returnTarget || state.focused); }
+    playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); }
   });
   function modalScope() {
     if (state.dialog) return dialog;
@@ -230,7 +230,7 @@
     state.dialogReturnFocus = '';
     if (!focus(target, modalScope() || content) && !focus('catalog-source-close', modalScope() || content) && !focus('torrent-input', content)) focusNav(state.page);
   }
-  function resolveTorrent(input, returnTarget) {
+  function resolveTorrent(input, returnTarget, subtitleContext) {
     if (state.busy) return;
     input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
     state.dialogReturnFocus = returnTarget || state.focused;
@@ -260,6 +260,10 @@
             if (generation !== state.resolveGeneration) return;
             if (error) { dialog.querySelector('[data-resolve-error]').textContent = '视频已添加，媒体库加载失败，请重试'; return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
+            if (subtitleContext) queue.forEach(function (item) {
+              item.subtitleContext = Object.assign({},subtitleContext);
+              if (item.subtitleContext.kind === 'tv') { item.subtitleContext.season = item.season || subtitleContext.season; item.subtitleContext.episode = item.episode || subtitleContext.episode; }
+            });
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
             if (queue.length) { catalog.closeSources(); player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
           });
@@ -272,11 +276,9 @@
     var p = state.preferences;
     function select(id, values, current) { return '<select id="' + id + '" data-focus="' + id + '" class="focusable">' + values.map(function (v) { return '<option value="' + v[0] + '"' + (String(v[0]) === String(current) ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select>'; }
     function toggle(id, label, checked) { return '<label class="settings-row"><span>' + label + '</span><input type="checkbox" id="' + id + '" class="focusable" data-focus="' + id + '"' + (checked ? ' checked' : '') + '></label>'; }
-    content.innerHTML = '<div class="settings-grid"><section class="settings-card"><h2>播放</h2><label class="settings-row"><span>快进 / 快退</span>' + select('setting-step', [[5, '5 秒'], [10, '10 秒'], [15, '15 秒'], [30, '30 秒']], p.seekStep) + '</label>' + toggle('setting-resume', '记住播放位置', p.resume) + toggle('setting-next', '自动播放下一集', p.autoNext) + toggle('setting-hide', '自动隐藏控制栏', p.autohide) + '</section><section class="settings-card"><h2>在线字幕</h2><p class="menu-note">使用你自己的 OpenSubtitles API Key。' + (state.keyConfigured ? '已配置，留空可保留。' : '尚未配置。') + '</p><label class="menu-label">API Key<input type="password" autocomplete="new-password" id="setting-key" class="focusable" data-focus="setting-key" placeholder="' + (state.keyConfigured ? '已保存 · 留空保留' : '输入 API Key') + '"></label><label class="menu-label">字幕语言<input id="setting-languages" class="focusable" data-focus="setting-languages" value="' + escape(p.subtitleLanguages) + '" placeholder="zh,en"></label><label class="settings-row"><span>字幕字号</span>' + select('setting-size', [[20, '小'], [28, '标准'], [36, '大'], [44, '特大']], p.subtitleSize) + '</label>' + (state.keyConfigured ? toggle('setting-clear-key', '移除保存的 Key', false) : '') + '</section></div><div class="settings-save">' + button('settings-save', '保存设置', 'save-settings') + '<span role="status" id="settings-status"></span></div>';
+    content.innerHTML = '<div class="settings-grid"><section class="settings-card"><h2>播放</h2><label class="settings-row"><span>快进 / 快退</span>' + select('setting-step', [[5, '5 秒'], [10, '10 秒'], [15, '15 秒'], [30, '30 秒']], p.seekStep) + '</label>' + toggle('setting-resume', '记住播放位置', p.resume) + toggle('setting-next', '自动播放下一集', p.autoNext) + toggle('setting-hide', '自动隐藏控制栏', p.autohide) + '</section><section class="settings-card"><h2>在线字幕</h2><label class="menu-label">字幕语言<input id="setting-languages" class="focusable" data-focus="setting-languages" value="' + escape(p.subtitleLanguages) + '" placeholder="zh,en"></label><label class="settings-row"><span>字幕字号</span>' + select('setting-size', [[20, '小'], [28, '标准'], [36, '大'], [44, '特大']], p.subtitleSize) + '</label>' + '</section></div><div class="settings-save">' + button('settings-save', '保存设置', 'save-settings') + '<span role="status" id="settings-status"></span></div>';
     content.querySelector('[data-action="save-settings"]').onclick = function () {
       var prefs = { seekStep: Number(document.getElementById('setting-step').value), resume: document.getElementById('setting-resume').checked, autoNext: document.getElementById('setting-next').checked, autohide: document.getElementById('setting-hide').checked, subtitleLanguages: document.getElementById('setting-languages').value.trim(), subtitleSize: Number(document.getElementById('setting-size').value), subtitleDelay: p.subtitleDelay || 0 };
-      var key = document.getElementById('setting-key').value.trim(), clear = document.getElementById('setting-clear-key');
-      if (key || (clear && clear.checked)) prefs.apiKey = clear && clear.checked ? '' : key;
       request('/api/settings', 'PUT', prefs, function (error, response) {
         if (error) { toast('保存失败：' + error.message); return; }
         state.preferences = response.preferences; state.keyConfigured = response.keyConfigured; renderSettings(); focus('settings-save'); toast('设置已保存');
@@ -463,7 +465,7 @@
     var code = { ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 23, ' ': 32 }[event.key];
     if (code && key(code)) event.preventDefault();
   });
-  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (player.item) player.keyboard = false; focusNode(node); } });
+  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { focusNode(node); } });
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page')); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }

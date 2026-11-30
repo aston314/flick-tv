@@ -28,19 +28,21 @@ type Server struct {
 	previewVideos []map[string]interface{}
 	catalog       catalogService
 	sources       sourceService
+	publicSubs    publicSubtitleService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
 	return &Server{
-		cfg:      cfg,
-		version:  cfg.VersionName + "-dev",
-		instance: instance,
-		fixture:  fixture,
-		transfer: strings.TrimRight(transferURL, "/"),
-		state:    defaultState(),
-		client:   &http.Client{Timeout: 75 * time.Second},
-		catalog:  newCatalogService(),
-		sources:  newSourceService(),
+		cfg:        cfg,
+		version:    cfg.VersionName + "-dev",
+		instance:   instance,
+		fixture:    fixture,
+		transfer:   strings.TrimRight(transferURL, "/"),
+		state:      defaultState(),
+		client:     &http.Client{Timeout: 75 * time.Second},
+		catalog:    newCatalogService(),
+		sources:    newSourceService(),
+		publicSubs: newPublicSubtitleService(),
 	}
 }
 
@@ -186,6 +188,9 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if h, ok := s.state.History[item["id"].(string)]; ok {
+			if h.SubtitleContext != nil {
+				item["subtitleContext"] = h.SubtitleContext
+			}
 			item["position"], item["duration"], item["completed"] = h.Position, h.Duration, h.Completed
 			if h.Duration > 0 {
 				item["progress"] = h.Position / h.Duration
@@ -393,7 +398,7 @@ func (s *Server) playerSource(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "source unavailable", http.StatusNotFound)
 }
 
-// Credentials remain in the core. The WebView only receives keyConfigured.
+// The public subtitle adapter requires no user credential.
 func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
@@ -405,7 +410,6 @@ func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string
 		return
 	}
 	s.mu.RLock()
-	body["apiKey"] = s.state.SubtitleKey
 	if _, ok := body["languages"]; !ok {
 		body["languages"] = s.state.Settings.SubtitleLanguages
 	}
@@ -414,10 +418,11 @@ func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string
 		s.fixtureSubtitles(w, body, action)
 		return
 	}
-	data, _ := json.Marshal(body)
-	clone := r.Clone(r.Context())
-	clone.Body = io.NopCloser(bytes.NewReader(data))
-	s.proxyTransfer(w, clone, "/v1/subtitles/"+action)
+	if action == "search" {
+		s.publicSubtitleSearch(w, r, body)
+	} else {
+		s.publicSubtitleDownload(w, r, body)
+	}
 }
 
 func fixtureLibrary() []map[string]interface{} {

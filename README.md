@@ -18,7 +18,7 @@ The current playback migration targets:
 - magnet and `.torrent` input;
 - play verified Torrent pieces while the transfer is still running;
 - libmpv Android playback with hardware decoding where the device supports it;
-- online OpenSubtitles search/download and WebView subtitle cues;
+- online subtitle search/download without a personal API key and WebView subtitle cues;
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 

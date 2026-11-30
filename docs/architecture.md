@@ -14,7 +14,8 @@ Android Java shell
 Go core
   ├─ local library/index/progress API
   ├─ fixture and real local-data modes
-  ├─ redirects Torrent media to the Rust sidecar and proxies JSON/subtitle calls
+  ├─ redirects Torrent media to the Rust sidecar and proxies transfer JSON
+  ├─ searches public OpenSubtitles and caches Stremio UTF-8 subtitle downloads
   └─ passes the Rust transfer sidecar endpoint to the TV UI
 
 Rust transferd
@@ -23,7 +24,7 @@ Rust transferd
   ├─ enables public DHT/tracker discovery for magnet playback only
   ├─ exposes an Android-safe loopback contract
   ├─ serves verified HTTP Range reads directly to libmpv
-  └─ searches/downloads OpenSubtitles files into the app cache
+  └─ retains the upstream OpenSubtitles v1 adapter for upstream compatibility
 
 WebView UI
   ├─ TV navigation and focus graph

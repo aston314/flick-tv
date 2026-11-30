@@ -22,12 +22,13 @@ type Preferences struct {
 }
 
 type HistoryEntry struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	Position  float64 `json:"position"`
-	Duration  float64 `json:"duration"`
-	Completed bool    `json:"completed"`
-	UpdatedAt int64   `json:"updatedAt"`
+	SubtitleContext *subtitleIdentity `json:"subtitleContext,omitempty"`
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	Position        float64           `json:"position"`
+	Duration        float64           `json:"duration"`
+	Completed       bool              `json:"completed"`
+	UpdatedAt       int64             `json:"updatedAt"`
 }
 
 type diskState struct {

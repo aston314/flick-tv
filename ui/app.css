@@ -132,7 +132,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .player-status [data-player-state] { color: var(--cyan); }
 .player-status [data-subtitle-name] { margin-left: auto; max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #b8bece; }
 .player-header, .player-actions { transition: opacity .2s; }
-.controls-hidden .player-header, .controls-hidden .player-actions { opacity: 0; pointer-events: none; }
+.controls-hidden .player-header, .controls-hidden .player-actions { opacity: 0; visibility: hidden; pointer-events: none; }
+.controls-hidden .player-panel { cursor: none; }
 .player-loading { z-index: 3; font-size: 18px; }
 .player-buffer-detail { font-size: 13px; color: #c0c6d6; }
 .player-error { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #080b16e6; padding: 80px; text-align: center; }

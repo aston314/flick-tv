@@ -47,3 +47,36 @@ test('PGS selection requests native image rendering and can be turned off', () =
   assert.deepEqual(commands.pop(), ['subtitle', { id: -1, image: false }]);
   assert.equal(player.activeImageSubtitleId, null);
 });
+
+test('remote interaction resets the hide timer without pinning controls forever', () => {
+  const time = Date.now;
+  let now = 10000,hidden=0;
+  Date.now=()=>now;
+  try {
+    const player=Object.assign(Object.create(Player.prototype),{
+      item:{id:'clip'},model:{firstFrame:true,paused:false,phase:'playing',position:1,lastMoveAt:now},
+      menu:'',hiddenControls:false,controlsAt:0,posterSaved:true,historyAt:now,
+      root:{classList:{remove(){}},querySelector:()=>null},
+      options:{preferences:()=>({autohide:true,subtitleSize:28})},
+      hideControls(){hidden++;this.hiddenControls=true;}
+    });
+    player.key(22);now+=2999;player.tick();assert.equal(hidden,0);
+    now+=2;player.tick();assert.equal(hidden,1);
+    player.hiddenControls=false;player.menu='subtitle-download';now+=5000;player.tick();assert.equal(hidden,1);
+    player.menu='';player.model.paused=true;player.tick();assert.equal(hidden,1);
+    player.model.paused=false;player.model.phase='buffering';player.tick();assert.equal(hidden,2);
+  }finally{Date.now=time;}
+});
+test('subtitle selection has no network request; download uses its own icon and menu', () => {
+  const panel={hidden:true,innerHTML:''};let searches=0;
+  const player=Object.assign(Object.create(Player.prototype),{
+    menu:'',menuGeneration:0,subtitleTracks:[],downloadedSubtitles:[],item:{title:'Sintel'},
+    overlay:{visible:true,delay:0},root:{querySelector:()=>panel},
+    options:{escape:String,focus(){},preferences:()=>({subtitleSize:28,subtitleLanguages:'zh,en'})},
+    bindMenu(){},showControls(){},searchSubtitles(){searches++;}
+  });
+  player.showMenu('subtitles');assert.equal(searches,0);assert.doesNotMatch(panel.innerHTML,/subtitle-query/);
+  player.showMenu('subtitle-download');assert.equal(searches,1);assert.match(panel.innerHTML,/subtitle-query/);
+  const selection=player.button('selection','选择字幕','subtitles'),download=player.button('download','下载字幕','subtitle-download');
+  assert.match(selection,/data-icon="subtitles"/);assert.match(download,/data-icon="download"/);
+});

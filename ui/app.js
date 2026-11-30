@@ -3,7 +3,7 @@
   var SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
   var state = { page: 'movies', library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
-  var toastTimer, historyQueue = [], savingHistory = false, focusedNode = null;
+  var toastTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -39,7 +39,7 @@
     return null;
   }
   function reveal(node) {
-    var container = ancestor(node, 'catalog-sources', null) || ancestor(node, 'file-choices', null) || ancestor(node, 'menu-body', null) || ancestor(node, 'page-content', null);
+    var container = ancestor(node, 'nav-list', null) || ancestor(node, 'catalog-sources', null) || ancestor(node, 'file-choices', null) || ancestor(node, 'menu-body', null) || ancestor(node, 'page-content', null);
     if (!container) return;
     var itemRect = node.getBoundingClientRect(), viewRect = container.getBoundingClientRect(), margin = 12;
     var scaleY = viewRect.height / container.offsetHeight || 1, scaleX = viewRect.width / container.offsetWidth || 1;
@@ -59,6 +59,7 @@
     }
     focusedNode = node;
     state.focused = node.getAttribute('data-focus');
+    if (content.contains(node) && state.focused) contentFocus[state.page] = state.focused;
     node.classList.add('is-focused');
     var timeline = ancestor(node, 'player-timeline', null);
     if (timeline) timeline.classList.add('is-seek-focused');
@@ -155,7 +156,7 @@
       node.classList.toggle('is-active', active);
       if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
     });
-    document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', continue: '继续观看', library: '我的媒体库', transfers: 'Torrent 任务', settings: '设置' }[state.page];
+    document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', continue: '继续观看', library: '我的媒体库', transfers: '种子播放', settings: '设置' }[state.page];
     if (state.page === 'movies' || state.page === 'shows') catalog.mount(state.page === 'movies' ? 'movie' : 'tv');
     else if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
@@ -312,7 +313,8 @@
       return true;
     }
     if (direction === 'right') {
-      var first = focusables(content)[0];
+      if (contentFocus[state.page] && focus(contentFocus[state.page], content)) return true;
+      var first = content.querySelector('.catalog-grid .focusable, .card-grid .focusable') || focusables(content)[0];
       if (first) focusNode(first);
       return true;
     }

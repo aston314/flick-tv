@@ -58,7 +58,6 @@ button { font: inherit; color: inherit; }
 .topbar { display: flex; align-items: flex-end; justify-content: space-between; }
 .eyebrow { color: var(--cyan); font-size: 11px; letter-spacing: .19em; }
 h1 { margin: 8px 0 0; font-size: 34px; letter-spacing: -.03em; }
-.status-chip { display: inline-flex; align-items: center; padding: 9px 14px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
 .page-content { min-height: 0; flex: 1 1 auto; height: auto; overflow-y: auto; overflow-x: hidden; padding-top: 30px; padding-right: 10px; }
 .hero { position: relative; min-height: 248px; display: flex; align-items: flex-end; padding: 30px 34px; overflow: hidden; border: 1px solid rgba(155,140,255,.2); border-radius: 26px; background: radial-gradient(circle at 80% 30%, rgba(113,217,233,.18), transparent 28%), linear-gradient(120deg, #182246, #131a35 50%, #25204b); }
@@ -200,7 +199,6 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 
 .app-shell { background: radial-gradient(ellipse at 78% 0%, rgba(155,140,255,.06), transparent 38%), linear-gradient(120deg, #0a0e1d, #0c1122 52%, #10182e); }
 .focusable:focus, .focusable.is-focused { outline: 0; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--cyan), 0 8px 22px rgba(0,0,0,.45); }
-.status-chip { border-color: var(--line); background: rgba(255,255,255,.018); }
 .status-dot { background: var(--cyan); box-shadow: 0 0 12px rgba(113,217,233,.5); }
 .section-heading { margin-top: 34px; }
 .section-heading h2 { letter-spacing: -.02em; }

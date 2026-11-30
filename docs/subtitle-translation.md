@@ -20,6 +20,36 @@ is pending, original subtitles remain visible, including in translated-only
 mode. Disabling translation restores originals. PGS/image subtitles remain
 selectable and rendered by MPV, without translation or OCR.
 
+Same-language text stays original without calling the translation API.
+Simplified/traditional Chinese tags (`zh`, `zh-TW`, `zh-Hant`, `cmn`, `chi`,
+`zho`, `zht`) share one Chinese family: this is a skip, not script conversion.
+Case, region suffixes, and common ISO-639-3 aliases also normalize for the
+other languages. Cantonese (`yue`) does not imply traditional Chinese.
+
+`ui/subtitle-language.js` combines downloaded/MPV track language with the
+bundled offline `franc-min` 6.1.0 detector from the earlier user implementation.
+Natural-order sampling examines at most 48 unique candidates and accepts up
+to 24 meaningful non-credit samples. A document inference requires three
+agreeing samples, at least 70% rounded up, and 48 text characters; very short
+or uncertain text keeps translating. If individual lines are too short,
+three independent groups of three distinct lines must agree at the same
+70% threshold and 48-character minimum before inferring a track. Strong individual target-language cues
+and existing complete bilingual target lines can also skip individually.
+Kana/Hangul and substantial conflicting text override metadata; a Japanese
+track's Han-only cue cannot be inferred as Chinese. No language detection
+model is perfect, so unknown/ambiguous text falls back to translation.
+
+The sample verdict never drops known foreign cues in a mixed track. Unknown
+rolling tracks accumulate evidence, cancel wholly unnecessary requests, and
+still translate later foreign cues. Detection results have a 512-entry cache;
+per-cue scheduling decisions are reused between player ticks. Track/target
+changes reset decisions and invalidate stale work. The user's enabled mode
+is preserved while the effective overlay switches to originals for a fully
+same-language playback window, including translated-only mode and ASS. This
+avoids duplicate captions and empty bilingual space. The translation panel
+shows `当前字幕已是中文，无需翻译` (or the target language name), without repeated
+notifications. Selecting foreign text resumes translation automatically.
+
 The translation panel also lets the user choose **原文在上 · 译文在下** or
 **译文在上 · 原文在下**. The `subtitleOrder` preference persists across videos
 and core restarts. Text subtitles keep separate original/translation layers;

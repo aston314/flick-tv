@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "description": "Reproducible offline ES5 bundle of the user's existing franc-min detector",
+  "scripts": { "build": "node build.cjs" },
+  "dependencies": { "franc-min": "6.1.0" },
+  "devDependencies": {
+    "@babel/core": "7.28.5",
+    "@babel/preset-env": "7.28.5",
+    "esbuild": "0.25.12",
+    "acorn": "8.15.0"
+  }
+}

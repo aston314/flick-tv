@@ -543,7 +543,7 @@
         this.activeImageSubtitleId = selected && selected.image ? value : null;
         this.subtitleTracks.forEach(function (track) { track.selected = track.id === value; });
         this.subtitleName = (selected && (selected.language || selected.title) || '内置字幕') + (selected && selected.image ? ' · PGS' : ' · 内置');
-        if (this.translator && selected && !selected.image) this.translator.reset('embedded:' + value, [], 'auto', true);
+        if (this.translator && selected && !selected.image) this.translator.reset('embedded:' + value, [], selected.language || 'auto', true);
       }
       this.subtitlePollAt = 0;
       this.closeMenu(); this.render();

@@ -87,6 +87,17 @@ test('PGS selection requests native image rendering and can be turned off', () =
   assert.equal(player.activeImageSubtitleId, null);
 });
 
+test('embedded text selection passes its language to translation and PGS clears it',()=>{
+ const resets=[];
+ const player=Object.assign(Object.create(Player.prototype),{
+  subtitleTracks:[{id:2,language:'zho',image:false},{id:3,language:'eng',image:true}],
+  translator:{reset:(...args)=>resets.push(args)},overlay:{clear(){},configure(){}},
+  command(){},options:{preferences:()=>({subtitleSize:28})},closeMenu(){},render(){}
+ });
+ player.menuAction('embedded-subtitle-2');assert.deepEqual(resets.at(-1),['embedded:2',[],'zho',true]);
+ player.menuAction('embedded-subtitle-3');assert.deepEqual(resets.at(-1),['',[]]);
+});
+
 test('remote interaction resets the hide timer without pinning controls forever', () => {
   const time = Date.now;
   let now = 10000,hidden=0;

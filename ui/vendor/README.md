@@ -1,5 +1,9 @@
 # Subtitle renderer dependencies
 
+`franc/` contains the offline ES5 bundle of `franc-min` 6.1.0 used for
+subtitle language detection. See its README for provenance, checksums,
+reproducible build instructions, and MIT notices.
+
 `libass/` contains the unmodified distribution of `libass-wasm` **4.1.0**
 from https://registry.npmjs.org/libass-wasm/-/libass-wasm-4.1.0.tgz.
 The npm archive was verified against SHA512:

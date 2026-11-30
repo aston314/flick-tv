@@ -15,9 +15,9 @@
     window.FlickTVPlayerTime = function (seconds, session) {
       if (self.item && (session == null || String(session) === String(self.session))) self.event('time', seconds);
     };
-    window.FlickTVSetSubtitleText = function (text, ext) { self.externalSubtitleActive = true; return self.overlay && self.overlay.set(text, ext, false); };
-    window.FlickTVSetTranslatedSubtitleText = function (text, ext) { self.externalSubtitleActive = true; return self.overlay && self.overlay.set(text, ext, true); };
-    window.FlickTVClearSubtitles = function () { self.externalSubtitleActive = false; if (self.overlay) self.overlay.clear(); };
+    window.FlickTVSetSubtitleText = function (text, ext) { return self.setSubtitleDocument(text, ext, 'auto', 'external'); };
+    window.FlickTVSetTranslatedSubtitleText = function (text, ext) { if (!self.overlay) return 0; self.overlay.mode = 'bilingual'; return self.overlay.set(text, ext, true); };
+    window.FlickTVClearSubtitles = function () { self.externalSubtitleActive = false; if (self.translator) self.translator.reset('',[]); if (self.overlay) self.overlay.clear(); };
     window.FlickTVPipMode = function (enabled) {
       window.FlickTVInPip = enabled;
       if (self.item) { self.setFullscreen(self.native || enabled); self.root.classList.toggle('pip-mode', enabled); }
@@ -96,6 +96,12 @@
     this.overlay = new window.FlickSubtitles.Overlay(this.root.querySelector('.subtitle-overlay'), this.options.toast);
     this.overlay.delay = this.prefs().subtitleDelay;
     this.overlay.configure(true, this.prefs().subtitleSize);
+    this.translator = new window.FlickTranslation.Controller({
+      request: this.options.request,
+      update: function (cues, mode) { if (self.overlay) self.overlay.setTranslations(cues, mode); },
+      status: function () { self.updateTranslationStatus(); }
+    });
+    this.translator.configure(this.translationMode || 'off', this.translationTarget || 'zh'); this.subtitlePollAt = 0;
     this.root.querySelector('[data-player-action="next"]').disabled = !Model.next(this.queue, item.id);
     this.root.querySelector('.player-panel').addEventListener('mousemove', function () { self.showControls(); });
     this.root.querySelector('.player-surface').addEventListener('click', function () { if (self.hiddenControls) { self.showControls(); self.options.focus('player-toggle'); } else self.toggle(); });
@@ -179,7 +185,19 @@
     if (event === 'subtitle-cue') {
       try {
         var cue = JSON.parse(detail || '{}');
-        if (!this.externalSubtitleActive && this.overlay) this.overlay.setLiveText(cue.text || '', cue.secondary || '');
+        if (!this.externalSubtitleActive && this.overlay) {
+          this.overlay.setLiveText(cue.text || '', cue.secondary || '');
+          if (this.translator && this.translator.document && this.translator.document === 'embedded:' + cue.trackId && cue.text && cue.end > cue.start) this.translator.append([cue]);
+        }
+      } catch (_) {}
+      return;
+    }
+    if (event === 'subtitle-buffer') {
+      try {
+        var buffer = JSON.parse(detail || '{}');
+        if (!this.externalSubtitleActive && this.translator && this.translator.document === 'embedded:' + buffer.trackId) {
+          this.translator.append(buffer.cues || []); this.translator.tick(this.model.position - this.overlay.delay);
+        }
       } catch (_) {}
       return;
     }
@@ -238,6 +256,8 @@
     this.event('seeking');
     if (this.video) this.video.currentTime = to; else this.command('seek', to);
     this.model.position = to; this.overlay.update(to); this.render(); this.showControls();
+    if (this.translator) this.translator.seek(to - this.overlay.delay);
+    this.subtitlePollAt = 0;
   };
   Player.prototype.toggle = function () {
     if (this.model.phase === 'failed') { this.action('retry'); return; }
@@ -278,6 +298,10 @@
   Player.prototype.tick = function () {
     if (!this.item) return;
     var now = Date.now(), m = this.model;
+    if (this.translator) {
+      this.translator.tick(m.position - this.overlay.delay); this.updateTranslationStatus();
+      if (this.native && this.translator.mode !== 'off' && this.translator.rolling && now - this.subtitlePollAt > 2000) { this.subtitlePollAt = now; this.command('subtitle-buffer', {}); }
+    }
     if (this.item.torrentId && m.firstFrame && !m.paused && m.phase === 'playing' && now - m.lastMoveAt > 1200) this.event('stalled');
     if (this.prefs().autohide && m.firstFrame && !m.paused && (m.phase === 'playing' || m.phase === 'buffering') && !this.menu && now - this.controlsAt > 3000) this.hideControls();
     if (!this.posterSaved && this.posterAttempts < 6 && m.firstFrame && m.position > 3 && m.phase === 'playing' && now - this.posterAttemptAt > 5000) { this.capturePoster(); }
@@ -328,6 +352,7 @@
   Player.prototype.close = function (switching, nextItem) {
     var previous = this.item;
     this.save(); this.session += 1; this.menuGeneration += 1;
+    if (this.translator) { this.translator.close(); this.translator = null; }
     if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); this.video = null; }
     var releaseTorrent = previous && previous.torrentId && (!switching || !nextItem || nextItem.torrentId !== previous.torrentId);
     if (this.native && releaseTorrent && window.FlickTVApp.closeSourceAndRelease) {
@@ -380,9 +405,20 @@
       }).join('') : '<div class="menu-divider"></div><p class="menu-note">没有检测到内置字幕轨道。</p>';
       var downloadedBody = (this.downloadedSubtitles || []).length ? '<p class="menu-note">已下载字幕</p>' + this.downloadedSubtitles.map(function (sub,i) { return b('downloaded-subtitle-' + i,e(sub.name) + (self.externalSubtitleActive && self.activeDownloadId === sub.id ? ' ✓' : ''),'downloaded-subtitle-' + i); }).join('') : '<p class="menu-note">暂无已下载字幕，可从控制栏的下载图标查找。</p>';
       body = b('embedded-subtitle-off', '关闭字幕', 'embedded-subtitle-off') + downloadedBody + embeddedBody +
+        '<div class="menu-divider"></div>' + b('menu-subtitle-translation', '字幕翻译', 'menu-subtitle-translation') +
         '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle') +
         '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
         '<label class="menu-label">字幕字号<input class="focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" value="' + this.prefs().subtitleSize + '"></label>';
+    } else if (name === 'subtitle-translation') {
+      title = '字幕翻译';
+      var translation = this.translator;
+      body = '<p class="menu-note">混元翻译 · 无需 API Key。开启后将发送字幕文本进行翻译。</p>' +
+        [['off','关闭'],['bilingual','双语字幕'],['translated','仅显示译文']].map(function (item) { return b('translation-mode-' + item[0],item[1] + (translation.mode === item[0] ? ' ✓' : ''),'translation-mode-' + item[0],'aria-pressed="' + (translation.mode === item[0]) + '"'); }).join('') +
+        '<div class="menu-divider"></div>' + b('translation-language', '翻译为：' + e((window.FlickTranslation.targets.filter(function (item) { return item[0] === translation.target; })[0] || [0,'简体中文'])[1]) + ' ▾','translation-language') +
+        '<p class="menu-note" role="status" data-translation-status></p>' + b('translation-retry','重新尝试','translation-retry');
+    } else if (name === 'translation-language') {
+      title = '选择翻译语言';
+      body = window.FlickTranslation.targets.map(function (item) { return b('translation-target-' + item[0],e(item[1]) + (self.translator.target === item[0] ? ' ✓' : ''),'translation-target-' + item[0]); }).join('');
     } else if (name === 'subtitle-language') {
       title = '选择下载语言';
       var preferred = window.FlickSubtitles.language(this.downloadLanguage || this.prefs().subtitleLanguages).code;
@@ -397,6 +433,7 @@
     var panel = this.root.querySelector('.player-menu'); panel.hidden = false; panel.innerHTML = this.menuHTML(title, body);
     this.bindMenu(); this.options.focus(name === 'subtitle-language' ? 'subtitle-language-' + preferred : 'menu-back'); this.showControls();
     if (name === 'subtitle-download') this.searchSubtitles();
+    this.updateTranslationStatus();
   };
   Player.prototype.bindMenu = function () {
     var self = this, panel = this.root.querySelector('.player-menu');
@@ -409,6 +446,12 @@
   Player.prototype.menuAction = function (action) {
     var value;
     if (action === 'menu-close') this.closeMenu();
+    else if (action === 'translation-language') this.showMenu('translation-language');
+    else if (action.indexOf('translation-mode-') === 0) {
+      this.translationMode = action.slice('translation-mode-'.length); this.translator.configure(this.translationMode, this.translator.target); this.subtitlePollAt = 0; this.showMenu('subtitle-translation');
+    } else if (action.indexOf('translation-target-') === 0) {
+      this.translationTarget = action.slice('translation-target-'.length); this.translator.configure(this.translator.mode, this.translationTarget); this.showMenu('subtitle-translation');
+    } else if (action === 'translation-retry') this.translator.retry();
     else if (action === 'subtitle-language-change') {
       var queryInput = this.root.querySelector('#subtitle-query');
       if (queryInput) this.subtitleQuery = queryInput.value;
@@ -429,6 +472,7 @@
       var embeddedId = action.slice('embedded-subtitle-'.length);
       this.externalSubtitleActive = false; this.activeDownloadId = null; this.overlay.clear();
       this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
+      if (this.translator) this.translator.reset('',[]);
       if (embeddedId === 'off') {
         this.command('subtitle', { id: -1, image: false }); this.activeImageSubtitleId = null; this.subtitleName = '';
         this.subtitleTracks.forEach(function (track) { track.selected = false; });
@@ -440,7 +484,9 @@
         this.activeImageSubtitleId = selected && selected.image ? value : null;
         this.subtitleTracks.forEach(function (track) { track.selected = track.id === value; });
         this.subtitleName = (selected && (selected.language || selected.title) || '内置字幕') + (selected && selected.image ? ' · PGS' : ' · 内置');
+        if (this.translator && selected && !selected.image) this.translator.reset('embedded:' + value, [], 'auto', true);
       }
+      this.subtitlePollAt = 0;
       this.closeMenu(); this.render();
     } else if (action.indexOf('downloaded-subtitle-') === 0) {
       var sub = this.downloadedSubtitles[Number(action.slice('downloaded-subtitle-'.length))];
@@ -504,20 +550,36 @@
       if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitle-download') return;
       Array.prototype.forEach.call(self.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = false; });
       if (error) { button.querySelector('span').textContent = '下载失败，点击重试：' + error.message; return; }
-      var sub = { id: String(choice.provider || '') + ':' + choice.fileId, name: choice.language.toUpperCase() + ' · ' + (choice.release || choice.fileName), text: result.text, extension: result.extension };
+      var sub = { id: String(choice.provider || '') + ':' + choice.fileId, name: choice.language.toUpperCase() + ' · ' + (choice.release || choice.fileName), language: choice.language, text: result.text, extension: result.extension };
       if (!self.useDownloadedSubtitle(sub)) { button.querySelector('span').textContent = '未识别到字幕时间轴，请选择其他版本'; return; }
       self.downloadedSubtitles = self.downloadedSubtitles.filter(function (item) { return item.id !== sub.id; }).slice(-9).concat([sub]);
       self.closeMenu(); self.render(); self.options.toast(result.cached ? '已加载缓存字幕' : '字幕已载入');
     });
   };
   Player.prototype.useDownloadedSubtitle = function (sub) {
-    var count = this.overlay.set(sub.text, sub.extension, false);
+    var count = this.setSubtitleDocument(sub.text, sub.extension, sub.language, sub.id);
     if (!count && !/^(ass|ssa)$/i.test(sub.extension)) return false;
     this.command('subtitle', { id: -1, image: false }); this.activeImageSubtitleId = null;
     this.subtitleTracks.forEach(function (track) { track.selected = false; });
     this.externalSubtitleActive = true; this.activeDownloadId = sub.id; this.subtitleName = sub.name;
     this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize); this.overlay.update(this.model.position);
     return true;
+  };
+  Player.prototype.setSubtitleDocument = function (text, extension, language, id) {
+    if (!this.overlay) return 0;
+    var count = this.overlay.set(text, extension, false);
+    if (!count) return 0;
+    this.externalSubtitleActive = true;
+    if (this.translator) {
+      this.translator.reset(id || 'external', this.overlay.original.cues, language || 'auto', false);
+      this.translator.tick(this.model.position - this.overlay.delay);
+    }
+    return count;
+  };
+  Player.prototype.updateTranslationStatus = function () {
+    if (!this.translator || !this.item) return;
+    var node = this.root.querySelector('[data-translation-status]');
+    if (node) { var text = this.translator.status(); if (node.textContent !== text) node.textContent = text; }
   };
   Player.prototype.pip = function () {
     var self = this;

@@ -30,7 +30,7 @@
     var source = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     var cues = [], ext = String(extension || '').toLowerCase(), fps = 25;
     function add(start, end, value) {
-      if (isFinite(start) && isFinite(end) && end > start && value.trim()) cues.push({ start: start, end: end, text: plain(value) });
+      if (isFinite(start) && isFinite(end) && end > start && value.trim()) cues.push({ start: start, end: end, text: plain(value).trim() });
     }
     if (ext === 'ass' || ext === 'ssa') {
       var inEvents = false, fields = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'];
@@ -78,13 +78,13 @@
     this.secondary = element.querySelector('[data-subtitle-secondary]');
     this.canvas = element.querySelector('canvas');
     this.original = index([]); this.translation = index([]); this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.renderer = null;
-    this.delay = 0; this.visible = true; this.seconds = 0; this.generation = 0; this.controls = true; this.fontSize = 28; this.styles = null; this.playResY = 720;
+    this.delay = 0; this.visible = true; this.mode = 'off'; this.seconds = 0; this.generation = 0; this.controls = true; this.fontSize = 28; this.styles = null; this.playResY = 720;
   }
   Overlay.prototype.set = function (text, extension, translated) {
     var cues = parse(text, extension);
-    this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false;
-    if (translated) this.translation = index(cues);
+    if (translated) { this.translation = index(cues); if (this.mode === 'off') this.mode = 'bilingual'; }
     else {
+      this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.translation = index([]);
       this.original = index(cues); this.disposeASS();
       var resolution = String(text).match(/^PlayResY:\s*(\d+)/mi); this.playResY = resolution ? Number(resolution[1]) : 288;
       if (/^(ass|ssa)$/i.test(extension) && text && typeof window.SubtitlesOctopus === 'function') {
@@ -105,6 +105,9 @@
     }
     this.update(this.seconds);
     return cues.length;
+  };
+  Overlay.prototype.setTranslations = function (cues, mode) {
+    this.translation = index(cues); this.mode = mode; this.layoutStyles(); this.update(this.seconds);
   };
   Overlay.prototype.setLiveText = function (text, secondary) {
     this.liveOriginal = String(text || ''); this.liveTranslation = String(secondary || ''); this.liveActive = true;
@@ -135,7 +138,8 @@
     if (!this.renderer || !this.styles) return;
     var self = this, height = this.element.clientHeight, width = this.element.clientWidth;
     var videoHeight = Math.min(height, width / (this.videoAspect || 16 / 9));
-    var reserve = this.controls ? Math.max(0, 195 - (height - videoHeight) / 2) * this.playResY / videoHeight : 0;
+    var reservePixels = (this.controls ? 195 : 24) + (this.mode === 'bilingual' ? this.fontSize * 1.8 : 0);
+    var reserve = Math.max(0, reservePixels - (height - videoHeight) / 2) * this.playResY / videoHeight;
     this.styles.forEach(function (original, i) {
       var style = {}; Object.keys(original).forEach(function (key) { style[key] = original[key]; });
       if (style.Alignment >= 1 && style.Alignment <= 3) style.MarginV = Math.max(style.MarginV, Math.round(reserve));
@@ -148,15 +152,17 @@
     this.seconds = Math.max(0, Number(seconds) || 0);
     var at = this.seconds - this.delay;
     var a = this.visible ? (this.liveActive ? this.liveOriginal : active(this.original, at)) : '';
-    var b = this.visible ? (this.liveActive ? this.liveTranslation : active(this.translation, at)) : '';
-    this.primary.textContent = this.renderer ? '' : a;
-    this.secondary.textContent = b;
-    this.canvas.style.visibility = this.visible ? 'visible' : 'hidden';
+    var b = this.visible ? ((this.mode === 'off' ? '' : active(this.translation, at)) || (this.liveActive ? this.liveTranslation : '')) : '';
+    // Until a translation arrives, translated-only mode retains the original.
+    var translatedOnly = this.mode === 'translated' && !!b;
+    this.primary.textContent = translatedOnly ? b : this.renderer ? '' : a;
+    this.secondary.textContent = translatedOnly ? '' : b;
+    this.canvas.style.visibility = this.visible && !translatedOnly ? 'visible' : 'hidden';
     if (this.renderer) this.renderer.setCurrentTime(Math.max(0, at));
     this.element.classList.toggle('has-text', !!(a || b));
   };
   Overlay.prototype.clear = function () {
-    this.disposeASS(); this.original = index([]); this.translation = index([]); this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
+    this.disposeASS(); this.original = index([]); this.translation = index([]); this.mode = 'off'; this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
   };
   return { languages: languages, language: language, time: time, parse: parse, index: index, active: active, Overlay: Overlay };
 }));

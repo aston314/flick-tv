@@ -29,20 +29,22 @@ type Server struct {
 	catalog       catalogService
 	sources       sourceService
 	publicSubs    publicSubtitleService
+	translation   *translationService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
 	return &Server{
-		cfg:        cfg,
-		version:    cfg.VersionName + "-dev",
-		instance:   instance,
-		fixture:    fixture,
-		transfer:   strings.TrimRight(transferURL, "/"),
-		state:      defaultState(),
-		client:     &http.Client{Timeout: 75 * time.Second},
-		catalog:    newCatalogService(),
-		sources:    newSourceService(),
-		publicSubs: newPublicSubtitleService(),
+		cfg:         cfg,
+		version:     cfg.VersionName + "-dev",
+		instance:    instance,
+		fixture:     fixture,
+		transfer:    strings.TrimRight(transferURL, "/"),
+		state:       defaultState(),
+		client:      &http.Client{Timeout: 75 * time.Second},
+		catalog:     newCatalogService(),
+		sources:     newSourceService(),
+		publicSubs:  newPublicSubtitleService(),
+		translation: newTranslationService(),
 	}
 }
 
@@ -118,6 +120,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.subtitles(w, r, "search")
 	case r.URL.Path == "/api/subtitles/download":
 		s.subtitles(w, r, "download")
+	case r.URL.Path == "/api/subtitles/translate":
+		s.translateSubtitles(w, r)
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
 	default:

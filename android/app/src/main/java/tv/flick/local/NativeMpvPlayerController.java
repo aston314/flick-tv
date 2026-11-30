@@ -203,6 +203,7 @@ final class NativeMpvPlayerController {
                 else if ("volume".equals(name)) MPVLib.setPropertyDouble("volume", clamp(((Number)value).doubleValue(), 0, 100));
                 else if ("mute".equals(name) || "pause".equals(name)) MPVLib.setPropertyBoolean(name, (Boolean)value);
                 else if ("audio".equals(name)) { MPVLib.setPropertyInt("aid", ((Number)value).intValue()); publishMetadata(); }
+                else if ("subtitle-buffer".equals(name)) publishSubtitleBuffer();
                 else if ("subtitle".equals(name)) {
                     JSONObject selection = value instanceof JSONObject ? (JSONObject)value : new JSONObject().put("id", ((Number)value).intValue()).put("image", false);
                     int id = selection.getInt("id");
@@ -301,11 +302,37 @@ final class NativeMpvPlayerController {
     }
     private void publishSubtitleCue() {
         try {
-            emit("subtitle-cue", new JSONObject()
+            JSONObject cue = new JSONObject()
                     .put("text", subtitleText)
                     .put("secondary", secondarySubtitleText)
-                    .toString());
+                    .put("trackId", MPVLib.getPropertyInt("sid"));
+            Double start = MPVLib.getPropertyDouble("sub-start"), end = MPVLib.getPropertyDouble("sub-end");
+            if (start != null && end != null && !Double.isNaN(start) && !Double.isInfinite(start) && !Double.isNaN(end) && !Double.isInfinite(end) && end > start) {
+                cue.put("start", start).put("end", end);
+            }
+            emit("subtitle-cue", cue.toString());
         } catch (Exception error) { Log.w("FlickMPV", "Could not publish subtitle cue", error); }
+    }
+    private void publishSubtitleBuffer() {
+        if (!initialized || !active || !fileLoaded) return;
+        try {
+            // MPV_FORMAT_STRING serializes this NODE property as JSON. It only
+            // describes text already demuxed by MPV; no extraction or disk job.
+            String raw = MPVLib.getPropertyString("sub-lines");
+            if (raw == null || raw.length() > 2 * 1024 * 1024) return;
+            Double position = MPVLib.getPropertyDouble("time-pos");
+            if (position == null) return;
+            JSONArray source = new JSONArray(raw), cues = new JSONArray();
+            for (int i = 0; i < source.length() && cues.length() < 256; i++) {
+                JSONObject cue = source.optJSONObject(i);
+                if (cue == null) continue;
+                double start = cue.optDouble("start", Double.NaN), end = cue.optDouble("end", Double.NaN);
+                String text = cue.optString("text", "");
+                if (Double.isNaN(start) || Double.isNaN(end) || end <= start || end < position - 15 || start > position + 90 || text.isEmpty() || text.length() > 2200) continue;
+                cues.put(new JSONObject().put("start", start).put("end", end).put("text", text));
+            }
+            emit("subtitle-buffer", new JSONObject().put("trackId", MPVLib.getPropertyInt("sid")).put("cues", cues).toString());
+        } catch (Exception ignored) { /* Older MPV: timed live cues remain available. */ }
     }
     void close() {
         close(null);

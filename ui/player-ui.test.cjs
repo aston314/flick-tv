@@ -97,3 +97,21 @@ test('identified videos only ask for language and send IMDb episode context with
   assert.doesNotMatch(panel.innerHTML,/<input/);assert.match(panel.innerHTML,/Breaking Bad · S1E2/);
   assert.equal(requests.length,1);assert.equal(requests[0].body.languages,'chi');assert.equal(requests[0].body.subtitleContext.imdbId,'tt0903747');assert.equal(requests[0].body.subtitleContext.episode,2);
 });
+
+test('embedded buffer events accept only the selected text track and never replace native originals', () => {
+  const received=[],originals=[];
+  const player=Object.assign(Object.create(Player.prototype),{
+    item:{id:'film'},externalSubtitleActive:false,model:{position:8},
+    overlay:{delay:0,setLiveText:(text)=>originals.push(text)},
+    translator:{document:'embedded:2',append:c=>received.push(c),tick() {}}
+  });
+  player.event('subtitle-buffer',JSON.stringify({trackId:1,cues:[{start:1,end:9,text:'wrong'}]}));
+  assert.equal(received.length,0);
+  player.event('subtitle-buffer',JSON.stringify({trackId:2,cues:[{start:6,end:9,text:'right'}]}));
+  player.event('subtitle-cue',JSON.stringify({trackId:2,start:6,end:9,text:'original'}));
+  assert.equal(received.length,2);assert.deepEqual(originals,['original']);
+  player.externalSubtitleActive=true;
+  player.event('subtitle-buffer',JSON.stringify({trackId:2,cues:[{start:6,end:9,text:'stale'}]}));
+  player.event('subtitle-cue',JSON.stringify({trackId:2,start:6,end:9,text:'stale'}));
+  assert.equal(received.length,2);assert.deepEqual(originals,['original']);
+});

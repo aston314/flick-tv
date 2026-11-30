@@ -14,7 +14,12 @@
     xhr.onload = function () {
       var value; try { value = JSON.parse(xhr.responseText); } catch (_) {}
       if (xhr.status >= 200 && xhr.status < 300) finish(null, value);
-      else finish(new Error((value && value.error) || xhr.responseText.slice(0, 180) || 'HTTP ' + xhr.status));
+      else {
+        var error = new Error((value && value.error) || xhr.responseText.slice(0, 180) || 'HTTP ' + xhr.status);
+        error.status = xhr.status; error.code = value && value.code;
+        error.retryAfter = Number(xhr.getResponseHeader('Retry-After') || (value && value.retryAfter)) || 0;
+        finish(error);
+      }
     };
     xhr.onerror = function () { finish(new Error('网络连接失败，请重试')); };
     xhr.ontimeout = function () { finish(new Error('请求超时，请重试')); };

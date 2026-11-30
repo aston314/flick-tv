@@ -1,0 +1,256 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	product "tv.flick.local"
+)
+
+func translationMock(t *testing.T, handler http.HandlerFunc) *translationService {
+	t.Helper()
+	upstream := httptest.NewServer(handler)
+	t.Cleanup(upstream.Close)
+	service := newTranslationService()
+	service.base = upstream.URL
+	return service
+}
+func translationSample() translationRequest {
+	return translationRequest{DocumentID: "film:en", Source: "eng", Target: "zh", Cues: []translationCue{{"a", "Hello there."}, {"b", "The door is open."}}}
+}
+
+func TestHYWireAuthCacheAndRenewal(t *testing.T) {
+	var auth, calls int
+	var ids []string
+	service := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/login/anon" {
+			auth++
+			var q map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&q)
+			ids = append(ids, q["deviceId"])
+			if !uuidPattern.MatchString(q["deviceId"]) {
+				t.Error("missing UUID")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"user_id": "user", "token": fmt.Sprint(auth)})
+			return
+		}
+		calls++
+		if r.Header.Get("X-ID") != "user" || r.Header.Get("X-Source") != "pc_plugin" {
+			t.Error("wire headers")
+		}
+		if calls == 1 {
+			w.WriteHeader(401)
+			return
+		}
+		var q map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		if q["source_language"] != "en" || q["scene"] != "web_selection" || q["style"] != "daily_spoken" || !strings.Contains(q["source_text"], "[cue_2]") {
+			t.Errorf("wire body: %v", q)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"[cue_1] 你好。\\n[cue_2] 门开着。\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n")
+	})
+	dir := t.TempDir()
+	q := translationSample()
+	if err := validateTranslation(&q); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.translate(context.Background(), dir, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Cached || result.Cues[1].Text != "门开着。" || result.Cues[1].ID != "b" {
+		t.Fatalf("%+v", result)
+	}
+	result, err = service.translate(context.Background(), dir, q)
+	if err != nil || !result.Cached || auth != 2 || calls != 2 || ids[0] != ids[1] {
+		t.Fatalf("cache/auth: %+v %v %v %d %d", result, err, ids, auth, calls)
+	}
+	info, _ := os.Stat(filepath.Join(dir, "subtitles", "hy-device"))
+	if info.Mode().Perm() != 0600 {
+		t.Fatal(info.Mode())
+	}
+	// A new process reuses identity and cached results without logging in.
+	other := newTranslationService()
+	other.base = "http://127.0.0.1:1"
+	result, err = other.translate(context.Background(), dir, q)
+	if err != nil || !result.Cached {
+		t.Fatalf("restart: %+v %v", result, err)
+	}
+}
+
+func TestHYStreamRejectsPartialAndFilteredAnswers(t *testing.T) {
+	cases := []struct {
+		body, kind string
+		ok         bool
+	}{
+		{"data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n", "text/event-stream", false},
+		{"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"content_filter\"}]}\n\n", "text/event-stream", false},
+		{"data: {\"error\":{\"message\":\"private detail\"}}\n\ndata: [DONE]\n\n", "text/event-stream", false},
+		{"data: malformed\n\ndata: [DONE]\n\n", "text/event-stream", false},
+		{"data: {\"choices\":[{\"delta\":{\"content\":\"你好\"},\"finish_reason\":\"stop\"}]}", "text/event-stream", true},
+		{"{\"translated_text\":\"你好\"}", "application/json", true},
+		{"{\"translated_text\":\"hi\",\"error\":{}}", "application/json", false},
+	}
+	for _, c := range cases {
+		_, err := readHYTranslation(strings.NewReader(c.body), c.kind)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.body, err)
+		}
+	}
+}
+
+func TestTranslationMappingNeverShiftsCueTimes(t *testing.T) {
+	cues := translationSample().Cues
+	for _, text := range []string{"[cue_2] second\n[cue_1] first", "[cue_1] first", "[cue_1] first\n[cue_1] duplicate", "preface\n[cue_1] first\n[cue_2] second", "[cue_1]\n[cue_2] second"} {
+		if _, err := mapTranslation(text, cues); err == nil {
+			t.Fatalf("accepted %q", text)
+		}
+	}
+	result, err := mapTranslation("[cue_1] first\ncontinued\n[cue_2] second", cues)
+	if err != nil || result[0].Text != "first\ncontinued" {
+		t.Fatal(result, err)
+	}
+}
+
+func TestTranslationSplitOnlyForMapping(t *testing.T) {
+	calls := 0
+	service := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "anon") {
+			fmt.Fprint(w, `{"userId":"u","token":"t"}`)
+			return
+		}
+		calls++
+		var q map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		text := "[cue_1] 单条译文"
+		if strings.Contains(q["source_text"], "[cue_2]") {
+			text = "lost markers"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"translated_text": text})
+	})
+	q := translationSample()
+	result, err := service.translate(context.Background(), "", q)
+	if err != nil || len(result.Cues) != 2 || calls != 3 {
+		t.Fatal(result, err, calls)
+	}
+	calls = 0
+	limited := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "45")
+		w.WriteHeader(429)
+	})
+	for i := 0; i < 2; i++ {
+		_, err = limited.translate(context.Background(), "", q)
+		failure, ok := err.(*translationError)
+		if !ok || failure.status != 429 || failure.wait < 44 {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("rate-limit fanout: %d", calls)
+	}
+}
+
+func TestTranslationCancellationAndGate(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{})
+	service := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		calls.Add(1)
+		close(started)
+		<-r.Context().Done()
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { _, err := service.translate(ctx, "", translationSample()); done <- err }()
+	<-started
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	cancel2()
+	if _, err := service.translate(ctx2, "", translationSample()); err == nil {
+		t.Fatal("queued cancellation ignored")
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("active cancellation ignored")
+	}
+	if calls.Load() != 1 {
+		t.Fatal("concurrent requests escaped gate")
+	}
+}
+
+func TestTranslationEndpointValidationAndPrivateErrors(t *testing.T) {
+	s := New(product.Config{}, "test", false, "")
+	s.translation = translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "17")
+		w.WriteHeader(429)
+		fmt.Fprint(w, "private token detail")
+	})
+	payload, _ := json.Marshal(translationSample())
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("POST", "/api/subtitles/translate", strings.NewReader(string(payload))))
+	if w.Code != 429 || w.Header().Get("Retry-After") != "17" || strings.Contains(w.Body.String(), "private") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	invalid := translationSample()
+	invalid.Target = "not-a-language"
+	payload, _ = json.Marshal(invalid)
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("POST", "/api/subtitles/translate", strings.NewReader(string(payload))))
+	if w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+	for _, source := range []string{"nor", "swe", "und"} {
+		if v, ok := translationLanguage(source, true); !ok || v != "auto" {
+			t.Fatal(source, v, ok)
+		}
+	}
+	if v, ok := translationLanguage("no", false); ok || v == "nl" {
+		t.Fatal("Norwegian must not become Dutch")
+	}
+}
+
+func TestTranslationCacheBoundedAndExpired(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 260; i++ {
+		path := filepath.Join(dir, fmt.Sprintf("%03d.json", i))
+		_ = os.WriteFile(path, []byte(`{}`), 0600)
+	}
+	old := filepath.Join(dir, "old.json")
+	_ = os.WriteFile(old, []byte(`{}`), 0600)
+	_ = os.Chtimes(old, time.Now().Add(-31*24*time.Hour), time.Now().Add(-31*24*time.Hour))
+	pruneTranslations(dir)
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 256 {
+		t.Fatal(len(entries))
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("old translation survived")
+	}
+	// Byte budget is independent of entry count.
+	path := filepath.Join(dir, "large.json")
+	f, _ := os.Create(path)
+	_, _ = io.CopyN(f, strings.NewReader(strings.Repeat("x", 9<<20)), 9<<20)
+	_ = f.Close()
+	pruneTranslations(dir)
+	entries, _ = os.ReadDir(dir)
+	var size int64
+	for _, e := range entries {
+		info, _ := e.Info()
+		size += info.Size()
+	}
+	if size > 8<<20 {
+		t.Fatal(size)
+	}
+}

@@ -75,6 +75,12 @@ test('live original text survives translation updates and translated-only falls 
   o.update(6);assert.equal(primary.textContent,'Original');
   o.setTranslations([],'off');assert.equal(primary.textContent,'Original');assert.equal(o.liveActive,true);
 });
+test('seeking cannot pair an old native cue with a translation at the new time',()=>{
+  const {o,primary,secondary}=overlay();o.setLiveText('Old native cue','',18,21);o.update(19);
+  o.setTranslations([{start:1,end:4,text:'新位置译文'}],'bilingual');o.update(2);
+  assert.equal(primary.textContent,'');assert.equal(secondary.textContent,'新位置译文');
+  o.setLiveText('New native cue','',1,4);assert.equal(primary.textContent,'New native cue');
+});
 test('downloaded ASS/SRT timed overlays apply the same delay to originals and translations',()=>{
   const {o,primary,secondary}=overlay();o.set('1\n00:00:01,000 --> 00:00:03,000\nHello\n','srt');
   o.setTranslations([{start:1,end:3,text:'你好'}],'bilingual');o.delay=2;o.update(2.5);

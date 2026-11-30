@@ -123,8 +123,9 @@
   Overlay.prototype.setTranslations = function (cues, mode) {
     this.translation = index(cues); this.mode = mode; this.layoutStyles(); this.update(this.seconds);
   };
-  Overlay.prototype.setLiveText = function (text, secondary) {
+  Overlay.prototype.setLiveText = function (text, secondary, start, end) {
     this.liveOriginal = String(text || ''); this.liveTranslation = String(secondary || ''); this.liveActive = true;
+    this.liveStart = typeof start === 'number' ? start : -Infinity; this.liveEnd = typeof end === 'number' ? end : Infinity;
     this.update(this.seconds);
   };
   Overlay.prototype.clearLiveText = function () {
@@ -163,8 +164,9 @@
   Overlay.prototype.update = function (seconds) {
     this.seconds = Math.max(0, Number(seconds) || 0);
     var at = this.seconds - this.delay;
-    var a = this.visible ? (this.liveActive ? this.liveOriginal : active(this.original, at)) : '';
-    var b = this.visible ? ((this.mode === 'off' ? '' : active(this.translation, at)) || (this.liveActive ? this.liveTranslation : '')) : '';
+    var liveAt = this.liveActive && at >= this.liveStart && at < this.liveEnd;
+    var a = this.visible ? (this.liveActive ? (liveAt ? this.liveOriginal : '') : active(this.original, at)) : '';
+    var b = this.visible ? ((this.mode === 'off' ? '' : active(this.translation, at)) || (liveAt ? this.liveTranslation : '')) : '';
     // Until a translation arrives, translated-only mode retains the original.
     var translatedOnly = this.mode === 'translated' && !!b;
     this.primary.textContent = translatedOnly ? b : this.renderer ? '' : a;

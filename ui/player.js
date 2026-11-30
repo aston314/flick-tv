@@ -186,7 +186,7 @@
       try {
         var cue = JSON.parse(detail || '{}');
         if (!this.externalSubtitleActive && this.overlay) {
-          this.overlay.setLiveText(cue.text || '', cue.secondary || '');
+          this.overlay.setLiveText(cue.text || '', cue.secondary || '', cue.start, cue.end);
           if (this.translator && this.translator.document && this.translator.document === 'embedded:' + cue.trackId && cue.text && cue.end > cue.start) this.translator.append([cue]);
         }
       } catch (_) {}

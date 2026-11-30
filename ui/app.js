@@ -479,7 +479,10 @@
       request('/api/capabilities', 'GET', null, function (error, caps) {
         if (error) { window.FlickStartup.fail('服务尚未就绪，请重试'); return; }
         state.capabilities = caps;
-        document.getElementById('status-chip').innerHTML = '<span class="status-dot"></span>' + (caps.fixture ? '预览模式' : '本地模式');
+        var mode = caps.fixture ? '预览模式' : '本地模式';
+        document.getElementById('status-chip').textContent = mode;
+        document.getElementById('brand-status').setAttribute('aria-label', mode);
+        document.getElementById('brand-status').setAttribute('title', mode);
         loadLibrary(function (error) {
           if (error) { window.FlickStartup.fail('媒体库读取失败，请重试'); return; }
           document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers();

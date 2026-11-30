@@ -1,13 +1,13 @@
 package tv.flick.local;
 
 import android.content.Context;
+import android.graphics.SurfaceTexture;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Surface;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.TextureView;
 import android.widget.FrameLayout;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -18,7 +18,7 @@ final class NativeMpvPlayerController {
     interface Listener { void onPlaybackEvent(String event, String detail, String session); }
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Listener listener;
-    private final SurfaceView videoSurface;
+    private final TextureView texture;
     private Surface surface;
     private volatile boolean initialized, destroyed, active, fileLoaded, videoConfigured;
     private volatile String session = "", expectedUrl = "";
@@ -84,10 +84,6 @@ final class NativeMpvPlayerController {
             } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_SEEK && fileLoaded) emit("seeking", "");
             else if (eventId == MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART && fileLoaded) {
                 videoConfigured = true;
-                if (!firstFrame) {
-                    firstFrame = true;
-                    emit("first-frame", "");
-                }
                 emit("cache-ready", "");
             } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
                 // stop/replacement also emits END_FILE. Only EOF means a
@@ -105,62 +101,46 @@ final class NativeMpvPlayerController {
 
     NativeMpvPlayerController(Context context, FrameLayout root, Listener listener) {
         this.listener = listener;
-        /*
-         * mpv-android's JNI surface bridge binds the Android Surface through
-         * mpv's "wid" option.  The upstream view deliberately uses a
-         * SurfaceView and attaches from SurfaceHolder.surfaceCreated(); a
-         * TextureView can report an available SurfaceTexture before the
-         * native window is ready, which leaves hwdec with no output window
-         * (audio still plays).  Keep the video surface behind the WebView so
-         * controls and the subtitle overlay remain in the shared UI.
-         */
-        videoSurface = new SurfaceView(context);
-        videoSurface.setVisibility(SurfaceView.VISIBLE);
-        videoSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder holder) {
-                surface = holder.getSurface();
-                Log.i("FlickMPV", "surfaceCreated valid=" + (surface != null && surface.isValid()));
-                if (initialized) {
-                    attach(holder.getSurfaceFrame().width(), holder.getSurfaceFrame().height());
-                    loadPending();
-                }
+        texture = new TextureView(context);
+        texture.setOpaque(false);
+        texture.setVisibility(TextureView.INVISIBLE);
+        texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture value, int width, int height) {
+                surface = new Surface(value);
+                if (initialized) { attach(width, height); loadPending(); }
             }
-            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-                if (initialized && surface != null && surface.isValid()) {
-                    MPVLib.setPropertyString("android-surface-size", width + "x" + height);
-                }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value, int width, int height) {
+                if (initialized) MPVLib.setPropertyString("android-surface-size", width + "x" + height);
             }
-            @Override public void surfaceDestroyed(SurfaceHolder holder) {
-                Log.i("FlickMPV", "surfaceDestroyed");
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value) {
                 if (initialized) {
-                    // Match mpv-android's lifecycle: disable VO before
-                    // replacing the native window, then detach the JNI ref.
                     MPVLib.setPropertyString("vo", "null");
-                    MPVLib.setOptionString("force-window", "no");
+                    MPVLib.setPropertyString("force-window", "no");
                     MPVLib.detachSurface();
                 }
-                surface = null;
+                if (surface != null) { surface.release(); surface = null; }
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture value) {
+                // Metadata and a ticking audio clock do not prove video. Wait
+                // for an actual texture update after this file's video setup.
+                if (active && fileLoaded && videoConfigured && !firstFrame) {
+                    firstFrame = true;
+                    emit("first-frame", "");
+                }
             }
         });
-        root.addView(videoSurface, 0, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(texture, 0, new FrameLayout.LayoutParams(-1, -1));
     }
     private void attach(int width, int height) {
-        if (surface == null || !surface.isValid()) {
-            Log.w("FlickMPV", "attach skipped: invalid surface");
-            return;
-        }
         MPVLib.attachSurface(surface);
-        // These are mpv options, as in mpv-android's BaseMPVView.  Setting
-        // them as properties can race VO creation and does not reliably
-        // recreate the Android native window.
-        MPVLib.setOptionString("force-window", "yes");
+        MPVLib.setPropertyString("force-window", "yes");
         MPVLib.setPropertyString("vo", "gpu");
         MPVLib.setPropertyString("android-surface-size", width + "x" + height);
-        Log.i("FlickMPV", "surface attached " + width + "x" + height);
     }
     private void initialize() {
         if (initialized || destroyed) return;
-        MPVLib.create(videoSurface.getContext().getApplicationContext());
+        MPVLib.create(texture.getContext().getApplicationContext());
         MPVLib.setOptionString("config", "no");
         MPVLib.setOptionString("terminal", "no");
         MPVLib.setOptionString("msg-level", "all=warn");
@@ -185,9 +165,7 @@ final class NativeMpvPlayerController {
         for (String property : new String[]{"track-list/count", "chapter-list/count"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_INT64);
         for (String property : new String[]{"sub-text", "secondary-sub-text"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_STRING);
         initialized = true;
-        if (surface != null && surface.isValid()) {
-            attach(videoSurface.getWidth(), videoSurface.getHeight());
-        }
+        if (surface != null) attach(texture.getWidth(), texture.getHeight());
     }
     void open(String url, String title, String token, double position) {
         main.post(() -> {
@@ -201,13 +179,7 @@ final class NativeMpvPlayerController {
                 MPVLib.setPropertyString("ab-loop-a", "no"); MPVLib.setPropertyString("ab-loop-b", "no");
                 MPVLib.setPropertyString("loop-file", "no"); MPVLib.setPropertyDouble("speed", 1);
                 MPVLib.setPropertyBoolean("pause", false);
-                active = true;
-                // SurfaceView remains attached behind the WebView.  The
-                // holder callback owns the native-window lifetime; starting
-                // playback here is safe when the surface already exists and
-                // is deferred to surfaceCreated() otherwise.
-                videoSurface.setVisibility(SurfaceView.VISIBLE);
-                loadPending();
+                active = true; texture.setVisibility(TextureView.VISIBLE); loadPending();
             } catch (RuntimeException | UnsatisfiedLinkError error) {
                 active = true; session = token; emit("failed", "播放器初始化失败：" + error.getClass().getSimpleName());
             }
@@ -264,20 +236,14 @@ final class NativeMpvPlayerController {
     void setBounds(float x, float y, float width, float height, int rootWidth, int rootHeight) {
         main.post(() -> {
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(Math.max(1, Math.round(width * rootWidth)), Math.max(1, Math.round(height * rootHeight)));
-            params.leftMargin = Math.round(x * rootWidth); params.topMargin = Math.round(y * rootHeight); videoSurface.setLayoutParams(params);
+            params.leftMargin = Math.round(x * rootWidth); params.topMargin = Math.round(y * rootHeight); texture.setLayoutParams(params);
         });
     }
     Bitmap capturePoster(String token) {
-        if (!active || !firstFrame || !token.equals(session) || surface == null || !surface.isValid()) return null;
-        Bitmap frame;
-        try {
-            frame = MPVLib.grabThumbnail(400);
-        } catch (RuntimeException | UnsatisfiedLinkError error) {
-            Log.w("FlickMPV", "thumbnail capture failed", error);
-            return null;
-        }
+        if (!active || !firstFrame || !token.equals(session) || !texture.isAvailable()) return null;
+        int width = 400, height = Math.max(1, Math.min(400, Math.round(400f * texture.getHeight() / Math.max(1, texture.getWidth()))));
+        Bitmap frame = texture.getBitmap(width, height);
         if (frame == null) return null;
-        int width = frame.getWidth(), height = frame.getHeight();
         Integer videoWidth = MPVLib.getPropertyInt("video-params/w"), videoHeight = MPVLib.getPropertyInt("video-params/h");
         if (videoWidth != null && videoHeight != null && videoWidth > 0 && videoHeight > 0) {
             float aspect = videoWidth / (float)videoHeight;
@@ -355,7 +321,7 @@ final class NativeMpvPlayerController {
                 pendingStopFallback = this::finishPendingStop;
                 main.postDelayed(pendingStopFallback, 750);
             } else finishPendingStop();
-            videoSurface.setVisibility(SurfaceView.VISIBLE);
+            texture.setVisibility(TextureView.INVISIBLE);
         });
     }
     private void finishPendingStop() {
@@ -375,7 +341,7 @@ final class NativeMpvPlayerController {
                 catch (RuntimeException error) { Log.w("FlickTV", "libmpv destroy failed", error); }
                 initialized = false;
             }
-            surface = null;
+            if (surface != null) { surface.release(); surface = null; }
         });
     }
     private void emit(String event, String detail) {

@@ -9,10 +9,13 @@ settings, parsing, logging and their dependencies/tests, original go.mod/go.sum
 and GPL-3.0 license. `upstream-files.json` records SHA256 for every imported
 file. Run `python3 scripts/prepare_torrserver.py` before building. This verifies the
 pristine subset, copies it to ignored `patched/`, then applies the isolated
-`patches/0001-cache-reader-synchronization.patch`. The patch synchronizes
+the recorded `patches/*.patch` files. The first patch synchronizes
 piece metadata, cache accounting, reader position/lifecycle and speed timestamps;
 it does not replace upstream eviction or read scheduling. A real seeded
-eviction/refetch test runs with Go race detection. To update,
+eviction/refetch test runs with Go race detection. The second patch adds context
+cancellation and explicit error returns to upstream Preload, uses its tracked
+readers, and completes the final short read. Optional ffprobe is skipped because
+the app uses libmpv. To update,
 replace the same source directories from a reviewed revision, regenerate the
 manifest, update the revision constant and rerun upstream plus adapter tests.
 Retain TorrServer's `tsynik/torrent` and `tsynik/upnp` replacements in both modules.
@@ -29,6 +32,12 @@ Playback policy:
 - One active media torrent. Switching cancels its HTTP readers before dropping it.
 - Use upstream verified-piece reads (`ResponsiveMode=false`), Range/seek,
   priority scheduling and eviction/refetch. No custom piece-cache implementation.
+- Before playback the app shows the real upstream head/tail prebuffer progress
+  (50% of cache, normally 32 MiB). Completion automatically opens HTML/libmpv.
+  “Play now” cancels only the preload readers, keeps the cache and hands the same
+  session to the player immediately; it never fabricates 100% progress.
+- Preparing has a 120-second timeout, recoverable errors and explicit cancellation.
+  Request IDs prevent old polls/cancels from changing a newer source.
 - Resolve reads metadata only; selecting videos saves metadata, no `DownloadAll`.
 - Library filenames, original metainfo indices, specs and selection persist in
   `library.json`. Restart loads only that metadata, never starts a torrent job.

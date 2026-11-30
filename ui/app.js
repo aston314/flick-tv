@@ -97,6 +97,7 @@
   }
   var player = new window.FlickPlayer(document.getElementById('player-layer'), {
     request: request, focus: focusPlayerTarget, escape: escape, toast: toast,
+    prepare: preparePlayback,
     preferences: function () { return state.preferences; }, currentFocus: function () { return state.focused; },
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
@@ -112,6 +113,7 @@
     sidebar: function () { focusNav(state.page); },
     playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); }
   });
+  var preparation = new window.FlickPlaybackPrepare.Controller({ request: request });
   function modalScope() {
     if (state.dialog) return dialog;
     return catalog && catalog.sourceOpen && !catalog.sourceSuspended ? catalog.sourceLayer : null;
@@ -250,11 +252,54 @@
   }
   function loadLibrary(done) { request('/api/library', 'GET', null, function (error, data) { if (!error) state.library = data.items || []; if (done) done(error); }); }
   function closeDialog(restoreFocus) {
+    if (state.preparing) { preparation.cancel(); state.preparing = null; catalog.resumeSources(); }
     state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = '';
     var target = (typeof restoreFocus === 'string' && restoreFocus) || state.dialogReturnFocus || 'torrent-input';
     state.dialogReturnFocus = '';
     if (!focus(target, modalScope() || content) && !focus('catalog-source-close', modalScope() || content) && !focus('torrent-input', content)) focusNav(state.page);
   }
+  function preparePlayback(item, queue, ready, returnTarget) {
+    if (state.capabilities.fixture && !state.capabilities.torrentSidecar) { ready(); return; }
+    state.preparing = item; state.preparingDirect = false; state.dialog = true; state.busy = true; state.dialogReturnFocus = returnTarget || state.focused;
+    var art = item.posterUrl || (item.subtitleContext || {}).posterUrl;
+    dialog.hidden = false;
+    dialog.innerHTML = '<section class="dialog-card playback-prepare-card" role="dialog" aria-modal="true" aria-labelledby="prepare-title">' +
+      '<div class="prepare-art"' + (art ? ' style="background-image:url(&quot;' + escape(art) + '&quot;)"' : '') + '><div class="prepare-art-shade"></div>' + (art ? '' : '<span class="prepare-art-mark" aria-hidden="true">✦</span>') + '<div class="prepare-film"><span>即将播放</span><h2 id="prepare-title">' + escape((item.subtitleContext || {}).displayTitle || (item.subtitleContext || {}).title || item.title) + '</h2><p>' + escape(item.series ? '第 ' + item.season + ' 季 · 第 ' + item.episode + ' 集' : (item.subtitleContext || {}).year || '影片资源') + '</p></div></div>' +
+      '<div class="prepare-body"><div class="prepare-ring" data-prepare-ring role="progressbar" aria-label="起播缓冲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="prepare-ring-track" cx="60" cy="60" r="52"/><circle class="prepare-ring-fill" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg><div class="prepare-percentage"><strong data-prepare-percent>···</strong><span>起播缓冲</span></div></div><h3 data-prepare-heading>正在准备播放</h3><p class="prepare-caption" data-prepare-caption>正在连接资源，画面即将开始</p><div class="prepare-stats"><div><span>已缓冲</span><strong data-prepare-bytes>—</strong></div><div><span>接收速度</span><strong data-prepare-speed>—</strong></div><div><span>资源连接</span><strong data-prepare-peers>—</strong></div></div><p class="prepare-error" data-prepare-error hidden></p><div class="dialog-actions prepare-actions">' + button('prepare-now', '立即播放', 'play-now') + button('prepare-cancel', '取消播放', 'cancel') + '<button class="player-button focusable prepare-retry" data-focus="prepare-retry" data-action="retry" hidden>重新准备</button></div></div></section>';
+    dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
+    dialog.querySelector('[data-action="retry"]').onclick = function () { preparePlayback(item, queue, ready, returnTarget); };
+    dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; this.textContent = '正在进入…'; dialog.querySelector('[data-prepare-heading]').textContent = '正在打开播放器'; preparation.playNow(); };
+    focus('prepare-now');
+    preparation.start(item, function (status) {
+      if (state.preparing !== item) return;
+      var failed = status.phase === 'failed' || status.phase === 'cancelled';
+      var progress = Math.max(0, Math.min(100, Number(status.progress) || 0));
+      var ring = dialog.querySelector('[data-prepare-ring]');
+      ring.setAttribute('aria-valuenow', Math.floor(progress));
+      ring.classList.toggle('is-connecting', !failed && progress === 0);
+      ring.classList.toggle('is-failed', failed);
+      ring.querySelector('.prepare-ring-fill').style.strokeDashoffset = 326.73 * (1 - progress / 100);
+      dialog.querySelector('[data-prepare-percent]').textContent = failed ? '!' : progress ? Math.floor(progress) + '%' : '···';
+      dialog.querySelector('[data-prepare-heading]').textContent = failed ? '暂时无法开始播放' : state.preparingDirect ? '正在打开播放器' : progress ? '正在准备精彩画面' : '正在连接播放资源';
+      dialog.querySelector('[data-prepare-caption]').textContent = failed ? '可以重新准备，或返回选择其他资源' : '缓冲完成后自动播放，也可以选择立即播放';
+      dialog.querySelector('[data-prepare-bytes]').textContent = bytes(status.bufferedBytes || 0) + (status.targetBytes ? ' / ' + bytes(status.targetBytes) : '');
+      dialog.querySelector('[data-prepare-speed]').textContent = bytes(status.downloadBytesPerSecond || 0) + '/s';
+      dialog.querySelector('[data-prepare-peers]').textContent = (status.peers || 0) + ' 个';
+      var errorNode = dialog.querySelector('[data-prepare-error]');
+      errorNode.hidden = !failed; errorNode.textContent = status.error || '';
+      dialog.querySelector('[data-action="retry"]').hidden = !failed;
+      var directButton = dialog.querySelector('[data-action="play-now"]');
+      var restoreAction = failed && document.activeElement === directButton;
+      directButton.hidden = failed;
+      if (restoreAction) focus('prepare-retry');
+      state.busy = !failed;
+    }, function () {
+      if (state.preparing !== item) return;
+      state.preparing = null; closeDialog(returnTarget); catalog.suspendSources(); ready();
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && state.preparing && window.FlickTVApp) closeDialog(); });
+  window.addEventListener('pagehide', function () { if (state.preparing) preparation.cancel(); });
   function resolveTorrent(input, returnTarget, subtitleContext) {
     if (state.busy) return;
     input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
@@ -267,32 +312,44 @@
       state.busy = false;
       if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; return; }
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
-      dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>选择要播放的视频，可连续播放多集。</p><div class="file-choices">' + videos.map(function (file, index) {
-        return '<label class="file-choice"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (index === 0 ? 'checked' : '') + '><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
-      }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
-      dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
+      if (videos.length !== 1) {
+        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>勾选想看的视频，可按顺序连续观看。</p><div class="file-choices">' + videos.map(function (file, index) {
+          return '<label class="file-choice"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (index === 0 ? 'checked' : '') + '><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
+        }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
+        dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
+      } else {
+        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在准备播放</h2><div class="loading-spinner"></div><p data-resolve-error>已找到视频，正在准备播放资源…</p><div class="dialog-actions">' + button('resolve-cancel', '取消', 'cancel') + '<button class="player-button focusable" data-focus="files-play" data-action="play" hidden>重试</button></div></div>';
+        dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
+      }
       var start = dialog.querySelector('[data-action="play"]');
-      if (start) start.onclick = function () {
+      function startSelected(selected) {
         if (state.busy) return;
-        var selected = Array.prototype.map.call(dialog.querySelectorAll('input:checked'), function (node) { return Number(node.value); });
         if (!selected.length) { toast('请选择至少一个视频'); return; }
-        state.busy = true; start.disabled = true; start.textContent = '正在准备播放…';
+        state.busy = true; if (start) { start.disabled = true; start.textContent = '正在准备播放…'; }
         request('/api/torrent/start', 'POST', { input: input, files: selected }, function (error, result) {
           if (generation !== state.resolveGeneration) return;
-          state.busy = false; start.disabled = false; start.textContent = '开始播放';
-          if (error) { dialog.querySelector('[data-resolve-error]').textContent = '启动失败：' + error.message; return; }
+          state.busy = false; if (start) { start.disabled = false; start.textContent = '开始播放'; }
+          if (error) { selectionFailure('启动失败：' + error.message); return; }
           loadLibrary(function (error) {
             if (generation !== state.resolveGeneration) return;
-            if (error) { dialog.querySelector('[data-resolve-error]').textContent = '视频已添加，媒体库加载失败，请重试'; return; }
+            if (error) { selectionFailure('媒体库加载失败，请重试'); return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
             if (subtitleContext) queue.forEach(function (item) {
               item.subtitleContext = Object.assign({},subtitleContext);
               if (item.subtitleContext.kind === 'tv') { item.subtitleContext.season = item.season || subtitleContext.season; item.subtitleContext.episode = item.episode || subtitleContext.episode; }
             });
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
-            if (queue.length) { catalog.suspendSources(); player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
+            if (queue.length) { player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
           });
         });
+      }
+      function selectionFailure(message) {
+        dialog.querySelector('[data-resolve-error]').textContent = message;
+        if (videos.length === 1) { var spinner = dialog.querySelector('.loading-spinner'); if (spinner) spinner.hidden = true; start.hidden = false; start.textContent = '重试'; start.onclick = function () { startSelected([videos[0].index]); }; focus('files-play'); }
+      }
+      if (videos.length === 1) { startSelected([videos[0].index]); return; }
+      if (start) start.onclick = function () {
+        startSelected(Array.prototype.map.call(dialog.querySelectorAll('input:checked'), function (node) { return Number(node.value); }));
       };
       focus(videos.length ? 'file-' + videos[0].index : 'files-cancel');
     });

@@ -1,0 +1,299 @@
+--- a/torr/preload.go
++++ b/torr/preload.go
+@@ -1,13 +1,13 @@
+ package torr
+ 
+ import (
++	"context"
++	"errors"
+ 	"fmt"
+ 	"io"
+-	"strconv"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+-
+-	"server/ffprobe"
+ 
+ 	"server/log"
+ 	"server/settings"
+@@ -18,14 +18,21 @@
+ )
+ 
+ func (t *Torrent) Preload(index int, size int64) {
++	_ = t.PreloadContext(context.Background(), index, size, nil)
++}
++
++// PreloadContext preserves TorrServer's head/tail prebuffer layout while
++// allowing the embedding app to cancel waiting reads and observe failure.
++func (t *Torrent) PreloadContext(ctx context.Context, index int, size int64, progress func(int64, int64)) error {
++	if ctx.Err() != nil {
++		return ctx.Err()
++	}
+ 	if size <= 0 {
+-		return
+-	}
+-	t.PreloadSize = size
+-
+-	if t.Stat == state.TorrentGettingInfo {
++		return errors.New("invalid preload size")
++	}
++	if t.Status().Stat == state.TorrentGettingInfo {
+ 		if !t.WaitInfo() {
+-			return
++			return errors.New("torrent metadata unavailable")
+ 		}
+ 		// wait change status
+ 		time.Sleep(100 * time.Millisecond)
+@@ -34,7 +41,7 @@
+ 	t.muTorrent.Lock()
+ 	if t.Stat != state.TorrentWorking || t.Torrent == nil {
+ 		t.muTorrent.Unlock()
+-		return
++		return errors.New("torrent not ready for preload")
+ 	}
+ 	// drop() (Close, "drop all torrents" in SetSettings) sets t.Torrent to nil at any moment,
+ 	// and "drop all torrents" leaves Stat as is. Use only this pointer below: it stays valid after Drop.
+@@ -47,15 +54,15 @@
+ 		if t.Stat == state.TorrentPreload {
+ 			t.Stat = state.TorrentWorking
+ 		}
+-		t.muTorrent.Unlock()
+ 		// Очистка по окончании прелоада
+ 		t.BitRate = ""
+ 		t.DurationSeconds = 0
++		t.muTorrent.Unlock()
+ 	}()
+ 
+ 	file := t.findFileIndex(torrent, index)
+ 	if file == nil {
+-		file = torrent.Files()[0]
++		return errors.New("preload video file not found")
+ 	}
+ 
+ 	if size > file.Length() {
+@@ -63,8 +70,12 @@
+ 	}
+ 
+ 	if torrent.Info() == nil {
+-		return
+-	}
++		return errors.New("torrent metadata unavailable")
++	}
++	t.muTorrent.Lock()
++	t.PreloadSize = size
++	t.PreloadedBytes = 0
++	t.muTorrent.Unlock()
+ 
+ 	timeout := time.Second * time.Duration(settings.BTsets.TorrentDisconnectTimeout)
+ 	if timeout > time.Minute {
+@@ -92,9 +103,9 @@
+ 				}
+ 				st := torrent.Stats()
+ 				statStr := fmt.Sprint(file.Torrent().InfoHash().HexString(), " ",
+-					utils2.Format(float64(t.PreloadedBytes)), " / ",
+-					utils2.Format(float64(t.PreloadSize)), " Speed: ",
+-					utils2.Format(t.DownloadSpeed), " Peers: ",
++					utils2.Format(float64(t.Status().PreloadedBytes)), " / ",
++					utils2.Format(float64(t.Status().PreloadSize)), " Speed: ",
++					utils2.Format(t.Status().DownloadSpeed), " Peers: ",
+ 					st.ActivePeers, " / ",
+ 					st.TotalPeers, " [ Seeds: ",
+ 					st.ConnectedSeeders, " ]")
+@@ -106,14 +117,6 @@
+ 		}
+ 	}(logStopChan)
+ 
+-	if ffprobe.Exists() {
+-		link := settings.LoopbackBaseURL() + "/play/" + torrent.InfoHash().HexString() + "/" + strconv.Itoa(index)
+-		if data, err := ffprobe.ProbeUrl(link); err == nil {
+-			t.BitRate = data.Format.BitRate
+-			t.DurationSeconds = data.Format.DurationSeconds
+-		}
+-	}
+-
+ 	// Check if torrent was closed
+ 	t.muTorrent.Lock()
+ 	isClosed := t.Stat == state.TorrentClosed
+@@ -121,7 +124,7 @@
+ 
+ 	if isClosed {
+ 		log.TLogln("End preload: torrent closed")
+-		return
++		return errors.New("torrent closed")
+ 	}
+ 
+ 	// startend -> 8/16 MB
+@@ -130,14 +133,17 @@
+ 		startend = 8 << 20
+ 	}
+ 
+-	readerStart := file.NewReader()
++	readerStart := t.NewReader(file)
+ 	if readerStart == nil {
+ 		log.TLogln("End preload: null reader")
+-		return
+-	}
+-	defer readerStart.Close()
+-
+-	readerStart.SetResponsive()
++		return errors.New("cannot create preload reader")
++	}
++	defer t.CloseReader(readerStart)
++	readerStart.SetContext(ctx)
++
++	if settings.BTsets.ResponsiveMode {
++		readerStart.SetResponsive()
++	}
+ 	readerStart.SetReadahead(0)
+ 	readerStartEnd := size - startend
+ 
+@@ -152,9 +158,27 @@
+ 
+ 	readerEndStart := file.Length() - startend
+ 	readerEndEnd := file.Length()
++	if readerEndStart <= readerStartEnd {
++		readerStartEnd = file.Length()
++	}
++	planned := readerStartEnd
++	if readerEndStart > readerStartEnd {
++		planned += readerEndEnd - readerEndStart
++	}
++	var completed atomic.Int64
++	report := func(n int) {
++		done := completed.Add(int64(n))
++		if progress != nil {
++			progress(done, planned)
++		}
++	}
++	if progress != nil {
++		progress(0, planned)
++	}
+ 
+ 	var wg sync.WaitGroup
+ 	var preloadErr error
++	var startErr error
+ 
+ 	// Start end range preload if needed
+ 	if readerEndStart > readerStartEnd {
+@@ -171,15 +195,18 @@
+ 				return
+ 			}
+ 
+-			readerEnd := file.NewReader()
++			readerEnd := t.NewReader(file)
+ 			if readerEnd == nil {
+ 				log.TLogln("Err preload: null reader")
+ 				preloadErr = fmt.Errorf("null reader for end range")
+ 				return
+ 			}
+-			defer readerEnd.Close() // Ensure reader is always closed
+-
+-			readerEnd.SetResponsive()
++			defer t.CloseReader(readerEnd)
++			readerEnd.SetContext(ctx)
++
++			if settings.BTsets.ResponsiveMode {
++				readerEnd.SetResponsive()
++			}
+ 			readerEnd.SetReadahead(0)
+ 
+ 			_, err := readerEnd.Seek(readerEndStart, io.SeekStart)
+@@ -191,16 +218,22 @@
+ 
+ 			offset := readerEndStart
+ 			tmp := make([]byte, 32768)
+-			for offset+int64(len(tmp)) < readerEndEnd {
+-				n, err := readerEnd.Read(tmp)
++			for offset < readerEndEnd {
++				want := min(int64(len(tmp)), readerEndEnd-offset)
++				n, err := readerEnd.Read(tmp[:want])
++				offset += int64(n)
++				report(n)
++				if err == io.EOF && offset == readerEndEnd {
++					break
++				}
+ 				if err != nil {
+-					if err != io.EOF {
+-						log.TLogln("Err preload read:", err)
+-						preloadErr = err
+-					}
++					preloadErr = err
+ 					break
+ 				}
+-				offset += int64(n)
++				if n == 0 {
++					preloadErr = io.ErrUnexpectedEOF
++					break
++				}
+ 
+ 				// Check if we should continue
+ 				t.muTorrent.Lock()
+@@ -224,7 +257,7 @@
+ 
+ 	offset := int64(0)
+ 	tmp := make([]byte, 32768)
+-	for offset+int64(len(tmp)) < readerStartEnd {
++	for offset < readerStartEnd {
+ 		// Check if we should continue
+ 		t.muTorrent.Lock()
+ 		shouldContinue := t.Stat == state.TorrentPreload
+@@ -232,17 +265,25 @@
+ 
+ 		if !shouldContinue {
+ 			log.TLogln("Preload cancelled")
+-			break
+-		}
+-
+-		n, err := readerStart.Read(tmp)
++			startErr = context.Canceled
++			break
++		}
++
++		want := min(int64(len(tmp)), readerStartEnd-offset)
++		n, err := readerStart.Read(tmp[:want])
++		offset += int64(n)
++		report(n)
++		if err == io.EOF && offset == readerStartEnd {
++			break
++		}
+ 		if err != nil {
+-			if err != io.EOF {
+-				log.TLogln("Error preload:", err)
+-			}
+-			break
+-		}
+-		offset += int64(n)
++			startErr = err
++			break
++		}
++		if n == 0 {
++			startErr = io.ErrUnexpectedEOF
++			break
++		}
+ 
+ 		if readahead > 0 && readerStartEnd-(offset+int64(len(tmp))) < readahead {
+ 			readahead = 0
+@@ -255,7 +296,13 @@
+ 
+ 	// Check if end range preload failed
+ 	if preloadErr != nil {
+-		log.TLogln("End range preload failed:", preloadErr)
++		return preloadErr
++	}
++	if startErr != nil {
++		return startErr
++	}
++	if ctx.Err() != nil {
++		return ctx.Err()
+ 	}
+ 
+ 	// Final log
+@@ -270,6 +317,7 @@
+ 			st.TotalPeers, "[ Seeds:",
+ 			st.ConnectedSeeders, "]")
+ 	}
++	return nil
+ }
+ 
+ func (t *Torrent) findFileIndex(torrent *torrent.Torrent, index int) *torrent.File {

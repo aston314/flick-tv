@@ -7,6 +7,14 @@ global.document = {};
 require('./player.js');
 const Player = window.FlickPlayer;
 
+test('torrent opens prepare first and creates no native or HTML playback until ready',()=>{
+ let ready,presented=0,closed=0;
+ const player=Object.assign(Object.create(Player.prototype),{item:null,options:{currentFocus:()=> 'card-film',prepare:(item,queue,done)=>{ready=done;}},close(){closed++;},present(item,queue,focus){presented++;assert.equal(focus,'card-film');}});
+ player.open({id:'film',torrentId:'hash'},[]);assert.equal(closed,1);assert.equal(presented,0);
+ ready();assert.equal(presented,1);
+ player.open({id:'local',source:'clip.mp4'},[]);assert.equal(presented,2);
+});
+
 test('icon controls retain accessible names and do not render text labels at rest', () => {
   const html = Player.prototype.button.call({}, 'player-toggle', '暂停', 'toggle');
   assert.match(html, /aria-label="暂停"/);

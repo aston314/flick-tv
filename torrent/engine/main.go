@@ -44,7 +44,7 @@ func main() {
 	}
 	defer settings.CloseDB()
 	settings.SetBTSets(&settings.BTSets{
-		CacheSize: *cacheMiB << 20, ReaderReadAHead: 75, PreloadCache: 0,
+		CacheSize: *cacheMiB << 20, ReaderReadAHead: 75, PreloadCache: 50,
 		UseDisk: false, RemoveCacheOnDrop: true, TorrentDisconnectTimeout: 30,
 		ConnectionsLimit: 25, RetrackersMode: 1, DefaultTrackers: settings.DefaultTrackersText,
 		DisableUPNP: true, EnableLPD: false, EnableBonjour: false,

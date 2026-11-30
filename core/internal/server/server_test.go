@@ -124,6 +124,31 @@ func TestTorrentReleaseProxiesToPlaybackSidecar(t *testing.T) {
 	}
 }
 
+func TestPreparationControlForwardsIndexIdentityAndCancellation(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			transfer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != method || r.URL.Path != "/v1/torrents/hash/prepare" || r.URL.Query().Get("request_id") != "session" {
+					t.Error("preparation identity was lost")
+				}
+				if method == http.MethodPost {
+					var body map[string]any
+					if json.NewDecoder(r.Body).Decode(&body) != nil || body["index"] != float64(5) {
+						t.Error("file index was lost")
+					}
+				}
+				writeJSON(w, http.StatusAccepted, map[string]any{"phase": "preparing", "progress": 45})
+			}))
+			defer transfer.Close()
+			s := New(product.Load(), "test", false, transfer.URL)
+			response := send(t, s, method, "/api/torrent/hash/prepare?request_id=session", `{"index":5,"requestId":"session"}`)
+			if response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), `"progress":45`) {
+				t.Fatal(response.Body.String())
+			}
+		})
+	}
+}
+
 func TestTorrentReleaseRejectsPathInjection(t *testing.T) {
 	s := New(product.Load(), "test", false, "http://127.0.0.1:43210")
 	recorder := httptest.NewRecorder()

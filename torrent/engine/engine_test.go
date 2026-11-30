@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,6 +211,103 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	if len(bt.ListTorrents()) != 0 || e.session != nil {
 		t.Fatal("release retained media session")
 	}
+	prepareURL := "/v1/torrents/" + v.Hash + "/prepare"
+	call := func(method, url, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, url, strings.NewReader(body))
+		e.ServeHTTP(rec, req)
+		return rec
+	}
+	start := func(id string) {
+		t.Helper()
+		rec := call("POST", prepareURL, fmt.Sprintf(`{"index":0,"requestId":%q}`, id))
+		if rec.Code != 202 {
+			t.Fatalf("prepare: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	start("cancel-before-data")
+	blocked := call("GET", "/v1/torrents/"+v.Hash+"/media?index=0", "")
+	if blocked.Code != 409 {
+		t.Fatalf("opened media before ready: %d", blocked.Code)
+	}
+	beforeCancel := time.Now()
+	if rec := call("DELETE", prepareURL+"?request_id=cancel-before-data", ""); rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	if time.Since(beforeCancel) > 2*time.Second || len(bt.ListTorrents()) != 0 {
+		t.Fatal("prebuffer cancellation did not release waiting reads")
+	}
+	start("real-preload")
+	// A stale cancel from the previous source must not drop this preparation.
+	if rec := call("DELETE", prepareURL+"?request_id=cancel-before-data", ""); rec.Code != 404 {
+		t.Fatal("stale cancel accepted")
+	}
+	e.mu.Lock()
+	s = e.session
+	s.tor.Torrent.AddClientPeer(seed)
+	e.mu.Unlock()
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		rec := call("GET", prepareURL+"?request_id=real-preload", "")
+		var result struct {
+			Phase    string  `json:"phase"`
+			Progress float64 `json:"progress"`
+			Target   int64   `json:"targetBytes"`
+			Error    string  `json:"error"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+			t.Fatal(rec.Body.String())
+		}
+		if result.Phase == "failed" {
+			t.Fatal(result.Error)
+		}
+		if result.Phase == "ready" {
+			if result.Progress != 100 || result.Target != 32<<20 {
+				t.Fatalf("wrong prebuffer: %+v", result)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("real upstream prebuffer did not complete")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	readRange(0, 1<<20)
+	readRange(191<<20, 1<<20)
+	t.Log("upstream 32 MiB prebuffer completed; cancellation/stale request/media gate passed")
+	e.releaseAll()
+	start("direct-play")
+	e.mu.Lock()
+	directSession := e.session
+	directCache := directSession.tor.GetCache()
+	e.mu.Unlock()
+	response := call("POST", prepareURL, `{"index":0,"requestId":"direct-play","action":"play"}`)
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for {
+		directSession.preparation.mu.Lock()
+		phase := directSession.preparation.phase
+		directSession.preparation.mu.Unlock()
+		if phase == "ready" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("direct play waited for buffer fill")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if e.session != directSession || directSession.tor.GetCache() != directCache {
+		t.Fatal("direct play discarded the session cache")
+	}
+	if directSession.preparation.status(directSession)["progress"] == float64(100) {
+		t.Fatal("direct play fabricated a full buffer")
+	}
+	directSession.tor.Torrent.AddClientPeer(seed)
+	readRange(0, 1<<20)
+	e.releaseAll()
 	restarted, err := openEngine(dir, bt)
 	if err != nil {
 		t.Fatal(err)

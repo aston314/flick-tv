@@ -40,10 +40,11 @@ type entry struct {
 }
 
 type session struct {
-	tor     *torr.Torrent
-	ctx     context.Context
-	cancel  context.CancelFunc
-	readers sync.WaitGroup
+	tor         *torr.Torrent
+	ctx         context.Context
+	cancel      context.CancelFunc
+	readers     sync.WaitGroup
+	preparation *preparation
 }
 
 type engine struct {
@@ -115,6 +116,10 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasSuffix(r.URL.Path, "/media") && strings.HasPrefix(r.URL.Path, "/v1/torrents/") {
 		e.media(w, r)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/prepare") && strings.HasPrefix(r.URL.Path, "/v1/torrents/") {
+		e.prepare(w, r)
 		return
 	}
 	e.mu.Lock()
@@ -272,6 +277,16 @@ func (e *engine) media(w http.ResponseWriter, r *http.Request) {
 		e.mu.Unlock()
 		apiError(w, err)
 		return
+	}
+	if p := s.preparation; p != nil {
+		p.mu.Lock()
+		ready := p.phase == "ready"
+		p.mu.Unlock()
+		if !ready {
+			e.mu.Unlock()
+			http.Error(w, "playback preparation is not complete", http.StatusConflict)
+			return
+		}
 	}
 	fileID := 0
 	for _, f := range s.tor.Status().FileStats {

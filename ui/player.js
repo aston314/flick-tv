@@ -77,6 +77,15 @@
   };
   Player.prototype.open = function (item, queue) {
     var self = this, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
+    if (item.torrentId && this.options.prepare) {
+      this.close(true, item); this.returnFocus = returnFocus;
+      this.options.prepare(item, queue || [item], function () { self.present(item, queue, returnFocus); }, returnFocus);
+      return;
+    }
+    this.present(item, queue, returnFocus);
+  };
+  Player.prototype.present = function (item, queue, returnFocus) {
+    var self = this;
     this.close(true, item); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;

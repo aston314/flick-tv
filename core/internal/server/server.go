@@ -93,6 +93,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.proxyTransfer(w, r, "/v1/torrents")
+	case strings.HasPrefix(r.URL.Path, "/api/torrent/") && strings.HasSuffix(r.URL.Path, "/prepare"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/torrent/"), "/prepare")
+		if id == "" || strings.Contains(id, "/") {
+			http.Error(w, "invalid torrent id", http.StatusBadRequest)
+			return
+		}
+		s.proxyTransfer(w, r, "/v1/torrents/"+url.PathEscape(id)+"/prepare")
 	case strings.HasPrefix(r.URL.Path, "/api/torrent/") && strings.HasSuffix(r.URL.Path, "/release"):
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/torrent/"), "/release")
 		decoded, err := url.PathUnescape(id)

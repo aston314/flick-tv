@@ -21,6 +21,12 @@ test('one lazy request runs at a time and uses the next upstream page',()=>{
  assert.deepEqual(c.view.items.map(i=>i.tmdbId),[11,12,13]);
  assert.equal(c.view.page,2);
 });
+test('new movie and TV views start with trending and keep it while appending pages',()=>{
+ const {c,requests}=harness();c.renderList=function(){};
+ c.mount('movie');assert.equal(c.view.category,'trending');assert.equal(requests[0].path,'/api/catalog/movie?category=trending&query=&page=1');
+ requests[0].done(null,response(1,[11,12]));c.load(true,false);assert.equal(requests[1].path,'/api/catalog/movie?category=trending&query=&page=2');
+ c.mount('tv');assert.equal(c.view.category,'trending');assert.equal(requests[2].path,'/api/catalog/tv?category=trending&query=&page=1&provider=all');
+});
 test('automatic append preserves focus and scroll; stale search responses are ignored',()=>{
  const {c,requests,focused,root}=harness();root.scrollTop=750;
  c.load(false);const old=requests[0];c.view.query='新搜索';c.load(false,true);
@@ -78,8 +84,11 @@ test('TV filter vertical movement follows the selected provider and category',()
  assert.match(root.panel.innerHTML,/aria-pressed="true"/);
  c.kind='movie';c.view={provider:'all',category:'popular',query:''};
  c.renderFilters();
+ assert.ok(root.panel.innerHTML.indexOf('data-category="trending"')<root.panel.innerHTML.indexOf('data-category="new"'));
  assert.ok(root.panel.innerHTML.indexOf('data-category="new"')<root.panel.innerHTML.indexOf('data-category="popular"'));
  assert.ok(root.panel.innerHTML.indexOf('data-category="popular"')<root.panel.innerHTML.indexOf('data-category="top_rated"'));
+ c.kind='tv';c.view={provider:'all',category:'trending',query:''};c.renderFilters();
+ assert.match(root.panel.innerHTML,/本周热门/);assert.ok(root.panel.innerHTML.indexOf('data-category="trending"')<root.panel.innerHTML.indexOf('data-category="popular"'));
 })();
 
 test('a playback round trip preserves source results, filters and scroll without a new search',()=>{

@@ -12,6 +12,8 @@ The existing blue/violet product palette is retained.
 | --- | --- | --- |
 | `GET /api/catalog/movie` | `/movie/popular`, `/movie/top_rated`, `/movie/now_playing` | `category=popular/top_rated/new`, `page=1..500` |
 | `GET /api/catalog/tv` | `/tv/popular`, `/tv/top_rated`, `/tv/on_the_air`, `/discover/tv` | `provider=all/netflix/hbo/prime/apple/paramount`, provider-specific `category`, page |
+| Movie list with `category=trending` | `/trending/movie/day` | Existing app credential, `language=zh`, true page |
+| TV list with `category=trending` | `/trending/tv/week` | All platforms, existing credential, `language=zh`, true page |
 | Movie/TV list with `query` | `/search/movie`, `/search/tv` | Escaped query, true upstream page, `include_adult=false` |
 | `GET /api/catalog/movie/{id}` | `/movie/{id}` | `append_to_response=credits,external_ids` |
 | `GET /api/catalog/tv/{id}` | `/tv/{id}` | Same detail extras, plus seasons |
@@ -41,6 +43,14 @@ the other new-release queries use `vote_count.gte=5`. These conditions are sent
 by the Go core to the official `api.themoviedb.org` host with the app's existing
 TMDB credential. The browser only sends the allowlisted platform/category
 identifiers to the loopback API.
+
+Movie categories start with **今日热门**, followed by 正在上映 / 热门 / 高分.
+The all-platform TV row starts with **本周热门**. New list views select trending;
+returning to an existing list keeps its category, scroll and pages. Returning
+to the all-platform TV filter selects weekly trending. Individual platform
+filters keep their existing discover categories: TMDB's global trending list
+does not imply a platform-specific chart. These additions use the application's
+existing credential, not a key copied from a sample URL.
 
 Metadata requests are cancellable and have a 12-second timeout, a 2 MiB response
 limit, a 15-minute cache TTL, and a maximum of 128 entries / 10 MiB. The cache

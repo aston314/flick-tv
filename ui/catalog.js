@@ -9,8 +9,8 @@
     { id: 'paramount', label: 'Paramount+' }
   ];
   function categoryOptions(kind, provider) {
-    if (kind !== 'tv') return [['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
-    if (provider === 'all') return [['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
+    if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
+    if (provider === 'all') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
     if (provider === 'paramount') return [['original', '原创剧集']];
     if (provider === 'hbo') return [['popular', '热门电视剧'], ['new', 'HBO/Max 新剧集']];
     return [['popular', '热门电视剧'], ['new', '新上映剧集']];
@@ -36,7 +36,7 @@
   };
   Catalog.prototype.mount = function (kind) {
     this.cancel(); this.kind = kind; this.active = true; this.detail = null;
-    this.view = this.states[kind] || (this.states[kind] = { items: [], page: 0, provider: 'all', category: 'popular', query: '', hasMore: false, scroll: 0, focus: '', loaded: false });
+    this.view = this.states[kind] || (this.states[kind] = { items: [], page: 0, provider: 'all', category: 'trending', query: '', hasMore: false, scroll: 0, focus: '', loaded: false });
     this.renderList(); if (!this.view.loaded) this.load(false);
   };
   Catalog.prototype.e = function (text) { return this.options.escape(text); };
@@ -76,7 +76,7 @@
       button.onclick = function () {
         v.query = '';
         v.provider = this.getAttribute('data-provider');
-        v.category = v.provider === 'paramount' ? 'original' : 'popular';
+        v.category = v.provider === 'all' ? 'trending' : v.provider === 'paramount' ? 'original' : 'popular';
         self.root.querySelector('.catalog-search input').value = '';
         self.renderFilters();
         self.options.focus('catalog-provider-' + v.provider);

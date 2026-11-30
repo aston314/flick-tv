@@ -116,6 +116,7 @@ func TestTVProviderAndSubcategoryAllowlist(t *testing.T) {
 		"provider=netflix&category=original",
 		"provider=paramount&category=new",
 		"provider=apple&category=top_rated",
+		"provider=netflix&category=trending",
 	} {
 		s := New(product.Load(), "test", false, "")
 		s.state.TMDBToken = "private"
@@ -131,6 +132,49 @@ func TestTVProviderAndSubcategoryAllowlist(t *testing.T) {
 	}
 	if got := newCatalogService().base; got != "https://api.themoviedb.org/3" {
 		t.Fatalf("catalog API host = %q", got)
+	}
+}
+
+func TestTrendingCatalogUsesMovieDayAndTVWeekWithTruePagination(t *testing.T) {
+	calls := 0
+	key := strings.Repeat("b", 32)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/trending/movie/day" && r.URL.Path != "/trending/tv/week" {
+			t.Errorf("wrong trending period: %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("language") != "zh" || r.URL.Query().Get("api_key") != key {
+			t.Error("existing credential/language not preserved")
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		writeJSON(w, 200, map[string]interface{}{"page": page, "total_pages": 3, "total_results": 60, "results": []interface{}{map[string]interface{}{"id": 100 + page, "title": "电影", "name": "剧集"}}})
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.catalog.base = upstream.URL
+	s.state.TMDBToken = key
+	for _, kind := range []string{"movie", "tv"} {
+		for _, page := range []int{1, 2, 2} {
+			path := "/api/catalog/" + kind + "?category=trending&page=" + strconv.Itoa(page)
+			if kind == "tv" {
+				path += "&provider=all"
+			}
+			w := send(t, s, http.MethodGet, path, "")
+			var result struct {
+				Page    int            `json:"page"`
+				HasMore bool           `json:"hasMore"`
+				Items   []catalogTitle `json:"items"`
+			}
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Page != page || !result.HasMore || len(result.Items) != 1 || result.Items[0].Kind != kind || result.Items[0].TMDBID != 100+page {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			if strings.Contains(w.Body.String(), key) {
+				t.Fatal("credential exposed")
+			}
+		}
+	}
+	if calls != 4 {
+		t.Fatalf("page/kind cache confusion: %d requests", calls)
 	}
 }
 
@@ -158,7 +202,7 @@ func TestCatalogSearchAndTVSeasonsKeepSeriesIdentity(t *testing.T) {
 	s := New(product.Load(), "test", false, "")
 	s.catalog.base = upstream.URL
 	s.state.TMDBToken = "private"
-	for _, path := range []string{"/api/catalog/tv?query=" + url.QueryEscape("绝命毒师") + "&page=2", "/api/catalog/tv/1396", "/api/catalog/tv/1396/season/1"} {
+	for _, path := range []string{"/api/catalog/tv?category=trending&query=" + url.QueryEscape("绝命毒师") + "&page=2", "/api/catalog/tv/1396", "/api/catalog/tv/1396/season/1"} {
 		w := send(t, s, "GET", path, "")
 		if w.Code != 200 {
 			t.Fatal(w.Body.String())

@@ -234,14 +234,14 @@ func catalogInt(raw string, min, max int) (int, bool) {
 
 func validCatalogCategory(kind, provider, category string) bool {
 	if kind == "movie" {
-		return provider == "" && (category == "popular" || category == "top_rated" || category == "new")
+		return provider == "" && (category == "trending" || category == "popular" || category == "top_rated" || category == "new")
 	}
 	if kind != "tv" {
 		return false
 	}
 	switch provider {
 	case "", "all":
-		return category == "popular" || category == "top_rated" || category == "new"
+		return category == "trending" || category == "popular" || category == "top_rated" || category == "new"
 	case "netflix", "hbo", "prime", "apple":
 		return category == "popular" || category == "new"
 	case "paramount":
@@ -380,6 +380,12 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 	} else if kind == "tv" && provider != "" && provider != "all" {
 		path, params = providerCatalog(provider, category, time.Now())
 		params.Set("page", strconv.Itoa(page))
+	} else if category == "trending" {
+		period := "day"
+		if kind == "tv" {
+			period = "week"
+		}
+		path = "/trending/" + kind + "/" + period
 	} else {
 		path += "/" + category
 		if category == "new" {

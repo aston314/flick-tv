@@ -29,6 +29,37 @@ test('the explicit playback focus route connects the timeline and control row', 
   Player.prototype.moveFocus.call(player, seek, 'down');
   assert.equal(focused, 'player-toggle');
 });
+test('an Android timeline has a bounded Up route when its header close button is absent',()=>{
+ let focused='unchanged';const seek={};const toggle={getAttribute:()=> 'player-toggle'};
+ const controls={contains:node=>node===toggle};
+ const player={menu:'',root:{querySelector:s=>s==='.player-seek'?seek:s==='.player-controls'?controls:null},options:{focus:id=>{focused=id;return true;}}};
+ Player.prototype.moveFocus.call(player,seek,'up');assert.equal(focused,'unchanged');
+ seek.disabled=true;Player.prototype.moveFocus.call(player,toggle,'up');assert.equal(focused,'player-toggle');
+});
+
+test('Android menus start on an action and Back closes menu then player; browser keeps Close',()=>{
+ const first={getAttribute:()=> 'speed-0.5'},panel={hidden:true,innerHTML:'',querySelector:()=>first};let focused='',closed=0;
+ const player=Object.assign(Object.create(Player.prototype),{android:true,item:{id:'clip'},menu:'',menuGeneration:0,model:{speed:1},root:{querySelector:()=>panel},options:{focus:id=>focused=id,persistPreferences(){}},bindMenu(){},showControls(){},close(){closed++;}});
+ player.showMenu('speed');assert.equal(focused,'speed-0.5');assert.doesNotMatch(panel.innerHTML,/data-player-action="menu-close"/);
+ player.back();assert.equal(panel.hidden,true);assert.equal(closed,0);player.back();assert.equal(closed,1);
+ player.android=false;assert.match(player.menuHTML('速度',''),/data-player-action="menu-close"/);
+});
+
+test('an Android menu without actions has a focused reading region that scrolls with the remote',()=>{
+ const attrs={},body={scrollTop:0,clientHeight:200,classList:{add(){}},setAttribute:(k,v)=>attrs[k]=v,getAttribute:k=>attrs[k]};
+ const panel={hidden:true,innerHTML:'',querySelector:s=>s==='.menu-body'?body:null};let focused='';
+ const player=Object.assign(Object.create(Player.prototype),{android:true,item:{id:'clip'},chapters:[],menu:'',menuGeneration:0,root:{querySelector:()=>panel},options:{focus:id=>focused=id},bindMenu(){},showControls(){}});
+ player.showMenu('chapters');assert.equal(focused,'menu-content');player.moveFocus(body,'down');assert.equal(body.scrollTop,120);
+});
+
+test('remote size adjustment updates preview, value, fill and visible subtitles together',()=>{
+ const prior=global.document;const prefs={subtitleSize:28},label={},preview={style:{}},fill={style:{}},events=[];
+ const input={tagName:'INPUT',type:'range',min:16,max:56,step:1,value:28,setAttribute(k,v){this[k]=v;},dispatchEvent(){player.updateSubtitleSize(this);}};
+ const player=Object.assign(Object.create(Player.prototype),{item:{id:'clip'},menu:'subtitles',model:{position:5},root:{querySelector:s=>({'[data-subtitle-size-value]':label,'[data-subtitle-size-preview]':preview,'[data-subtitle-size-fill]':fill})[s]||null},options:{preferences:()=>prefs},overlay:{configure:(c,s)=>events.push(s),update:t=>events.push(t)},showControls(){}});
+ global.document={activeElement:input,createEvent:()=>({initEvent(){}})};
+ try {player.key(22);assert.equal(prefs.subtitleSize,29);assert.equal(preview.style.fontSize,'29px');assert.equal(label.textContent,29);assert.equal(input['aria-valuetext'],'29');assert.equal(fill.style.width,'32.5%');assert.deepEqual(events,[29,5]);input.value=56;player.key(22);assert.equal(prefs.subtitleSize,56);}
+ finally {global.document=prior;}
+});
 
 test('PGS selection requests native image rendering and can be turned off', () => {
   const commands = [];

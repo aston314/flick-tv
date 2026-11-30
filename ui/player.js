@@ -1,6 +1,12 @@
 (function () {
   'use strict';
   var Model = window.FlickPlayerModel;
+  function androidHost() {
+    var app = window.FlickTVApp;
+    if (!app) return false;
+    if (typeof app.getPlatform === 'function') return app.getPlatform() === 'android';
+    return typeof app.startupState === 'function'; // Existing Android shells before getPlatform.
+  }
   function Player(element, options) {
     this.root = element; this.options = options; this.session = 0; this.menuGeneration = 0;
     this.item = null; this.video = null; this.queue = []; this.model = Model.create();
@@ -78,12 +84,13 @@
     this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
+    this.android = androidHost();
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
     var b = this.button.bind(this), step = this.prefs().seekStep;
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
-      '<div class="player-header"><div><span class="player-kicker">正在观看</span><strong>' + this.options.escape(item.title) + '</strong><span class="player-subheading">' + this.options.escape(item.series ? item.series + ' · S' + item.season + 'E' + item.episode : item.meta || '') + '</span></div>' + b('player-close', '返回', 'close') + '</div>' +
+      '<div class="player-header"><div><span class="player-kicker">正在观看</span><strong>' + this.options.escape(item.title) + '</strong><span class="player-subheading">' + this.options.escape(item.series ? item.series + ' · S' + item.season + 'E' + item.episode : item.meta || '') + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
@@ -370,7 +377,7 @@
     if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-continue'); }
   };
   Player.prototype.menuHTML = function (title, body) {
-    return '<div class="menu-heading"><strong>' + title + '</strong>' + this.button('menu-back', '关闭', 'menu-close') + '</div><div class="menu-body">' + body + '</div>';
+    return '<div class="menu-heading"><strong>' + title + '</strong>' + (this.android ? '' : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body">' + body + '</div>';
   };
   Player.prototype.showMenu = function (name) {
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
@@ -409,7 +416,9 @@
       body = b('embedded-subtitle-off', '关闭字幕', 'embedded-subtitle-off') + downloadedBody + embeddedBody +
         '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle') +
         '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
-        '<label class="menu-label">字幕字号<input class="focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" value="' + this.prefs().subtitleSize + '"></label>';
+        '<section class="subtitle-size-setting"><label class="subtitle-size-heading" for="subtitle-size">字幕字号<output data-subtitle-size-value for="subtitle-size">' + this.prefs().subtitleSize + '</output></label>' +
+        '<div class="subtitle-size-control" data-subtitle-size-control><span aria-hidden="true">小</span><div class="subtitle-size-slider"><div class="subtitle-size-track" aria-hidden="true"><div data-subtitle-size-fill></div></div><input class="subtitle-size-range focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" step="1" aria-label="字幕字号" value="' + this.prefs().subtitleSize + '"></div><span aria-hidden="true">大</span></div>' +
+        '<div class="subtitle-size-preview" aria-label="字幕字号预览"><span data-subtitle-size-preview>字幕预览 Aa</span></div><p class="menu-note">' + (this.android ? '左右键调整字号' : '拖动或用左右键调整字号') + '</p></section>';
     } else if (name === 'subtitle-translation') {
       title = '字幕翻译';
       var translation = this.translator;
@@ -433,7 +442,17 @@
         b('subtitle-run-search', '搜索在线字幕', 'subtitle-run-search') + '<div class="subtitle-results" role="status"></div>';
     } else return;
     var panel = this.root.querySelector('.player-menu'); panel.hidden = false; panel.innerHTML = this.menuHTML(title, body);
-    this.bindMenu(); this.options.focus(name === 'subtitle-language' ? 'subtitle-language-' + preferred : 'menu-back'); this.showControls();
+    this.bindMenu();
+    var entry = 'menu-back';
+    if (name === 'subtitle-language') entry = 'subtitle-language-' + preferred;
+    else if (this.android) {
+      var first = panel.querySelector('.focusable:not([disabled])');
+      if (!first) {
+        first = panel.querySelector('.menu-body'); first.classList.add('focusable'); first.setAttribute('data-focus', 'menu-content'); first.setAttribute('tabindex', '-1');
+      }
+      entry = first.getAttribute('data-focus');
+    }
+    this.options.focus(entry); this.showControls();
     if (name === 'subtitle-download') this.searchSubtitles();
     this.updateTranslationStatus();
   };
@@ -443,7 +462,28 @@
     var volume = panel.querySelector('#menu-volume');
     if (volume) volume.addEventListener('input', function () { if (self.video) self.video.volume = Number(this.value) / 100; else self.command('volume', Number(this.value)); });
     var size = panel.querySelector('#subtitle-size');
-    if (size) size.addEventListener('input', function () { self.prefs().subtitleSize = Number(this.value); self.overlay.configure(true, Number(this.value)); });
+    if (size) {
+      var sizeControl = panel.querySelector('[data-subtitle-size-control]');
+      size.addEventListener('focus', function () {
+        sizeControl.classList.add('is-size-focused');
+        var scroller = panel.querySelector('.menu-body'), sample = panel.querySelector('.subtitle-size-setting');
+        var bounds = scroller.getBoundingClientRect(), rect = sample.getBoundingClientRect(), scale = bounds.height / scroller.offsetHeight || 1;
+        if (rect.bottom > bounds.bottom) scroller.scrollTop += (rect.bottom - bounds.bottom) / scale + 10;
+        rect = sample.getBoundingClientRect();
+        if (rect.height <= bounds.height && rect.top < bounds.top) scroller.scrollTop -= (bounds.top - rect.top) / scale + 10;
+      });
+      size.addEventListener('blur', function () { sizeControl.classList.remove('is-size-focused'); });
+      size.addEventListener('input', function () { self.updateSubtitleSize(this); });
+      self.updateSubtitleSize(size);
+    }
+  };
+  Player.prototype.updateSubtitleSize = function (input) {
+    var size = Math.max(16, Math.min(56, Number(input.value) || 28));
+    this.prefs().subtitleSize = size; input.setAttribute('aria-valuetext', String(size));
+    this.root.querySelector('[data-subtitle-size-value]').textContent = size;
+    this.root.querySelector('[data-subtitle-size-preview]').style.fontSize = size + 'px';
+    this.root.querySelector('[data-subtitle-size-fill]').style.width = ((size - 16) / 40 * 100) + '%';
+    this.overlay.configure(true, size); this.overlay.update(this.model.position);
   };
   Player.prototype.menuAction = function (action) {
     var value;
@@ -621,6 +661,10 @@
     if (!current) return true;
     if (this.menu) {
       var panel = this.root.querySelector('.player-menu');
+      if (current.getAttribute('data-focus') === 'menu-content') {
+        if (direction === 'up' || direction === 'down') current.scrollTop += Math.max(40, current.clientHeight * .6) * (direction === 'up' ? -1 : 1);
+        return true;
+      }
       if ((direction === 'left' || direction === 'right') && current.parentNode && current.parentNode.classList && current.parentNode.classList.contains('subtitle-delay')) {
         var pair = current.parentNode.querySelectorAll('.focusable');
         moveTo(pair[direction === 'left' ? 0 : 1]); return true;
@@ -634,12 +678,12 @@
     var seek = this.root.querySelector('.player-seek'), controls = this.root.querySelector('.player-controls');
     if (current === seek) {
       if (direction === 'down') moveId('player-toggle');
-      else if (direction === 'up') moveId('player-close');
+      else if (direction === 'up') moveTo(this.root.querySelector('[data-focus="player-close"]'));
       return true;
     }
     if (controls && controls.contains(current)) {
       if (direction === 'up') {
-        if (seek && !seek.disabled) moveTo(seek); else moveId('player-close');
+        if (seek && !seek.disabled) moveTo(seek); else moveTo(this.root.querySelector('[data-focus="player-close"]')) || moveId('player-toggle');
         return true;
       }
       if (direction === 'left' || direction === 'right') {

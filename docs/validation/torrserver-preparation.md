@@ -1,5 +1,45 @@
 # TorrServer playback preparation — 2026-11-30
 
+## Timeout correction
+
+The first preparation APK below added a 120-second total deadline and changed
+upstream preload from responsive direct file readers to tracked readers waiting
+for complete verified pieces. Those were functional divergences, not a faithful
+prebuffer integration. Device logs for the user's Clayface source showed about
+25 peers, continued reception near 450 KiB/s and about 26 MiB in cache before
+`context deadline exceeded` at 22:49:20, exactly 120 seconds after preparation
+started. The deadline ended useful ongoing work and dropped its cache.
+
+Commit `70199016cdc530fa915780709b1056f0be10d6d1` removes that deadline and
+restores upstream preload's `file.NewReader()` plus unconditional
+`SetResponsive()`. Its head/tail range split and initial readahead are retained.
+The app patch still adds cancellation through `ReadContext`, UI progress and
+explicit error propagation. Player HTTP streaming separately retains
+`ResponsiveMode=false`; the code does not claim all runtime defaults equal the
+standalone TorrServer application.
+
+The seeded regression now limits upload to 128 KiB/s with 8 MiB torrent pieces:
+preload advanced 16 KiB before any complete piece existed. This fails with the
+previous whole-piece preload behavior. It also checks that preparation has no
+added context deadline. Existing eviction/refetch, cancel, direct-play cache
+handoff, upstream cache tests, root Go race tests and all 54 Node tests passed.
+
+A public Sintel test with the corrected engine advanced through the full
+32 MiB target and was observed ready at about 120.2 seconds. This is one network
+sample, not a startup-speed guarantee. A media Range request returned HTTP 206,
+the correct Content-Range and 65,536 bytes.
+
+[GitHub CI 46445021337](https://github.com/aston314/flick-tv/actions/runs/46445021337)
+passed source/tests and Android arm64 packaging. The correction APK is saved at
+`/tmp/flick-prebuffer-parity-apk-46445021337/app-debug.apk`, SHA256
+`188ca74d7650bc112ec54d4e6431450a64d563d38f5305a7743e997355fc4ffd`.
+It has **not been installed on 117**, because the user asked to try the current
+app and pause automatic remote operation. Device verification of this correction
+remains outstanding; the device still has the first preparation APK described
+below.
+
+## First preparation APK
+
 The playback engine is pinned TorrServer MatriX.152, commit
 `cfefc6c99699471d96d781fe3a3e30f300fc56a5`, with separately recorded synchronization
 and cancellable-preload patches. The prior code, installed preview APK and user

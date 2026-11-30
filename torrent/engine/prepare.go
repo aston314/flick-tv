@@ -63,12 +63,10 @@ func (p *preparation) status(s *session) map[string]any {
 	filled := p.buffered
 	progress := float64(0)
 	if p.target > 0 {
-		progress = min(99, float64(filled)*100/float64(p.target))
+		progress = min(100, float64(filled)*100/float64(p.target))
 	}
-	if p.phase == "ready" && !p.direct {
-		progress = 100
-		filled = max(filled, p.target)
-	}
+	// Completion is the preload task's state, independent of its last progress
+	// sample. Never synthesize bytes or make the UI wait for a full-looking bar.
 	return map[string]any{"requestId": p.id, "index": p.index, "phase": p.phase, "direct": p.direct, "progress": progress, "bufferedBytes": filled, "targetBytes": p.target, "downloadBytesPerSecond": int64(stat.DownloadSpeed), "peers": stat.ActivePeers, "error": p.error}
 }
 

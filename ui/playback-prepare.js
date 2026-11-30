@@ -23,10 +23,13 @@
         self.active = null; self.remove(task);
         update({ phase: 'failed', error: error ? error.message : '准备状态已失效，请重试' }); return;
       }
-      update(status);
       task.acknowledged = true;
-      if (task.playRequested && status.phase === 'preparing' && !status.direct) { self.playNow(); return; }
+      // Match TorrServe's state-driven handoff. A final progress repaint is
+      // unnecessary: task completion opens the player even if the displayed
+      // byte/percentage sample has not caught up yet.
       if (status.phase === 'ready') { self.active = null; ready(); return; }
+      update(status);
+      if (task.playRequested && status.phase === 'preparing' && !status.direct) { self.playNow(); return; }
       if (status.phase === 'failed' || status.phase === 'cancelled') { self.active = null; self.remove(task); return; }
       self.timer = setTimeout(function () {
         self.timer = null;

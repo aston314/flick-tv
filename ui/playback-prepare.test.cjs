@@ -14,8 +14,17 @@ test('a full-looking progress bar cannot open the player before the backend says
   assert.equal(h.opened,0);
   await new Promise(r=>setTimeout(r,520));
   const poll=h.requests.find(r=>r.method==='GET');assert.ok(poll);
-  poll.done(null,{requestId:post.body.requestId,phase:'ready',progress:100});
+  poll.done(null,{requestId:post.body.requestId,phase:'ready',progress:35});
   assert.equal(h.opened,1);assert.equal(h.controller.active,null);
+  assert.equal(h.updates.at(-1).phase,'preparing');
+});
+test('ready opens directly without painting or requiring a final 100 percent sample',()=>{
+  for(const progress of [0,35,99,100,undefined]) {
+    const h=harness(),post=h.start();
+    post.done(null,{requestId:post.body.requestId,phase:'ready',progress});
+    assert.equal(h.opened,1);assert.equal(h.controller.active,null);
+    assert.equal(h.updates.length,1);assert.equal(h.updates[0].phase,'preparing');
+  }
 });
 test('cancelling before POST acknowledgement releases the late session and never opens video',()=>{
   const h=harness(),post=h.start();h.controller.cancel();

@@ -1,5 +1,36 @@
 # TorrServer playback preparation — 2026-11-30
 
+## Android handoff clarification — 2026-12-01
+
+Reviewed official **TorrServe Android**, revision
+`6b2f8d40230ec06b738d7fa070726a43e069ae2a`, separately from TorrServer's Web UI.
+[`Play.kt`](https://github.com/YouROK/TorrServe/blob/6b2f8d40230ec06b738d7fa070726a43e069ae2a/app/src/main/java/ru/yourok/torrserve/ui/activities/play/Play.kt#L111-L129)
+calls preload, then polls while the torrent state is `T_STATE_PRELOAD`; after
+that state ends, it launches the selected player. It does not gate on the
+displayed percentage, speed, or a decoder-ready prediction. Its progress UI
+polls `preloaded_bytes / preload_size` separately in `InfoFragment.kt`.
+
+Our controller already used `phase == ready` as its handoff condition. The
+adapter nonetheless overwrote the completed sample with 100% and fabricated
+the remaining byte count; WebView then painted that sample before opening
+playback. Those display overrides are removed. Ready now hands off immediately
+without repainting a final percentage. The actual normal head/tail preload
+work and target remain unchanged: this correction makes state and display
+independent, and **does not claim faster buffering or automatic early playback**.
+Failures/cancellations still stay out of playback; we retain explicit error
+handling rather than copying Android's unrestricted exit-from-preload loop.
+
+Validation includes a backend case where completion preserves an 8/32 MiB
+sample (25%) as ready, plus the converse where 100% leaves a still-running
+task preparing. WebView cases open on ready at 0%, 35%, 99%, 100%, or without a
+percentage and never repaint a terminal sample. Cancellation, stale source
+callbacks and direct play keep their existing contract. Engine tests pass
+with race detection, including actual seeded preload, Range and eviction.
+Root validation also passed Go tests, JS syntax checks and all 72 Node tests.
+
+The installed 117 APK is not updated by this source change. The user's pause
+on device installation and remote control remains active.
+
 ## Timeout correction
 
 The first preparation APK below added a 120-second total deadline and changed

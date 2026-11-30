@@ -38,6 +38,10 @@ Playback policy:
   piece has finished verification. The player-stream setting does not change it.
 - Before playback the app shows the real upstream head/tail prebuffer progress
   (50% of cache, normally 32 MiB). Completion automatically opens HTML/libmpv.
+  The completion state alone triggers entry, independently of the displayed
+  percentage. Byte progress is never synthesized or forced to 100%; a ready
+  response goes directly to playback without a final progress repaint. This
+  does not lower the actual preload target or introduce an early-start heuristic.
   “Play now” cancels only the preload readers, keeps the cache and hands the same
   session to the player immediately; it never fabricates 100% progress.
 - Preparing has no fixed total timeout, matching upstream. Slow sources keep

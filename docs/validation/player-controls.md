@@ -68,3 +68,49 @@ Validation:
 No new APK was built or installed, and 117 remote control remains paused at
 the user's request. Native callback routing is unit-tested; this entry does
 not claim a physical-device check of the new styling.
+
+## Timeline dragging and seek feedback — 2026-12-01
+
+Reproduced in the existing browser player: with the range focused at 1/6
+seconds, ArrowRight moved the media/model to 6 seconds while the slider stayed
+at 167/1000. `render()` had treated any range focus as an active drag and
+stopped updating it. Drag input also changed only the fill, leaving the time
+label without a target preview.
+
+The timeline now distinguishes a real scrub, a pending seek, and the reported
+playback position. Mere focus continues following the media clock. Scrubbing
+updates the thumb, fill, accessible value and target-time bubble; release
+commits one seek. Pointer, mouse and touch release/cancellation remove their
+document handlers, including releases outside the range and window blur.
+Controls stay visible during scrubbing. Pending seeks show their target and
+fast-forward/backward delta while retaining the actual playback position for
+history. Queued old clock callbacks cannot pull the UI back; the reached
+target, or a reported clock after playback restart, restores ordinary updates.
+Consecutive seek keys/buttons accumulate from the latest requested position.
+Source close, playback failure and command failure clear transient UI state.
+
+Validation:
+
+- `scripts/validate.sh`: Go tests, JS syntax, and 71 Node tests passed. The
+  new timeline tests cover focused playback, cumulative native commands,
+  stale callbacks, restarted seeks landing off-target, preview vs real clock,
+  outside release, touch/window cancellation, listener cleanup, paused seeks,
+  bounds and command failure. `player.js` parses as ES5.
+- The Go-embedded HTML fixture reached first frame. With the timeline focused,
+  ArrowRight changed actual playback from 1 to 2 seconds, slider to 333/1000,
+  fill to 33.33%, and label to `00:02`, while keeping focus. This six-second
+  fixture used a temporary one-second key step; production step preferences
+  were unchanged.
+- A browser mouse drag from the centre to about 75% recorded a preview while
+  media stayed paused at 3 seconds. Releasing requested exactly one seek to
+  4.578 seconds. Actual video time, model, fill (76.3%) and slider (763/1000)
+  agreed afterward; no scrub or document release listener remained.
+- A synthetic touch pointer cancellation sent no seek. Playback with the range
+  focused advanced to 1.22 seconds and slider 203/1000, confirming focus no
+  longer freezes normal progress. Down returned to the play button.
+- Screenshot inspection at 960×540 confirmed the target-time bubble above the
+  thumb. Mobile emulation at 1280×720 and 1920×1080 kept preview bubbles at
+  either endpoint inside the viewport. No console warnings/errors were logged.
+
+These checks use HTML playback and simulated native callbacks. No APK was
+built or installed; 117 automation remains paused by the user.

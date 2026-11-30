@@ -47,8 +47,7 @@
     var self = this, v = this.view, b = this.button.bind(this), noun = this.kind === 'movie' ? '电影' : '剧集';
     this.root.innerHTML = '<section class="catalog-browser"><form class="catalog-search" role="search"><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="search" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.query) + '">' + b('catalog-search', '搜索', 'type="submit"') + '</form>' +
       '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
-      '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="5"></div><div class="catalog-list-footer"></div>' +
-      '<p class="tmdb-attribution">影片信息来自 TMDB。本产品使用 TMDB API，但未经 TMDB 认可或认证。</p></section>';
+      '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="5"></div><div class="catalog-list-footer"></div></section>';
     var form = this.root.querySelector('.catalog-search');
     form.onsubmit = function (event) {
       event.preventDefault();

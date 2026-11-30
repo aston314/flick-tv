@@ -289,7 +289,6 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-card .card-meta { font-size: 12px; margin-top: 5px; }
 .catalog-list-footer { text-align: center; padding: 12px 0 24px; color: var(--subtle); font-size: 12px; }
 .catalog-list-footer .catalog-button { min-width: 180px; }
-.tmdb-attribution { padding: 12px 2px; color: var(--subtle); font-size: 11px; line-height: 1.6; }
 .catalog-message { margin: 14px 0 22px; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,22,42,.7); color: var(--muted); }
 .catalog-message strong { display: block; color: var(--text); font-size: 21px; }
 .catalog-message p { line-height: 1.7; }

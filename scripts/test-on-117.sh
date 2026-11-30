@@ -3,6 +3,7 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 DEVICE=${ANDROID_TV_DEVICE:-192.168.2.117:5555}
+PACKAGE=${FLICK_TV_TEST_PACKAGE:-tv.flick.local.debug}
 APK=${1:-}
 
 if [ -z "$APK" ]; then
@@ -13,8 +14,8 @@ fi
 adb connect "$DEVICE" >/dev/null
 adb -s "$DEVICE" wait-for-device
 adb -s "$DEVICE" install -r "$APK"
-adb -s "$DEVICE" shell am force-stop tv.flick.local.debug
-adb -s "$DEVICE" shell monkey -p tv.flick.local.debug 1 >/dev/null
+adb -s "$DEVICE" shell am force-stop "$PACKAGE"
+adb -s "$DEVICE" shell monkey -p "$PACKAGE" 1 >/dev/null
 
 echo "Connected device:"
 adb -s "$DEVICE" shell getprop ro.product.model

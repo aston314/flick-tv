@@ -5,6 +5,7 @@ plugins { id "com.android.application" }
 def product = new JsonSlurper().parse(file("../../app.json"))
 def targetAbi = project.findProperty("targetAbi") ?: System.getenv("FLICK_TV_ABI")
 def configuredAbis = targetAbi ? [targetAbi.toString()] : product.abis
+def devicePreview = project.findProperty("devicePreview") == "true"
 
 android {
     namespace product.applicationId
@@ -15,15 +16,15 @@ android {
         targetSdk 35
         versionCode product.versionCode
         versionName product.versionName
-        resValue "string", "app_name", product.displayName
+        resValue "string", "app_name", devicePreview ? "${product.displayName} 117 Preview" : product.displayName
         resValue "string", "app_version", product.versionName
         ndk { abiFilters.addAll(configuredAbis) }
     }
     buildFeatures { buildConfig true }
     buildTypes {
         debug {
-            applicationIdSuffix ".debug"
-            versionNameSuffix "-debug"
+            applicationIdSuffix devicePreview ? ".debug.preview117" : ".debug"
+            versionNameSuffix devicePreview ? "-debug-117" : "-debug"
         }
         release { minifyEnabled false }
     }

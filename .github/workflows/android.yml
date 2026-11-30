@@ -4,6 +4,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      device_preview:
+        description: Build a side-by-side 117 test package without replacing the installed app
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ env:
   FLICK_TV_ABIS: arm64-v8a
   FLICK_TV_ABI: arm64-v8a
   CARGO_TARGET_DIR: rust/transferd/target
+  FLICK_TV_DEVICE_PREVIEW: ${{ inputs.device_preview }}
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
@@ -93,7 +100,12 @@ jobs:
         with:
           gradle-version: "8.10.2"
       - name: Check Java before native compilation
-        run: gradle -p android compileDebugJavaWithJavac -PtargetAbi=arm64-v8a
+        run: |
+          preview_args=()
+          if [ "$FLICK_TV_DEVICE_PREVIEW" = "true" ]; then
+            preview_args+=("-PdevicePreview=true")
+          fi
+          gradle -p android compileDebugJavaWithJavac -PtargetAbi=arm64-v8a "${preview_args[@]}"
       - uses: actions/cache/restore@v4
         id: native-cache
         with:
@@ -119,7 +131,12 @@ jobs:
             rust/transferd/target
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Build debug APK
-        run: gradle -p android assembleDebug -PtargetAbi=arm64-v8a
+        run: |
+          preview_args=()
+          if [ "$FLICK_TV_DEVICE_PREVIEW" = "true" ]; then
+            preview_args+=("-PdevicePreview=true")
+          fi
+          gradle -p android assembleDebug -PtargetAbi=arm64-v8a "${preview_args[@]}"
       - name: Inspect APK contents
         if: always()
         run: |
@@ -130,6 +147,11 @@ jobs:
           test -f android/app/build/outputs/apk/debug/app-debug.apk
           unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep '^lib/arm64-v8a/libflicktv\.so$'
           unzip -Z1 android/app/build/outputs/apk/debug/app-debug.apk | grep '^lib/arm64-v8a/libflicktv-transferd\.so$'
+          if [ "$FLICK_TV_DEVICE_PREVIEW" = "true" ]; then
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='tv.flick.local.debug.preview117'"
+          else
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='tv.flick.local.debug'"
+          fi
       - name: Upload debug APK
         if: always()
         uses: actions/upload-artifact@v4

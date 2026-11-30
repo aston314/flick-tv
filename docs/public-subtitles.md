@@ -23,7 +23,10 @@ are cached separately from Torrent pieces, with a 32 MiB disk budget and a
 30-day reuse period.
 
 The subtitle icon opens local selection, embedded text/PGS tracks, visibility,
-delay and size. The download icon opens online search and download. Successful
+delay and size. The download icon opens a named language list, then immediately
+searches that language. With an IMDb ID the download panel has no keyword
+editor; manually added videos without an ID retain a title fallback. The
+default download language is also a selectable settings list. Successful
 downloads are applied and become selectable for the current video session.
 Text is rendered by WebView; selected image tracks stay on libmpv.
 

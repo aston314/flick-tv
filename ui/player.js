@@ -74,6 +74,8 @@
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
+    this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
+    this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
@@ -253,6 +255,7 @@
     else if (action === 'close') this.close();
     else if (action === 'fullscreen') this.setFullscreen(!this.fullscreen);
     else if (action === 'next') { var next = Model.next(this.queue, this.item.id); if (next) this.open(next, this.queue); }
+    else if (action === 'subtitle-download') this.showMenu('subtitle-language');
     else if (action === 'retry') { var item = this.item; item.position = this.model.position; this.open(item, this.queue); }
     else this.showMenu(action);
   };
@@ -344,7 +347,7 @@
   };
   Player.prototype.showMenu = function (name) {
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
-    if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || ({ subtitles: 'player-subtitles', 'subtitle-download': 'player-subtitle-download' }[name] || 'player-more');
+    if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || ({ subtitles: 'player-subtitles', 'subtitle-download': 'player-subtitle-download', 'subtitle-language': 'player-subtitle-download' }[name] || 'player-more');
     this.menu = name; this.menuGeneration += 1;
     if (name === 'speed') {
       title = '播放速度';
@@ -380,14 +383,19 @@
         '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle') +
         '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
         '<label class="menu-label">字幕字号<input class="focusable" id="subtitle-size" data-focus="subtitle-size" type="range" min="16" max="56" value="' + this.prefs().subtitleSize + '"></label>';
+    } else if (name === 'subtitle-language') {
+      title = '选择下载语言';
+      var preferred = window.FlickSubtitles.language(this.downloadLanguage || this.prefs().subtitleLanguages).code;
+      body = window.FlickSubtitles.languages.map(function (item) { return b('subtitle-language-' + item[0],e(item[1]) + (item[0] === preferred ? ' ✓' : ''),'subtitle-language-' + item[0],'aria-pressed="' + (item[0] === preferred) + '"'); }).join('');
     } else if (name === 'subtitle-download') {
       title = '下载字幕';
-      body = '<label class="menu-label">搜索片名<input class="focusable" id="subtitle-query" data-focus="subtitle-query" value="' + e((this.item.subtitleContext || {}).title || this.item.query || this.item.title) + '"></label>' +
-        '<label class="menu-label">语言<input class="focusable" id="subtitle-languages" data-focus="subtitle-languages" value="' + e(this.prefs().subtitleLanguages) + '" placeholder="zh,en"></label>' +
+      var identity = this.item.subtitleContext || {}, identified = /^tt\d{5,12}$/i.test(identity.imdbId || '');
+      body = b('subtitle-language-change','语言：' + window.FlickSubtitles.language(this.downloadLanguage || this.prefs().subtitleLanguages).name + ' ▾','subtitle-language-change') +
+        (identified ? '<p class="menu-note">' + e(identity.title || this.item.title) + (identity.kind === 'tv' && identity.episode ? ' · S' + identity.season + 'E' + identity.episode : '') + '</p>' : '<label class="menu-label">搜索片名<input class="focusable" id="subtitle-query" data-focus="subtitle-query" value="' + e(this.subtitleQuery || identity.title || this.item.query || this.item.title) + '"></label>') +
         b('subtitle-run-search', '搜索在线字幕', 'subtitle-run-search') + '<div class="subtitle-results" role="status"></div>';
     } else return;
     var panel = this.root.querySelector('.player-menu'); panel.hidden = false; panel.innerHTML = this.menuHTML(title, body);
-    this.bindMenu(); this.options.focus('menu-back'); this.showControls();
+    this.bindMenu(); this.options.focus(name === 'subtitle-language' ? 'subtitle-language-' + preferred : 'menu-back'); this.showControls();
     if (name === 'subtitle-download') this.searchSubtitles();
   };
   Player.prototype.bindMenu = function () {
@@ -401,6 +409,15 @@
   Player.prototype.menuAction = function (action) {
     var value;
     if (action === 'menu-close') this.closeMenu();
+    else if (action === 'subtitle-language-change') {
+      var queryInput = this.root.querySelector('#subtitle-query');
+      if (queryInput) this.subtitleQuery = queryInput.value;
+      this.showMenu('subtitle-language');
+    } else if (action.indexOf('subtitle-language-') === 0) {
+      this.downloadLanguage = window.FlickSubtitles.language(action.slice('subtitle-language-'.length)).code;
+      this.prefs().subtitleLanguages = this.downloadLanguage;
+      this.showMenu('subtitle-download');
+    }
     else if (action.indexOf('menu-') === 0) this.showMenu(action.slice(5));
     else if (action.indexOf('rate-') === 0) { value = Number(action.slice(5)); if (this.video) this.video.playbackRate = value; else this.command('speed', value); this.closeMenu(); }
     else if (action === 'mute') { if (this.video) this.video.muted = !this.video.muted; else this.command('mute', !this.model.muted); this.closeMenu(); }
@@ -458,7 +475,10 @@
     var self = this, session = this.session, generation = ++this.menuGeneration;
     var panel = this.root.querySelector('.player-menu'), results = panel.querySelector('.subtitle-results');
     if (!results) return;
-    var query = panel.querySelector('#subtitle-query').value, languages = panel.querySelector('#subtitle-languages').value;
+    var queryInput = panel.querySelector('#subtitle-query');
+    var query = queryInput ? queryInput.value : (this.item.subtitleContext || {}).title || this.item.query || this.item.title;
+    var languages = this.downloadLanguage || window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
+    this.subtitleQuery = query;
     results.innerHTML = '<p class="menu-note">正在搜索字幕…</p>';
     this.options.request('/api/subtitles/search', 'POST', { query: query, title: this.item.title, languages: languages, subtitleContext: this.item.subtitleContext || { kind: this.item.kind, season: this.item.season || 0, episode: this.item.episode || 0 }, torrentId: this.item.torrentId || null, index: this.item.index || 0 }, function (error, response) {
       if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitle-download') return;

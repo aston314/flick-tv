@@ -5,6 +5,21 @@
   else root.FlickSubtitles = api;
 }(typeof window === 'object' ? window : this, function () {
   'use strict';
+  var languages = [
+    ['chi','简体中文'],['zht','繁体中文'],['eng','英语'],['jpn','日语'],['kor','韩语'],
+    ['fre','法语'],['ger','德语'],['spa','西班牙语'],['rus','俄语'],['ita','意大利语'],
+    ['por','葡萄牙语'],['pob','葡萄牙语（巴西）'],['dut','荷兰语'],['ara','阿拉伯语'],
+    ['tur','土耳其语'],['swe','瑞典语'],['pol','波兰语'],['vie','越南语'],['ell','希腊语'],
+    ['hun','匈牙利语'],['cze','捷克语'],['rum','罗马尼亚语'],['tha','泰语'],['hin','印地语'],
+    ['fin','芬兰语'],['dan','丹麦语'],['nor','挪威语'],['ind','印尼语'],['heb','希伯来语'],['ukr','乌克兰语']
+  ];
+  function language(value) {
+    var code = String(value || '').split(',')[0].trim().toLowerCase();
+    var aliases = { zh:'chi','zh-cn':'chi',zho:'chi','zh-tw':'zht',en:'eng',ja:'jpn',ko:'kor',fr:'fre',de:'ger',es:'spa',ru:'rus',it:'ita',pt:'por','pt-br':'pob',nl:'dut',ar:'ara',tr:'tur',uk:'ukr',cs:'cze',ro:'rum' };
+    code = aliases[code] || code;
+    var found = languages.filter(function (item) { return item[0] === code; })[0] || languages[0];
+    return { code:found[0],name:found[1] };
+  }
   function time(value) {
     var m = String(value || '').trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d+))?$/);
     if (!m || Number(m[2]) > 59 || Number(m[3]) > 59) return NaN;
@@ -143,5 +158,5 @@
   Overlay.prototype.clear = function () {
     this.disposeASS(); this.original = index([]); this.translation = index([]); this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
   };
-  return { time: time, parse: parse, index: index, active: active, Overlay: Overlay };
+  return { languages: languages, language: language, time: time, parse: parse, index: index, active: active, Overlay: Overlay };
 }));

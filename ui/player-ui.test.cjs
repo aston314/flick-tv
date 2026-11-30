@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Model = require('./player-model.js');
 
-global.window = { FlickPlayerModel: Model };
+global.window = { FlickPlayerModel: Model, FlickSubtitles: require('./subtitles.js') };
 global.document = {};
 require('./player.js');
 const Player = window.FlickPlayer;
@@ -79,4 +79,20 @@ test('subtitle selection has no network request; download uses its own icon and 
   player.showMenu('subtitle-download');assert.equal(searches,1);assert.match(panel.innerHTML,/subtitle-query/);
   const selection=player.button('selection','选择字幕','subtitles'),download=player.button('download','下载字幕','subtitle-download');
   assert.match(selection,/data-icon="subtitles"/);assert.match(download,/data-icon="download"/);
+});
+
+test('identified videos only ask for language and send IMDb episode context without keyword input', () => {
+  const results={innerHTML:''},panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
+  const requests=[];
+  const prefs={subtitleLanguages:'zh,en',subtitleSize:28};
+  const player=Object.assign(Object.create(Player.prototype),{
+    session:1,menu:'',menuGeneration:0,item:{title:'Episode',subtitleContext:{kind:'tv',imdbId:'tt0903747',title:'Breaking Bad',season:1,episode:2}},
+    root:{querySelector:()=>panel},options:{escape:String,focus(){},preferences:()=>prefs,request:(path,method,body)=>requests.push({path,body})},
+    bindMenu(){},showControls(){}
+  });
+  player.action('subtitle-download');
+  assert.equal(requests.length,0);assert.match(panel.innerHTML,/简体中文/);assert.match(panel.innerHTML,/英语/);assert.doesNotMatch(panel.innerHTML,/<input/);
+  player.menuAction('subtitle-language-chi');
+  assert.doesNotMatch(panel.innerHTML,/<input/);assert.match(panel.innerHTML,/Breaking Bad · S1E2/);
+  assert.equal(requests.length,1);assert.equal(requests[0].body.languages,'chi');assert.equal(requests[0].body.subtitleContext.imdbId,'tt0903747');assert.equal(requests[0].body.subtitleContext.episode,2);
 });

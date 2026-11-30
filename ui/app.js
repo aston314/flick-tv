@@ -26,6 +26,8 @@
   }
   function visible(node) {
     if (node.disabled) return false;
+    var scope = modalScope();
+    if (scope && !scope.contains(node)) return false;
     for (var parent = node; parent && parent.nodeType === 1; parent = parent.parentNode) if (parent.hidden) return false;
     return !!(node.offsetWidth || node.offsetHeight);
   }
@@ -37,13 +39,14 @@
     return null;
   }
   function reveal(node) {
-    var container = ancestor(node, 'page-content', null) || ancestor(node, 'file-choices', null) || ancestor(node, 'menu-body', null);
+    var container = ancestor(node, 'catalog-sources', null) || ancestor(node, 'file-choices', null) || ancestor(node, 'menu-body', null) || ancestor(node, 'page-content', null);
     if (!container) return;
     var itemRect = node.getBoundingClientRect(), viewRect = container.getBoundingClientRect(), margin = 12;
-    if (itemRect.top < viewRect.top + margin) container.scrollTop -= viewRect.top + margin - itemRect.top;
-    else if (itemRect.bottom > viewRect.bottom - margin) container.scrollTop += itemRect.bottom - viewRect.bottom + margin;
-    if (itemRect.left < viewRect.left + margin) container.scrollLeft -= viewRect.left + margin - itemRect.left;
-    else if (itemRect.right > viewRect.right - margin) container.scrollLeft += itemRect.right - viewRect.right + margin;
+    var scaleY = viewRect.height / container.offsetHeight || 1, scaleX = viewRect.width / container.offsetWidth || 1;
+    if (itemRect.top < viewRect.top + margin) container.scrollTop -= (viewRect.top + margin - itemRect.top) / scaleY;
+    else if (itemRect.bottom > viewRect.bottom - margin) container.scrollTop += (itemRect.bottom - viewRect.bottom + margin) / scaleY;
+    if (itemRect.left < viewRect.left + margin) container.scrollLeft -= (viewRect.left + margin - itemRect.left) / scaleX;
+    else if (itemRect.right > viewRect.right - margin) container.scrollLeft += (itemRect.right - viewRect.right + margin) / scaleX;
   }
   function focusNode(node) {
     if (!node || !visible(node)) return false;
@@ -61,7 +64,7 @@
     if (timeline) timeline.classList.add('is-seek-focused');
     var row = ancestor(node, 'file-choice', null);
     if (row) row.classList.add('has-focused-control');
-    node.focus();
+    try { node.focus({ preventScroll: true }); } catch (_) { node.focus(); }
     reveal(node);
     if (catalog && catalog.active) catalog.onFocus(node);
     return true;
@@ -88,10 +91,15 @@
     settings: function () { navigate('settings'); focus('setting-key'); }
   });
   var catalog = new window.FlickCatalog(content, {
+    sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
-    playMagnet: function (magnet) { resolveTorrent(magnet, state.focused); }
+    playMagnet: function (magnet, returnTarget) { resolveTorrent(magnet, returnTarget || state.focused); }
   });
+  function modalScope() {
+    if (state.dialog) return dialog;
+    return catalog && catalog.sourceOpen ? catalog.sourceLayer : null;
+  }
   function fit() {
     var width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
     if (!width || !height) return;
@@ -220,12 +228,12 @@
     state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = '';
     var target = (typeof restoreFocus === 'string' && restoreFocus) || state.dialogReturnFocus || 'torrent-input';
     state.dialogReturnFocus = '';
-    if (!focus(target, content) && !focus('torrent-input', content)) focusNav(state.page);
+    if (!focus(target, modalScope() || content) && !focus('catalog-source-close', modalScope() || content) && !focus('torrent-input', content)) focusNav(state.page);
   }
   function resolveTorrent(input, returnTarget) {
     if (state.busy) return;
     input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
-    state.dialogReturnFocus = state.focused;
+    state.dialogReturnFocus = returnTarget || state.focused;
     state.busy = true; state.dialog = true; var generation = ++state.resolveGeneration;
     dialog.hidden = false; dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在识别视频</h2><div class="loading-spinner"></div><p>正在获取 Torrent 元数据，请稍候…</p>' + button('resolve-cancel', '取消', 'cancel') + '</div>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog; focus('resolve-cancel');
@@ -253,7 +261,7 @@
             if (error) { dialog.querySelector('[data-resolve-error]').textContent = '视频已添加，媒体库加载失败，请重试'; return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
-            if (queue.length) player.open(queue[0], queue); else toast('未找到刚选定的视频，请刷新任务');
+            if (queue.length) { catalog.closeSources(); player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
           });
         });
       };
@@ -425,10 +433,23 @@
     if (window.FlickTVApp && window.FlickTVApp.setSelectFocused) window.FlickTVApp.setSelectFocused(!!(node && node.tagName === 'SELECT'));
   }
   document.addEventListener('focusin', syncTextEditing);
+  document.addEventListener('focusin', function (event) {
+    var scope = modalScope();
+    if (scope && !scope.contains(event.target)) {
+      var target = scope.querySelector('.is-focused') || focusables(scope)[0];
+      if (target) focusNode(target);
+    }
+  });
   document.addEventListener('focusout', function () { window.setTimeout(syncTextEditing, 0); });
   window.FlickTVKey = key; window.FlickTVBack = back;
   window.MingmingTVKey = key; window.MingmingTVBack = back;
   document.addEventListener('keydown', function (event) {
+    var scope = modalScope();
+    if (scope && event.key === 'Tab') {
+      var choices = focusables(scope), index = choices.indexOf(document.activeElement);
+      if (choices.length) focusNode(choices[(index + (event.shiftKey ? -1 : 1) + choices.length) % choices.length]);
+      event.preventDefault(); return;
+    }
     var node = event.target, editing = node && (node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0));
     if (editing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && node.selectionStart != null && node.selectionStart === node.selectionEnd) {
       var atBoundary = event.key === 'ArrowLeft' ? node.selectionStart === 0 : node.selectionEnd >= node.value.length;

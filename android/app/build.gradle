@@ -22,10 +22,23 @@ android {
         ndk { abiFilters.addAll(configuredAbis) }
     }
     buildFeatures { buildConfig true }
+    signingConfigs {
+        preview117 {
+            def previewKey = System.getenv("FLICK_TV_PREVIEW_KEYSTORE")
+            if (previewKey) {
+                storeFile file(previewKey)
+                storeType "PKCS12"
+                storePassword System.getenv("ANDROID_PREVIEW_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_PREVIEW_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_PREVIEW_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix devicePreview ? ".debug.preview117" : ".debug"
             versionNameSuffix devicePreview ? "-debug-117" : "-debug"
+            if (devicePreview && System.getenv("FLICK_TV_PREVIEW_KEYSTORE")) signingConfig signingConfigs.preview117
         }
         release { minifyEnabled false }
     }

@@ -12,4 +12,5 @@ fi
 go test ./...
 for source in ui/*.js; do node --check "$source"; done
 node --test ui/*.test.cjs
+python3 -m unittest discover -s tests -p '*_test.py'
 git diff --check

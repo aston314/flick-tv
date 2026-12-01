@@ -6,7 +6,9 @@ test('language labels follow interface locale while retaining flags and stable i
  assert.equal(Labels.label(french,'zh-Hans'),'法语 [强制] [PGS]');
  assert.equal(Labels.label(french,'en'),'French [Forced] [PGS]');
  assert.equal(Labels.label(french,'ja'),'フランス語 [強制] [PGS]');
- assert.equal(Labels.label({...french,lang_bcp47:'und'},'en'),'Unknown language [Forced] [PGS]');
+ assert.equal(Labels.label({...french,lang_bcp47:'und',lang_raw:'und'},'en'),'und [Forced] [PGS]');
+ assert.equal(Labels.label({...french,lang_bcp47:'und',lang_raw:'und',display_title:'导演评论'},'zh-Hans'),'导演评论 [强制] [PGS]');
+ assert.equal(Labels.label({id:12,lang_bcp47:'und',lang_raw:'',title:'',codec_name:'SRT'},'zh-Hans'),'字幕轨道 12 [SRT]');
  assert.equal(Labels.label({...french,lang_bcp47:'zh-Hans',duplicate_index:2,display_title:'特效双语',codec_name:'ASS',is_forced:false},'zh-Hant'),'簡體中文 · 特效双语 #2 [ASS]');
  const ordered=Labels.ordered([french,{...french,id:9,track_id:9,sort_priority:0}]);assert.deepEqual(ordered.map(t=>t.id),[9,7]);assert.equal(french.id,7);
 });

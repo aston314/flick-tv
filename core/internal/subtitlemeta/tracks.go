@@ -129,7 +129,17 @@ func describe(input Input, locale string) Metadata {
 
 func format(m Metadata) string {
 	label := m.LangName
-	if m.DisplayTitle != "" {
+	sourceLabel := m.LangBCP47 == "und" || strings.TrimSpace(label) == ""
+	if sourceLabel {
+		label = strings.TrimSpace(m.DisplayTitle)
+		if label == "" {
+			label = strings.TrimSpace(m.LangRaw)
+		}
+		if label == "" {
+			label = trackName(m.LabelLocale, m.TrackID)
+		}
+	}
+	if m.DisplayTitle != "" && !sourceLabel {
 		label += " · " + m.DisplayTitle
 	}
 	if m.DuplicateIndex > 0 {
@@ -169,6 +179,31 @@ func format(m Metadata) string {
 		label += " [" + m.CodecName + "]"
 	}
 	return label
+}
+
+func trackName(locale string, id uint64) string {
+	name := "Subtitle track"
+	switch locale {
+	case "zh-Hans":
+		name = "字幕轨道"
+	case "zh-Hant":
+		name = "字幕軌道"
+	case "ja":
+		name = "字幕トラック"
+	case "ko":
+		name = "자막 트랙"
+	case "fr":
+		name = "Piste de sous-titres"
+	case "de":
+		name = "Untertitelspur"
+	case "es":
+		name = "Pista de subtítulos"
+	case "pt":
+		name = "Faixa de legendas"
+	case "ru":
+		name = "Дорожка субтитров"
+	}
+	return fmt.Sprintf("%s %d", name, id)
 }
 
 func List(inputs []Input, locale string) []Metadata {

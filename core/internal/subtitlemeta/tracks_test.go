@@ -85,6 +85,28 @@ func TestTrackLabelsDedupFlagsNumberingAndStableIDs(t *testing.T) {
 	}
 }
 
+func TestUnknownTrackLabelsUseSourceTitleOrLanguageCode(t *testing.T) {
+	items := List([]Input{
+		{ID: 3, Language: "und", Title: "Director Commentary", Codec: "SRT"},
+		{ID: 7, Language: "und", Codec: "SRT"},
+		{ID: 8, Language: "und", Codec: "SRT"},
+		{ID: 9, Codec: "SRT"},
+	}, "zh-Hans")
+	labels := map[uint64]string{}
+	for _, item := range items {
+		labels[item.TrackID] = item.DisplayLabel
+	}
+	if labels[3] != "Director Commentary [SRT]" {
+		t.Fatalf("source title missing from unknown track: %q", labels[3])
+	}
+	if labels[7] != "und #1 [SRT]" || labels[8] != "und #2 [SRT]" {
+		t.Fatalf("raw unknown codes missing stable numbering: %q / %q", labels[7], labels[8])
+	}
+	if labels[9] != "字幕轨道 9 [SRT]" {
+		t.Fatalf("empty metadata should use track identity: %q", labels[9])
+	}
+}
+
 func TestLocaleFallbackAndUnknownLanguage(t *testing.T) {
 	for _, locale := range []string{"en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt", "ru", "it", "invalid!"} {
 		m := List([]Input{{ID: 1, Language: "und", Forced: true, Codec: "PGS"}}, locale)[0]

@@ -51,8 +51,11 @@ format. Additive metadata fields distinguish identity and display:
 
 Preserve the raw authored title. `display_title` removes redundant localized,
 native, English or code-only language names, and represented attribute markers.
-Conflicting authored language titles stay visible. Short display codec names
-include SRT/ASS/SSA/PGS/VobSub/WebVTT/mov_text.
+Conflicting authored language titles stay visible. Tracks whose language is
+`und` show their authored display title, then the original language code, and
+finally a localized track number; the UI does not replace source metadata with
+“Unknown language”. Short display codec names include
+SRT/ASS/SSA/PGS/VobSub/WebVTT/mov_text.
 
 Order: simplified Chinese, traditional Chinese, English, default tracks, others;
 ties use original track ID. Generic Chinese does not imply simplified merely

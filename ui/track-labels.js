@@ -27,7 +27,7 @@
   }
   function displayName(track, value) {
     var code = track.lang_bcp47, ui = locale(value), lang = ui.split('-')[0].toLowerCase();
-    if (!code || code === 'und') return dictionary(ui)[0];
+    if (!code || code === 'und') return sourceName(track,ui);
     if (lang === 'zh' && code.indexOf('zh-') === 0) {
       if (code.indexOf('Hans') !== -1) return dictionary(ui) === words['zh-Hant'] ? '簡體中文' : '简体中文';
       if (code.indexOf('Hant') !== -1) return dictionary(ui) === words['zh-Hant'] ? '繁體中文' : '繁体中文';
@@ -45,11 +45,19 @@
     }
     return track.lang_name || track.lang_native || track.lang_english || dictionary(ui)[0];
   }
+  function sourceName(track, value) {
+    var candidates = [track.display_title,track.title,track.lang_raw,track.language];
+    for (var i=0;i<candidates.length;i+=1) {
+      var name = String(candidates[i] || '').trim();
+      if (name) return name;
+    }
+    var id = track.track_id == null ? track.id : track.track_id;
+    return dictionary(value)[3] + (id == null ? '' : ' ' + id);
+  }
   function label(track, value) {
     if (!track) return dictionary(value)[0];
-    if (!track.lang_bcp47) return track.display_label || track.title || dictionary(value)[3] + ' ' + track.id;
     var lexicon = dictionary(value), text = displayName(track,value);
-    if (track.display_title) text += ' · ' + track.display_title;
+    if (track.lang_bcp47 && track.lang_bcp47 !== 'und' && track.display_title) text += ' · ' + track.display_title;
     if (track.duplicate_index > 0) text += ' #' + track.duplicate_index;
     if (track.is_default) text += ' [' + lexicon[1] + ']';
     if (track.is_forced) text += ' [' + lexicon[2] + ']';

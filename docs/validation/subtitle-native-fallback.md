@@ -42,6 +42,13 @@ Go cue replaced the supplement with one caption. This is adapter simulation,
 not physical Android fallback evidence. Device 117 was playing during this work
 and was not interrupted or updated.
 
+[GitHub Actions 46568006452](https://github.com/aston314/flick-tv/actions/runs/46568006452)
+passed all three jobs for final implementation commit
+`29188f1ca221ad4b4c8e80f9b70f972850970b64`: Go/WebView checks, seeded TorrServer
+contracts, and Android resource/Java/native compilation, APK assembly and identity
+checks. This manual build verification created no new release tag or installed
+update. It also includes the earlier unified icon/startup-spacing changes.
+
 Property contracts: [MPV property list](https://mpv.io/manual/master/#property-list).
 The `sub-lines` capability is optional; timed live cues still provide originals
 when the installed player does not expose it. If neither acquisition path has

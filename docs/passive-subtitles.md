@@ -49,7 +49,7 @@ cache-copy function. `core/internal/server/subtitles_passive.go` supplies that
 function using only the two cache endpoints, with redirects disabled.
 
 `GET /api/subtitles/embedded?hash=...&id=...&track=...&position=...` returns
-`state`, `documentId`, `revision`, `unchanged`, `tracks` and `cues`. Track zero
+`state`, `documentId`, `revision`, `unchanged`, `tracks`, `cues` and `pending`. Track zero
 requests metadata without sending the full cue store. Supplying the previous
 `documentId` and `revision` omits unchanged cues. Changing tracks must reset the
 revision. `DELETE` with the matching `documentId` releases the parser state;
@@ -62,23 +62,41 @@ Closing the player aborts polling and releases subtitle state.
 
 Info, Tracks and optional SeekHead references are parsed structurally. A fixed
 "first 4 MiB header" is not assumed. Essential track metadata is retained in
-memory, while copied media bytes are discarded after each scan. If the header
+memory. Only explicitly requested unfinished headers, essential metadata and
+text subtitle fragments survive between scans. If the header
 has never appeared in verified cache, the state remains `waiting-header`.
 
 Range subtraction discovers new Cluster candidates. Fifteen overlapping bytes
 around chunk/poll boundaries preserve split IDs and sizes. Candidate children,
 timestamp and track numbers are checked; magic bytes alone are insufficient.
 Known Cluster ends also provide structural anchors for the next Cluster.
-Incomplete blocks retain their cursor and are retried; they are not marked as
-successfully extracted. New seek ranges take priority over old scan backlog.
+`discoveryCoverage` describes searched bytes, not completed extraction. Parser
+cursors and pending byte ranges are separate. Incomplete text Blocks, split
+EBML IDs/sizes, timestamps and BlockGroup durations can arrive in different
+polls or out of order. Already copied pieces of those elements remain available
+when the original cache bytes are evicted. Overlaps are clipped and adjacent
+fragments merge. Successfully consumed bytes are released. New seek ranges take
+priority over old scan backlog.
 
 Each scan has a 4 MiB copy budget, including at most 1 MiB for discovery. The
-reader retains only one temporary window. Metadata elements are capped at 1 MiB,
-track private data at 256 KiB, and pending Cluster states at 128. The retained
+reader retains only one temporary window. The persistent fragment store is
+bounded at **2 MiB**, at most **128 KiB per allocation / 1,024 fragments**,
+with a **60-second inactivity TTL** and oldest-progress eviction. Expired
+fragments and cursors are cleaned at the next scan; closing playback releases
+the parser immediately. Pending Cluster cursors and unfinished header candidates
+are each bounded at 128. TTL/LRU
+removal does not mark bytes extracted; available cache can be read again later.
+Metadata elements are capped at 1 MiB and track private data at 256 KiB. The retained
 cue store is capped at 3,000 cues / 4 MiB of text, favoring the playback position.
 Trimming cues resets discovery coverage so a later backward seek can recover
 them from available cache. Cue identity includes track and file block offset,
 so simultaneous and overlapping subtitles remain distinct.
+
+`pending` reports `bytes`, `peakBytes`, `fragments`, `evictedFragments`,
+`expiredFragments`, `headerCandidates`, `limitBytes` and `ttlSeconds`. These count
+retained fragment payload, **not process RSS or temporary allocation peaks**.
+They reset with the file/cache generation and are available for real-device
+diagnostics without adding implementation details to the playback UI.
 
 ## Supported scope
 
@@ -104,6 +122,27 @@ gap. Local cache copying/EBML parsing does consume bounded CPU and RAM.
 Matroska semantics follow the official [subtitle storage specification](https://www.matroska.org/technical/subtitles.html),
 [timestamp and block notes](https://www.matroska.org/technical/notes.html) and
 [element definitions](https://www.matroska.org/technical/elements.html).
+
+## Deferred extensions
+
+Add these only when a real source requires them; all reuse the cache-only
+contract and must preserve its no-download behavior.
+
+- **Matroska ContentEncoding:** detect scope/type/order and compression method
+  before text decoding. `ContentCompAlgo=0` is zlib; `3` is Header Stripping,
+  which prepends `ContentCompSettings` and is not zlib decompression. Decode
+  multiple encodings in reverse encoding order. Bound decompressed output and
+  keep encryption/unsupported methods explicit. Current tracks remain marked
+  unsupported, rather than producing garbage or guessing from decode errors.
+- **MP4 mov_text:** a future adapter can retain the `moov` sample tables,
+  resolve text sample offsets and times (including edit lists), then read only
+  cached subtitle samples through the same two interfaces. `moov` may be at the
+  tail and unavailable; wait for it instead of creating a media Reader.
+  Fragmented MP4 needs its own `moof` handling and is a separate capability.
+- **Large/high-bitrate Clusters:** keep skipping video/audio by EBML length.
+  Pending payload should depend on unfinished text/metadata, not Cluster size.
+  Observe fragment bytes/peak/TTL/LRU statistics on devices before tuning the
+  budget. The synthetic 16 MiB video-block test is not a 4K playback benchmark.
 
 ## Validation
 

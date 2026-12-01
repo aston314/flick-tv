@@ -132,5 +132,5 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	if track != 0 && !unchanged {
 		cues = x.Cues(track)
 	}
-	writeJSON(w, 200, map[string]any{"state": x.Status, "documentId": document, "revision": x.Revision, "unchanged": unchanged, "tracks": tracks, "cues": cues})
+	writeJSON(w, 200, map[string]any{"state": x.Status, "documentId": document, "revision": x.Revision, "unchanged": unchanged, "tracks": tracks, "cues": cues, "pending": x.PendingStats()})
 }

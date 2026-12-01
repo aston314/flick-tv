@@ -61,3 +61,40 @@ This browser test validates the independent service/rendering connection with
 a deterministic cache fixture. The separate seeded test validates actual
 BitTorrent cache isolation. This change has not yet been built into an APK or
 tested on 117, and no device playback/translation speed claim is made.
+
+## Bounded fragments follow-up
+
+The original parser retained structural cursors but dropped raw incomplete text
+at the end of each scan. New tests reproduced missing subtitles when the left
+half was evicted before the right half arrived. That case is now fixed using a
+separate bounded fragment store. No TorrServer/upstream patch changed.
+
+Additional race-checked tests cover:
+
+- Every byte cut through a Cluster ID, size, timestamp, BlockGroup, subtitle
+  payload and duration, with the entire left range removed before the next poll.
+- UTF8 and ASS Unicode split inside multibyte characters; eight-byte EBML sizes;
+  SimpleBlock with DefaultDuration and BlockGroup incremental duration parsing.
+- Both outside fragments arrive first, disappear, then an overlapping middle
+  range completes the same subtitle without reading evicted bytes.
+- Essential metadata split with its prefix evicted; duplicate reads and overlap
+  merging; TTL expiry followed by a successful refetch; LRU/global byte limits;
+  immutable owned allocations and fragment cleanup.
+- A 16 MiB video block in a sparse Cluster is skipped without retaining its
+  payload. Pending peak is logged by `TestLargeClusterDoesNotRetainVideoPayload`.
+  The local sample retained **58 bytes** at peak and released them to zero.
+  This tests memory isolation, not 4K decoding performance.
+- The real core HTTP handler parses the committed MKV fixture over two cache
+  polls. The fixture cache rejects every read outside the current verified
+  ranges. All three cues, including the split first cue, survive prefix eviction
+  with exact original timestamps.
+- API diagnostics expose bounded pending payload/peak/expiry/eviction counters;
+  a changed cache generation starts with empty pending memory and counters.
+
+Current limits are 2 MiB total retained payload, 128 KiB per allocation,
+1,024 fragments and 60 seconds without progress. Those limits intentionally
+allow old pending data to expire; no unconditional lossless guarantee is made
+when bytes are never observed, expire or are evicted before completion.
+
+Compressed Matroska and MP4 support remain deferred. Existing WebView and
+translation contracts are unchanged. Android/117 verification remains pending.

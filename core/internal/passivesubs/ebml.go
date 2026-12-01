@@ -30,21 +30,35 @@ type element struct {
 	unknown   bool
 }
 
-func vint(b []byte, id bool) (uint64, int, error) {
-	if len(b) == 0 || b[0] == 0 {
-		return 0, 0, errInvalid
+func vintLength(first byte, id bool) int {
+	if first == 0 {
+		return 0
 	}
 	n, mask := 1, byte(0x80)
-	for b[0]&mask == 0 {
+	for first&mask == 0 {
 		n++
 		mask >>= 1
 	}
-	if n > 8 || (id && n > 4) || len(b) < n {
+	if n > 8 || (id && n > 4) {
+		return 0
+	}
+	return n
+}
+
+func vint(b []byte, id bool) (uint64, int, error) {
+	if len(b) == 0 {
+		return 0, 0, ErrMiss
+	}
+	n := vintLength(b[0], id)
+	if n == 0 {
+		return 0, 0, errInvalid
+	}
+	if len(b) < n {
 		return 0, 0, ErrMiss
 	}
 	v := uint64(b[0])
 	if !id {
-		v &= uint64(mask - 1)
+		v &= uint64((byte(0x80) >> uint(n-1)) - 1)
 	}
 	for _, c := range b[1:n] {
 		v = v<<8 | uint64(c)

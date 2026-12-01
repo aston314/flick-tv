@@ -17,12 +17,13 @@ func covered(ranges []Range, off, n int64) bool {
 }
 
 type snapshotReader struct {
-	size   int64
-	ranges []Range
-	source ReadFunc
-	budget int64
-	window []byte
-	at     int64
+	size    int64
+	ranges  []Range
+	source  ReadFunc
+	budget  int64
+	window  []byte
+	at      int64
+	pending *pendingStore
 }
 
 func (s *snapshotReader) read(off, n int64) ([]byte, error) {
@@ -60,18 +61,75 @@ func (s *snapshotReader) read(off, n int64) ([]byte, error) {
 	return b[:n], nil
 }
 
-func (s *snapshotReader) header(off, limit int64) (element, error) {
-	n := min(int64(12), limit-off)
-	for _, r := range s.ranges {
-		if off >= r.Start && off < r.End {
-			n = min(n, r.End-off)
-			break
+// retained collects only the missing parts of an explicitly requested small
+// element. Both sides of a gap may arrive first. Successful cache copies stay
+// available after eviction, until their parser cursor consumes them or TTL/LRU.
+func (s *snapshotReader) retained(off, n int64) ([]byte, error) {
+	if off < 0 || n < 0 || n > 1<<20 || off > s.size || n > s.size-off {
+		return nil, errInvalid
+	}
+	if n == 0 {
+		return []byte{}, nil
+	}
+	if s.pending == nil {
+		return s.read(off, n)
+	}
+	p := s.pending
+	var readErr error
+	for _, available := range s.ranges {
+		start, end := max(off, available.Start), min(off+n, available.End)
+		if start >= end {
+			continue
+		}
+		for _, r := range subtract([]Range{{start, end}}, p.ranges()) {
+			b, err := s.read(r.Start, r.End-r.Start)
+			if err != nil {
+				readErr = err
+				continue
+			}
+			if !p.add(r.Start, b, Range{off, off + n}) {
+				readErr = errBudget
+			}
 		}
 	}
-	if n <= 0 {
+	b := p.prefix(off, n)
+	if int64(len(b)) == n {
+		return b, nil
+	}
+	if readErr != nil {
+		return b, readErr
+	}
+	return b, ErrMiss
+}
+
+func (s *snapshotReader) header(off, limit int64) (element, error) {
+	if off >= limit {
 		return element{}, ErrMiss
 	}
-	b, err := s.read(off, n)
+	b, err := s.retained(off, 1)
+	if err != nil {
+		return element{}, err
+	}
+	idSize := vintLength(b[0], true)
+	if idSize == 0 {
+		return element{}, errInvalid
+	}
+	if int64(idSize+1) > limit-off {
+		return element{}, errInvalid
+	}
+	b, err = s.retained(off, int64(idSize+1))
+	if err != nil {
+		return element{}, err
+	}
+	sizeSize := vintLength(b[idSize], false)
+	if sizeSize == 0 {
+		return element{}, errInvalid
+	}
+	n := int64(idSize + sizeSize)
+	if n > limit-off {
+		return element{}, errInvalid
+	}
+	b, err = s.retained(off, n)
 	if err != nil {
 		return element{}, err
 	}

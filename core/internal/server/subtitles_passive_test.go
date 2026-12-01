@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,72 @@ import (
 	product "tv.flick.local"
 	"tv.flick.local/core/internal/passivesubs"
 )
+
+func TestPassiveHTTPSubtitleCompletesAfterPrefixEviction(t *testing.T) {
+	b, err := os.ReadFile("../passivesubs/testdata/text-tracks.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := int64(bytes.Index(b, []byte("First caption")) + 5)
+	if cut <= 5 {
+		t.Fatal("missing fixture caption")
+	}
+	var mu sync.Mutex
+	ranges := []passivesubs.Range{{Start: 0, End: cut}}
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/cache/ranges":
+			writeJSON(w, 200, map[string]any{"session": "same-generation", "file_size": len(b), "ranges": ranges})
+		case "/cache/read":
+			at, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+			n, _ := strconv.ParseInt(r.URL.Query().Get("len"), 10, 64)
+			found := false
+			for _, available := range ranges {
+				if at >= available.Start && n > 0 && at+n <= available.End {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("requested evicted/unavailable bytes %d+%d in %v", at, n, ranges)
+				http.NotFound(w, r)
+				return
+			}
+			w.Write(b[at : at+n])
+		default:
+			t.Errorf("unexpected noncache endpoint %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer cache.Close()
+	s := New(product.Load(), "test", false, cache.URL)
+	var result struct {
+		Cues    []passivesubs.Cue
+		Pending passivesubs.PendingStats
+	}
+	call := func() {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("GET", "/api/subtitles/embedded?hash="+strings.Repeat("a", 40)+"&id=0&track=2&position=1", nil))
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+	}
+	call()
+	if len(result.Cues) != 0 || result.Pending.Bytes == 0 {
+		t.Fatal("prefix was not retained", result)
+	}
+	mu.Lock()
+	ranges = []passivesubs.Range{{Start: cut, End: int64(len(b))}}
+	mu.Unlock()
+	s.passive.last = time.Now().Add(-time.Second)
+	call()
+	if len(result.Cues) != 3 || result.Cues[0].Text != "First caption" || result.Cues[0].Start != 1.125 || result.Cues[0].End != 3.75 {
+		t.Fatal("HTTP path lost the split cue", result)
+	}
+}
 
 func TestIndependentCacheSubtitleService(t *testing.T) {
 	b, err := os.ReadFile("../passivesubs/testdata/text-tracks.mkv")
@@ -64,6 +131,7 @@ func TestIndependentCacheSubtitleService(t *testing.T) {
 		Unchanged         bool
 		Tracks            []passivesubs.Track
 		Cues              []passivesubs.Cue
+		Pending           passivesubs.PendingStats
 	}
 	call := func() {
 		t.Helper()
@@ -87,6 +155,9 @@ func TestIndependentCacheSubtitleService(t *testing.T) {
 	call()
 	if got.State != "ready" || len(got.Tracks) != 2 || len(got.Cues) != 3 || got.Cues[0].Start != 1.125 || got.Cues[0].End != 3.75 {
 		t.Fatal(got)
+	}
+	if got.Pending.LimitBytes != 2<<20 || got.Pending.TTLSeconds != 60 || got.Pending.PeakBytes == 0 || got.Pending.Bytes > got.Pending.LimitBytes {
+		t.Fatal("missing/broken pending diagnostics", got.Pending)
 	}
 	old := got.DocumentID
 	recUnchanged := httptest.NewRecorder()
@@ -115,6 +186,9 @@ func TestIndependentCacheSubtitleService(t *testing.T) {
 	call()
 	if old == got.DocumentID || len(got.Cues) != 0 {
 		t.Fatal("old session cues leaked", got)
+	}
+	if got.Pending.PeakBytes != 0 || got.Pending.Bytes != 0 {
+		t.Fatal("fragment state crossed cache generations", got.Pending)
 	}
 	// Late close of a previous player cannot clear a newly started session.
 	rec := httptest.NewRecorder()

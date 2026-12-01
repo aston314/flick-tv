@@ -1,13 +1,13 @@
 package passivesubs
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -37,7 +37,19 @@ type cluster struct {
 	start, pos, end            int64
 	unknown, timeSet, blockSet bool
 	time                       uint64
-	pending                    []Cue
+	readyCues                  []Cue
+	group                      *blockGroup
+	current                    *element
+	updated                    time.Time
+}
+
+type blockGroup struct {
+	pos, end int64
+	block    *element
+	duration int64
+	valid    bool
+	skipped  bool
+	current  *element
 }
 
 type Extractor struct {
@@ -49,15 +61,17 @@ type Extractor struct {
 	gotInfo, gotTracks  bool
 	metaRefs            map[uint64]int64
 	clusters            map[int64]*cluster
-	scanned             []Range
+	discoveryCoverage   []Range
 	previous            []Range
+	fragments           pendingStore
+	candidates          map[int64]time.Time
 	cues                map[string]Cue
 	Status              string
 	Unsupported         bool
 }
 
 func New() *Extractor {
-	return &Extractor{scale: 1e6, all: map[uint64]Track{}, metaRefs: map[uint64]int64{}, clusters: map[int64]*cluster{}, cues: map[string]Cue{}, Status: "waiting-header"}
+	return &Extractor{scale: 1e6, all: map[uint64]Track{}, metaRefs: map[uint64]int64{}, clusters: map[int64]*cluster{}, candidates: map[int64]time.Time{}, cues: map[string]Cue{}, Status: "waiting-header"}
 }
 
 func (x *Extractor) info(b []byte) error {
@@ -168,7 +182,7 @@ func (x *Extractor) metadata(s *snapshotReader) error {
 			if e.id != id || e.end-e.data > 1<<20 {
 				return errInvalid
 			}
-			b, err := s.read(e.data, e.end-e.data)
+			b, err := s.retained(e.data, e.end-e.data)
 			if err != nil {
 				continue
 			}
@@ -182,6 +196,7 @@ func (x *Extractor) metadata(s *snapshotReader) error {
 			if err != nil {
 				return err
 			}
+			s.pending.discard(at, e.end)
 		}
 	}
 	for steps := 0; steps < 128 && (!x.gotInfo || !x.gotTracks); steps++ {
@@ -198,6 +213,7 @@ func (x *Extractor) metadata(s *snapshotReader) error {
 				return errInvalid
 			}
 		case idSegment:
+			s.pending.discard(x.metadataAt, e.data)
 			x.segment = e.data
 			x.metadataAt = e.data
 			continue
@@ -205,7 +221,7 @@ func (x *Extractor) metadata(s *snapshotReader) error {
 			if e.end-e.data > 1<<20 {
 				return errInvalid
 			}
-			b, err := s.read(e.data, e.end-e.data)
+			b, err := s.retained(e.data, e.end-e.data)
 			if err != nil {
 				return err
 			}
@@ -254,6 +270,7 @@ func (x *Extractor) metadata(s *snapshotReader) error {
 		if e.unknown {
 			return errInvalid
 		}
+		s.pending.discard(x.metadataAt, e.end)
 		x.metadataAt = e.end
 	}
 	if !x.gotInfo || !x.gotTracks {
@@ -326,7 +343,7 @@ func (x *Extractor) addCluster(at int64, e element) bool {
 		return true
 	}
 	if len(x.clusters) < 128 {
-		x.clusters[at] = &cluster{start: at, pos: e.data, end: e.end, unknown: e.unknown}
+		x.clusters[at] = &cluster{start: at, pos: e.data, end: e.end, unknown: e.unknown, updated: x.fragments.now()}
 		return true
 	}
 	return false
@@ -340,12 +357,123 @@ func segmentElement(id uint64) bool {
 	return false
 }
 
+// readBlock copies payload only after the track prefix identifies a supported
+// subtitle. Audio/video blocks are skipped by their declared EBML size.
+func (x *Extractor) readBlock(s *snapshotReader, e element) ([]byte, bool, error) {
+	prefix, err := s.retained(e.data, min(e.end-e.data, 1))
+	if err == nil && len(prefix) == 0 {
+		return nil, false, errInvalid
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	headerSize := vintLength(prefix[0], false) + 3
+	if headerSize == 3 || int64(headerSize) > e.end-e.data {
+		return nil, false, errInvalid
+	}
+	prefix, err = s.retained(e.data, int64(headerSize))
+	id, n, vintErr := vint(prefix, false)
+	if vintErr != nil {
+		if err != nil {
+			return nil, false, err
+		}
+		return nil, false, vintErr
+	}
+	if len(prefix) < n+3 {
+		if err != nil {
+			return nil, false, err
+		}
+		return nil, false, ErrMiss
+	}
+	t, ok := x.all[id]
+	if !ok {
+		return nil, false, errInvalid
+	}
+	if t.kind != 17 || !t.Supported {
+		return nil, true, nil
+	}
+	if e.end-e.data > 128<<10 {
+		return nil, true, nil
+	}
+	block, err := s.retained(e.data, e.end-e.data)
+	return block, true, err
+}
+
+func (x *Extractor) parseGroup(s *snapshotReader, c *cluster, e element) (Cue, bool, error) {
+	if c.group == nil {
+		c.group = &blockGroup{pos: e.data, end: e.end, duration: -1}
+	}
+	g := c.group
+	for steps := 0; steps < 4096 && g.pos < g.end; steps++ {
+		if g.current == nil {
+			child, err := s.header(g.pos, g.end)
+			if err != nil {
+				return Cue{}, false, err
+			}
+			if child.unknown {
+				return Cue{}, false, errInvalid
+			}
+			g.current = &child
+		}
+		child := *g.current
+		switch child.id {
+		case 0xa1:
+			if g.block != nil && g.block.data != child.data {
+				return Cue{}, false, errInvalid
+			}
+			copy := child
+			g.block = &copy
+			block, valid, err := x.readBlock(s, child)
+			if err != nil && err != ErrMiss && err != errBudget {
+				return Cue{}, false, err
+			}
+			g.valid = g.valid || valid
+			g.skipped = err == nil && valid && block == nil
+			// Keep supported subtitle payload until duration/other group metadata has
+			// arrived. Video/audio data was never retained in the first place.
+			s.pending.discard(g.pos, child.data)
+		case 0x9b:
+			if child.end-child.data > 8 {
+				return Cue{}, false, errInvalid
+			}
+			b, err := s.retained(child.data, child.end-child.data)
+			if err != nil {
+				return Cue{}, false, err
+			}
+			g.duration = int64(uintValue(b))
+			s.pending.discard(g.pos, child.end)
+		default:
+			s.pending.discard(g.pos, child.end)
+		}
+		g.pos = child.end
+		g.current = nil
+	}
+	if g.pos < g.end {
+		return Cue{}, false, errBudget
+	}
+	if g.block == nil || g.skipped {
+		return Cue{}, g.valid, nil
+	}
+	b, valid, err := x.readBlock(s, *g.block)
+	if err != nil {
+		return Cue{}, false, err
+	}
+	if b == nil {
+		return Cue{}, valid, nil
+	}
+	return x.block(b, g.duration, c.time, c.pos)
+}
+
 func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 	for step := 0; step < 4096 && c.pos < c.end; step++ {
-		e, err := s.header(c.pos, c.end)
-		if err != nil {
-			return false, err
+		if c.current == nil {
+			e, err := s.header(c.pos, c.end)
+			if err != nil {
+				return false, err
+			}
+			c.current = &e
 		}
+		e := *c.current
 		if c.unknown && segmentElement(e.id) {
 			return true, nil
 		}
@@ -354,12 +482,13 @@ func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 		}
 		var cue Cue
 		var valid bool
+		var err error
 		switch e.id {
 		case 0xe7:
 			if c.timeSet || e.end-e.data > 8 {
 				return false, errInvalid
 			}
-			b, err := s.read(e.data, e.end-e.data)
+			b, err := s.retained(e.data, e.end-e.data)
 			if err != nil {
 				return false, err
 			}
@@ -369,55 +498,19 @@ func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 			if !c.timeSet {
 				return false, errInvalid
 			}
-			// Video and audio payloads are skipped by their EBML lengths. Only
-			// text blocks/groups are copied, never a second demux media stream.
 			if e.id == 0xa3 {
-				prefix, err := s.read(e.data, min(e.end-e.data, 12))
-				if err != nil {
-					return false, err
+				var b []byte
+				b, valid, err = x.readBlock(s, e)
+				if err == nil && b != nil {
+					cue, valid, err = x.block(b, -1, c.time, c.pos)
 				}
-				id, _, err := vint(prefix, false)
-				if err != nil {
-					return false, errInvalid
-				}
-				t, ok := x.all[id]
-				if !ok {
-					return false, errInvalid
-				}
-				if t.kind != 17 || !t.Supported {
-					valid = true
-					break
-				}
-			}
-			if e.end-e.data > 128<<10 {
-				break
-			}
-			b, err := s.read(e.data, e.end-e.data)
-			if err != nil {
-				return false, err
-			}
-			if e.id == 0xa3 {
-				cue, valid, err = x.block(b, -1, c.time, c.pos)
 			} else {
-				var block []byte
-				duration := int64(-1)
-				err = each(b, func(id uint64, v []byte) error {
-					if id == 0xa1 {
-						block = v
-					}
-					if id == 0x9b {
-						duration = int64(uintValue(v))
-					}
-					return nil
-				})
-				if err == nil && block != nil {
-					cue, valid, err = x.block(block, duration, c.time, c.pos)
-				}
+				cue, valid, err = x.parseGroup(s, c, e)
 			}
 			if err != nil {
 				return false, err
 			}
-		case 0xec, 0xbf, 0xa7, 0xab, 0x5854: // Void, CRC, Position, PrevSize, SilentTracks
+		case 0xec, 0xbf, 0xa7, 0xab, 0x5854:
 		default:
 			return false, errInvalid
 		}
@@ -425,18 +518,21 @@ func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 			c.blockSet = true
 		}
 		if cue.ID != "" {
-			c.pending = append(c.pending, cue)
+			c.readyCues = append(c.readyCues, cue)
 		}
 		if c.timeSet && c.blockSet {
-			for _, cue := range c.pending {
+			for _, cue := range c.readyCues {
 				if _, exists := x.cues[cue.ID]; !exists {
 					x.Revision++
 				}
 				x.cues[cue.ID] = cue
 			}
-			c.pending = nil
+			c.readyCues = nil
 		}
+		s.pending.discard(c.pos, e.end)
 		c.pos = e.end
+		c.current = nil
+		c.group = nil
 		if len(x.cues) > 6000 {
 			return false, errBudget
 		}
@@ -446,17 +542,28 @@ func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 
 // Scan keeps structural cursors across missing spans. Byte-range subtraction
 // is used only for discovering Cluster boundaries, not for declaring partially
-// parsed subtitle blocks consumed. No media bytes survive this call.
+// parsed subtitle blocks consumed. Only explicitly requested small unfinished
+// headers, metadata and text blocks may survive in the bounded fragment store.
 func (x *Extractor) Scan(size int64, ranges []Range, read ReadFunc, position float64) {
 	if x.Unsupported {
 		return
 	}
-	s := &snapshotReader{size: size, ranges: ranges, source: read, budget: 4 << 20}
+	x.fragments.expire()
+	for at, c := range x.clusters {
+		if x.fragments.now().Sub(c.updated) >= pendingTTL {
+			delete(x.clusters, at)
+			x.discoveryCoverage = nil
+		}
+	}
+	s := &snapshotReader{size: size, ranges: ranges, source: read, budget: 4 << 20, pending: &x.fragments}
 	if !x.gotTracks || !x.gotInfo {
 		err := x.metadata(s)
 		if err == errInvalid {
 			x.Status = "unsupported-container"
 			x.Unsupported = true
+			x.fragments.discard(0, size)
+			clear(x.clusters)
+			clear(x.candidates)
 			return
 		}
 		if err != nil {
@@ -471,56 +578,8 @@ func (x *Extractor) Scan(size int64, ranges []Range, read ReadFunc, position flo
 	remaining := s.budget
 	s.budget = min(s.budget, 1<<20)
 	discoveryBudget := s.budget
-	for _, batch := range [][]Range{newRanges, ranges} {
-		for _, r := range subtract(batch, x.scanned) {
-			// Difference boundaries are not EBML boundaries. Include neighbours
-			// from the same verified span so IDs/sizes split across polls survive.
-			for _, available := range ranges {
-				if r.Start >= available.Start && r.End <= available.End {
-					r.Start = max(available.Start, r.Start-15)
-					r.End = min(available.End, r.End+15)
-					break
-				}
-			}
-			for at := r.Start; at < r.End; {
-				n := min(int64(256<<10), r.End-at)
-				b, err := s.read(at, n)
-				if err != nil {
-					break
-				}
-				full := false
-				consumed := at + n - 15
-				for offset := 0; offset < len(b); {
-					i := bytes.Index(b[offset:], []byte{0x1f, 0x43, 0xb6, 0x75})
-					if i < 0 {
-						break
-					}
-					i += offset
-					absolute := at + int64(i)
-					e, err := s.header(absolute, size)
-					if err == nil && e.id == idCluster {
-						if !x.addCluster(absolute, e) {
-							full = true
-							consumed = min(consumed, absolute)
-							break
-						}
-					}
-					offset = i + 4
-				}
-				// Retest the last 15 bytes once neighbours arrive: the EBML ID
-				// or its size may straddle this snapshot/read boundary.
-				advance := consumed - at
-				if advance <= 0 {
-					break
-				}
-				x.scanned = merge(x.scanned, Range{at, at + advance})
-				if full {
-					break
-				}
-				at += advance
-			}
-		}
-	}
+	x.retryCandidates(s)
+	x.discover(s, ranges, newRanges)
 	s.budget = remaining - (discoveryBudget - s.budget)
 	starts := make([]int64, 0, len(x.clusters))
 	for at := range x.clusters {
@@ -547,18 +606,33 @@ func (x *Extractor) Scan(size int64, ranges []Range, read ReadFunc, position flo
 		if c == nil {
 			continue
 		}
+		previous, updates := c.pos, x.fragments.updates
+		groupPos := int64(-1)
+		if c.group != nil {
+			groupPos = c.group.pos
+		}
 		done, err := x.parseCluster(s, c)
+		if c.pos != previous || x.fragments.updates != updates || (c.group != nil && c.group.pos != groupPos) {
+			c.updated = x.fragments.now()
+		}
 		if done || err == errInvalid {
 			delete(x.clusters, at)
 		}
-		if done && !c.unknown && c.end < s.size {
+		nextAt := c.end
+		if c.unknown {
+			nextAt = c.pos
+		}
+		if done {
+			x.fragments.discard(c.start, nextAt)
+		}
+		if done && nextAt < s.size {
 			// A known Cluster boundary gives a trustworthy next anchor without
 			// scanning the intervening video payload for magic bytes.
-			next, err := s.header(c.end, s.size)
-			if err == nil && next.id == idCluster && !seen[c.end] {
-				x.addCluster(c.end, next)
-				starts = append(starts, c.end)
-				seen[c.end] = true
+			next, err := s.header(nextAt, s.size)
+			if err == nil && next.id == idCluster && !seen[nextAt] {
+				x.addCluster(nextAt, next)
+				starts = append(starts, nextAt)
+				seen[nextAt] = true
 			}
 		}
 		if err == errBudget {
@@ -566,8 +640,8 @@ func (x *Extractor) Scan(size int64, ranges []Range, read ReadFunc, position flo
 		}
 	}
 	// Bound long sessions, malformed inputs and repeated seeks.
-	if len(x.scanned) > 2048 {
-		x.scanned = nil
+	if len(x.discoveryCoverage) > 2048 {
+		x.discoveryCoverage = nil
 	}
 	textBytes := 0
 	for _, c := range x.cues {
@@ -585,20 +659,20 @@ func (x *Extractor) Scan(size int64, ranges []Range, read ReadFunc, position flo
 			x.cues[c.ID] = c
 			textBytes += len(c.Text) + len(c.ASS)
 		}
-		x.scanned = nil // evicted cues may be extracted again on a backward seek
+		x.discoveryCoverage = nil // evicted cues may be extracted again on a backward seek
 		x.Revision++
 	}
 	if len(x.clusters) > 96 {
 		dropped := false
 		for _, at := range starts {
 			c, ok := x.clusters[at]
-			if ok && !covered(ranges, c.pos, 1) {
+			if ok && c.current == nil && !covered(ranges, c.pos, 1) && len(x.fragments.prefix(c.pos, 1)) == 0 {
 				delete(x.clusters, at)
 				dropped = true
 			}
 		}
 		if dropped {
-			x.scanned = nil
+			x.discoveryCoverage = nil
 		}
 	}
 }

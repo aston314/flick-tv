@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,18 +25,24 @@ import (
 )
 
 type translationCue struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID    string  `json:"id"`
+	Text  string  `json:"text"`
+	Start float64 `json:"start,omitempty"`
+	End   float64 `json:"end,omitempty"`
+	ASS   string  `json:"ass,omitempty"`
 }
 type translationRequest struct {
-	DocumentID string           `json:"documentId"`
-	Source     string           `json:"sourceLanguage"`
-	Target     string           `json:"targetLanguage"`
-	Cues       []translationCue `json:"cues"`
+	DocumentID string               `json:"documentId"`
+	Source     string               `json:"sourceLanguage"`
+	Target     string               `json:"targetLanguage"`
+	Cues       []translationCue     `json:"cues"`
+	Cache      *subtitleCacheSource `json:"cache,omitempty"`
+	Position   float64              `json:"position,omitempty"`
 }
 type translationResponse struct {
-	Cues   []translationCue `json:"cues"`
-	Cached bool             `json:"cached"`
+	Cues       []translationCue `json:"cues"`
+	Cached     bool             `json:"cached"`
+	Persistent bool             `json:"persistent,omitempty"`
 }
 type translationError struct {
 	status int
@@ -51,6 +58,7 @@ type translationService struct {
 	base                string
 	device, user, token string
 	expires, cooldown   time.Time
+	journal             cueJournal
 }
 
 func newTranslationService() *translationService {
@@ -62,6 +70,9 @@ func translationLanguage(value string, source bool) (string, bool) {
 	aliases := map[string]string{"chi": "zh", "zho": "zh", "zh-cn": "zh", "zht": "zh-TW", "zh-tw": "zh-TW", "zh-tr": "zh-TW", "zh-hant": "zh-TW", "eng": "en", "jpn": "ja", "kor": "ko", "fre": "fr", "fra": "fr", "ger": "de", "deu": "de", "spa": "es", "rus": "ru", "ita": "it", "por": "pt", "pob": "pt", "pt-br": "pt", "dut": "nl", "nld": "nl", "ara": "ar", "tur": "tr", "vie": "vi", "pol": "pl", "cze": "cs", "ces": "cs", "tha": "th", "hin": "hi", "ind": "id", "heb": "he", "ukr": "uk"}
 	if alias, ok := aliases[v]; ok {
 		v = alias
+	}
+	if v == "zh-hans" {
+		v = "zh"
 	}
 	if source && (v == "" || v == "auto" || v == "und") {
 		return "auto", true
@@ -90,6 +101,12 @@ func validateTranslation(q *translationRequest) error {
 	if len(q.DocumentID) > 256 || len(q.Cues) == 0 || len(q.Cues) > 12 {
 		return errors.New("invalid batch")
 	}
+	if q.Cache != nil && !validCacheSource(q.Cache, false) {
+		return errors.New("invalid cache identity")
+	}
+	if math.IsNaN(q.Position) || math.IsInf(q.Position, 0) {
+		return errors.New("invalid position")
+	}
 	seen, size := map[string]bool{}, 0
 	for i := range q.Cues {
 		cue := &q.Cues[i]
@@ -98,6 +115,9 @@ func validateTranslation(q *translationRequest) error {
 			return errors.New("invalid cue")
 		}
 		seen[cue.ID] = true
+		if q.Cache != nil && !validSavedCue(savedTranslationCue{Start: cue.Start, End: cue.End, Text: cue.Text, ASS: cue.ASS, Translated: "validation"}) {
+			return errors.New("invalid cue timing")
+		}
 		size += utf8.RuneCountInString(cue.Text)
 	}
 	if size > 2400 {
@@ -112,7 +132,7 @@ func (s *Server) translateSubtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q translationRequest
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<10)).Decode(&q) != nil || validateTranslation(&q) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&q) != nil || validateTranslation(&q) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "字幕翻译参数无效", "code": "invalid_batch"})
 		return
 	}
@@ -148,6 +168,9 @@ func (t *translationService) translate(ctx context.Context, stateDir string, q t
 	case <-ctx.Done():
 		return translationResponse{}, ctx.Err()
 	}
+	if q.Cache != nil {
+		return t.translateCachedCues(ctx, stateDir, q)
+	}
 	encoded, _ := json.Marshal(q)
 	key := fmt.Sprintf("%x", sha256.Sum256(append([]byte("hy-cues-v1:"), encoded...)))
 	dir := ""
@@ -162,6 +185,7 @@ func (t *translationService) translate(ctx context.Context, stateDir string, q t
 			data, _ := os.ReadFile(path)
 			if json.Unmarshal(data, &cached) == nil && sameTranslationIDs(q.Cues, cached.Cues) {
 				cached.Cached = true
+				touchTranslation(path)
 				return cached, nil
 			}
 		}
@@ -184,6 +208,9 @@ func (t *translationService) translate(ctx context.Context, stateDir string, q t
 			_ = os.Rename(path+".tmp", path)
 		}
 		pruneTranslations(dir)
+		t.journal.mu.Lock()
+		t.journal.pruneLocked(stateDir, true)
+		t.journal.mu.Unlock()
 	}
 	return result, nil
 }
@@ -325,7 +352,7 @@ func mapTranslation(text string, cues []translationCue) ([]translationCue, error
 		if id != i+1 || value == "" {
 			return nil, &translationError{502, "mapping", 0}
 		}
-		result[i] = translationCue{cues[i].ID, value}
+		result[i] = translationCue{ID: cues[i].ID, Text: value}
 	}
 	return result, nil
 }
@@ -350,7 +377,7 @@ func (t *translationService) batch(ctx context.Context, cues []translationCue, s
 	mid := len(cues) / 2
 	a, err := t.batch(ctx, cues[:mid], source, target, depth+1)
 	if err != nil {
-		return nil, err
+		return a, err
 	}
 	b, err := t.batch(ctx, cues[mid:], source, target, depth+1)
 	return append(a, b...), err

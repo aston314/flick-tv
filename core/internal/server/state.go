@@ -70,6 +70,10 @@ func (s *Server) OpenState(dir string) error {
 		s.state.History = make(map[string]HistoryEntry)
 	}
 	s.stateDir = dir
+	removeTranslationTemps(dir)
+	s.translation.journal.mu.Lock()
+	s.translation.journal.pruneLocked(dir, true)
+	s.translation.journal.mu.Unlock()
 	return nil
 }
 

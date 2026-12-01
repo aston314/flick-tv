@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,64 @@ import (
 	product "tv.flick.local"
 	"tv.flick.local/core/internal/passivesubs"
 )
+
+func TestPlaybackOwnersReleaseRepeatedEpisodesAndRejectLateReads(t *testing.T) {
+	b, err := os.ReadFile("../passivesubs/testdata/text-tracks.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cache/ranges" {
+			writeJSON(w, 200, map[string]any{"session": "same-cache-generation", "file_size": len(b), "ranges": []passivesubs.Range{{Start: 0, End: int64(len(b))}}})
+			return
+		}
+		at, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		n, _ := strconv.Atoi(r.URL.Query().Get("len"))
+		w.Write(b[at : at+n])
+	}))
+	defer cache.Close()
+	s := New(product.Load(), "test", false, cache.URL)
+	base := "/api/subtitles/embedded?hash=" + strings.Repeat("a", 40) + "&id=0&track=2"
+	call := func(method, owner, doc string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest(method, base+"&owner="+owner+"&documentId="+url.QueryEscape(doc), nil))
+		return rec
+	}
+	var doc string
+	for i := 0; i < 80; i++ {
+		owner := fmt.Sprintf("playback-%d", i)
+		rec := call("GET", owner, "")
+		var result struct{ DocumentID string }
+		json.Unmarshal(rec.Body.Bytes(), &result)
+		if rec.Code != 200 || s.passive.extractor == nil {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+		doc = result.DocumentID
+		if i > 0 {
+			previous := fmt.Sprintf("playback-%d", i-1)
+			current := s.passive.extractor
+			call("DELETE", previous, doc)
+			if s.passive.extractor != current {
+				t.Fatal("late cleanup cleared same-file new owner")
+			}
+			if late := call("GET", previous, doc); late.Code != 409 {
+				t.Fatal("old owner resumed scanning", late.Code)
+			}
+		}
+		call("DELETE", owner, doc)
+		if s.passive.extractor != nil || s.passive.key != "" || s.passive.session != "" || s.passive.owner != "" {
+			t.Fatal("episode retained parser/source state")
+		}
+		if len(s.passive.retired) > 64 {
+			t.Fatal("closed owner history grew unbounded")
+		}
+	}
+	call("DELETE", "cancelled-before-first-poll", "")
+	if rec := call("GET", "cancelled-before-first-poll", ""); rec.Code != 409 {
+		t.Fatal("late initial request restarted work")
+	}
+}
 
 func TestPassiveHTTPSubtitleCompletesAfterPrefixEviction(t *testing.T) {
 	b, err := os.ReadFile("../passivesubs/testdata/text-tracks.mkv")

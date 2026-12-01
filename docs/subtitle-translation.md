@@ -61,8 +61,9 @@ normal caption position without an unused bilingual gap.
 `ui/translation.js` schedules up to eight cues per request and normally at most
 1,200 UTF-16 units, within a 60-second playback window. A single longer cue can
 use up to 2,200 units. The Go endpoint enforces 12 cues and 2,400 Unicode code
-points as hard request limits. IDs and plain text are sent; timestamps stay
-local. Wire markers `[cue_1]` etc. are mapped back only when every ID appears
+points as hard request limits. IDs and plain text reach HY; torrent cue times
+and ASS packets are sent only to the local Go journal for persistence. Wire
+markers `[cue_1]` etc. are mapped back only when every ID appears
 once, in order, with nonempty text. A mapping failure can split the batch twice,
 at most seven requests total; HTTP/auth/rate/content errors cannot fan out.
 
@@ -76,10 +77,16 @@ The core performs `/api/login/anon` with a persistent private random UUID,
 holds tokens only in memory, refreshes before a declared expiry, and reauthorizes
 once on 401/403 using the same UUID. Neither tokens nor upstream error bodies
 are returned to WebView. SSE must end with stop/DONE; partial and filtered
-answers cannot enter the cache. Successful batches are reused from
-`subtitles/translation-cache`, bounded by 256 files / 8 MiB / 30 days. Cache
-keys include the document, languages, IDs and original texts. This cache is
-separate from torrent pieces and subtitle-download storage.
+answers cannot enter the cache. Torrent text uses the stable per-cue journal in
+`subtitles/cue-cache`: successful original/translated cues, timestamps and ASS
+styles survive new playback sessions and different batch groupings. Only cache
+misses reach HY. A validated successful prefix from split batches is saved even
+when a subsequent split fails. See [cue persistence](subtitle-cue-persistence.md).
+
+The legacy exact-batch cache remains for other subtitle sources, with its
+256-file / 8 MiB sublimit. Both translation caches share a **50 MiB / 1,024-file /
+30-day** aggregate budget. These text caches are separate from torrent media
+pieces and online subtitle downloads. Cache hits update last-used timestamps.
 
 For torrent embedded text, the independent Go service now parses only verified
 TorrServer cache snapshots. It does not open another torrent media Reader and

@@ -26,7 +26,7 @@ func translationMock(t *testing.T, handler http.HandlerFunc) *translationService
 	return service
 }
 func translationSample() translationRequest {
-	return translationRequest{DocumentID: "film:en", Source: "eng", Target: "zh", Cues: []translationCue{{"a", "Hello there."}, {"b", "The door is open."}}}
+	return translationRequest{DocumentID: "film:en", Source: "eng", Target: "zh", Cues: []translationCue{{ID: "a", Text: "Hello there."}, {ID: "b", Text: "The door is open."}}}
 }
 
 func TestHYWireAuthCacheAndRenewal(t *testing.T) {

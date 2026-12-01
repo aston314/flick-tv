@@ -20,7 +20,7 @@ test('torrent text subtitles use cache track identities and only the independent
  const s=setup();s.player.pollEmbedded(true);assert.match(s.requests[0].path,/^\/api\/subtitles\/embedded\?hash=/);
  s.requests[0].done(null,response);assert.equal(s.player.cachedSubtitleTrack,2);
  assert.deepEqual(s.commands,[['subtitle',{id:-1,image:false}]]);
- assert.equal(s.resets[0][0],'hash:file:generation:2');assert.equal(s.player.subtitleTracks[0].cached,true);
+ assert.equal(s.resets[0][0],'torrent:'+'a'.repeat(40)+':1:2');assert.equal(s.resets[0][4].track.id,2);assert.equal(s.player.subtitleTracks[0].cached,true);
  assert.equal(s.player.subtitleTracks.length,2);assert.equal(s.player.subtitleTracks[1].image,true);
  s.player.pollEmbedded(true);assert.match(s.requests[1].path,/&track=2&position=1/);
  const cues=[{id:'2:100',start:1,end:3,text:'one'},{id:'2:200',start:1,end:4,text:'overlap'}];
@@ -35,10 +35,10 @@ test('outstanding cache requests cannot overwrite a new player or manually selec
  p.requests[0].done(null,{...response,cues:[{start:1,end:2,text:'must not leak'}]});assert.equal(p.batches.length,0);
 });
 
-test('cache session change clears old translation identity before accepting new cues',()=>{
+test('engine cache generation does not reset the stable translation identity',()=>{
  const s=setup();s.player.passiveTracks=response.tracks;s.player.cachedSubtitleTrack=2;s.player.passiveDocument='old';s.player.subtitleChosen=true;
  s.player.pollEmbedded(true);s.requests[0].done(null,{...response,cues:[{start:1,end:2,text:'new'}]});
- assert.equal(s.resets.at(-1)[0],'hash:file:generation:2');assert.equal(s.batches.at(-1)[0].text,'new');
+ assert.equal(s.resets.length,0);assert.equal(s.batches.at(-1)[0].text,'new');
 });
 
 test('unchanged revisions do not clear originals or append the same subtitle batch',()=>{
@@ -54,4 +54,15 @@ test('cache ASS reconstruction preserves native timing, authored styles and comm
  const cues=[{start:61.125,end:63.75,text:'Hello\nworld, again',ass:'7,2,Default,,0,0,0,,Hello\\Nworld, again'}];
  const ass=S.embeddedASS(cues,track);assert.match(ass,/&H00FF0000/);assert.match(ass,/Dialogue: 2,0:01:01.13,0:01:03.75,Default,,0,0,0,,Hello\\Nworld, again/);
  const parsed=S.parse(ass,'ass');assert.equal(parsed[0].text,'Hello\nworld, again');
+});
+
+test('a recent persisted track can restore before the live torrent header arrives',()=>{
+ const s=setup();s.player.nativeSubtitleTracks=[];s.player.restoreCachedTracks();
+ s.requests[0].done(null,{tracks:response.tracks,lastTrackId:2,cues:[]});
+ assert.equal(s.player.cachedSubtitleTrack,2);assert.equal(s.player.passiveTracks.length,0);assert.equal(s.player.journalTracks.length,1);assert.equal(s.resets[0][4].hash,'a'.repeat(40));
+});
+
+test('journal discovery never overrides a selected PGS or a manual subtitle-off choice',()=>{
+ for(const manual of [false,true]){const s=setup();s.player.subtitleChosen=manual;s.player.nativeSubtitleTracks=[{id:10,image:true,selected:true,language:'eng'}];
+ s.player.restoreCachedTracks();s.requests[0].done(null,{tracks:response.tracks,lastTrackId:2,cues:[]});assert.equal(s.player.cachedSubtitleTrack,undefined);assert.equal(s.resets.length,0);}
 });

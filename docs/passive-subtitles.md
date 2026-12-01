@@ -55,13 +55,18 @@ Tracks include canonical language codes and locale-aware names/flags; see
 display language without changing parser state or cue revision. Track zero
 requests metadata without sending the full cue store. Supplying the previous
 `documentId` and `revision` omits unchanged cues. Changing tracks must reset the
-revision. `DELETE` with the matching `documentId` releases the parser state;
-late releases cannot clear a newer session.
+revision. The product adds a unique playback `owner` to every GET and DELETE.
+`DELETE` with that owner releases the parser even if the first GET has not
+completed. Recently closed owners are rejected, preventing late reads or cleanup
+from touching a newer playback of the same hash/file/cache generation. Legacy
+owner-less calls can use matching `documentId` only when no product owner exists.
 
 The shared service is polled by the playback UI once per second. It owns one
 active parser and scans no more often than every 750 ms. Requests have a
 three-second context bound. There is no background torrent reader or media file.
 Closing the player aborts polling and releases subtitle state.
+Successfully translated cues can be restored from the independent
+[local cue journal](subtitle-cue-persistence.md) before the header reappears.
 
 Info, Tracks and optional SeekHead references are parsed structurally. A fixed
 "first 4 MiB header" is not assumed. Essential track metadata is retained in

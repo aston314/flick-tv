@@ -22,6 +22,34 @@ type passiveSubtitleService struct {
 	extractor    *passivesubs.Extractor
 	last         time.Time
 	client       *http.Client
+	owner        string
+	retired      map[string]time.Time
+}
+
+func (p *passiveSubtitleService) retire(owner string) {
+	if owner == "" {
+		return
+	}
+	if p.retired == nil {
+		p.retired = map[string]time.Time{}
+	}
+	for key, at := range p.retired {
+		if time.Since(at) > 5*time.Minute {
+			delete(p.retired, key)
+		}
+	}
+	if len(p.retired) >= 64 {
+		var oldest string
+		var at time.Time
+		for key, t := range p.retired {
+			if oldest == "" || t.Before(at) {
+				oldest = key
+				at = t
+			}
+		}
+		delete(p.retired, oldest)
+	}
+	p.retired[owner] = time.Now()
 }
 
 // Request-driven polling keeps no permanent worker or copied video data after
@@ -31,10 +59,17 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		p := &s.passive
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if r.URL.Query().Get("documentId") == p.key+":"+p.session {
+		owner := r.URL.Query().Get("owner")
+		if len(owner) > 128 {
+			http.Error(w, "invalid playback owner", 400)
+			return
+		}
+		p.retire(owner)
+		if (owner != "" && owner == p.owner) || (owner == "" && p.owner == "" && r.URL.Query().Get("documentId") == p.key+":"+p.session) {
 			p.extractor = nil
 			p.key = ""
 			p.session = ""
+			p.owner = ""
 		}
 		writeJSON(w, 200, map[string]bool{"released": true})
 		return
@@ -44,6 +79,7 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	owner := q.Get("owner")
 	hash := strings.ToLower(q.Get("hash"))
 	index, err := strconv.Atoi(q.Get("id"))
 	track, _ := strconv.ParseUint(q.Get("track"), 10, 64)
@@ -51,7 +87,7 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	if math.IsNaN(position) || math.IsInf(position, 0) || position < 0 {
 		position = 0
 	}
-	if len(hash) != 40 || strings.Trim(hash, "0123456789abcdefABCDEF") != "" || err != nil || index < 0 {
+	if len(hash) != 40 || strings.Trim(hash, "0123456789abcdefABCDEF") != "" || err != nil || index < 0 || len(owner) > 128 {
 		http.Error(w, "invalid torrent file", 400)
 		return
 	}
@@ -62,6 +98,20 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	p := &s.passive
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if r.Context().Err() != nil {
+		return
+	}
+	if _, closed := p.retired[owner]; owner != "" && closed {
+		http.Error(w, "subtitle playback ended", 409)
+		return
+	}
+	if owner != "" && owner != p.owner {
+		p.retire(p.owner)
+		p.owner = owner
+		p.extractor = nil
+		p.key = ""
+		p.session = ""
+	}
 	if p.client == nil {
 		p.client = &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}

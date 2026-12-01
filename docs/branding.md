@@ -25,5 +25,8 @@ the same space when the ring disappears. Native and web offsets match.
 Browser checks covered the sidebar and startup at 1280×720, compact 960×540
 mobile emulation, and the 1920×1080 error/retry state. Existing 91 frontend
 tests, Go tests, packaging validation, XML parsing and Android image dimensions
-passed locally. Android resource/Java compilation runs in GitHub Actions;
-these changes have not yet been installed on 117.
+passed locally. [GitHub Actions 46559835192](https://github.com/aston314/flick-tv/actions/runs/46559835192)
+passed Android resource/Java compilation, native compilation, APK assembly and
+identity checks for commit `a4d453f138360ecb5e434820d7d953cd67d567c0`.
+This was a build verification, with no new release tag; these changes have not
+yet been installed on 117.

@@ -3,12 +3,11 @@ package tv.flick.local;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
@@ -23,11 +22,8 @@ final class StartupView extends FrameLayout {
     private final TextView version;
     private final Button retry;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF logoBounds = new RectF(-56, -56, 56, 56);
-    private final RectF ringBounds = new RectF(-74.5f, -74.5f, 74.5f, 74.5f);
-    private final Path star = new Path();
-    private final Shader logoGradient = new LinearGradient(-40, -56, 40, 56,
-            new int[]{0x3b9b8cff, 0x1471d9e9}, null, Shader.TileMode.CLAMP);
+    private final RectF ringBounds = new RectF(-90.5f, -90.5f, 90.5f, 90.5f);
+    private final Drawable logo;
     private final Shader glow = new RadialGradient(0, 0, 112,
             new int[]{0x436f63e8, 0x006f63e8}, null, Shader.TileMode.CLAMP);
     private Shader background;
@@ -38,6 +34,8 @@ final class StartupView extends FrameLayout {
         setWillNotDraw(false);
         setBackgroundColor(Color.rgb(9, 12, 24));
         setClickable(true);
+        logo = context.getDrawable(R.drawable.flick_mark);
+        logo.setBounds(-56, -56, 56, 56);
         LayoutInflater.from(context).inflate(R.layout.startup, this, true);
         status = findViewById(R.id.startup_status);
         version = findViewById(R.id.startup_version);
@@ -45,12 +43,6 @@ final class StartupView extends FrameLayout {
         status.setText(context.getString(R.string.startup_loading, context.getString(R.string.product_name)));
         version.setText(context.getString(R.string.startup_version_label, context.getString(R.string.app_version)));
         retry.setOnClickListener(view -> onRetry.run());
-        star.moveTo(0, -29);
-        star.quadTo(7, -7, 29, 0);
-        star.quadTo(7, 7, 0, 29);
-        star.quadTo(-7, 7, -29, 0);
-        star.quadTo(-7, -7, 0, -29);
-        star.close();
     }
 
     void setStatus(String text, boolean loading) {
@@ -82,9 +74,9 @@ final class StartupView extends FrameLayout {
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         float scale = scale();
-        layoutCentered(status, getHeight() / 2f + 60 * scale);
-        layoutCentered(version, getHeight() / 2f + 102 * scale);
-        layoutCentered(retry, getHeight() / 2f + 144 * scale);
+        layoutCentered(status, getHeight() / 2f + 76 * scale);
+        layoutCentered(version, getHeight() / 2f + 118 * scale);
+        layoutCentered(retry, getHeight() / 2f + 160 * scale);
     }
 
     private void layoutCentered(View child, float top) {
@@ -111,16 +103,8 @@ final class StartupView extends FrameLayout {
         canvas.scale(scale, scale);
         paint.setShader(glow);
         canvas.drawCircle(0, 0, 112, paint);
-        paint.setShader(logoGradient);
-        canvas.drawRoundRect(logoBounds, 34, 34, paint);
+        logo.draw(canvas);
         paint.setShader(null);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1);
-        paint.setColor(0x8c9b8cff);
-        canvas.drawRoundRect(logoBounds, 34, 34, paint);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xff9b8cff);
-        canvas.drawPath(star, paint);
         if (loading) {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(3);

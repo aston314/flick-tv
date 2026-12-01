@@ -19,7 +19,7 @@ type Config struct {
 func Load() Config {
 	return Config{
 		ProductID:      "flick-tv",
-		DisplayName:    "Flick TV",
+		DisplayName:    "Flick",
 		ApplicationID:  "tv.flick.local",
 		VersionName:    "0.1.2",
 		VersionCode:    3,

@@ -354,7 +354,7 @@ public final class MainActivity extends Activity {
         if (confirming) return;
         confirming = true;
         AlertDialog exitDialog = new AlertDialog.Builder(this)
-                .setTitle("退出 Flick TV？")
+                .setTitle(getString(R.string.exit_title, getString(R.string.product_name)))
                 .setNegativeButton("取消", (dialog, which) -> confirming = false)
                 .setPositiveButton("退出", (dialog, which) -> { confirming = false; finish(); })
                 .setOnCancelListener(dialog -> confirming = false)

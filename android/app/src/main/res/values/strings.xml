@@ -1,7 +1,8 @@
 <resources>
-  <string name="app_name">Flick TV</string>
+  <string name="app_name">Flick</string>
   <string name="app_version">0.1.2</string>
   <string name="startup_loading">正在启动 %1$s…</string>
   <string name="startup_version_label">版本 %1$s</string>
   <string name="startup_retry">重试</string>
+  <string name="exit_title">退出 %1$s？</string>
 </resources>

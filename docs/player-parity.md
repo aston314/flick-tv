@@ -5,7 +5,7 @@ This is a behavior migration with two output adapters, not a second Torrent
 engine. Do not describe an HTTP endpoint, metadata callback or build pass as a
 completed feature or a visible frame.
 
-| Capability | Upstream owner | Flick TV implementation | Evidence |
+| Capability | Upstream owner | Flick implementation | Evidence |
 | --- | --- | --- | --- |
 | Magnet/HTTPS torrent metadata, selection, verified pieces | `torrent.rs` | Pinned dependency; resolve result reused when starting; explicit video selection | Go contract tests; device check required |
 | Video file detection and episode grouping | `library.rs` | Calls upstream `is_video` and `parse_episode`; library contains selected actual Torrent videos | Rust build/device check required |

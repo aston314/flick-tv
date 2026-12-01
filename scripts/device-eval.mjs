@@ -6,7 +6,7 @@ if (!endpoint || !sourceFile) throw new Error('usage: node scripts/device-eval.m
 const pages = await (await fetch(new URL('/json/list', endpoint))).json();
 const matches = pages.filter(p => p.type === 'page' && /^http:\/\/127\.0\.0\.1:/.test(p.url));
 const page = matches.find(p => { try { return JSON.parse(p.description).visible; } catch { return false; } }) || matches[0];
-if (!page) throw new Error('Flick TV WebView is not ready');
+if (!page) throw new Error('Flick WebView is not ready');
 const url = new URL(page.webSocketDebuggerUrl);
 url.host = new URL(endpoint).host;
 const socket = new WebSocket(url);

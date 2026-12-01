@@ -1,6 +1,6 @@
-# Flick TV
+# Flick
 
-Flick TV is a standalone Android TV application for local media libraries and
+Flick is a standalone Android TV application for local media libraries and
 Torrent playback. It is intentionally separate from the sports-live product.
 
 The app now opens on a Chinese TMDB movie catalog with a separate TV catalog,

@@ -178,7 +178,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           preview_notes="$(python3 -c 'import json; print("docs/releases/" + json.load(open("app.json"))["versionName"] + "-preview.md")')"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Flick TV $GITHUB_REF_NAME · 117 Preview" --notes-file "$preview_notes" build/preview-release/*
+          product_name="$(python3 -c 'import json; print(json.load(open("app.json"))["displayName"])')"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "$product_name $GITHUB_REF_NAME · 117 Preview" --notes-file "$preview_notes" build/preview-release/*
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/flick-tv-preview117.p12"

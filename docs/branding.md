@@ -1,5 +1,10 @@
 # Shared application mark
 
+The user-facing product name is **Flick** on every platform and preview build.
+Launcher labels, sidebar, startup, exit confirmation and future release titles
+use that name. The repository/product ID, Android package/signing identity and
+bridge identifiers remain stable so existing installations and data can upgrade.
+
 `ui/assets/flick-mark.svg` is the source for the cyan/violet rounded-square,
 dark four-point star. The sidebar, favicon and WebView startup load it directly.
 Android startup uses its generated PNG, legacy launchers use density-specific

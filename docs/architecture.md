@@ -1,6 +1,6 @@
-# Flick TV architecture
+# Flick architecture
 
-Flick TV is a local-first Android TV player. The repository does not contain
+Flick is a local-first Android TV player. The repository does not contain
 the sports-live product, live-source adapters, remote-library protocol or link
 download workers.
 

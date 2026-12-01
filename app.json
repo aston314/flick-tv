@@ -1,6 +1,6 @@
 {
   "productId": "flick-tv",
-  "displayName": "Flick TV",
+  "displayName": "Flick",
   "applicationId": "tv.flick.local",
   "privateRepository": "aston314/flick-tv",
   "versionName": "0.1.2",

@@ -16,7 +16,7 @@ android {
         targetSdk 35
         versionCode product.versionCode
         versionName product.versionName
-        resValue "string", "app_name", devicePreview ? "${product.displayName} 117 Preview" : product.displayName
+        resValue "string", "app_name", product.displayName
         resValue "string", "app_version", product.versionName
         resValue "string", "product_name", product.displayName
         ndk { abiFilters.addAll(configuredAbis) }

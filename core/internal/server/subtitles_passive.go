@@ -122,7 +122,7 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		p.last = time.Now()
 	}
 	x := p.extractor
-	tracks := x.Tracks
+	tracks := x.TrackList(q.Get("locale"))
 	if tracks == nil {
 		tracks = []passivesubs.Track{}
 	}

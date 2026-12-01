@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"tv.flick.local/core/internal/subtitlemeta"
 )
 
 const maxSubtitleBytes = 8 << 20
@@ -249,7 +251,9 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 			continue
 		}
 		seen[row.FileID] = true
-		items = append(items, map[string]interface{}{"fileId": row.FileID, "fileName": row.FileName, "language": subtitleLanguage(row.Language), "release": row.Release, "downloads": row.Downloads, "hashMatch": strings.Contains(row.Match, "moviehash"), "hearingImpaired": row.Hearing == "1", "provider": "opensubtitles-public"})
+		locale, _ := body["locale"].(string)
+		meta := subtitlemeta.Describe(subtitlemeta.Input{ID: uint64(row.FileID), Language: row.Language, Codec: strings.TrimPrefix(filepath.Ext(row.FileName), "."), SDH: row.Hearing == "1"}, locale)
+		items = append(items, map[string]interface{}{"fileId": row.FileID, "fileName": row.FileName, "language": subtitleLanguage(row.Language), "release": row.Release, "downloads": row.Downloads, "hashMatch": strings.Contains(row.Match, "moviehash"), "hearingImpaired": row.Hearing == "1", "provider": "opensubtitles-public", "track": meta})
 		if len(items) >= 60 {
 			break
 		}

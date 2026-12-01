@@ -283,6 +283,7 @@ final class NativeMpvPlayerController {
                         .put("codec", codec)
                         .put("image", "sub".equals(type) && isBitmapSubtitle(codec))
                         .put("forced", MPVLib.getPropertyBoolean(base + "forced"))
+                        .put("hearingImpaired", MPVLib.getPropertyBoolean(base + "hearing-impaired"))
                         .put("default", MPVLib.getPropertyBoolean(base + "default"))
                         .put("selected", MPVLib.getPropertyBoolean(base + "selected")));
             }

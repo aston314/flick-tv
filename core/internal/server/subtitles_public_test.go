@@ -36,11 +36,18 @@ func TestPublicSubtitleSearchUsesIMDBEpisodeAndLanguageWithoutKey(t *testing.T) 
 	var result struct {
 		Items []struct {
 			FileID int `json:"fileId"`
+			Track  struct {
+				LangBCP47 string `json:"lang_bcp47"`
+				LangName  string `json:"lang_name"`
+			} `json:"track"`
 		}
 		Match string `json:"matchMode"`
 	}
 	if json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Match != "imdb" || len(result.Items) != 1 || result.Items[0].FileID != 42 {
 		t.Fatal(response.Body.String())
+	}
+	if result.Items[0].Track.LangBCP47 != "zh" || result.Items[0].Track.LangName != "中文" {
+		t.Fatal("search results lack normalized language names", response.Body.String())
 	}
 }
 func TestSubtitleQueryEncodesTitleAndKeepsMovieOutOfEpisodeSearch(t *testing.T) {

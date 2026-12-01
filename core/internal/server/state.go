@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"tv.flick.local/core/internal/subtitlemeta"
 )
 
 type Preferences struct {
@@ -176,6 +178,17 @@ func (s *Server) fixtureSubtitles(w http.ResponseWriter, body map[string]interfa
 		items := []interface{}{}
 		if body["query"] != "empty" {
 			items = append(items, map[string]interface{}{"fileId": 1, "fileName": "Sintel.zh.srt", "language": "zh", "release": "Sintel · 中文字幕", "downloads": 120, "hashMatch": true, "hearingImpaired": false}, map[string]interface{}{"fileId": 2, "fileName": "Sintel.en.ass", "language": "en", "release": "Sintel · ASS 样式字幕", "downloads": 100, "hashMatch": false, "hearingImpaired": true})
+		}
+		locale, _ := body["locale"].(string)
+		for i, item := range items {
+			row := item.(map[string]interface{})
+			lang, _ := row["language"].(string)
+			hearing, _ := row["hearingImpaired"].(bool)
+			codec := "SRT"
+			if i == 1 {
+				codec = "ASS"
+			}
+			row["track"] = subtitlemeta.Describe(subtitlemeta.Input{ID: uint64(i + 1), Language: lang, Codec: codec, SDH: hearing}, locale)
 		}
 		writeJSON(w, 200, map[string]interface{}{"items": items, "query": body["query"], "matchMode": "fixture", "fixture": true})
 		return

@@ -159,6 +159,16 @@ func TestIndependentCacheSubtitleService(t *testing.T) {
 	if got.Pending.LimitBytes != 2<<20 || got.Pending.TTLSeconds != 60 || got.Pending.PeakBytes == 0 || got.Pending.Bytes > got.Pending.LimitBytes {
 		t.Fatal("missing/broken pending diagnostics", got.Pending)
 	}
+	localized := httptest.NewRecorder()
+	s.ServeHTTP(localized, httptest.NewRequest("GET", query+"&locale=en", nil))
+	var english struct {
+		DocumentID string
+		Tracks     []passivesubs.Track
+		Cues       []passivesubs.Cue
+	}
+	if json.Unmarshal(localized.Body.Bytes(), &english) != nil || english.DocumentID != got.DocumentID || len(english.Tracks) != 2 || english.Tracks[0].LangBCP47 != "en" || english.Tracks[0].LangName != "English" || english.Tracks[0].TrackID != 2 || len(english.Cues) != 3 {
+		t.Fatal("locale changed subtitle identity", localized.Body.String())
+	}
 	old := got.DocumentID
 	recUnchanged := httptest.NewRecorder()
 	s.ServeHTTP(recUnchanged, httptest.NewRequest("GET", query+"&documentId="+url.QueryEscape(old)+"&revision="+strconv.FormatUint(got.Revision, 10), nil))

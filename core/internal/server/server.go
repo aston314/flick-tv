@@ -132,6 +132,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.translateSubtitles(w, r)
 	case r.URL.Path == "/api/subtitles/embedded":
 		s.passiveSubtitles(w, r)
+	case r.URL.Path == "/api/subtitles/tracks":
+		s.subtitleTracks(w, r)
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
 	default:

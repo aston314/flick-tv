@@ -49,7 +49,10 @@ cache-copy function. `core/internal/server/subtitles_passive.go` supplies that
 function using only the two cache endpoints, with redirects disabled.
 
 `GET /api/subtitles/embedded?hash=...&id=...&track=...&position=...` returns
-`state`, `documentId`, `revision`, `unchanged`, `tracks`, `cues` and `pending`. Track zero
+`state`, `documentId`, `revision`, `unchanged`, `tracks`, `cues` and `pending`.
+Tracks include canonical language codes and locale-aware names/flags; see
+[track metadata](subtitle-track-metadata.md). An optional `locale` selects their
+display language without changing parser state or cue revision. Track zero
 requests metadata without sending the full cue store. Supplying the previous
 `documentId` and `revision` omits unchanged cues. Changing tracks must reset the
 revision. `DELETE` with the matching `documentId` releases the parser state;

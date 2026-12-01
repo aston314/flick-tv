@@ -9,19 +9,24 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"tv.flick.local/core/internal/subtitlemeta"
 )
 
 type Track struct {
-	ID                      uint64 `json:"id"`
-	Language                string `json:"language"`
-	Title                   string `json:"title"`
-	Codec                   string `json:"codec"`
-	Supported               bool   `json:"supported"`
-	Reason                  string `json:"reason,omitempty"`
-	Private                 string `json:"private,omitempty"`
-	kind                    uint64
-	scale                   float64
-	delay, offset, duration int64
+	subtitlemeta.Metadata
+	ID                        uint64 `json:"id"`
+	Language                  string `json:"language"`
+	Title                     string `json:"title"`
+	Codec                     string `json:"codec"`
+	Supported                 bool   `json:"supported"`
+	Reason                    string `json:"reason,omitempty"`
+	Private                   string `json:"private,omitempty"`
+	kind                      uint64
+	scale                     float64
+	delay, offset, duration   int64
+	bcp47, legacy             string
+	defaultTrack, forced, sdh bool
 }
 
 type Cue struct {
@@ -97,7 +102,7 @@ func (x *Extractor) tracks(b []byte) error {
 		if len(all) >= 64 {
 			return errInvalid
 		}
-		t := Track{Language: "und", scale: 1}
+		t := Track{Language: "und", scale: 1, defaultTrack: true}
 		encoded := false
 		err := each(data, func(id uint64, v []byte) error {
 			switch id {
@@ -110,11 +115,15 @@ func (x *Extractor) tracks(b []byte) error {
 			case 0x536e:
 				t.Title = string(v)
 			case 0x22b59c:
-				if t.Language == "und" {
-					t.Language = string(v)
-				}
+				t.legacy = string(v)
 			case 0x22b59d:
-				t.Language = string(v)
+				t.bcp47 = string(v)
+			case 0x88:
+				t.defaultTrack = uintValue(v) != 0
+			case 0x55aa:
+				t.forced = uintValue(v) != 0
+			case 0x55ab:
+				t.sdh = uintValue(v) != 0
 			case 0x63a2:
 				if len(v) > 256<<10 {
 					return errInvalid
@@ -152,6 +161,7 @@ func (x *Extractor) tracks(b []byte) error {
 			t.Supported = false
 			t.Reason = "压缩或加密字幕暂不支持缓存抽取"
 		}
+		t.Language = subtitlemeta.Normalize(t.bcp47, t.legacy, t.Title, "zh-Hans").BCP47
 		if t.kind != 17 {
 			t.Private = ""
 		} else {
@@ -162,9 +172,33 @@ func (x *Extractor) tracks(b []byte) error {
 	})
 	if err == nil {
 		x.Tracks = tracks
+		x.Tracks = x.TrackList("zh-Hans")
 		x.all = all
 	}
 	return err
+}
+
+// TrackList changes presentation only; original Matroska IDs and parser state
+// remain independent of UI locale, sorting and duplicate labels.
+func (x *Extractor) TrackList(locale string) []Track {
+	inputs := make([]subtitlemeta.Input, 0, len(x.Tracks))
+	byID := map[uint64]Track{}
+	for _, t := range x.Tracks {
+		legacy := t.legacy
+		if legacy == "" && t.bcp47 == "" {
+			legacy = t.Language
+		}
+		inputs = append(inputs, subtitlemeta.Input{ID: t.ID, BCP47: t.bcp47, Language: legacy, Title: t.Title, Codec: t.Codec, Default: t.defaultTrack, Forced: t.forced, SDH: t.sdh})
+		byID[t.ID] = t
+	}
+	out := make([]Track, 0, len(inputs))
+	for _, meta := range subtitlemeta.List(inputs, locale) {
+		t := byID[meta.TrackID]
+		t.Metadata = meta
+		t.Language = meta.LangBCP47
+		out = append(out, t)
+	}
+	return out
 }
 
 func (x *Extractor) metadata(s *snapshotReader) error {

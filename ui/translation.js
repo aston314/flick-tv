@@ -17,20 +17,24 @@
   function Controller(options) {
     this.options = options; this.mode = 'off'; this.target = 'zh'; this.source = 'auto'; this.cues = []; this.results = {}; this.document = '';
     this.generation = 0; this.pending = null; this.position = 0; this.failures = 0; this.retryAt = 0; this.message = ''; this.blocked = false;
-    this.inspector = new language.Inspector('auto'); this.skipped = {}; this.sameLanguage = false;
+    this.inspector = new language.Inspector('auto'); this.skipped = {}; this.sameLanguage = false; this.aliases = {};
     this.cache = null; this.restorePending = null; this.restoreNeeded = false; this.restoredAt = null;
   }
   Controller.prototype.cancel = function () {
     this.generation += 1;
     var pending = this.pending; this.pending = null;
     if (pending && pending.xhr && pending.xhr.abort) pending.xhr.abort();
+    if (pending) {
+      var aliases = this.aliases;
+      pending.cues.forEach(function (cue) { delete aliases[cue.id]; });
+    }
     var restore = this.restorePending; this.restorePending = null;
     if (restore && restore.xhr && restore.xhr.abort) restore.xhr.abort();
     if (restore) this.restoreNeeded = true;
   };
   Controller.prototype.reset = function (documentId, cues, sourceLanguage, rolling, cache) {
     this.cancel(); this.document = documentId || ''; this.cues = normalized(cues || []); this.source = sourceLanguage || 'auto'; this.rolling = !!rolling;
-    this.results = {}; this.retryAt = 0; this.failures = 0; this.blocked = false; this.message = '';
+    this.results = {}; this.aliases = {}; this.retryAt = 0; this.failures = 0; this.blocked = false; this.message = '';
     this.cache = cache || null; this.restoreNeeded = !!cache; this.restoredAt = null;
     this.inspector = new language.Inspector(this.source); this.inspect();
     this.publish();
@@ -58,7 +62,28 @@
   Controller.prototype.append = function (cues, fallback) {
     var incoming = normalized(cues), self = this;
     if (fallback) incoming.forEach(function(c) { c.fallback = true; });
-    var all = this.cues.concat(incoming), primary = all.filter(function(c) { return !c.fallback; }).sort(function(a,b) { return a.start-b.start; }), ranges = [], seen = {}, before = this.cues.length;
+    // MPV may expose a cue before the passive container parser does. If the
+    // parser later supplies the same text with corrected timestamps, preserve
+    // the in-flight translation under the authoritative cue's identity.
+    var incomingPrimary = incoming.filter(function(c) { return !c.fallback; }), matched = {};
+    this.cues.forEach(function(previous) {
+      if (!previous.fallback || !incomingPrimary.length) return;
+      var best = null, bestDelta = Infinity;
+      incomingPrimary.forEach(function(current) {
+        if (matched[current.id] || current.text !== previous.text) return;
+        var gap = Math.max(0, Math.max(previous.start, current.start) - Math.min(previous.end, current.end));
+        var startDelta = Math.abs(previous.start - current.start);
+        if (gap > 1 || startDelta > 2) return;
+        var delta = gap * 10 + startDelta;
+        if (delta < bestDelta) { best = current; bestDelta = delta; }
+      });
+      if (!best) return;
+      matched[best.id] = true;
+      if (self.results[previous.id] && !self.results[best.id]) self.results[best.id] = self.results[previous.id];
+      delete self.results[previous.id];
+      if (self.pending && self.pending.cues.some(function(c) { return c.id === previous.id; })) self.aliases[previous.id] = best.id;
+    });
+    var all = this.cues.concat(incoming), primary = all.filter(function(c) { return !c.fallback; }).sort(function(a,b) { return a.start-b.start; }), ranges = [], before = this.cues.length;
     // The player's plain text is a temporary gap filler. Authoritative cached
     // cues replace it even when MPV rounded the timestamps or joined ASS lines.
     primary.forEach(function(c) { var last=ranges[ranges.length-1];if(last && c.start<=last.end)last.end=Math.max(last.end,c.end);else ranges.push({start:c.start,end:c.end}); });
@@ -67,13 +92,21 @@
       var lo=0,hi=ranges.length;while(lo<hi){var mid=(lo+hi)>>1;if(ranges[mid].end<c.start)lo=mid+1;else hi=mid;}
       return lo===ranges.length || ranges[lo].start>c.start+0.05 || ranges[lo].end<c.end-0.05;
     });
-    this.cues = all.filter(function (c) { if (seen[c.id]) return false; seen[c.id] = true; return true; }).sort(function(a,b) { return a.start-b.start; });
+    var unique = {};
+    all.forEach(function(c) {
+      var current = unique[c.id];
+      if (!current || (current.fallback && !c.fallback)) unique[c.id] = c;
+    });
+    this.cues = Object.keys(unique).map(function(id) { return unique[id]; }).sort(function(a,b) { return a.start-b.start; });
     if (this.cues.length > 3000) {
       this.cues.sort(function(a,b) { return Math.abs(a.start-self.position)-Math.abs(b.start-self.position); });
       this.cues = this.cues.slice(0,3000).sort(function(a,b) { return a.start-b.start; });
     }
     var keep = {}; this.cues.forEach(function(c) { if (self.results[c.id]) keep[c.id] = self.results[c.id]; }); this.results = keep;
-    if(this.pending && !this.pending.cues.some(function(c) { return self.cues.some(function(current) { return current.id===c.id; }); }))this.cancel();
+    if(this.pending && !this.pending.cues.some(function(c) {
+      var id = self.aliases[c.id] || c.id;
+      return self.cues.some(function(current) { return current.id === id; });
+    }))this.cancel();
     if (incoming.length || this.cues.length !== before || all.length > 3000) { this.inspect(); this.publish(); }
   };
   Controller.prototype.configure = function (mode, target) {
@@ -152,13 +185,18 @@
       self.pending=null;
       if(!error && (!data || !Array.isArray(data.cues) || data.cues.length!==batch.length || !data.cues.every(function(c,i) {return c.id===batch[i].id && typeof c.text==='string' && c.text.trim();}))) error=new Error('译文条目不完整');
       if(error) {
+        pending.cues.forEach(function(c){delete self.aliases[c.id];});
         self.failures+=1;
         self.retryAt=Date.now()+Math.max(Number(error.retryAfter)||0,Math.min(60,Math.pow(2,self.failures)*2))*1000;
         self.blocked=error.code==='filtered' || self.failures>=3;
         self.message=self.blocked?'翻译暂停，请重试':error.status===429?'服务繁忙，等待重试':'翻译失败，稍后重试';
       } else {
         var retained={};self.cues.forEach(function(c){retained[c.id]=true;});
-        data.cues.forEach(function(c){if(retained[c.id]&&!self.skipped[c.id]) self.results[c.id]=c.text;});self.failures=0;self.retryAt=0;self.message='';
+        data.cues.forEach(function(c){
+          var id=self.aliases[c.id]||c.id;
+          if(retained[id]&&!self.skipped[id]) self.results[id]=c.text;
+          delete self.aliases[c.id];
+        });self.failures=0;self.retryAt=0;self.message='';
       }
       self.publish();
     });

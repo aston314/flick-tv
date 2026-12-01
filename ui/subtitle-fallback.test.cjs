@@ -22,13 +22,20 @@ test('missing passive cues display MPV originals with translation disabled, pend
  }
 });
 
-test('authoritative passive cues replace rounded fallback timing without duplicate captions or stale results',()=>{
+test('authoritative timing corrections reuse an in-flight translation for identical fallback text',()=>{
  const s=setup('bilingual');live(s);const old=s.calls[1];
  s.player.translator.append([{start:10.01,end:14.01,text:'We should leave now, come with me.'}]);
  s.overlay.setEmbedded(s.player.translator.cues,track);s.overlay.update(12);
- assert.equal(old.aborted,true);assert.equal(s.player.translator.cues.length,1);assert.equal(s.player.translator.cues[0].fallback,undefined);
- old.done(null,{cues:old.body.cues.map(c=>({id:c.id,text:'stale translation'}))});assert.equal(s.secondary.textContent,'');
+ assert.equal(old.aborted,false);assert.equal(s.player.translator.cues.length,1);assert.equal(s.player.translator.cues[0].fallback,undefined);
+ old.done(null,{cues:old.body.cues.map(c=>({id:c.id,text:'继续前进'}))});assert.equal(s.secondary.textContent,'继续前进');
  live(s);assert.equal(s.player.translator.cues.length,1);
+});
+
+test('overlapping fallback text is not reused when the passive cue has different words',()=>{
+ const s=setup('bilingual');live(s);const old=s.calls[1];
+ s.player.translator.append([{start:10.01,end:14.01,text:'We should go now.'}]);
+ assert.equal(old.aborted,true);assert.equal(s.player.translator.cues.length,1);
+ assert.equal(s.player.translator.cues[0].text,'We should go now.');
 });
 
 test('same-language SDH tracks match container identity, and ambiguous old adapters are never guessed',()=>{

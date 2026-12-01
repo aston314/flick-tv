@@ -38,7 +38,7 @@ manifest = {
     'certificate_sha256': certificate,
     'source_commit': __import__('os').environ['GITHUB_SHA'],
     'download_url': 'https://github.com/' + product['privateRepository'] + '/releases/download/' + args.tag + '/' + name,
-    'release_notes': (root / 'docs/releases/0.1.1-preview.md').read_text(),
+    'release_notes': (root / ('docs/releases/' + product['versionName'] + '-preview.md')).read_text(),
 }
 (args.output / 'update-preview117.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 checksums = ''.join(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + path.name + '\n' for path in [output_apk, args.output / 'update-preview117.json'])

@@ -135,5 +135,10 @@ The separate mock-HY
 integration tests create records through successful production translation code.
 
 Go race checks, the repository validation script and 91 Node tests passed.
-This change has not been built into an APK or validated on device 117 yet;
-the cleanup tests establish reference/resource lifecycle, not measured TV RSS.
+The signed 0.1.2 preview was built in GitHub Actions and validated on device 117:
+real BitTorrent MKV playback, SRT/ASS WebView display, genuine HY translation,
+19-cue restoration after app/core restart without another translation request
+for the saved passage, episode isolation and Back cleanup passed. See
+[the device report](validation/release-0.1.2-117.md). The short device checks and
+cleanup tests establish lifecycle behavior, not a process RSS hard limit or
+multi-hour stability guarantee.

@@ -182,6 +182,42 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/torrents/release-all" && r.Method == "POST":
 		e.releaseLocked()
 		jsonResponse(w, 200, map[string]bool{"released": true})
+	case r.URL.Path == "/v1/torrents/remove" && r.Method == http.MethodPost:
+		var body struct {
+			IDs []string `json:"ids"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 5000 {
+			http.Error(w, "invalid torrent removal", http.StatusBadRequest)
+			return
+		}
+		ids := make(map[string]struct{}, len(body.IDs))
+		for _, id := range body.IDs {
+			if len(id) != 40 || strings.Trim(id, "0123456789abcdefABCDEF") != "" {
+				http.Error(w, "invalid torrent id", http.StatusBadRequest)
+				return
+			}
+			if e.library[id] == nil {
+				http.Error(w, "torrent not found", http.StatusNotFound)
+				return
+			}
+			ids[id] = struct{}{}
+		}
+		previous := make(map[string]*entry, len(ids))
+		for id := range ids {
+			previous[id] = e.library[id]
+			delete(e.library, id)
+		}
+		if err := e.save(); err != nil {
+			for id, v := range previous {
+				e.library[id] = v
+			}
+			apiError(w, err)
+			return
+		}
+		if _, removeActive := ids[e.active]; removeActive {
+			e.releaseLocked()
+		}
+		jsonResponse(w, http.StatusOK, map[string]any{"removed": len(ids)})
 	case strings.HasPrefix(r.URL.Path, "/v1/torrents/") && strings.HasSuffix(r.URL.Path, "/release") && r.Method == "POST":
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/torrents/"), "/release")
 		if e.active == id {

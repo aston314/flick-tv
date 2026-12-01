@@ -206,8 +206,8 @@
       if (!self.active || generation !== self.generation || seasonGeneration !== self.seasonGeneration) return;
       if (error) { container.innerHTML = '<div class="catalog-message"><p>' + self.e(error.message) + '</p>' + self.button('catalog-season-retry','重新加载选集') + '</div>'; container.querySelector('button').onclick = function () { self.loadSeason(number); }; return; }
       var episodes = result.episodes || [];
-      container.innerHTML = episodes.length ? '<div class="catalog-episode-grid">' + episodes.map(function (ep) { return self.button('catalog-episode-' + ep.episode_number,'<span class="episode-number">' + ep.episode_number + '</span><span class="episode-copy"><strong>' + self.e(ep.name || '第 ' + ep.episode_number + ' 集') + '</strong><small>' + self.e(ep.air_date || '播出时间未定') + (ep.runtime ? ' · ' + ep.runtime + ' 分钟' : '') + '</small></span><span class="episode-play" aria-hidden="true">▷</span>','data-episode="' + ep.episode_number + '"'); }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
-      Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () { self.selectedEpisode = { season: number, episode: Number(this.getAttribute('data-episode')) }; self.findSources(); }; });
+      container.innerHTML = episodes.length ? '<div class="catalog-episode-grid">' + episodes.map(function (ep) { return self.button('catalog-episode-' + ep.episode_number,'<span class="episode-number">' + ep.episode_number + '</span><span class="episode-copy"><strong>' + self.e(ep.name || '第 ' + ep.episode_number + ' 集') + '</strong><small>' + self.e(ep.air_date || '播出时间未定') + (ep.runtime ? ' · ' + ep.runtime + ' 分钟' : '') + '</small></span><span class="episode-play" aria-hidden="true">▷</span>','data-episode="' + ep.episode_number + '" data-episode-name="' + self.e(ep.name || '') + '"'); }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
+      Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () { self.selectedEpisode = { season: number, episode: Number(this.getAttribute('data-episode')), episodeName: this.getAttribute('data-episode-name') || '' }; self.findSources(); }; });
     }));
   };
   Catalog.prototype.findSources = function (browseAll) {
@@ -317,7 +317,13 @@
     }).join('') || '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>';
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
       var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
-      self.options.playMagnet(selected.magnet,this.getAttribute('data-focus'),{ kind:t.kind,imdbId:data.imdbId || t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:selected.season || (self.selectedEpisode || {}).season || 0,episode:selected.episode || (self.selectedEpisode || {}).episode || 0 });
+      self.options.playMagnet(selected.magnet,this.getAttribute('data-focus'),{
+        kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,
+        title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,
+        season:selected.season || (self.selectedEpisode || {}).season || 0,
+        episode:selected.episode || (self.selectedEpisode || {}).episode || 0,
+        episodeName:(self.selectedEpisode || {}).episodeName || ''
+      });
     }; });
   };
   Catalog.prototype.back = function () {

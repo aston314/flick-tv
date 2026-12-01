@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"tv.flick.local/core/internal/subtitlemeta"
@@ -39,12 +41,13 @@ type diskState struct {
 	SubtitleKey string                  `json:"subtitleKey"`
 	TMDBToken   string                  `json:"tmdbToken,omitempty"`
 	History     map[string]HistoryEntry `json:"history"`
+	HiddenMedia map[string]bool         `json:"hiddenMedia,omitempty"`
 }
 
 func defaultState() diskState {
 	return diskState{
 		Settings:    Preferences{SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first"},
-		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry),
+		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry), HiddenMedia: make(map[string]bool),
 	}
 }
 
@@ -69,12 +72,91 @@ func (s *Server) OpenState(dir string) error {
 	if s.state.History == nil {
 		s.state.History = make(map[string]HistoryEntry)
 	}
+	if s.state.HiddenMedia == nil {
+		s.state.HiddenMedia = make(map[string]bool)
+	}
 	s.stateDir = dir
 	removeTranslationTemps(dir)
 	s.translation.journal.mu.Lock()
 	s.translation.journal.pruneLocked(dir, true)
 	s.translation.journal.mu.Unlock()
 	return nil
+}
+
+type libraryRemoveRequest struct {
+	Collection string   `json:"collection"`
+	IDs        []string `json:"ids"`
+	TorrentIDs []string `json:"torrentIds,omitempty"`
+}
+
+// removeLibraryEntries removes persisted playback records or hides media
+// entries from the app library. Media removal also releases the associated
+// torrent tasks when the embedded transfer service is available.
+func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var in libraryRemoveRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 {
+		http.Error(w, "invalid library removal", http.StatusBadRequest)
+		return
+	}
+	for _, id := range append(append([]string{}, in.IDs...), in.TorrentIDs...) {
+		if id == "" || len(id) > 256 || strings.ContainsAny(id, "/?#") {
+			http.Error(w, "invalid library entry", http.StatusBadRequest)
+			return
+		}
+	}
+	if in.Collection == "media" && s.transfer != "" {
+		for _, torrentID := range in.TorrentIDs {
+			target := s.transfer + "/v1/torrents/" + url.PathEscape(torrentID) + "/release"
+			req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, nil)
+			if err != nil {
+				http.Error(w, "could not release media", http.StatusBadGateway)
+				return
+			}
+			resp, err := s.client.Do(req)
+			if err != nil {
+				http.Error(w, "could not release media", http.StatusBadGateway)
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+				http.Error(w, "could not release media", http.StatusBadGateway)
+				return
+			}
+		}
+	}
+	s.mu.Lock()
+	previousHistory := make(map[string]HistoryEntry, len(s.state.History))
+	for key, value := range s.state.History {
+		previousHistory[key] = value
+	}
+	previousHidden := make(map[string]bool, len(s.state.HiddenMedia))
+	for key, value := range s.state.HiddenMedia {
+		previousHidden[key] = value
+	}
+	if in.Collection == "history" {
+		for _, id := range in.IDs {
+			delete(s.state.History, id)
+		}
+	} else {
+		for _, id := range in.IDs {
+			s.state.HiddenMedia[id] = true
+			delete(s.state.History, id)
+		}
+	}
+	if err := s.saveStateLocked(); err != nil {
+		s.state.History = previousHistory
+		s.state.HiddenMedia = previousHidden
+		s.mu.Unlock()
+		http.Error(w, "could not save library removal", http.StatusInternalServerError)
+		return
+	}
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]interface{}{"collection": in.Collection, "removed": len(in.IDs)})
 }
 
 func (s *Server) saveStateLocked() error {

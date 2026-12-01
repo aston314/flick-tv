@@ -16,36 +16,38 @@ import (
 )
 
 type Server struct {
-	cfg           product.Config
-	version       string
-	instance      string
-	fixture       bool
-	transfer      string
-	mu            sync.RWMutex
-	state         diskState
-	stateDir      string
-	client        *http.Client
-	previewVideos []map[string]interface{}
-	catalog       catalogService
-	sources       sourceService
-	publicSubs    publicSubtitleService
-	translation   *translationService
-	passive       passiveSubtitleService
+	cfg                     product.Config
+	version                 string
+	instance                string
+	fixture                 bool
+	transfer                string
+	mu                      sync.RWMutex
+	state                   diskState
+	stateDir                string
+	client                  *http.Client
+	previewVideos           []map[string]interface{}
+	fixtureRemovedTransfers map[string]bool
+	catalog                 catalogService
+	sources                 sourceService
+	publicSubs              publicSubtitleService
+	translation             *translationService
+	passive                 passiveSubtitleService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
 	return &Server{
-		cfg:         cfg,
-		version:     cfg.VersionName + "-dev",
-		instance:    instance,
-		fixture:     fixture,
-		transfer:    strings.TrimRight(transferURL, "/"),
-		state:       defaultState(),
-		client:      &http.Client{Timeout: 75 * time.Second},
-		catalog:     newCatalogService(),
-		sources:     newSourceService(),
-		publicSubs:  newPublicSubtitleService(),
-		translation: newTranslationService(),
+		cfg:                     cfg,
+		version:                 cfg.VersionName + "-dev",
+		instance:                instance,
+		fixture:                 fixture,
+		transfer:                strings.TrimRight(transferURL, "/"),
+		state:                   defaultState(),
+		client:                  &http.Client{Timeout: 75 * time.Second},
+		fixtureRemovedTransfers: make(map[string]bool),
+		catalog:                 newCatalogService(),
+		sources:                 newSourceService(),
+		publicSubs:              newPublicSubtitleService(),
+		translation:             newTranslationService(),
 	}
 }
 
@@ -70,6 +72,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.asset(w, r, strings.TrimPrefix(r.URL.Path, "/ui/"))
 	case r.URL.Path == "/api/library":
 		s.library(w, r)
+	case r.URL.Path == "/api/library/remove":
+		s.removeLibraryEntries(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/catalog/"):
 		s.serveCatalog(w, r)
 	case r.URL.Path == "/api/settings":
@@ -80,6 +84,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.posters(w, r)
 	case r.URL.Path == "/api/transfers":
 		s.transfers(w, r)
+	case r.URL.Path == "/api/torrent/remove":
+		s.removeTorrents(w, r)
 	case r.URL.Path == "/api/capabilities":
 		s.capabilities(w)
 	case r.URL.Path == "/api/torrent/resolve":
@@ -94,6 +100,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.proxyTransfer(w, r, "/v1/torrents")
+	case r.URL.Path == "/api/torrent/remove":
+		s.removeTorrents(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/torrent/") && strings.HasSuffix(r.URL.Path, "/prepare"):
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/torrent/"), "/prepare")
 		if id == "" || strings.Contains(id, "/") {
@@ -198,14 +206,19 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 		items = append(payload.Items, items...)
 	}
 	s.mu.RLock()
+	visibleItems := items[:0]
 	for _, item := range items {
+		id, _ := item["id"].(string)
+		if s.state.HiddenMedia[id] {
+			continue
+		}
 		if id, ok := item["id"].(string); ok && s.stateDir != "" {
 			if info, err := os.Stat(s.posterPath(id)); err == nil {
 				item["posterUrl"] = "/api/posters?id=" + url.QueryEscape(id)
 				item["posterVersion"] = info.ModTime().UnixNano()
 			}
 		}
-		if h, ok := s.state.History[item["id"].(string)]; ok {
+		if h, ok := s.state.History[id]; ok {
 			if h.SubtitleContext != nil {
 				item["subtitleContext"] = h.SubtitleContext
 			}
@@ -214,11 +227,12 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 				item["progress"] = h.Position / h.Duration
 			}
 		}
+		visibleItems = append(visibleItems, item)
 	}
 	s.mu.RUnlock()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"items":   items,
-		"total":   len(items),
+		"items":   visibleItems,
+		"total":   len(visibleItems),
 		"page":    1,
 		"hasMore": false,
 		"fixture": s.fixture,
@@ -291,8 +305,13 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"items": []map[string]interface{}{
-			{
+		"items": func() []map[string]interface{} {
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			if s.fixtureRemovedTransfers["fixture-sintel"] {
+				return []map[string]interface{}{}
+			}
+			return []map[string]interface{}{{
 				"id":                     "fixture-sintel",
 				"name":                   "Sintel",
 				"state":                  "paused",
@@ -301,10 +320,187 @@ func (s *Server) transfers(w http.ResponseWriter, r *http.Request) {
 				"totalBytes":             129000000,
 				"peers":                  3,
 				"downloadBytesPerSecond": 0,
-			},
-		},
-		"total": 1,
+			}}
+		}(),
+		"total": func() int {
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			if s.fixtureRemovedTransfers["fixture-sintel"] {
+				return 0
+			}
+			return 1
+		}(),
 	})
+}
+
+func (s *Server) removeTorrents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 5000 {
+		http.Error(w, "invalid torrent removal", http.StatusBadRequest)
+		return
+	}
+	ids := make(map[string]struct{}, len(body.IDs))
+	for _, id := range body.IDs {
+		if id == "" || len(id) > 256 || strings.ContainsAny(id, "/?#") {
+			http.Error(w, "invalid torrent id", http.StatusBadRequest)
+			return
+		}
+		ids[id] = struct{}{}
+	}
+	if s.transfer != "" {
+		// Remove local progress before asking the engine to forget the task.
+		// If the engine rejects the request, restore the progress records so the
+		// library remains consistent with the still-existing torrent task.
+		previous, err := s.removeTorrentHistory(ids)
+		if err != nil {
+			http.Error(w, "could not save torrent removal", http.StatusInternalServerError)
+			return
+		}
+		target := s.transfer + "/v1/torrents/remove"
+		requestBody, err := json.Marshal(body)
+		if err != nil {
+			s.restoreTorrentHistory(previous)
+			http.Error(w, "could not encode torrent removal", http.StatusBadGateway)
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, bytes.NewReader(requestBody))
+		if err != nil {
+			s.restoreTorrentHistory(previous)
+			http.Error(w, "could not remove torrent task", http.StatusBadGateway)
+			return
+		}
+		if contentType := r.Header.Get("Content-Type"); contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		resp, err := s.client.Do(req)
+		if err != nil {
+			s.restoreTorrentHistory(previous)
+			transferUnavailable(w)
+			return
+		}
+		defer resp.Body.Close()
+		responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if readErr != nil {
+			s.restoreTorrentHistory(previous)
+			http.Error(w, "could not read torrent removal response", http.StatusBadGateway)
+			return
+		}
+		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+			s.restoreTorrentHistory(previous)
+		}
+		for key, values := range resp.Header {
+			for _, value := range values {
+				w.Header().Add(key, value)
+			}
+		}
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(responseBody)
+		return
+	}
+	if !s.fixture {
+		transferUnavailable(w)
+		return
+	}
+	s.mu.Lock()
+	for id := range ids {
+		if id != "fixture-sintel" {
+			s.mu.Unlock()
+			http.Error(w, "torrent not found", http.StatusNotFound)
+			return
+		}
+	}
+	previousHistory := make(map[string]HistoryEntry)
+	for historyID, entry := range s.state.History {
+		if torrentHistoryID(ids, historyID) {
+			previousHistory[historyID] = entry
+			delete(s.state.History, historyID)
+		}
+	}
+	previousVideos := append([]map[string]interface{}(nil), s.previewVideos...)
+	previousRemoved := make(map[string]bool, len(ids))
+	for id := range ids {
+		previousRemoved[id] = s.fixtureRemovedTransfers[id]
+	}
+	for id := range ids {
+		s.fixtureRemovedTransfers[id] = true
+	}
+	kept := s.previewVideos[:0]
+	for _, item := range s.previewVideos {
+		torrentID, _ := item["torrentId"].(string)
+		if _, remove := ids[torrentID]; !remove {
+			kept = append(kept, item)
+		}
+	}
+	s.previewVideos = kept
+	if err := s.saveStateLocked(); err != nil {
+		for id, wasRemoved := range previousRemoved {
+			if wasRemoved {
+				s.fixtureRemovedTransfers[id] = true
+			} else {
+				delete(s.fixtureRemovedTransfers, id)
+			}
+		}
+		for historyID, entry := range previousHistory {
+			s.state.History[historyID] = entry
+		}
+		s.previewVideos = previousVideos
+		s.mu.Unlock()
+		http.Error(w, "could not save torrent removal", http.StatusInternalServerError)
+		return
+	}
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]int{"removed": len(ids)})
+}
+
+func torrentHistoryID(torrentIDs map[string]struct{}, historyID string) bool {
+	for torrentID := range torrentIDs {
+		if historyID == torrentID || strings.HasPrefix(historyID, torrentID+":") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) removeTorrentHistory(torrentIDs map[string]struct{}) (map[string]HistoryEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	previous := make(map[string]HistoryEntry)
+	for historyID, entry := range s.state.History {
+		if torrentHistoryID(torrentIDs, historyID) {
+			previous[historyID] = entry
+			delete(s.state.History, historyID)
+		}
+	}
+	if err := s.saveStateLocked(); err != nil {
+		for historyID, entry := range previous {
+			s.state.History[historyID] = entry
+		}
+		return nil, err
+	}
+	return previous, nil
+}
+
+func (s *Server) restoreTorrentHistory(previous map[string]HistoryEntry) {
+	if len(previous) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for historyID, entry := range previous {
+		// Preserve newer progress if playback resumed while the engine request
+		// was in flight.
+		if current, exists := s.state.History[historyID]; exists && current.UpdatedAt > entry.UpdatedAt {
+			continue
+		}
+		s.state.History[historyID] = entry
+	}
+	_ = s.saveStateLocked()
 }
 
 func isVideoPath(path string) bool {

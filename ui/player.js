@@ -102,6 +102,7 @@
     this.subtitleOwner = Date.now().toString(36) + '-' + this.session + '-' + Math.random().toString(36).slice(2);
     this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
+    var mediaTitle = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(item) : item.title;
     this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
     this.android = androidHost();
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
@@ -109,7 +110,7 @@
     var b = this.button.bind(this), step = this.prefs().seekStep;
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
-      '<div class="player-header"><div><strong>' + this.options.escape(item.title) + '</strong><span class="player-subheading">' + this.options.escape(item.series ? item.series + ' · S' + item.season + 'E' + item.episode : item.meta || '') + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
+      '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading">' + this.options.escape(item.meta || '') + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
@@ -142,7 +143,7 @@
     this.setFullscreen(true); this.showControls(); this.resize();
     var at = this.prefs().resume ? Model.resume(Number(item.position) || 0, Number(item.duration) || 0, item.completed) : 0;
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
-    if (this.native) { window.FlickTVApp.openSourceSession(source, item.title, String(this.session), at); this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted); }
+    if (this.native) { window.FlickTVApp.openSourceSession(source, mediaTitle, String(this.session), at); this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted); }
     else this.attachVideo(source, at);
     this.pollEmbedded(true);
     this.restoreCachedTracks();
@@ -439,7 +440,8 @@
   Player.prototype.save = function (completed) {
     if (!this.item || !this.model.firstFrame || !(this.model.duration > 0)) return;
     this.historyAt = Date.now();
-    this.options.save({ id: this.item.id, title: this.item.title, position: this.model.position, duration: this.model.duration, completed: !!completed || this.model.phase === 'ended', subtitleContext: this.item.subtitleContext });
+    var title = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(this.item) : this.item.title;
+    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: !!completed || this.model.phase === 'ended', subtitleContext: this.item.subtitleContext });
   };
   Player.prototype.setFullscreen = function (value) {
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);
@@ -479,7 +481,7 @@
     this.item = null; this.queue = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
-    if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-continue'); }
+    if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
   };
   Player.prototype.menuHTML = function (title, body) {
     return '<div class="menu-heading"><strong>' + title + '</strong>' + (this.android ? '' : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body">' + body + '</div>';
@@ -508,7 +510,7 @@
       title = '章节';
       body = this.chapters.length ? this.chapters.map(function (chapter, i) { return b('chapter-' + i, formatTime(chapter.time) + ' · ' + e(chapter.title || '章节 ' + (i + 1)), 'chapter-' + i); }).join('') : '<p class="menu-note">此视频没有章节信息。</p>';
     } else if (name === 'queue') {
-      title = '播放列表'; body = this.queue.map(function (item, i) { return b('queue-' + i, e(item.title) + (item.id === self.item.id ? ' · 正在播放' : ''), 'queue-' + i); }).join('');
+      title = '播放列表'; body = this.queue.map(function (item, i) { var label = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(item) : item.title; return b('queue-' + i, e(label) + (item.id === self.item.id ? ' · 正在播放' : ''), 'queue-' + i); }).join('');
     } else if (name === 'subtitles') {
       title = '选择字幕';
       var embedded = this.subtitleTracks || [];

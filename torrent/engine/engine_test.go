@@ -39,6 +39,44 @@ func TestTitlesAndMetainfoIdentity(t *testing.T) {
 	}
 }
 
+func TestRemoveTorrentTasksDeletesSelectionAndPersists(t *testing.T) {
+	dir := t.TempDir()
+	hashA := strings.Repeat("a", 40)
+	hashB := strings.Repeat("b", 40)
+	e := &engine{
+		path: dir + "/library.json",
+		library: map[string]*entry{
+			hashA: {Hash: hashA, Name: "A", Selected: []int{0}},
+			hashB: {Hash: hashB, Name: "B", Selected: []int{1}},
+		},
+	}
+	e.active = hashA
+	request := httptest.NewRequest(http.MethodPost, "/v1/torrents/remove", strings.NewReader(`{"ids":["`+hashA+`","`+hashB+`"]}`))
+	response := httptest.NewRecorder()
+	e.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || len(e.library) != 0 || e.active != "" {
+		t.Fatalf("removal response=%d library=%d active=%q body=%s", response.Code, len(e.library), e.active, response.Body.String())
+	}
+	data, err := os.ReadFile(e.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(data)) != "{}" {
+		t.Fatalf("removed tasks were not persisted: %s", data)
+	}
+}
+
+func TestRemoveTorrentTasksRejectsUnknownIDWithoutPartialRemoval(t *testing.T) {
+	hash := strings.Repeat("c", 40)
+	e := &engine{library: map[string]*entry{hash: {Hash: hash, Name: "C"}}}
+	request := httptest.NewRequest(http.MethodPost, "/v1/torrents/remove", strings.NewReader(`{"ids":["`+hash+`","`+strings.Repeat("d", 40)+`"]}`))
+	response := httptest.NewRecorder()
+	e.ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound || len(e.library) != 1 {
+		t.Fatalf("unknown ID partially removed tasks: status=%d library=%d body=%s", response.Code, len(e.library), response.Body.String())
+	}
+}
+
 // Actual local BitTorrent transfer, not an HTTP mock: a file 3x the cache
 // target exercises verification, Range, eviction, refetch and stop/restart.
 func TestSeededPlaybackEvictionAndRestart(t *testing.T) {

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
-  var state = { page: 'movies', library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
+  var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
   var scrollRegions = ['settings-options', 'source-filter-options', 'nav-list', 'catalog-sources', 'file-choices', 'menu-body', 'page-content'];
@@ -89,11 +89,11 @@
   }
   function focusPlayerTarget(id) {
     if (focus(id)) return true;
-    if (state.page === 'library' || state.page === 'continue') {
+    if (state.page === 'library') {
       var firstCard = content.querySelector('.media-card.focusable');
       if (firstCard) return focusNode(firstCard);
     }
-    return focusNav(state.page) || focusNav('continue');
+    return focusNav(state.page) || focusNav('library');
   }
   var player = new window.FlickPlayer(document.getElementById('player-layer'), {
     request: request, focus: focusPlayerTarget, escape: escape, toast: toast,
@@ -102,7 +102,7 @@
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
     closed: function () {
-      if (state.page === 'library' || state.page === 'continue') renderLibrary();
+      if (state.page === 'library') renderLibrary();
       if (catalog) catalog.resumeSources();
     },
     settings: function () { navigate('settings'); focus('setting-key'); }
@@ -140,34 +140,213 @@
   }
   function button(id, text, action) { return '<button class="player-button focusable" data-focus="' + id + '" data-action="' + action + '">' + text + '</button>'; }
   function card(item) {
+    var presentation = window.FlickMediaPresentation;
+    var title = presentation.title(item), posterUrl = presentation.poster(item);
+    var episode = presentation.episodeLabel(item);
+    var identity = item.subtitleContext || {};
+    var meta = [episode || identity.year || item.meta || 'Torrent 视频', item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
+    var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (item.posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (item.posterUrl ? '<img class="poster-image" alt="" src="' + escape(item.posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + '<span class="poster-title">' + escape(item.title) + '</span></div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(item.completed ? '已看完' : item.meta || 'Torrent 视频') + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + '<span class="poster-title">' + escape(title) + '</span>' + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div><div class="card-meta">' + escape(meta) + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function renderLibrary() {
-    var items = state.library.filter(function (item) { return state.page !== 'continue' || (item.position > 0 && !item.completed); });
+    var presentation = window.FlickMediaPresentation;
+    var isContinue = state.libraryMode === 'continue';
+    var items = state.library.filter(function (item) { return !isContinue || (item.position > 0 && !item.completed); });
+    var tabs = '<div class="library-switch" role="tablist" aria-label="片库内容">' +
+      '<button class="library-tab focusable' + (isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + isContinue + '" data-library-mode="continue" data-focus="library-continue">继续观看' +
+      (state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length ? '<span class="library-tab-count">' + state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length + '</span>' : '') +
+      '</button><button class="library-tab focusable' + (!isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + !isContinue + '" data-library-mode="all" data-focus="library-all">全部媒体</button></div>';
+    var selectedCount = items.filter(function (item) { return !!state.librarySelection[item.id]; }).length;
+    var management = '<div class="library-management' + (state.libraryManage ? ' is-active' : '') + '" role="group" aria-label="管理片库">' +
+      '<button class="library-manage-button focusable" data-focus="library-manage" data-library-action="manage">' + (state.libraryManage ? '完成' : '管理') + '</button>' +
+      (state.libraryManage ? '<button class="library-manage-button focusable" data-focus="library-select-all" data-library-action="select-all">' + (items.length && selectedCount === items.length ? '取消全选' : '全选') + '</button><span class="library-selection-count" data-library-selected-count role="status" aria-live="polite">已选 ' + selectedCount + ' 项</span><button class="library-manage-button is-danger focusable" data-focus="library-delete-selected" data-library-action="delete-selected"' + (selectedCount ? '' : ' disabled') + '>删除所选</button><button class="library-manage-button is-danger focusable" data-focus="library-delete-all" data-library-action="delete-all"' + (items.length ? '' : ' disabled') + '>全部删除</button>' : '') +
+      '</div>';
     if (!items.length) {
-      content.innerHTML = '<div class="empty-state"><h2>' + (state.page === 'continue' ? '接着上次的故事。' : '你的私人放映室。') + '</h2><p>' + (state.page === 'continue' ? '播放后会自动保存进度，你可以随时回来继续。' : '添加磁力链接，选择想看的视频，即可开始播放。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + button('empty-magnet', '添加磁力链接', 'magnet') + '</div></div>';
+      content.innerHTML = tabs + management + '<div class="empty-state"><h2>' + (isContinue ? '还没有继续观看的影片。' : '片库还是空的。') + '</h2><p>' + (isContinue ? '开始播放后会自动保存进度，之后可以从这里接着看。' : '从电影、电视剧详情页选择资源，或添加磁力链接。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + button('empty-magnet', '添加磁力链接', 'magnet') + '</div></div>';
+      bindLibraryTabs();
+      bindLibraryManagement();
       content.querySelector('[data-action="browse"]').onclick = function () { navigate('movies'); };
       content.querySelector('[data-action="magnet"]').onclick = function () { navigate('transfers'); focus('torrent-input'); };
       return;
     }
     var groups = {}, keys = [];
-    items.forEach(function (item) { var key = item.seriesKey || ''; if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
-    content.innerHTML = keys.map(function (key) {
+    items.forEach(function (item) { var key = presentation.groupKey(item); if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
+    content.innerHTML = tabs + management + keys.map(function (key) {
       var rows = groups[key];
-      return '<div class="section-heading"><h2>' + escape(key ? rows[0].series : state.page === 'continue' ? '最近播放' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid library-grid" data-focus-columns="4">' + rows.map(card).join('') + '</div>';
+      rows.sort(function (a, b) {
+        var aContext = a.subtitleContext || {}, bContext = b.subtitleContext || {};
+        return Number(aContext.season || a.season || 0) - Number(bContext.season || b.season || 0) ||
+          Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
+      });
+      return '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : isContinue ? '最近播放' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid library-grid" data-focus-columns="4">' + rows.map(card).join('') + '</div>';
     }).join('');
     Array.prototype.forEach.call(content.querySelectorAll('[data-id]'), function (node) { node.onclick = function () { openItem(this.getAttribute('data-id')); }; });
+    bindLibraryTabs();
+    bindLibraryManagement();
+    content.scrollTop = state.libraryScroll[state.libraryMode] || 0;
+  }
+  function bindLibraryTabs() {
+    Array.prototype.forEach.call(content.querySelectorAll('[data-library-mode]'), function (tab) {
+      tab.onclick = function () {
+        state.libraryScroll[state.libraryMode] = content.scrollTop;
+        state.libraryMode = this.getAttribute('data-library-mode');
+        state.libraryScroll[state.libraryMode] = 0;
+        state.librarySelection = {};
+        renderLibrary();
+        focus('library-' + state.libraryMode, content);
+      };
+    });
+  }
+  function bindLibraryManagement() {
+    Array.prototype.forEach.call(content.querySelectorAll('[data-library-action]'), function (control) {
+      control.onclick = function () {
+        var action = this.getAttribute('data-library-action');
+        if (action === 'manage') {
+          state.libraryManage = !state.libraryManage;
+          state.librarySelection = {};
+          renderLibrary();
+          focus('library-manage', content);
+        } else if (action === 'select-all') {
+          var items = visibleLibraryItems();
+          var allSelected = items.length > 0 && items.every(function (item) { return !!state.librarySelection[item.id]; });
+          state.librarySelection = {};
+          if (!allSelected) items.forEach(function (item) { state.librarySelection[item.id] = true; });
+          updateLibrarySelectionUI();
+          focus('library-select-all', content);
+        } else if (action === 'delete-selected') requestLibraryRemoval(false);
+        else if (action === 'delete-all') requestLibraryRemoval(true);
+      };
+    });
+    Array.prototype.forEach.call(content.querySelectorAll('[data-id]'), function (node) {
+      node.onclick = function () {
+        var id = this.getAttribute('data-id');
+        if (state.libraryManage) {
+          state.librarySelection[id] = !state.librarySelection[id];
+          updateLibrarySelectionUI();
+          focus('card-' + id, content);
+        } else openItem(id);
+      };
+    });
+  }
+  function updateLibrarySelectionUI() {
+    var items = visibleLibraryItems();
+    var selectedCount = items.filter(function (item) { return !!state.librarySelection[item.id]; }).length;
+    Array.prototype.forEach.call(content.querySelectorAll('.media-card[data-id]'), function (node) {
+      var selected = !!state.librarySelection[node.getAttribute('data-id')];
+      node.classList.toggle('is-selected', selected);
+      if (state.libraryManage) {
+        node.setAttribute('role', 'checkbox');
+        node.setAttribute('aria-checked', String(selected));
+      }
+      node.setAttribute('aria-label', node.getAttribute('aria-label').replace(/，已选择$/, '') + (state.libraryManage && selected ? '，已选择' : ''));
+      var mark = node.querySelector('.library-selection-mark');
+      if (mark) { mark.classList.toggle('is-checked', selected); mark.textContent = selected ? '✓' : ''; }
+    });
+    var count = content.querySelector('[data-library-selected-count]');
+    if (count) count.textContent = '已选 ' + selectedCount + ' 项';
+    var selectAll = content.querySelector('[data-library-action="select-all"]');
+    if (selectAll) selectAll.textContent = items.length && selectedCount === items.length ? '取消全选' : '全选';
+    var deleteSelected = content.querySelector('[data-library-action="delete-selected"]');
+    if (deleteSelected) deleteSelected.disabled = selectedCount === 0;
+  }
+  function visibleLibraryItems() {
+    return state.library.filter(function (item) {
+      return state.libraryMode !== 'continue' || (item.position > 0 && !item.completed);
+    });
+  }
+  function requestLibraryRemoval(removeAll) {
+    var items = visibleLibraryItems();
+    var selected = removeAll ? items : items.filter(function (item) { return !!state.librarySelection[item.id]; });
+    if (!selected.length) { toast('请先选择要删除的内容'); return; }
+    state.libraryDeletePending = { items: selected.slice(), focusId: state.focused, removeAll: removeAll, libraryIndex: items.indexOf(selected[0]) };
+    var label = state.libraryMode === 'continue' ? '观看记录' : '片库内容';
+    dialog.hidden = false;
+    state.dialog = true;
+    dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="library-delete-title"><h2 id="library-delete-title">' + (removeAll ? '全部删除' : '删除所选') + '？</h2><p>将从' + label + '中删除 ' + selected.length + ' 项。此操作无法撤销。</p><div class="dialog-actions">' + button('library-delete-cancel', '取消', 'cancel') + '<button class="player-button focusable is-danger" data-focus="library-delete-confirm" data-library-delete-confirm>确认删除</button></div></section>';
+    dialog.querySelector('[data-action="cancel"]').onclick = function () { closeLibraryDelete(); };
+    dialog.querySelector('[data-library-delete-confirm]').onclick = function () { confirmLibraryRemoval(); };
+    focus('library-delete-cancel', dialog);
+  }
+  function closeLibraryDelete() {
+    var returnFocus = state.libraryDeletePending && state.libraryDeletePending.focusId;
+    state.dialog = false;
+    state.libraryDeletePending = null;
+    dialog.hidden = true;
+    dialog.innerHTML = '';
+    focus(returnFocus, content) || focus('library-manage', content);
+  }
+  function confirmLibraryRemoval() {
+    var operation = state.libraryDeletePending;
+    if (!operation || state.libraryDeleteBusy) return;
+    state.libraryDeleteBusy = true;
+    var ids = operation.items.map(function (item) { return item.id; });
+    var collection = state.libraryMode === 'continue' ? 'history' : 'media';
+    var selectedMap = {};
+    ids.forEach(function (id) { selectedMap[id] = true; });
+    var torrentIds = [];
+    if (collection === 'media') {
+      operation.items.forEach(function (item) {
+        if (!item.torrentId || torrentIds.indexOf(item.torrentId) >= 0) return;
+        var allTaskItems = state.library.filter(function (candidate) { return candidate.torrentId === item.torrentId; });
+        if (allTaskItems.length && allTaskItems.every(function (candidate) { return !!selectedMap[candidate.id]; })) torrentIds.push(item.torrentId);
+      });
+    }
+    dialog.querySelector('[data-library-delete-confirm]').disabled = true;
+    dialog.querySelector('[data-library-delete-confirm]').textContent = '正在删除…';
+    request('/api/library/remove', 'POST', { collection: collection, ids: ids, torrentIds: torrentIds }, function (error, result) {
+      state.libraryDeleteBusy = false;
+      if (error) {
+        toast('删除失败：' + error.message);
+        closeLibraryDelete();
+        return;
+      }
+      state.dialog = false;
+      state.libraryDeletePending = null;
+      dialog.hidden = true;
+      dialog.innerHTML = '';
+      state.librarySelection = {};
+      state.libraryManage = false;
+      loadLibrary(function (loadError) {
+        if (loadError) {
+          if (collection === 'history') {
+            state.library.forEach(function (item) {
+              if (ids.indexOf(item.id) >= 0) { item.position = 0; item.duration = 0; item.completed = false; item.progress = 0; }
+            });
+          } else {
+            var removeMap = {};
+            ids.concat(torrentIds.reduce(function (all, torrentId) {
+              return all.concat(state.library.filter(function (item) { return item.torrentId === torrentId; }).map(function (item) { return item.id; }));
+            }, [])).forEach(function (id) { removeMap[id] = true; });
+            state.library = state.library.filter(function (item) { return !removeMap[item.id]; });
+          }
+        }
+        renderLibrary();
+        var next = visibleLibraryItems();
+        if (next.length) {
+          var targetIndex = Math.min(Math.max(operation.libraryIndex, 0), next.length - 1);
+          focus('card-' + next[targetIndex].id, content) || focus('library-' + state.libraryMode, content);
+        } else focus('library-' + state.libraryMode, content);
+        toast(loadError ? '已删除，片库刷新失败' : collection === 'history' ? '已删除 ' + (result && result.removed || ids.length) + ' 条观看记录' : '已从片库删除 ' + (result && result.removed || ids.length) + ' 项');
+      });
+    });
   }
   function openItem(id) {
     var item = state.library.filter(function (v) { return v.id === id; })[0]; if (!item) return;
-    var queue = item.seriesKey ? state.library.filter(function (v) { return v.seriesKey === item.seriesKey; }) : [item];
+    var presentation = window.FlickMediaPresentation, key = presentation.groupKey(item);
+    var queue = key ? state.library.filter(function (v) { return presentation.groupKey(v) === key; }) : [item];
+    queue.sort(function (a, b) {
+      var aContext = a.subtitleContext || {}, bContext = b.subtitleContext || {};
+      return Number(aContext.season || a.season || 0) - Number(bContext.season || b.season || 0) ||
+        Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
+    });
     player.open(item, queue);
   }
   function navigate(page) {
     if (player.item) player.close(true);
     catalog.unmount();
     state.pageScroll[state.page] = content.scrollTop;
+    if (state.page === 'library') state.libraryScroll[state.libraryMode] = content.scrollTop;
     state.page = page; state.focused = 'nav-' + page; renderPage();
     content.scrollTop = state.pageScroll[page] || 0;
     focusNav(page);
@@ -179,17 +358,19 @@
       node.classList.toggle('is-active', active);
       if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
     });
-    document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', continue: '继续观看', library: '我的媒体库', transfers: '种子播放', settings: '设置' }[state.page];
+    document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', library: '我的片库', transfers: '种子播放', settings: '设置' }[state.page];
     content.setAttribute('data-view', state.page);
     if (state.page === 'movies' || state.page === 'shows') catalog.mount(state.page === 'movies' ? 'movie' : 'tv');
     else if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
   function renderTransfers() {
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', '试播短片', 'sintel') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-list"></div>';
+    var allSelected = state.transfers.length && state.transfers.every(function (item) { return !!state.transferSelection[item.id]; });
+    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', '试播短片', 'sintel') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">' + (state.transferManage ? '完成' : '管理') + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? '取消全选' : '全选') + '</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"' + (state.transfers.length ? '' : ' disabled') + '>全部删除</button>' : '') + '</div><div class="transfer-list"></div>';
     var input = content.querySelector('#torrent-input');
     input.oninput = function () { state.torrentInput = this.value; };
     content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
     content.querySelector('[data-action="sintel"]').onclick = function () { input.value = SINTEL; state.torrentInput = SINTEL; resolveTorrent(SINTEL); };
+    bindTransferManagement();
     renderTransferRows();
   }
   function renderTransferRows() {
@@ -214,6 +395,12 @@
         row.setAttribute('data-id', item.id);
         row.addEventListener('click', function () {
           var id = this.getAttribute('data-id');
+          if (state.transferManage) {
+            state.transferSelection[id] = !state.transferSelection[id];
+            updateTransferSelectionUI();
+            focus('transfer-' + id, content);
+            return;
+          }
           var items = state.library.filter(function (libraryItem) { return libraryItem.torrentId === id; });
           if (items.length) player.open(items[0], items); else toast('此任务还没有选定的视频文件');
         });
@@ -226,8 +413,12 @@
       var displayName = movie && movie.title || filePath && filePath.split(/[\\/]/).pop() || item.name;
       var cacheProgress = item.cacheMode === 'ram' ? Math.min(100, Math.round(item.cacheBytes / Math.max(1, item.cacheLimitBytes) * 100)) : Math.round(item.progress * 100);
       var cacheLabel = item.cacheMode === 'ram' ? '内存缓存 ' + bytes(item.cacheBytes) : Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes);
-      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + cacheLabel);
-      row.innerHTML = '<div class="transfer-icon">▶</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
+      var selected = !!state.transferSelection[item.id];
+      row.setAttribute('role', state.transferManage ? 'checkbox' : 'button');
+      row.setAttribute('aria-checked', state.transferManage ? String(selected) : 'false');
+      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + cacheLabel + (state.transferManage && selected ? '，已选择' : ''));
+      row.classList.toggle('is-selected', state.transferManage && selected);
+      row.innerHTML = '<div class="transfer-icon">' + (state.transferManage ? '<span class="transfer-selection-mark' + (selected ? ' is-checked' : '') + '">' + (selected ? '✓' : '') + '</span>' : '▶') + '</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
       if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
       delete existing[item.id];
     });
@@ -237,10 +428,90 @@
       if (fallback) focusNode(fallback); else focus('torrent-add', content);
     }
   }
-  function refreshTransfers() {
+  function bindTransferManagement() {
+    Array.prototype.forEach.call(content.querySelectorAll('[data-transfer-action]'), function (control) {
+      control.onclick = function () {
+        var action = this.getAttribute('data-transfer-action');
+        if (action === 'manage') {
+          state.transferManage = !state.transferManage; state.transferSelection = {};
+          renderTransfers(); focus('transfer-manage', content);
+        } else if (action === 'select-all') {
+          var all = state.transfers.length && state.transfers.every(function (item) { return !!state.transferSelection[item.id]; });
+          state.transferSelection = {};
+          if (!all) state.transfers.forEach(function (item) { state.transferSelection[item.id] = true; });
+          updateTransferSelectionUI(); focus('transfer-select-all', content);
+        } else if (action === 'delete-selected') requestTransferRemoval(false);
+        else if (action === 'delete-all') requestTransferRemoval(true);
+      };
+    });
+  }
+  function updateTransferSelectionUI() {
+    var count = state.transfers.filter(function (item) { return !!state.transferSelection[item.id]; }).length;
+    Array.prototype.forEach.call(content.querySelectorAll('.transfer-row'), function (row) {
+      var selected = !!state.transferSelection[row.getAttribute('data-id')];
+      row.classList.toggle('is-selected', selected);
+      row.setAttribute('aria-checked', String(selected));
+      row.setAttribute('aria-label', row.getAttribute('aria-label').replace(/，已选择$/, '') + (selected ? '，已选择' : ''));
+      var mark = row.querySelector('.transfer-selection-mark');
+      if (mark) { mark.classList.toggle('is-checked', selected); mark.textContent = selected ? '✓' : ''; }
+    });
+    var countNode = content.querySelector('[data-transfer-selected-count]');
+    if (countNode) countNode.textContent = '已选 ' + count + ' 项';
+    var deleteButton = content.querySelector('[data-transfer-action="delete-selected"]');
+    if (deleteButton) deleteButton.disabled = count === 0;
+    var selectAll = content.querySelector('[data-transfer-action="select-all"]');
+    if (selectAll) selectAll.textContent = count === state.transfers.length && count > 0 ? '取消全选' : '全选';
+  }
+  function requestTransferRemoval(removeAll) {
+    var selected = removeAll ? state.transfers.slice() : state.transfers.filter(function (item) { return !!state.transferSelection[item.id]; });
+    if (!selected.length) { toast('请先选择要删除的种子任务'); return; }
+    state.transferDeletePending = { items: selected, focusId: state.focused, transferIndex: state.transfers.indexOf(selected[0]) };
+    state.dialog = true; dialog.hidden = false;
+    dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-delete-title"><h2 id="transfer-delete-title">' + (removeAll ? '全部删除种子任务' : '删除所选种子任务') + '？</h2><p>将删除 ' + selected.length + ' 个任务及其观看记录，并释放对应的播放缓存。此操作无法撤销。</p><div class="dialog-actions">' + button('transfer-delete-cancel', '取消', 'cancel') + '<button class="player-button focusable is-danger" data-focus="transfer-delete-confirm">确认删除</button></div></section>';
+    dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
+    dialog.querySelector('[data-focus="transfer-delete-confirm"]').onclick = confirmTransferRemoval;
+    focus('transfer-delete-cancel', dialog);
+  }
+  function confirmTransferRemoval() {
+    var operation = state.transferDeletePending;
+    if (!operation || state.transferDeleteBusy) return;
+    state.transferDeleteBusy = true;
+    var ids = operation.items.map(function (item) { return item.id; });
+    var confirm = dialog.querySelector('[data-focus="transfer-delete-confirm"]');
+    confirm.disabled = true; confirm.textContent = '正在删除…';
+    request('/api/torrent/remove', 'POST', { ids: ids }, function (error, result) {
+      state.transferDeleteBusy = false;
+      state.dialog = false; state.transferDeletePending = null; dialog.hidden = true; dialog.innerHTML = '';
+      if (error) { focus(operation.focusId, content) || focus('transfer-manage', content); toast('删除失败：' + error.message); return; }
+      state.transferSelection = {}; state.transferManage = false;
+      state.transfers = state.transfers.filter(function (item) { return ids.indexOf(item.id) < 0; });
+      state.library = state.library.filter(function (item) { return ids.indexOf(item.torrentId) < 0; });
+      renderTransfers();
+      focus('transfer-manage', content);
+      loadLibrary(function (libraryError) {
+        refreshTransfers(function (transferError) {
+          if (state.page === 'transfers' && !player.item && !state.dialog) renderTransferRows();
+          var rows = content.querySelectorAll('.transfer-row.focusable');
+          if (rows.length && document.activeElement && document.activeElement.getAttribute('data-focus') === 'transfer-manage') {
+            focusNode(rows[Math.min(Math.max(operation.transferIndex, 0), rows.length - 1)]);
+          }
+          if (libraryError || transferError) toast('已删除并释放缓存，但列表刷新失败');
+          else toast('已释放并删除 ' + (result && result.removed || ids.length) + ' 个种子任务');
+        });
+      });
+    });
+  }
+  function refreshTransfers(done) {
     request('/api/transfers', 'GET', null, function (error, response) {
-      if (error) { if (state.page === 'transfers' && !player.item) toast('任务加载失败：' + error.message); return; }
+      if (error) {
+        if (!done && state.page === 'transfers' && !player.item) toast('任务加载失败：' + error.message);
+        if (done) done(error);
+        return;
+      }
       state.transfers = response.items || [];
+      var activeSelection = {};
+      state.transfers.forEach(function (item) { if (state.transferSelection[item.id]) activeSelection[item.id] = true; });
+      state.transferSelection = activeSelection;
       if (state.page === 'transfers' && !player.item && !state.dialog) renderTransferRows();
       if (player.item && player.item.torrentId) {
         var current = state.transfers.filter(function (item) { return item.id === player.item.torrentId; })[0];
@@ -248,10 +519,18 @@
         if (current && node) node.textContent = current.peers + ' 个连接 · ' + bytes(current.downloadBytesPerSecond) + '/s · ' + (current.cacheMode === 'ram' ? '内存缓存 ' + bytes(current.cacheBytes) : '已验证 ' + bytes(current.verifiedBytes));
         if (current && current.error) player.event('failed', current.error);
       }
+      if (done) done(null, response);
     });
   }
   function loadLibrary(done) { request('/api/library', 'GET', null, function (error, data) { if (!error) state.library = data.items || []; if (done) done(error); }); }
   function closeDialog(restoreFocus) {
+    if (state.libraryDeletePending) { closeLibraryDelete(); return; }
+    if (state.transferDeletePending) {
+      var returnFocus = state.transferDeletePending.focusId;
+      state.dialog = false; state.transferDeletePending = null; dialog.hidden = true; dialog.innerHTML = '';
+      focus(returnFocus, content) || focus('transfer-manage', content);
+      return;
+    }
     if (state.preparing) { preparation.cancel(); state.preparing = null; catalog.resumeSources(); }
     state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = '';
     var target = (typeof restoreFocus === 'string' && restoreFocus) || state.dialogReturnFocus || 'torrent-input';
@@ -336,7 +615,12 @@
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
             if (subtitleContext) queue.forEach(function (item) {
               item.subtitleContext = Object.assign({},subtitleContext);
-              if (item.subtitleContext.kind === 'tv') { item.subtitleContext.season = item.season || subtitleContext.season; item.subtitleContext.episode = item.episode || subtitleContext.episode; }
+              if (item.subtitleContext.kind === 'tv') {
+                item.subtitleContext.season = item.season || subtitleContext.season;
+                item.subtitleContext.episode = item.episode || subtitleContext.episode;
+                if ((subtitleContext.season && item.subtitleContext.season !== subtitleContext.season) ||
+                    (subtitleContext.episode && item.subtitleContext.episode !== subtitleContext.episode)) item.subtitleContext.episodeName = '';
+              }
             });
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
             if (queue.length) { player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
@@ -435,6 +719,42 @@
     }
     return true;
   }
+  function moveLibraryTab(current, direction) {
+    var tabs = content.querySelectorAll('[data-library-mode]'), index = focusIndex(tabs, current);
+    if (direction === 'left' || direction === 'right') {
+      var nextIndex = window.FlickFocusModel.adjacent(index, tabs.length, direction);
+      if (nextIndex >= 0) return focusNode(tabs[nextIndex]);
+      if (direction === 'left' && index === 0) focusNav('library');
+      return true;
+    }
+    if (direction === 'up') { focusNav('library'); return true; }
+    if (direction === 'down') {
+      var manage = content.querySelector('[data-focus="library-manage"]');
+      var first = content.querySelector('.card-grid .focusable') || content.querySelector('.empty-actions .focusable');
+      if (manage) focusNode(manage); else if (first) focusNode(first);
+      return true;
+    }
+    return true;
+  }
+  function moveLibraryManagement(current, direction) {
+    var controls = Array.prototype.filter.call(content.querySelectorAll('.library-management .focusable'), visible), index = focusIndex(controls, current);
+    if (direction === 'left' || direction === 'right') {
+      var nextIndex = window.FlickFocusModel.adjacent(index, controls.length, direction);
+      if (nextIndex >= 0) return focusNode(controls[nextIndex]);
+      if (direction === 'left' && index === 0) focusNav('library');
+      return true;
+    }
+    if (direction === 'up') {
+      if (index === 0) focus('library-' + state.libraryMode, content);
+      return true;
+    }
+    if (direction === 'down') {
+      var first = content.querySelector('.card-grid .focusable') || content.querySelector('.empty-actions .focusable');
+      if (first) focusNode(first);
+      return true;
+    }
+    return true;
+  }
   function cardGrids() { return content.querySelectorAll('.card-grid'); }
   function moveCard(current, direction) {
     var grid = ancestor(current, 'card-grid', content);
@@ -451,7 +771,10 @@
     if (nextGrid) {
       var column = index % columns;
       if (nextGrid.children.length) focusNode(nextGrid.children[Math.min(column, nextGrid.children.length - 1)]);
-    } else if (direction === 'up') focusNav(state.page);
+    } else if (direction === 'up') {
+      if (state.page === 'library' && gridIndex === 0) focus(state.libraryManage ? 'library-manage' : 'library-' + state.libraryMode, content);
+      else focusNav(state.page);
+    }
     return true;
   }
   function moveTransferList(current, direction) {
@@ -459,10 +782,26 @@
     if (direction === 'up' || direction === 'down') {
       var target = window.FlickFocusModel.adjacent(index, rows.length, direction);
       if (target >= 0) focusNode(rows[target]);
-      else if (direction === 'up') focus('torrent-add', content);
+      else if (direction === 'up') focus(state.transferManage ? 'transfer-manage' : 'torrent-add', content);
       return true;
     }
     if (direction === 'left') focusNav('transfers');
+    return true;
+  }
+  function moveTransferManagement(current, direction) {
+    var controls = Array.prototype.filter.call(content.querySelectorAll('.transfer-management .focusable'), visible), index = focusIndex(controls, current);
+    if (direction === 'left' || direction === 'right') {
+      var nextIndex = window.FlickFocusModel.adjacent(index, controls.length, direction);
+      if (nextIndex >= 0) return focusNode(controls[nextIndex]);
+      if (direction === 'left' && index === 0) focusNav('transfers');
+      return true;
+    }
+    if (direction === 'up') { focus('torrent-add', content); return true; }
+    if (direction === 'down') {
+      var first = content.querySelector('.transfer-row.focusable');
+      if (first) focusNode(first);
+      return true;
+    }
     return true;
   }
   function moveTorrentInput(current, direction) {
@@ -477,8 +816,10 @@
     }
     if (direction === 'up') { focusNav('transfers'); return true; }
     if (direction === 'down') {
+      var manage = content.querySelector('[data-focus="transfer-manage"]');
       var first = content.querySelector('.transfer-row.focusable');
-      if (first) focusNode(first);
+      if (manage) focusNode(manage);
+      else if (first) focusNode(first);
       return true;
     }
     return true;
@@ -523,6 +864,9 @@
     }
     if (catalog.active && catalog.move(current, direction)) return true;
     if (ancestor(current, 'nav-list', document.getElementById('app'))) return moveNav(current, direction);
+    if (ancestor(current, 'library-switch', content)) return moveLibraryTab(current, direction);
+    if (ancestor(current, 'library-management', content)) return moveLibraryManagement(current, direction);
+    if (ancestor(current, 'transfer-management', content)) return moveTransferManagement(current, direction);
     if (ancestor(current, 'media-card', content)) return moveCard(current, direction);
     if (ancestor(current, 'transfer-row', content)) return moveTransferList(current, direction);
     if (ancestor(current, 'torrent-input', content)) return moveTorrentInput(current, direction);
@@ -584,6 +928,9 @@
       if (atBoundary) { move(event.key === 'ArrowLeft' ? 'left' : 'right'); event.preventDefault(); return; }
     }
     if (editing && catalog.active && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      move(event.key === 'ArrowDown' ? 'down' : 'up'); event.preventDefault(); return;
+    }
+    if (editing && node && node.id === 'torrent-input' && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       move(event.key === 'ArrowDown' ? 'down' : 'up'); event.preventDefault(); return;
     }
     if (editing && event.key !== 'Escape') return;

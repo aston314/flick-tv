@@ -2,9 +2,11 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -56,6 +58,151 @@ func TestPreferencesAndHistorySurviveCoreRestartWithoutExposingKey(t *testing.T)
 		t.Fatal("key exposed")
 	}
 }
+
+func TestLibraryRemovalDeletesHistoryOrHidesMediaAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	s := New(product.Load(), "library-remove", true, "")
+	if err := s.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if response := send(t, s, "PUT", "/api/history", `{"id":"sintel","title":"Sintel","position":2,"duration":6}`); response.Code != 200 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	response := send(t, s, "POST", "/api/library/remove", `{"collection":"history","ids":["sintel"]}`)
+	if response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	history := send(t, s, "GET", "/api/history", "")
+	if strings.Contains(history.Body.String(), `"sintel"`) {
+		t.Fatalf("history record was not removed: %s", history.Body.String())
+	}
+	response = send(t, s, "POST", "/api/library/remove", `{"collection":"media","ids":["sintel"]}`)
+	if response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	restarted := New(product.Load(), "library-remove-restarted", true, "")
+	if err := restarted.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	library := send(t, restarted, "GET", "/api/library", "")
+	if strings.Contains(library.Body.String(), `"id":"sintel"`) {
+		t.Fatalf("hidden media returned after restart: %s", library.Body.String())
+	}
+}
+
+func TestLibraryRemovalRejectsInvalidRequests(t *testing.T) {
+	s := New(product.Load(), "library-remove-validation", true, "")
+	for _, body := range []string{
+		`{"collection":"favorites","ids":["sintel"]}`,
+		`{"collection":"media","ids":[]}`,
+		`{"collection":"history","ids":["../state.json"]}`,
+	} {
+		response := send(t, s, "POST", "/api/library/remove", body)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("request %s returned %d: %s", body, response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestTorrentRemovalClearsAssociatedPlaybackHistory(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/torrents/remove" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected engine request: %s %s", r.Method, r.URL.Path)
+		}
+		var body struct {
+			IDs []string `json:"ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) != 1 || body.IDs[0] != hash {
+			t.Fatalf("engine removal payload: %#v, %v", body, err)
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"removed": 1})
+	}))
+	defer engine.Close()
+
+	dir := t.TempDir()
+	s := New(product.Load(), "torrent-remove", false, engine.URL)
+	if err := s.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, history := range []string{
+		`{"id":"` + hash + `:0","title":"Torrent movie","position":42,"duration":100}`,
+		`{"id":"unrelated:0","title":"Other movie","position":12,"duration":80}`,
+	} {
+		if response := send(t, s, http.MethodPut, "/api/history", history); response.Code != http.StatusOK {
+			t.Fatal(response.Code, response.Body.String())
+		}
+	}
+
+	response := send(t, s, http.MethodPost, "/api/torrent/remove", `{"ids":["`+hash+`"]}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("remove response: %d %s", response.Code, response.Body.String())
+	}
+	history := send(t, s, http.MethodGet, "/api/history", "")
+	if strings.Contains(history.Body.String(), hash) || !strings.Contains(history.Body.String(), "unrelated:0") {
+		t.Fatalf("torrent removal did not selectively clear playback history: %s", history.Body.String())
+	}
+	restarted := New(product.Load(), "torrent-remove-restarted", false, "")
+	if err := restarted.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	history = send(t, restarted, http.MethodGet, "/api/history", "")
+	if strings.Contains(history.Body.String(), hash) {
+		t.Fatalf("removed torrent history returned after restart: %s", history.Body.String())
+	}
+}
+
+func TestTorrentRemovalRestoresHistoryIfEngineRejectsRequest(t *testing.T) {
+	hash := strings.Repeat("b", 40)
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "torrent not found", http.StatusNotFound)
+	}))
+	defer engine.Close()
+
+	s := New(product.Load(), "torrent-remove-rollback", false, engine.URL)
+	if err := s.OpenState(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if response := send(t, s, http.MethodPut, "/api/history", `{"id":"`+hash+`:2","title":"Episode","position":20,"duration":100}`); response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	response := send(t, s, http.MethodPost, "/api/torrent/remove", `{"ids":["`+hash+`"]}`)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("engine failure status was not preserved: %d %s", response.Code, response.Body.String())
+	}
+	history := send(t, s, http.MethodGet, "/api/history", "")
+	if !strings.Contains(history.Body.String(), hash+`:2`) {
+		t.Fatalf("history was not restored after engine rejection: %s", history.Body.String())
+	}
+}
+
+func TestFixtureTorrentRemovalAlsoClearsItsPlaybackRecord(t *testing.T) {
+	dir := t.TempDir()
+	s := New(product.Load(), "fixture-torrent-remove", true, "")
+	if err := s.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if response := send(t, s, http.MethodPut, "/api/history", `{"id":"fixture-sintel:5","title":"Sintel","position":3,"duration":6}`); response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	response := send(t, s, http.MethodPost, "/api/torrent/remove", `{"ids":["fixture-sintel"]}`)
+	if response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	history := send(t, s, http.MethodGet, "/api/history", "")
+	if strings.Contains(history.Body.String(), "fixture-sintel") {
+		t.Fatalf("fixture torrent history remained: %s", history.Body.String())
+	}
+	library := send(t, s, http.MethodGet, "/api/library", "")
+	if strings.Contains(library.Body.String(), `"torrentId":"fixture-sintel"`) {
+		t.Fatalf("fixture media remained in library: %s", library.Body.String())
+	}
+	transfers := send(t, s, http.MethodGet, "/api/transfers", "")
+	if !strings.Contains(transfers.Body.String(), `"total":0`) {
+		t.Fatalf("fixture task remained in transfer list: %s", transfers.Body.String())
+	}
+}
+
 func TestRealModeDoesNotInventFixtureLibraryOrMedia(t *testing.T) {
 	s := New(product.Load(), "test", false, "")
 	w := send(t, s, "GET", "/api/library", "")

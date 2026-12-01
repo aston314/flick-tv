@@ -1,0 +1,57 @@
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FlickMediaPresentation = factory();
+}(typeof window !== 'undefined' ? window : globalThis, function () {
+  'use strict';
+
+  function context(item) {
+    return item && item.subtitleContext || {};
+  }
+  function title(item) {
+    var identity = context(item);
+    if (identity.displayTitle) return identity.displayTitle;
+    if (identity.tmdbId && identity.title) return identity.title;
+    return item && (item.title || item.name) || '未知影片';
+  }
+  function seriesTitle(item) {
+    var identity = context(item);
+    return identity.tmdbId && identity.kind === 'tv' ? title(item) : item && item.series || '';
+  }
+  function episodeLabel(item) {
+    var identity = context(item);
+    var season = Number(identity.season || item && item.season);
+    var episode = Number(identity.episode || item && item.episode);
+    if (identity.kind !== 'tv' && !(item && item.series)) return '';
+    if (!(season > 0) || !(episode > 0)) return '';
+    return '第 ' + season + ' 季 · 第 ' + episode + ' 集' + (identity.episodeName ? ' · ' + identity.episodeName : '');
+  }
+  function displayTitle(item) {
+    var series = seriesTitle(item), episode = episodeLabel(item);
+    if (series && episode) return series + ' · ' + episode;
+    if (series) return series;
+    var identity = context(item);
+    if (identity.tmdbId && identity.kind === 'movie') return title(item);
+    return item && (item.title || item.name) || '未知影片';
+  }
+  function poster(item) {
+    var identity = context(item);
+    return identity.posterUrl || item && item.posterUrl || '';
+  }
+  function groupKey(item) {
+    var identity = context(item);
+    if (identity.tmdbId && identity.kind === 'tv') return 'tmdb-tv-' + identity.tmdbId;
+    return item && item.seriesKey || '';
+  }
+  function groupTitle(item) {
+    return seriesTitle(item) || '电影与短片';
+  }
+
+  return {
+    title: title,
+    displayTitle: displayTitle,
+    episodeLabel: episodeLabel,
+    poster: poster,
+    groupKey: groupKey,
+    groupTitle: groupTitle
+  };
+}));

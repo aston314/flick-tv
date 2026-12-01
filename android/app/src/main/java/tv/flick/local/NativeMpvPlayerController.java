@@ -222,7 +222,10 @@ final class NativeMpvPlayerController {
                     }
                     subtitleText = "";
                     secondarySubtitleText = "";
-                    publishSubtitleCue();
+                    // Selection can precede the decoder's first new cue. Clear
+                    // explicitly instead of relabelling its old text as new.
+                    emit("subtitle-cue", new JSONObject().put("text", "").put("secondary", "")
+                            .put("trackId", id).put("token", subtitleToken).toString());
                     publishMetadata();
                 }
                 else if ("seek".equals(name)) MPVLib.command(new String[]{"seek", Double.toString(Math.max(0, ((Number)value).doubleValue())), "absolute+exact"});

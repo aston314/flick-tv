@@ -81,15 +81,18 @@ answers cannot enter the cache. Successful batches are reused from
 keys include the document, languages, IDs and original texts. This cache is
 separate from torrent pieces and subtitle-download storage.
 
-For embedded text, Java reads `sub-lines` as JSON through the existing pinned
-MPV JNI string getter on demand (at most once every two seconds when translation
-is enabled). Only already demuxed cues from 15 seconds behind through 90 seconds
-ahead are exported, at most 256 entries; payload parsing is capped at 2 MiB.
-`sub-start`/`sub-end` provide a live timed-cue fallback. The WebView keeps at most
-3,000 rolling cues nearest playback. MPV does not guarantee a full 60-second
-subtitle lookahead: sparse interleaving, seeks or older engines can leave only
-the current cue available, so its translation may arrive late. No whole-MKV
-extraction, full-file download, OCR or additional media disk cache is started.
+For torrent embedded text, the independent Go service now parses only verified
+TorrServer cache snapshots. It does not open another torrent media Reader and
+does not use MPV subtitle buffers for acquisition. It delivers several cached
+upcoming cues together, retaining a bounded 3,000-cue / 4 MiB store. See
+[passive subtitles](passive-subtitles.md) for supported Matroska codecs, session
+isolation and cache/seek handling. No whole-MKV extraction, full-file download,
+OCR or additional media disk cache is started. Lookahead still depends on which
+subtitle data has arrived and passed piece verification.
+
+The legacy `sub-lines`/live-cue bridge remains available for non-torrent native
+sources. Torrent text track choices use the Go service's track IDs instead;
+native bitmap track IDs remain separate.
 
 Original ASS styling remains in WebView/libass. Timed translations use the DOM
 overlay and the same subtitle delay; bilingual layout reserves space below

@@ -21,6 +21,13 @@ replace the same source directories from a reviewed revision, regenerate the
 manifest, update the revision constant and rerun upstream plus adapter tests.
 Retain TorrServer's `tsynik/torrent` and `tsynik/upnp` replacements in both modules.
 
+The third patch adds strictly passive verified-cache range/copy methods and
+tests. Our adapter exposes `/cache/ranges` and `/cache/read` for an existing
+active session, without creating Readers or changing priorities/LRU. The
+independent Go subtitle service consumes only those routes. See
+[`docs/passive-subtitles.md`](../docs/passive-subtitles.md) for API contracts,
+format limits and validation.
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote

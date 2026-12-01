@@ -174,6 +174,74 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 		}
 	}
 	readRange(0, 1<<20)
+	// Let already requested swarm blocks finish before attributing byte changes
+	// to these synchronous cache requests.
+	uploadLimiter.SetLimit(0)
+	stable := time.Now().Add(3 * time.Second)
+	last := s.tor.Status().BytesReadData
+	quiet := 0
+	for time.Now().Before(stable) {
+		time.Sleep(100 * time.Millisecond)
+		n := s.tor.Status().BytesReadData
+		if n == last {
+			quiet++
+			if quiet >= 5 {
+				break
+			}
+		} else {
+			quiet = 0
+		}
+		last = n
+	}
+	// Passive API reads the same verified bytes without a second Reader or
+	// download demand. A miss must not start a torrent or alter priorities.
+	passiveCall := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	cacheQuery := "?hash=" + v.Hash + "&id=0"
+	check := passiveCall("/cache/ranges" + cacheQuery)
+	var cached struct {
+		Session string                       `json:"session"`
+		Size    int64                        `json:"file_size"`
+		Ranges  []struct{ Start, End int64 } `json:"ranges"`
+	}
+	if check.Code != 200 || json.Unmarshal(check.Body.Bytes(), &cached) != nil || cached.Session == "" || cached.Size != 192<<20 || len(cached.Ranges) == 0 {
+		t.Fatal("cache ranges", check.Body.String())
+	}
+	priorities := fmt.Sprint(s.tor.GetCache().GetState().Pieces)
+	readersBefore, bytesBefore := s.tor.GetCache().Readers(), s.tor.Status().BytesReadData
+	passiveURL := "/cache/read" + cacheQuery + "&session=" + cached.Session
+	check = passiveCall(passiveURL + "&offset=0&len=4096")
+	want := make([]byte, 4096)
+	seedFile.ReadAt(want, 0)
+	if check.Code != 200 || !bytes.Equal(check.Body.Bytes(), want) {
+		t.Fatal("passive bytes differ")
+	}
+	for _, suffix := range []string{"&offset=104857600&len=4096", "&offset=1048575&len=2"} {
+		// The first request is definitely outside the first reader's cache;
+		// the second also checks the all-or-nothing cross-piece contract.
+		check = passiveCall(passiveURL + suffix)
+		if check.Code != 404 && check.Code != 200 {
+			t.Fatal(check.Code)
+		}
+		if check.Code == 200 && check.Body.Len() != 2 {
+			t.Fatal("uncached interior data exposed")
+		}
+	}
+	for _, suffix := range []string{"&offset=-1&len=1", "&offset=0&len=0", "&offset=0&len=4194305", "&offset=9223372036854775807&len=2"} {
+		if check = passiveCall(passiveURL + suffix); check.Code != 400 {
+			t.Fatal("invalid range accepted", suffix)
+		}
+	}
+	if check = passiveCall("/cache/read" + cacheQuery + "&session=old&offset=0&len=1"); check.Code != 409 {
+		t.Fatal("stale session accepted")
+	}
+	if s.tor.GetCache().Readers() != readersBefore || s.tor.Status().BytesReadData != bytesBefore || fmt.Sprint(s.tor.GetCache().GetState().Pieces) != priorities {
+		t.Fatalf("passive state: readers %d -> %d, bytes %d -> %d, pieces equal=%v", readersBefore, s.tor.GetCache().Readers(), bytesBefore, s.tor.Status().BytesReadData, fmt.Sprint(s.tor.GetCache().GetState().Pieces) == priorities)
+	}
+	uploadLimiter.SetLimit(rate.Inf)
 	readRange(191<<20, 1<<20)
 	readRange(16<<20, 112<<20)
 	// Wait for the upstream asynchronous sweeper and inspect allocated cache.
@@ -214,6 +282,9 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	if len(bt.ListTorrents()) != 0 || e.session != nil {
 		t.Fatal("release retained media session")
 	}
+	if check = passiveCall("/cache/ranges" + cacheQuery); check.Code != 404 || e.session != nil || len(bt.ListTorrents()) != 0 {
+		t.Fatal("passive request activated an inactive torrent")
+	}
 	prepareURL := "/v1/torrents/" + v.Hash + "/prepare"
 	call := func(method, url, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -242,6 +313,9 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 		t.Fatal("prebuffer cancellation did not release waiting reads")
 	}
 	start("real-preload")
+	if check = passiveCall(passiveURL + "&offset=0&len=1"); check.Code != 409 {
+		t.Fatal("old cache generation reused")
+	}
 	// A stale cancel from the previous source must not drop this preparation.
 	if rec := call("DELETE", prepareURL+"?request_id=cancel-before-data", ""); rec.Code != 404 {
 		t.Fatal("stale cancel accepted")

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type entry struct {
 }
 
 type session struct {
+	generation  string
 	tor         *torr.Torrent
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -112,6 +114,10 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/health" {
 		jsonResponse(w, 200, map[string]any{"ready": true, "upstream": "TorrServer/MatriX.152", "revision": upstreamRevision, "cacheMode": "ram", "cacheTargetBytes": settings.BTsets.CacheSize})
+		return
+	}
+	if r.URL.Path == "/cache/ranges" || r.URL.Path == "/cache/read" {
+		e.passive(w, r)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/media") && strings.HasPrefix(r.URL.Path, "/v1/torrents/") {
@@ -248,7 +254,7 @@ func (e *engine) activate(v *entry) (*session, error) {
 		return nil, errors.New("torrent metadata unavailable")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &session{tor: t, ctx: ctx, cancel: cancel}
+	s := &session{tor: t, ctx: ctx, cancel: cancel, generation: rand.Text()}
 	e.active = v.Hash
 	e.session = s
 	return s, nil

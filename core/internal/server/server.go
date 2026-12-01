@@ -30,6 +30,7 @@ type Server struct {
 	sources       sourceService
 	publicSubs    publicSubtitleService
 	translation   *translationService
+	passive       passiveSubtitleService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -129,6 +130,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.subtitles(w, r, "download")
 	case r.URL.Path == "/api/subtitles/translate":
 		s.translateSubtitles(w, r)
+	case r.URL.Path == "/api/subtitles/embedded":
+		s.passiveSubtitles(w, r)
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
 	default:

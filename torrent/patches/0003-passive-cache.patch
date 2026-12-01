@@ -1,0 +1,261 @@
+diff --git a/torr/storage/torrstor/passive.go b/torr/storage/torrstor/passive.go
+new file mode 100644
+index 0000000..6adbe06
+--- /dev/null
++++ b/torr/storage/torrstor/passive.go
+@@ -0,0 +1,117 @@
++package torrstor
++
++import (
++	"errors"
++	"math"
++	"os"
++)
++
++// ErrNotCached is an immediate miss, never a request to fetch or verify data.
++var ErrNotCached = errors.New("cache bytes unavailable or unverified")
++
++// ByteRange is file-relative and half-open: [Start, End).
++type ByteRange struct {
++	Start int64 `json:"start"`
++	End   int64 `json:"end"`
++}
++
++func (c *Cache) passiveBounds(off, length int64) bool {
++	return !c.isClosed.Load() && c.pieceLength > 0 && off >= 0 && length > 0 && off <= math.MaxInt64-length &&
++		(off+length-1)/c.pieceLength < int64(c.pieceCount)
++}
++
++// CompletedFileRanges only observes verification state. The result is advisory:
++// eviction may happen immediately afterwards; ReadCachedFileAt checks again.
++func (c *Cache) CompletedFileRanges(off, length int64) []ByteRange {
++	result := []ByteRange{}
++	if !c.passiveBounds(off, length) {
++		return result
++	}
++	pieces := c.getPieces()
++	for i := off / c.pieceLength; i <= (off+length-1)/c.pieceLength; i++ {
++		p := pieces[int(i)]
++		if p == nil {
++			continue
++		}
++		size, complete, _ := p.snapshot()
++		if !complete || size <= 0 {
++			continue
++		}
++		start := max(off, i*c.pieceLength) - off
++		end := min(off+length, i*c.pieceLength+min(size, c.pieceLength)) - off
++		if end <= start {
++			continue
++		}
++		if len(result) > 0 && result[len(result)-1].End == start {
++			result[len(result)-1].End = end
++		} else {
++			result = append(result, ByteRange{start, end})
++		}
++	}
++	return result
++}
++
++// ReadCachedFileAt makes an exact, bounded copy without ReadAt/NewReader,
++// Accessed updates, cleanup, completion updates or priority changes. Lock all
++// intersecting pieces in ascending order so verification/eviction cannot race
++// the copy. Callers must discard dst on error (no partial success).
++func (c *Cache) ReadCachedFileAt(off, length, relative int64, dst []byte) error {
++	if !c.passiveBounds(off, length) || len(dst) == 0 || len(dst) > 4<<20 || relative < 0 ||
++		relative > length || int64(len(dst)) > length-relative {
++		return ErrNotCached
++	}
++	begin, end := off+relative, off+relative+int64(len(dst))
++	pieces := c.getPieces()
++	locked := make([]*Piece, 0, (end-1)/c.pieceLength-begin/c.pieceLength+1)
++	defer func() {
++		for i := len(locked) - 1; i >= 0; i-- {
++			locked[i].mu.RUnlock()
++		}
++	}()
++	for i := begin / c.pieceLength; i <= (end-1)/c.pieceLength; i++ {
++		p := pieces[int(i)]
++		if p == nil {
++			return ErrNotCached
++		}
++		p.mu.RLock()
++		locked = append(locked, p)
++		if !p.Complete || p.Size < min(end-i*c.pieceLength, c.pieceLength) {
++			return ErrNotCached
++		}
++	}
++	written := 0
++	for _, p := range locked {
++		at := max(begin-int64(p.Id)*c.pieceLength, 0)
++		n := min(int64(len(dst)-written), c.pieceLength-at)
++		part := dst[written : written+int(n)]
++		if p.mPiece != nil {
++			m := p.mPiece
++			m.mu.RLock()
++			if at+n > int64(len(m.buffer)) {
++				m.mu.RUnlock()
++				return ErrNotCached
++			}
++			copy(part, m.buffer[at:at+n])
++			m.mu.RUnlock()
++		} else if p.dPiece != nil {
++			d := p.dPiece
++			d.mu.RLock()
++			f, err := os.Open(d.name)
++			if err == nil {
++				_, err = f.ReadAt(part, at)
++				_ = f.Close()
++			}
++			d.mu.RUnlock()
++			if err != nil {
++				return ErrNotCached
++			}
++		} else {
++			return ErrNotCached
++		}
++		written += int(n)
++	}
++	if c.isClosed.Load() {
++		return ErrNotCached
++	}
++	return nil
++}
+diff --git a/torr/storage/torrstor/passive_test.go b/torr/storage/torrstor/passive_test.go
+new file mode 100644
+index 0000000..07945d3
+--- /dev/null
++++ b/torr/storage/torrstor/passive_test.go
+@@ -0,0 +1,132 @@
++package torrstor
++
++import (
++	"bytes"
++	"math"
++	"os"
++	"path/filepath"
++	"reflect"
++	"sync"
++	"testing"
++)
++
++func passiveFixture() *Cache {
++	c := NewCache(32, nil)
++	c.pieceLength, c.pieceCount = 8, 3
++	for i, data := range [][]byte{[]byte("abcdefgh"), []byte("ijklmnop"), []byte("qrstu")} {
++		p := &Piece{Id: i, Size: int64(len(data)), Complete: true, Accessed: 123, cache: c}
++		p.mPiece = &MemPiece{piece: p, buffer: data}
++		c.pieces[i] = p
++	}
++	return c
++}
++
++func TestPassiveClippingVerificationAndExactRead(t *testing.T) {
++	c := passiveFixture()
++	if got := c.CompletedFileRanges(3, 18); !reflect.DeepEqual(got, []ByteRange{{0, 18}}) {
++		t.Fatal(got)
++	}
++	dst := make([]byte, 16)
++	if err := c.ReadCachedFileAt(3, 18, 2, dst); err != nil || string(dst) != "fghijklmnopqrstu" {
++		t.Fatalf("%q %v", dst, err)
++	}
++	c.pieces[1].MarkNotComplete()
++	if got := c.CompletedFileRanges(3, 18); !reflect.DeepEqual(got, []ByteRange{{0, 5}, {13, 18}}) {
++		t.Fatal(got)
++	}
++	if err := c.ReadCachedFileAt(3, 18, 0, dst); err != ErrNotCached {
++		t.Fatal("partial/unverified read succeeded", err)
++	}
++	c.pieces[1].MarkComplete()
++	c.pieces[1].mPiece.Release() // simulate eviction after ranges was queried
++	if err := c.ReadCachedFileAt(3, 18, 0, dst); err != ErrNotCached {
++		t.Fatal("evicted range succeeded", err)
++	}
++	for _, p := range c.pieces {
++		if p.Accessed != 123 {
++			t.Fatal("passive access changed LRU")
++		}
++	}
++	if c.Readers() != 0 || c.GetUseReaders() != 0 {
++		t.Fatal("passive access created reader")
++	}
++	for _, args := range [][3]int64{{-1, 1, 0}, {math.MaxInt64, 8, 0}, {0, 0, 0}, {0, 21, -1}, {0, 21, 20}} {
++		if err := c.ReadCachedFileAt(args[0], args[1], args[2], make([]byte, 2)); err != ErrNotCached {
++			t.Fatal("accepted invalid bounds", args)
++		}
++	}
++	if err := c.ReadCachedFileAt(0, 21, 0, nil); err != ErrNotCached {
++		t.Fatal("empty read")
++	}
++	c.isClosed.Store(true)
++	if len(c.CompletedFileRanges(0, 21)) != 0 || c.ReadCachedFileAt(0, 21, 0, make([]byte, 1)) != ErrNotCached {
++		t.Fatal("closed cache exposed data")
++	}
++}
++
++func TestPassiveDiskDoesNotTouchAccessed(t *testing.T) {
++	c := passiveFixture()
++	p := c.pieces[0]
++	p.mPiece = nil
++	name := filepath.Join(t.TempDir(), "piece")
++	if err := os.WriteFile(name, []byte("abcdefgh"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	p.dPiece = &DiskPiece{piece: p, name: name}
++	dst := make([]byte, 4)
++	if c.ReadCachedFileAt(0, 8, 2, dst) != nil || string(dst) != "cdef" || p.Accessed != 123 {
++		t.Fatal("disk cache copy failed")
++	}
++	os.Remove(name)
++	if c.ReadCachedFileAt(0, 8, 2, dst) != ErrNotCached {
++		t.Fatal("missing disk piece")
++	}
++}
++
++func TestPassiveEvictionRace(t *testing.T) {
++	c := passiveFixture()
++	var wg sync.WaitGroup
++	wg.Add(1)
++	go func() {
++		defer wg.Done()
++		p := c.pieces[1]
++		for i := 0; i < 1000; i++ {
++			p.mu.Lock()
++			p.mPiece.Release()
++			p.mPiece.mu.Lock()
++			p.mPiece.buffer = []byte("ijklmnop")
++			p.Size, p.Complete = 8, true
++			p.mPiece.mu.Unlock()
++			p.mu.Unlock()
++		}
++	}()
++	for i := 0; i < 1000; i++ {
++		c.CompletedFileRanges(0, 21)
++		dst := make([]byte, 21)
++		if err := c.ReadCachedFileAt(0, 21, 0, dst); err == nil && !bytes.Equal(dst, []byte("abcdefghijklmnopqrstu")) {
++			t.Fatal("mixed or uninitialized bytes")
++		}
++	}
++	wg.Wait()
++}
++
++func TestPassiveCloseRace(t *testing.T) {
++	for i := 0; i < 100; i++ {
++		c := passiveFixture()
++		var wg sync.WaitGroup
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			c.isClosed.Store(true)
++			c.muPieces.Lock()
++			c.pieces = nil
++			c.muPieces.Unlock()
++		}()
++		c.CompletedFileRanges(0, 21)
++		dst := make([]byte, 21)
++		if err := c.ReadCachedFileAt(0, 21, 0, dst); err == nil && string(dst) != "abcdefghijklmnopqrstu" {
++			t.Fatal("close exposed invalid bytes")
++		}
++		wg.Wait()
++	}
++}

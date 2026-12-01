@@ -1,4 +1,4 @@
-/* WebView subtitle adapter. Acquisition stays in the pinned Flick Rust core. */
+/* WebView subtitle rendering; acquisition belongs to the independent Go service. */
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -124,6 +124,27 @@
   Overlay.prototype.setTranslations = function (cues, mode) {
     this.translation = index(cues); this.mode = mode; this.layoutStyles(); this.update(this.seconds);
   };
+  function assClock(seconds) {
+    var centiseconds = Math.max(0, Math.round(seconds * 100)), hours = Math.floor(centiseconds / 360000);
+    return hours + ':' + ('0' + Math.floor(centiseconds / 6000) % 60).slice(-2) + ':' + ('0' + Math.floor(centiseconds / 100) % 60).slice(-2) + '.' + ('0' + centiseconds % 100).slice(-2);
+  }
+  function embeddedASS(cues, track) {
+    var header = String(track.private || '').split(/\[Events\]/i)[0];
+    return header + '\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n' + cues.filter(function (cue) { return cue.ass; }).map(function (cue) {
+      var fields = cue.ass.split(','), layer = fields[1] || '0';
+      return 'Dialogue: ' + layer + ',' + assClock(cue.start) + ',' + assClock(cue.end) + ',' + fields.slice(2).join(',');
+    }).join('\n');
+  }
+  Overlay.prototype.setEmbedded = function (cues, track) {
+    this.clearLiveText(); this.original = index(cues);
+    if (/^S_TEXT\/(ASS|SSA)$/.test(track.codec) && track.private && cues.length && typeof window !== 'undefined' && typeof window.SubtitlesOctopus === 'function') {
+      var content = embeddedASS(cues, track);
+      if (!this.renderer) this.set(content, 'ass', false);
+      else if (content !== this.assSource) { this.assSource = content; this.layoutStyles(); }
+    }
+    this.original = index(cues);
+    this.update(this.seconds);
+  };
   Overlay.prototype.setOrder = function (order) {
     this.order = order === 'translation-first' ? order : 'original-first';
     this.element.classList.toggle('translation-first', this.order === 'translation-first');
@@ -187,5 +208,5 @@
   Overlay.prototype.clear = function () {
     this.disposeASS(); this.original = index([]); this.translation = index([]); this.mode = 'off'; this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
   };
-  return { languages: languages, language: language, time: time, parse: parse, index: index, active: active, layoutASS: layoutASS, Overlay: Overlay };
+  return { languages: languages, language: language, time: time, parse: parse, index: index, active: active, layoutASS: layoutASS, embeddedASS: embeddedASS, Overlay: Overlay };
 }));

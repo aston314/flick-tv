@@ -39,3 +39,11 @@ test('a full rolling restore keeps cue and result maps bounded together',()=>{
  assert.equal(s.c.cues.length,3000);assert.ok(Object.keys(s.c.results).length<=3000);
  const keep=new Set(s.c.cues.map(c=>c.id));assert.ok(Object.keys(s.c.results).every(id=>keep.has(id)));
 });
+
+test('restored native gap cues retain their priority and disappear when Go originals arrive',()=>{
+ const s=setup();restore(s.calls[0],[{...saved[0],fallback:true}]);
+ assert.equal(s.c.cues[0].fallback,true);assert.equal(s.updates.at(-1).cues[0].fallback,true);
+ s.c.append([{start:300.01,end:303.01,text:saved[0].text}]);
+ assert.equal(s.c.cues.length,1);assert.equal(s.c.cues[0].fallback,undefined);
+ assert.equal(Object.keys(s.c.results).length,0);
+});

@@ -10,7 +10,7 @@
       var text = String(c.text).trim();
       // Timestamps and text define identity, independent of MPV's rolling array order.
       var cue = { id: String(c.start) + ':' + String(c.end) + ':' + hash(text + (c.ass ? '\u0000' + c.ass : '')), start: Number(c.start), end: Number(c.end), text: text };
-      if (c.ass) cue.ass = String(c.ass); return cue;
+      if (c.ass) cue.ass = String(c.ass); if (c.fallback) cue.fallback = true; return cue;
     }).sort(function (a,b) { return a.start - b.start; });
   }
   function hash(text) { var h = 2166136261; for (var i=0;i<text.length;i+=1) h = ((h ^ text.charCodeAt(i)) * 16777619) >>> 0; return h.toString(16); }
@@ -145,7 +145,7 @@
     var generation=this.generation, pending={cues:batch,xhr:null};this.pending=pending;this.message='';this.publish();
     var source=this.source;
     if(batch.some(function(c) {var detected=self.inspector.detect(c.text).language;return detected && detected!==language.family(source);}) || language.family(source)===language.family(this.target)) source='auto';
-    var payload={documentId:this.document,sourceLanguage:source,targetLanguage:this.target,cues:batch.map(function(c){var cue={id:c.id,text:c.text};if(self.cache){cue.start=c.start;cue.end=c.end;if(c.ass)cue.ass=c.ass;}return cue;})};
+    var payload={documentId:this.document,sourceLanguage:source,targetLanguage:this.target,cues:batch.map(function(c){var cue={id:c.id,text:c.text};if(self.cache){cue.start=c.start;cue.end=c.end;if(c.ass)cue.ass=c.ass;if(c.fallback)cue.fallback=true;}return cue;})};
     if(this.cache){payload.cache=this.cache;payload.position=this.position;}
     pending.xhr=this.options.request('/api/subtitles/translate','POST',payload,function(error,data) {
       if(generation!==self.generation || self.pending!==pending) return;

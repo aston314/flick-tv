@@ -42,6 +42,7 @@ type savedTranslationCue struct {
 	Text       string  `json:"text"`
 	ASS        string  `json:"ass,omitempty"`
 	Translated string  `json:"translated"`
+	Fallback   bool    `json:"fallback,omitempty"`
 }
 
 type cueDocument struct {
@@ -250,8 +251,11 @@ func (j *cueJournal) save(stateDir string, source subtitleCacheSource, target st
 		if c.ID != translated[i].ID {
 			continue
 		}
-		saved := savedTranslationCue{Start: c.Start, End: c.End, Text: c.Text, ASS: c.ASS, Translated: translated[i].Text}
+		saved := savedTranslationCue{Start: c.Start, End: c.End, Text: c.Text, ASS: c.ASS, Translated: translated[i].Text, Fallback: c.Fallback}
 		if validSavedCue(saved) {
+			if previous, exists := doc.Entries[savedCueKey(c)]; exists && !previous.Fallback && c.Fallback {
+				continue
+			}
 			doc.Entries[savedCueKey(c)] = saved
 			changed = true
 		}

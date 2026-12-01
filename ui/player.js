@@ -657,10 +657,10 @@
       }
       else {
         value = Number(embeddedId);
-        var selected = this.subtitleTracks.filter(function (track) { return track.id === value; })[0];
+        var selected = this.subtitleTracks.filter(function (track) { return !track.cached && track.id === value; })[0];
         this.command('subtitle', { id: value, image: !!(selected && selected.image) });
         this.activeImageSubtitleId = selected && selected.image ? value : null;
-        this.subtitleTracks.forEach(function (track) { track.selected = track.id === value; });
+        this.subtitleTracks.forEach(function (track) { track.selected = !track.cached && track.id === value; });
         this.subtitleName = selected ? this.trackLabel(selected) : '内置字幕';
         if (!window.FlickTrackLabels && selected && selected.image) this.subtitleName += ' · PGS';
         if (this.translator && selected && !selected.image) this.translator.reset('embedded:' + value, [], selected.lang_bcp47 || selected.language || 'auto', true);

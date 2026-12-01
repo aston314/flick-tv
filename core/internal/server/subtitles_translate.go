@@ -25,11 +25,12 @@ import (
 )
 
 type translationCue struct {
-	ID    string  `json:"id"`
-	Text  string  `json:"text"`
-	Start float64 `json:"start,omitempty"`
-	End   float64 `json:"end,omitempty"`
-	ASS   string  `json:"ass,omitempty"`
+	ID       string  `json:"id"`
+	Text     string  `json:"text"`
+	Start    float64 `json:"start,omitempty"`
+	End      float64 `json:"end,omitempty"`
+	ASS      string  `json:"ass,omitempty"`
+	Fallback bool    `json:"fallback,omitempty"`
 }
 type translationRequest struct {
 	DocumentID string               `json:"documentId"`

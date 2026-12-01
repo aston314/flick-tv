@@ -27,7 +27,11 @@ ASS shows plain original text while its renderer initializes, and in gaps that
 have native plain text but no authored ASS event. Once an authored event is ready,
 the WebView ASS canvas owns that original; initializing it preserves translations.
 
-Local verification: 97 frontend tests, Go race checks, packaging checks and the
+The native gap-source marker survives successful-cue persistence and restore,
+so a cached native cue keeps the same lower display priority after app restart.
+It is metadata, not an additional journal identity or provider input.
+
+Local verification: 98 frontend tests, Go race checks, packaging checks and the
 TV application contract passed. Regression cases cover translation off/pending/
 failure, native-buffer supplementation, rounded timestamp replacement, partial
 overlap tails, track mismatch, stale selections/seeks, and ASS readiness. Browser

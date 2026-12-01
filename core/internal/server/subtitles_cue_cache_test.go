@@ -112,6 +112,30 @@ func TestCueCacheSurvivesRestartSessionBatchOrderAndPartialViewing(t *testing.T)
 	}
 }
 
+func TestNativeFallbackPrioritySurvivesJournalRestart(t *testing.T) {
+	service, _ := successfulCueTranslator(t)
+	dir := t.TempDir()
+	q := cueCacheSample(t)
+	q.Cues[0].Fallback = true
+	if _, err := service.translate(context.Background(), dir, q); err != nil {
+		t.Fatal(err)
+	}
+	reopened := newTranslationService()
+	doc := reopened.journal.load(dir, *q.Cache, q.Target)
+	if !doc.Entries[savedCueKey(q.Cues[0])].Fallback || doc.Entries[savedCueKey(q.Cues[1])].Fallback {
+		t.Fatal("lost native versus Go priority", doc.Entries)
+	}
+	// A later authoritative cue retains the same identity but upgrades priority.
+	q.Cues[0].Fallback = false
+	if !reopened.journal.save(dir, *q.Cache, q.Target, q.Cues[:1], []translationCue{{ID: q.Cues[0].ID, Text: "原文已到达"}}, q.Position) {
+		t.Fatal("could not upgrade source priority")
+	}
+	doc = reopened.journal.load(dir, *q.Cache, q.Target)
+	if doc.Entries[savedCueKey(q.Cues[0])].Fallback {
+		t.Fatal("native priority survived authoritative replacement")
+	}
+}
+
 func TestRestoreCueCacheBeforeTorrentMetadataAndWithoutAnyNetwork(t *testing.T) {
 	service, _ := successfulCueTranslator(t)
 	q := cueCacheSample(t)

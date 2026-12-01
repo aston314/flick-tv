@@ -55,16 +55,26 @@
       }
     });
   };
-  Controller.prototype.append = function (cues) {
-    var all = this.cues.concat(normalized(cues)), seen = {}, before = this.cues.length;
+  Controller.prototype.append = function (cues, fallback) {
+    var incoming = normalized(cues), self = this;
+    if (fallback) incoming.forEach(function(c) { c.fallback = true; });
+    var all = this.cues.concat(incoming), primary = all.filter(function(c) { return !c.fallback; }).sort(function(a,b) { return a.start-b.start; }), ranges = [], seen = {}, before = this.cues.length;
+    // The player's plain text is a temporary gap filler. Authoritative cached
+    // cues replace it even when MPV rounded the timestamps or joined ASS lines.
+    primary.forEach(function(c) { var last=ranges[ranges.length-1];if(last && c.start<=last.end)last.end=Math.max(last.end,c.end);else ranges.push({start:c.start,end:c.end}); });
+    all = all.filter(function(c) {
+      if(!c.fallback)return true;
+      var lo=0,hi=ranges.length;while(lo<hi){var mid=(lo+hi)>>1;if(ranges[mid].end<c.start)lo=mid+1;else hi=mid;}
+      return lo===ranges.length || ranges[lo].start>c.start+0.05 || ranges[lo].end<c.end-0.05;
+    });
     this.cues = all.filter(function (c) { if (seen[c.id]) return false; seen[c.id] = true; return true; }).sort(function(a,b) { return a.start-b.start; });
     if (this.cues.length > 3000) {
-      var self = this;
       this.cues.sort(function(a,b) { return Math.abs(a.start-self.position)-Math.abs(b.start-self.position); });
       this.cues = this.cues.slice(0,3000).sort(function(a,b) { return a.start-b.start; });
-      var keep = {}; this.cues.forEach(function(c) { if (self.results[c.id]) keep[c.id]=self.results[c.id]; }); this.results=keep;
     }
-    if (this.cues.length !== before || all.length > 3000) { this.inspect(); this.publish(); }
+    var keep = {}; this.cues.forEach(function(c) { if (self.results[c.id]) keep[c.id] = self.results[c.id]; }); this.results = keep;
+    if(this.pending && !this.pending.cues.some(function(c) { return self.cues.some(function(current) { return current.id===c.id; }); }))this.cancel();
+    if (incoming.length || this.cues.length !== before || all.length > 3000) { this.inspect(); this.publish(); }
   };
   Controller.prototype.configure = function (mode, target) {
     if (this.mode === mode && this.target === target) return;
@@ -91,7 +101,7 @@
   };
   Controller.prototype.publish = function () {
     var self=this;
-    this.options.update(this.cues.filter(function(c) { return !!self.results[c.id] && !self.skipped[c.id]; }).map(function(c) { return {start:c.start,end:c.end,text:self.results[c.id]}; }),this.sameLanguage ? 'off' : this.mode);
+    this.options.update(this.cues.filter(function(c) { return !!self.results[c.id] && !self.skipped[c.id]; }).map(function(c) { var result={start:c.start,end:c.end,text:self.results[c.id]};if(c.fallback)result.fallback=true;return result; }),this.sameLanguage ? 'off' : this.mode);
     if (this.options.status) this.options.status(this.status());
   };
   Controller.prototype.status = function () {
@@ -147,7 +157,8 @@
         self.blocked=error.code==='filtered' || self.failures>=3;
         self.message=self.blocked?'翻译暂停，请重试':error.status===429?'服务繁忙，等待重试':'翻译失败，稍后重试';
       } else {
-        data.cues.forEach(function(c){if(!self.skipped[c.id]) self.results[c.id]=c.text;});self.failures=0;self.retryAt=0;self.message='';
+        var retained={};self.cues.forEach(function(c){retained[c.id]=true;});
+        data.cues.forEach(function(c){if(retained[c.id]&&!self.skipped[c.id]) self.results[c.id]=c.text;});self.failures=0;self.retryAt=0;self.message='';
       }
       self.publish();
     });

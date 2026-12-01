@@ -7,7 +7,7 @@ function setup() {
  const requests=[],commands=[],resets=[],batches=[];
  const player=Object.assign(Object.create(Player.prototype),{
   item:{id:'film',torrentId:'a'.repeat(40),index:1},session:7,model:{position:1},passivePollAt:0,passiveTracks:[],
-  nativeSubtitleTracks:[{id:9,image:false,language:'eng',selected:true},{id:10,image:true,language:'jpn'}],
+  nativeSubtitleTracks:[{id:9,image:false,language:'eng',codec:'subrip',selected:true},{id:10,image:true,language:'jpn'}],
   options:{preferences:()=>({subtitleSize:28}),request:(path,method,body,done)=>{const r={path,method,done,aborted:false};requests.push(r);return{abort(){r.aborted=true;}};}},
   command:(...args)=>commands.push(args),translator:{reset:(...args)=>resets.push(args),append:c=>batches.push(c),tick(){}},
   overlay:{delay:0,clear(){},configure(){},clearLiveText(){},update(){}},showMenu(){},

@@ -116,8 +116,10 @@ diagnostics without adding implementation details to the playback UI.
   translation uses plain text and exact floating-point cue times. ASS event
   reconstruction has the format's centisecond display precision.
 - Compressed/encrypted or laced text subtitles, missing subtitle duration and
-  other containers/codecs are not silently guessed. The UI offers online
-  subtitles for unsupported formats. Embedded font attachments are not fetched.
+  other containers/codecs are not silently guessed by this parser. Native text
+  tracks remain selectable; the optional player adapter can fill same-track gaps
+  from already decoded timed text. The UI also offers online subtitles.
+  Embedded font attachments are not fetched.
 - PGS remains selectable and visible through the native bitmap path and is
   excluded from translation. This does not tie text extraction to MPV.
 

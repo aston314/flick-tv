@@ -1,0 +1,44 @@
+# Optional native subtitle gap filling — 2026-12-01
+
+There is one bounded original-cue timeline. Independent Go cache extraction is
+preferred; the player's same-track, already decoded text fills missing spans.
+Translation consumes that timeline and cannot gate original display. All text
+still renders in WebView. No new media Reader, seek/extraction process, media
+download, or MPV subtitle-rendering mode is introduced. PGS retains its existing
+native image display and is not translated.
+
+The Android adapter reports MPV's `track-list/N/src-id`, the container's track
+number, separately from its `sid` used to select decoding. This avoids confusing
+Matroska track 3 with MPV subtitle 3. Metadata localization retains that identity.
+When the adapter lacks it, only a unique language/title/codec/flags match is used;
+ambiguous English tracks are not guessed. Unmatched native text tracks remain
+selectable even if Go's container/header extraction is unavailable.
+
+The selected native text decoder remains active with `sub-visibility=no`.
+Current text/time callbacks and a two-second bounded `sub-lines` poll merge
+same-track originals even with translation off. Native replies carry a selection
+token, and only finite nearby timestamped cues enter the timeline. Old selection,
+seek, off, external-subtitle and playback callbacks cannot refill it. Go cues
+replace fully covered fallback cues; partially covered originals remain available
+outside Go's intervals and never duplicate its current caption. The same 3,000-cue
+bound and successful-cue journal continue to apply.
+
+ASS shows plain original text while its renderer initializes, and in gaps that
+have native plain text but no authored ASS event. Once an authored event is ready,
+the WebView ASS canvas owns that original; initializing it preserves translations.
+
+Local verification: 97 frontend tests, Go race checks, packaging checks and the
+TV application contract passed. Regression cases cover translation off/pending/
+failure, native-buffer supplementation, rounded timestamp replacement, partial
+overlap tails, track mismatch, stale selections/seeks, and ASS readiness. Browser
+preview used the real player/controller/DOM over the normal HTML fixture video,
+with simulated native callbacks and an offline translation response: original
+text stayed visible while the request was pending and after failure; a matching
+Go cue replaced the supplement with one caption. This is adapter simulation,
+not physical Android fallback evidence. Device 117 was playing during this work
+and was not interrupted or updated.
+
+Property contracts: [MPV property list](https://mpv.io/manual/master/#property-list).
+The `sub-lines` capability is optional; timed live cues still provide originals
+when the installed player does not expose it. If neither acquisition path has
+received the subtitle bytes, this change cannot invent the missing dialogue.

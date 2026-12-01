@@ -69,8 +69,9 @@
   function active(data, seconds) {
     var cues = data.cues, low = 0, high = cues.length, found = [];
     while (low < high) { var mid = (low + high) >> 1; if (cues[mid].start <= seconds) low = mid + 1; else high = mid; }
-    for (var i = low - 1; i >= 0 && data.ends[i] > seconds; i -= 1) if (cues[i].end > seconds) found.unshift(cues[i].text);
-    return found.join('\n');
+    for (var i = low - 1; i >= 0 && data.ends[i] > seconds; i -= 1) if (cues[i].end > seconds) found.unshift(cues[i]);
+    var primary=found.some(function(cue) { return !cue.fallback; });
+    return found.filter(function(cue) { return !primary || !cue.fallback; }).map(function(cue) { return cue.text; }).join('\n');
   }
   function layoutASS(source, reserve, scale) {
     var styles = false, fields = [];
@@ -100,6 +101,7 @@
     else {
       this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.translation = index([]);
       this.original = index(cues); this.disposeASS();
+      this.assOriginal = this.original;
       var resolution = String(text).match(/^PlayResY:\s*(\d+)/mi); this.playResY = resolution ? Number(resolution[1]) : 288;
       if (/^(ass|ssa)$/i.test(extension) && text && typeof window.SubtitlesOctopus === 'function') {
         var self = this, generation = ++this.generation;
@@ -139,10 +141,14 @@
     this.clearLiveText(); this.original = index(cues);
     if (/^S_TEXT\/(ASS|SSA)$/.test(track.codec) && track.private && cues.length && typeof window !== 'undefined' && typeof window.SubtitlesOctopus === 'function') {
       var content = embeddedASS(cues, track);
-      if (!this.renderer) this.set(content, 'ass', false);
+      if (!this.renderer) {
+        var translation = this.translation, mode = this.mode;
+        this.set(content, 'ass', false); this.translation = translation; this.mode = mode;
+      }
       else if (content !== this.assSource) { this.assSource = content; this.layoutStyles(); }
     }
     this.original = index(cues);
+    this.assOriginal = index(cues.filter(function(cue) { return !!cue.ass; }));
     this.update(this.seconds);
   };
   Overlay.prototype.setOrder = function (order) {
@@ -196,17 +202,18 @@
     var b = this.visible ? ((this.mode === 'off' ? '' : active(this.translation, at)) || (liveAt ? this.liveTranslation : '')) : '';
     // Until a translation arrives, translated-only mode retains the original.
     var translatedOnly = this.mode === 'translated' && !!b;
-    this.primary.textContent = translatedOnly ? b : this.renderer ? '' : a;
+    var useASS = this.renderer && this.assReady && active(this.assOriginal || this.original, at);
+    this.primary.textContent = translatedOnly ? b : useASS ? '' : a;
     this.secondary.textContent = translatedOnly ? '' : b;
     // The authored ASS original is a canvas; move the DOM translation above it
     // when the user swaps the order. Text-only originals use CSS flex order.
-    if (this.text && this.text.style) this.text.style.paddingBottom = (this.renderer && this.order === 'translation-first' && this.mode === 'bilingual' && a && b ? this.fontSize * 1.8 : 0) + 'px';
-    this.canvas.style.visibility = this.visible && !translatedOnly ? 'visible' : 'hidden';
+    if (this.text && this.text.style) this.text.style.paddingBottom = (useASS && this.order === 'translation-first' && this.mode === 'bilingual' && a && b ? this.fontSize * 1.8 : 0) + 'px';
+    this.canvas.style.visibility = this.visible && !translatedOnly && !!useASS ? 'visible' : 'hidden';
     if (this.renderer) this.renderer.setCurrentTime(Math.max(0, at));
     this.element.classList.toggle('has-text', !!(a || b));
   };
   Overlay.prototype.clear = function () {
-    this.disposeASS(); this.original = index([]); this.translation = index([]); this.mode = 'off'; this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
+    this.disposeASS(); this.original = index([]); this.assOriginal = index([]); this.translation = index([]); this.mode = 'off'; this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);
   };
   return { languages: languages, language: language, time: time, parse: parse, index: index, active: active, layoutASS: layoutASS, embeddedASS: embeddedASS, Overlay: Overlay };
 }));

@@ -89,17 +89,28 @@ The legacy exact-batch cache remains for other subtitle sources, with its
 pieces and online subtitle downloads. Cache hits update last-used timestamps.
 
 For torrent embedded text, the independent Go service now parses only verified
-TorrServer cache snapshots. It does not open another torrent media Reader and
-does not use MPV subtitle buffers for acquisition. It delivers several cached
+TorrServer cache snapshots. It does not open another torrent media Reader.
+It delivers several cached
 upcoming cues together, retaining a bounded 3,000-cue / 4 MiB store. See
 [passive subtitles](passive-subtitles.md) for supported Matroska codecs, session
 isolation and cache/seek handling. No whole-MKV extraction, full-file download,
 OCR or additional media disk cache is started. Lookahead still depends on which
 subtitle data has arrived and passed piece verification.
 
-The legacy `sub-lines`/live-cue bridge remains available for non-torrent native
-sources. Torrent text track choices use the Go service's track IDs instead;
-native bitmap track IDs remain separate.
+An optional native player adapter supplements missing originals with its own
+already decoded `sub-text` / `sub-lines`. It selects the same container track,
+keeps native text rendering disabled, and merges timed cues into the same bounded
+timeline. Go originals have priority at overlapping times. MPV supplies no second
+TorrServer Reader, file extraction job or disk video copy. Other players can
+implement this adapter capability without changing the Go acquisition service.
+
+Originals display even with translation off, pending, rate limited or failed.
+Native gaps are merged before requesting translation. Container `src-id` maps
+Matroska track numbers to MPV IDs; older adapters may use a unique exact metadata
+match, but ambiguous language/title matches are refused. Selection tokens and
+timestamp bounds reject old-track and old-seek events. Unmatched native tracks
+remain selectable when Go metadata or container support is unavailable. Manual
+off, external subtitles and native bitmap choices disable the supplement.
 
 Original ASS styling remains in WebView/libass. Timed translations use the DOM
 overlay and the same subtitle delay; bilingual layout reserves space below

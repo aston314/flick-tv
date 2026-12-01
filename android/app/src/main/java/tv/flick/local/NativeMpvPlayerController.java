@@ -30,6 +30,7 @@ final class NativeMpvPlayerController {
     private volatile String lastError = "";
     private String subtitleText = "";
     private String secondarySubtitleText = "";
+    private volatile String subtitleToken = "";
 
     private final MPVLib.EventObserver observer = new MPVLib.EventObserver() {
         @Override public void eventProperty(String property) {}
@@ -46,17 +47,16 @@ final class NativeMpvPlayerController {
         @Override public void eventProperty(String property, String value) {
             if (!active || !fileLoaded) return;
             if ("sub-text".equals(property)) {
-                subtitleText = value == null ? "" : value;
-                publishSubtitleCue();
+                requestSubtitleCue();
             } else if ("secondary-sub-text".equals(property)) {
-                secondarySubtitleText = value == null ? "" : value;
-                publishSubtitleCue();
+                requestSubtitleCue();
             }
         }
         @Override public void eventProperty(String property, double value) {
             if (!active || !fileLoaded) return;
             if ("time-pos".equals(property)) emit("time", Double.toString(value));
             else if ("duration".equals(property) || "speed".equals(property) || "volume".equals(property)) emit(property, Double.toString(value));
+            else if ("sub-start".equals(property) || "sub-end".equals(property)) requestSubtitleCue();
         }
         @Override public void event(int eventId) {
             if (!initialized) return;
@@ -160,7 +160,7 @@ final class NativeMpvPlayerController {
         MPVLib.setOptionString("keep-open", "yes");
         MPVLib.init();
         MPVLib.addObserver(observer);
-        for (String property : new String[]{"time-pos", "duration", "speed", "volume"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
+        for (String property : new String[]{"time-pos", "duration", "speed", "volume", "sub-start", "sub-end"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
         for (String property : new String[]{"pause", "paused-for-cache", "eof-reached", "mute"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_FLAG);
         for (String property : new String[]{"track-list/count", "chapter-list/count"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_INT64);
         for (String property : new String[]{"sub-text", "secondary-sub-text"}) MPVLib.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_STRING);
@@ -175,6 +175,7 @@ final class NativeMpvPlayerController {
                 initialize();
                 MPVLib.command(new String[]{"stop"});
                 session = token; expectedUrl = url; pendingUrl = url;
+                subtitleToken = "";
                 startAt = Math.max(0, position); firstFrame = false; fileLoaded = false; videoConfigured = false; lastError = "";
                 MPVLib.setPropertyString("ab-loop-a", "no"); MPVLib.setPropertyString("ab-loop-b", "no");
                 MPVLib.setPropertyString("loop-file", "no"); MPVLib.setPropertyDouble("speed", 1);
@@ -208,6 +209,7 @@ final class NativeMpvPlayerController {
                     JSONObject selection = value instanceof JSONObject ? (JSONObject)value : new JSONObject().put("id", ((Number)value).intValue()).put("image", false);
                     int id = selection.getInt("id");
                     boolean image = selection.optBoolean("image", false);
+                    subtitleToken = selection.optString("token", "");
                     if (id < 0) {
                         MPVLib.setPropertyString("sid", "no");
                         MPVLib.setPropertyBoolean("sub-visibility", false);
@@ -276,7 +278,9 @@ final class NativeMpvPlayerController {
                 String type = MPVLib.getPropertyString(base + "type");
                 if (!"audio".equals(type) && !"sub".equals(type)) continue;
                 String codec = MPVLib.getPropertyString(base + "codec");
+                Integer sourceId = MPVLib.getPropertyInt(base + "src-id");
                 tracks.put(new JSONObject().put("id", MPVLib.getPropertyInt(base + "id"))
+                        .put("sourceId", sourceId != null && sourceId > 0 ? sourceId : 0)
                         .put("type", type)
                         .put("title", MPVLib.getPropertyString(base + "title"))
                         .put("language", MPVLib.getPropertyString(base + "lang"))
@@ -301,11 +305,20 @@ final class NativeMpvPlayerController {
         return value.contains("pgs") || value.contains("dvd_subtitle") || value.contains("dvb_subtitle")
                 || value.contains("vobsub") || value.contains("xsub") || value.contains("hdmv");
     }
+    private void requestSubtitleCue() {
+        final String token = subtitleToken;
+        main.post(() -> { if (token.equals(subtitleToken)) publishSubtitleCue(); });
+    }
     private void publishSubtitleCue() {
+        if (!initialized || !active || !fileLoaded) return;
         try {
+            // Read a fresh snapshot, not a queued old track's property value.
+            subtitleText = MPVLib.getPropertyString("sub-text");
+            secondarySubtitleText = MPVLib.getPropertyString("secondary-sub-text");
             JSONObject cue = new JSONObject()
-                    .put("text", subtitleText)
-                    .put("secondary", secondarySubtitleText)
+                    .put("text", subtitleText == null ? "" : subtitleText)
+                    .put("secondary", secondarySubtitleText == null ? "" : secondarySubtitleText)
+                    .put("token", subtitleToken)
                     .put("trackId", MPVLib.getPropertyInt("sid"));
             Double start = MPVLib.getPropertyDouble("sub-start"), end = MPVLib.getPropertyDouble("sub-end");
             if (start != null && end != null && !Double.isNaN(start) && !Double.isInfinite(start) && !Double.isNaN(end) && !Double.isInfinite(end) && end > start) {
@@ -332,7 +345,7 @@ final class NativeMpvPlayerController {
                 if (Double.isNaN(start) || Double.isNaN(end) || end <= start || end < position - 15 || start > position + 90 || text.isEmpty() || text.length() > 2200) continue;
                 cues.put(new JSONObject().put("start", start).put("end", end).put("text", text));
             }
-            emit("subtitle-buffer", new JSONObject().put("trackId", MPVLib.getPropertyInt("sid")).put("cues", cues).toString());
+            emit("subtitle-buffer", new JSONObject().put("trackId", MPVLib.getPropertyInt("sid")).put("token", subtitleToken).put("cues", cues).toString());
         } catch (Exception ignored) { /* Older MPV: timed live cues remain available. */ }
     }
     void close() {
@@ -343,6 +356,7 @@ final class NativeMpvPlayerController {
             if (pendingStopFallback != null) main.removeCallbacks(pendingStopFallback);
             pendingStopCallback = afterStop;
             active = false; fileLoaded = false; firstFrame = false; pendingUrl = null; session = "";
+            subtitleToken = "";
             subtitleText = ""; secondarySubtitleText = "";
             if (initialized) {
                 MPVLib.command(new String[]{"stop"});

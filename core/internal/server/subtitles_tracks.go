@@ -17,6 +17,7 @@ func (s *Server) subtitleTracks(w http.ResponseWriter, r *http.Request) {
 	type track struct {
 		subtitlemeta.Metadata
 		ID       uint64 `json:"id"`
+		SourceID uint64 `json:"sourceId,omitempty"`
 		Type     string `json:"type"`
 		Language string `json:"language"`
 		BCP47    string `json:"language_bcp47"`

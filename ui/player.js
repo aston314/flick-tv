@@ -98,7 +98,7 @@
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
-    this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.subtitleChosen = false; this.trackLocale = this.uiLocale();
+    this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.subtitleChosen = false; this.trackLocale = this.uiLocale();
     this.subtitleOwner = Date.now().toString(36) + '-' + this.session + '-' + Math.random().toString(36).slice(2);
     this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
@@ -207,6 +207,7 @@
           this.nativeSubtitleTracks = this.rawNativeSubtitles;
           this.mergeSubtitleTracks();
           this.normalizeNativeTracks();
+          this.syncNativeSubtitleFallback();
         } else this.chapters = JSON.parse(detail);
       } catch (_) {}
       if (this.menu === 'audio' || this.menu === 'chapters' || this.menu === 'subtitles') this.showMenu(this.menu);
@@ -215,7 +216,8 @@
     if (event === 'subtitle-cue') {
       try {
         var cue = JSON.parse(detail || '{}');
-        if (!this.externalSubtitleActive && this.overlay) {
+        if (this.cachedSubtitleTrack != null) this.acceptNativeSubtitleFallback(cue, [cue]);
+        else if (!this.externalSubtitleActive && this.overlay && (this.nativeSubtitleSelection == null || Number(cue.trackId) === Number(this.nativeSubtitleSelection))) {
           this.overlay.setLiveText(cue.text || '', cue.secondary || '', cue.start, cue.end);
           if (this.translator && this.translator.document && this.translator.document === 'embedded:' + cue.trackId && cue.text && cue.end > cue.start) this.translator.append([cue]);
         }
@@ -225,7 +227,8 @@
     if (event === 'subtitle-buffer') {
       try {
         var buffer = JSON.parse(detail || '{}');
-        if (!this.externalSubtitleActive && this.translator && this.translator.document === 'embedded:' + buffer.trackId) {
+        if (this.cachedSubtitleTrack != null) this.acceptNativeSubtitleFallback(buffer, buffer.cues || []);
+        else if (!this.externalSubtitleActive && this.translator && this.translator.document === 'embedded:' + buffer.trackId) {
           this.translator.append(buffer.cues || []); this.translator.tick(this.model.position - this.overlay.delay);
         }
       } catch (_) {}
@@ -401,7 +404,8 @@
     if (this.seekFeedback && !this.seekPending && this.seekFeedback.until <= now) { this.seekFeedback = null; this.paintTimeline(); }
     if (this.translator) {
       this.translator.tick(m.position - this.overlay.delay); this.updateTranslationStatus();
-      if (!this.item.torrentId && this.native && this.translator.mode !== 'off' && this.translator.rolling && now - this.subtitlePollAt > 2000) { this.subtitlePollAt = now; this.command('subtitle-buffer', {}); }
+      var nativeText = this.fallbackToken || !this.externalSubtitleActive && this.translator.mode !== 'off' && this.translator.rolling;
+      if (this.native && nativeText && now - this.subtitlePollAt > 2000) { this.subtitlePollAt = now; this.command('subtitle-buffer', {}); }
     }
     if (this.item.torrentId && m.firstFrame && !m.paused && m.phase === 'playing' && now - m.lastMoveAt > 1200) this.event('stalled');
     if (this.prefs().autohide && m.firstFrame && !m.paused && (m.phase === 'playing' || m.phase === 'buffering') && !this.menu && !this.scrub && now - this.controlsAt > 3000) this.hideControls();
@@ -470,7 +474,7 @@
       this.options.request('/api/torrent/' + encodeURIComponent(previous.torrentId) + '/release', 'POST', {}, function () {});
     }
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
-    this.passiveTracks=[];this.journalTracks=[];this.passiveUnsupported=[];this.rawNativeSubtitles=[];this.nativeSubtitleTracks=[];this.subtitleTracks=[];this.downloadedSubtitles=[];this.audioTracks=[];this.chapters=[];this.cachedSubtitleTrack=null;
+    this.passiveTracks=[];this.journalTracks=[];this.passiveUnsupported=[];this.rawNativeSubtitles=[];this.nativeSubtitleTracks=[];this.subtitleTracks=[];this.downloadedSubtitles=[];this.audioTracks=[];this.chapters=[];this.cachedSubtitleTrack=null;this.fallbackNativeId=null;this.fallbackToken='';
     this.item = null; this.queue = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
@@ -643,6 +647,7 @@
       var embeddedId = action.slice('embedded-subtitle-'.length);
       this.nativeSubtitleSelection = embeddedId === 'off' ? -1 : Number(embeddedId);
       this.cachedSubtitleTrack = null; this.subtitleChosen = true;
+      this.fallbackNativeId = null; this.fallbackToken = '';
       this.externalSubtitleActive = false; this.activeDownloadId = null; this.overlay.clear();
       this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
       if (this.translator) this.translator.reset('',[]);
@@ -738,7 +743,9 @@
     this.subtitleTracks = passive.map(function (track) {
       var copy = {}; Object.keys(track).forEach(function (key) { copy[key] = track[key]; });
       copy.cached = true; copy.selected = self.cachedSubtitleTrack === track.id; return copy;
-    }).concat(nativeTracks.filter(function (track) { return !(self.item && self.item.torrentId) || track.image; }).map(function (track) {
+    }).concat(nativeTracks.filter(function (track) {
+      return !(self.item && self.item.torrentId) || track.image || !passive.some(function(cached) { var native = self.nativeForCachedSubtitle(cached); return native && native.id === track.id; });
+    }).map(function (track) {
       var copy = {}; Object.keys(track).forEach(function (key) { copy[key] = track[key]; });
       if (self.cachedSubtitleTrack != null || self.externalSubtitleActive) copy.selected = false;
       else if (self.nativeSubtitleSelection != null) copy.selected = copy.id === self.nativeSubtitleSelection;
@@ -789,13 +796,52 @@
     var selected = (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return track.id === id; })[0];
     if (!selected || !this.overlay) return;
     this.cachedSubtitleTrack = id; this.externalSubtitleActive = true; this.activeDownloadId = null; this.activeImageSubtitleId = null;
-    this.command('subtitle', { id: -1, image: false });
+    this.fallbackNativeId = null; this.fallbackToken = '';
+    this.syncNativeSubtitleFallback();
     this.overlay.clear(); this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
     this.subtitleName = this.trackLabel(selected);
     this.translator.position=Math.max(0,this.model.position-this.overlay.delay);
     var stable='torrent:' + this.item.torrentId + ':' + this.item.index + ':' + id;
     this.translator.reset(stable, [], selected.lang_bcp47 || selected.language || 'auto', true, {hash:this.item.torrentId,fileId:this.item.index,track:selected});
     this.mergeSubtitleTracks(); this.passivePollAt = 0; this.passiveRevision = -1;
+  };
+  Player.prototype.nativeForCachedSubtitle = function (track) {
+    var tracks = (this.rawNativeSubtitles && this.rawNativeSubtitles.length ? this.rawNativeSubtitles : this.nativeSubtitleTracks || []).filter(function(t) { return !t.image; });
+    var exact = tracks.filter(function(t) { return Number(t.sourceId) > 0 && Number(t.sourceId) === Number(track.id); });
+    if (exact.length === 1) return exact[0];
+    // Older adapters lack container IDs. Match all distinguishing metadata,
+    // and refuse an ambiguous match instead of choosing another English track.
+    function codec(t) {
+      var c = String(t.codec || '').toUpperCase();
+      return /^(S_TEXT\/UTF8|SUBRIP|SRT)$/.test(c) ? 'srt' : /^(S_TEXT\/ASS|ASS)$/.test(c) ? 'ass' : /^(S_TEXT\/SSA|SSA)$/.test(c) ? 'ssa' : c;
+    }
+    function lang(t) { var c=t.lang_bcp47 || t.language || ''; return window.FlickSubtitleLanguage ? window.FlickSubtitleLanguage.family(c) : String(c).toLowerCase(); }
+    var matches = tracks.filter(function(t) {
+      return !Number(t.sourceId) && codec(t) === codec(track) && lang(t) === lang(track) && String(t.title || '').trim().toLowerCase() === String(track.title || '').trim().toLowerCase() && !!(t.is_forced || t.forced) === !!(track.is_forced || track.forced) && !!(t.is_sdh || t.hearingImpaired) === !!(track.is_sdh || track.hearingImpaired);
+    });
+    return matches.length === 1 ? matches[0] : null;
+  };
+  Player.prototype.syncNativeSubtitleFallback = function () {
+    if (this.cachedSubtitleTrack == null) return;
+    var selected=(this.passiveTracks || []).concat(this.journalTracks || []).filter(function(t) { return t.id === this.cachedSubtitleTrack; }, this)[0];
+    if (!selected) return;
+    var native=this.nativeForCachedSubtitle(selected), id=this.native && native ? native.id : -1;
+    if (this.fallbackNativeId === id) return;
+    this.fallbackSerial=(this.fallbackSerial || 0)+1;
+    this.fallbackNativeId=id;this.fallbackToken=id < 0 ? '' : (this.subtitleOwner || String(this.session)) + ':' + this.fallbackSerial;
+    var selection={id:id,image:false};if(this.fallbackToken)selection.token=this.fallbackToken;
+    this.command('subtitle',selection);
+  };
+  Player.prototype.acceptNativeSubtitleFallback = function (event, cues) {
+    if (!this.overlay || !this.translator || this.fallbackNativeId == null || this.fallbackNativeId < 0 || Number(event.trackId) !== Number(this.fallbackNativeId) || event.token !== this.fallbackToken) return;
+    var at=this.seekPending ? this.seekPending.position : this.model.position;
+    cues=cues.filter(function(c) { return typeof c.start === 'number' && typeof c.end === 'number' && isFinite(c.start) && isFinite(c.end) && c.end > c.start && c.end >= at-15 && c.start <= at+90 && c.text && c.text.length <= 2200; }).slice(0,256);
+    if (!cues.length) return;
+    var track=(this.passiveTracks || []).concat(this.journalTracks || []).filter(function(t) { return t.id === this.cachedSubtitleTrack; },this)[0];
+    if (!track) return;
+    this.translator.append(cues,true);
+    this.overlay.setEmbedded(this.translator.cues,track);this.overlay.update(at);
+    this.translator.tick(at-this.overlay.delay);
   };
   Player.prototype.pollEmbedded = function (force) {
     if (!this.item || !this.item.torrentId || !this.options.request || this.passiveRequest || (!force && Date.now() - (this.passivePollAt || 0) < 1000)) return;
@@ -820,11 +866,12 @@
       if (selected != null && self.cachedSubtitleTrack === selected && !result.unchanged) {
         var cues = result.cues || [];
         var track = self.passiveTracks.filter(function (track) { return track.id === selected; })[0];
-        self.translator.append(cues); self.translator.tick(self.model.position - self.overlay.delay);
+        self.translator.append(cues);
         var combined=self.translator.cues || cues;
         if (self.overlay.setEmbedded && track) self.overlay.setEmbedded(combined, track);
         else { self.overlay.original = window.FlickSubtitles.index(combined); self.overlay.clearLiveText(); }
         self.overlay.update(self.model.position);
+        self.translator.tick(self.model.position - self.overlay.delay);
         self.passiveRevision = result.revision;
       }
       if (before !== JSON.stringify(self.passiveTracks)) self.refreshSubtitleMenu();
@@ -835,6 +882,7 @@
     var count = this.setSubtitleDocument(sub.text, sub.extension, sub.language, sub.id);
     if (!count && !/^(ass|ssa)$/i.test(sub.extension)) return false;
     this.cachedSubtitleTrack = null; this.subtitleChosen = true;
+    this.fallbackNativeId = null; this.fallbackToken = '';
     this.command('subtitle', { id: -1, image: false }); this.activeImageSubtitleId = null;
     this.subtitleTracks.forEach(function (track) { track.selected = false; });
     this.externalSubtitleActive = true; this.activeDownloadId = sub.id; this.subtitleName = sub.track ? this.trackLabel(sub.track) : sub.name;

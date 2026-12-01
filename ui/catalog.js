@@ -430,12 +430,19 @@
       var episodes = parentClass(current,'catalog-episode-grid'), seasons = parentClass(current,'catalog-seasons');
       if (episodes) {
         var eps = episodes.children, at = Array.prototype.indexOf.call(eps,current), to = window.FlickFocusModel.grid(at,eps.length,2,direction);
-        if (to >= 0) focusNode(eps[to]); else if (direction === 'up') focusNode(this.root.querySelector('.catalog-seasons [aria-pressed="true"]'));
+        if (to >= 0) focusNode(eps[to]);
+        else if (direction === 'left' && at % 2 === 0) this.options.sidebar();
+        else if (direction === 'up') focusNode(this.root.querySelector('.catalog-seasons [aria-pressed="true"]'));
         return true;
       }
       if (seasons) {
         var choices = seasons.children, n = Array.prototype.indexOf.call(choices,current);
-        if (direction === 'left' || direction === 'right') focusNode(choices[n + (direction === 'left' ? -1 : 1)]);
+        if (direction === 'left') {
+          if (n === 0) this.options.sidebar();
+          else focusNode(choices[n - 1]);
+        } else if (direction === 'right') {
+          if (choices[n + 1]) focusNode(choices[n + 1]);
+        }
         else if (direction === 'down') focusNode(this.root.querySelector('.catalog-episode-grid .focusable'));
         else if (direction === 'up') this.options.focus('catalog-find');
         return true;

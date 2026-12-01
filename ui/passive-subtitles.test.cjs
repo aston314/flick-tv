@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-global.window={FlickPlayerModel:require('./player-model.js'),FlickSubtitles:require('./subtitles.js')};
+global.window={FlickPlayerModel:require('./player-model.js'),FlickSubtitles:require('./subtitles.js'),FlickSubtitleLanguage:require('./subtitle-language.js')};
 global.document={};require('./player.js');const Player=window.FlickPlayer;
 
 function setup() {
@@ -62,7 +62,11 @@ test('a recent persisted track can restore before the live torrent header arrive
  assert.equal(s.player.cachedSubtitleTrack,2);assert.equal(s.player.passiveTracks.length,0);assert.equal(s.player.journalTracks.length,1);assert.equal(s.resets[0][4].hash,'a'.repeat(40));
 });
 
-test('journal discovery never overrides a selected PGS or a manual subtitle-off choice',()=>{
- for(const manual of [false,true]){const s=setup();s.player.subtitleChosen=manual;s.player.nativeSubtitleTracks=[{id:10,image:true,selected:true,language:'eng'}];
- s.player.restoreCachedTracks();s.requests[0].done(null,{tracks:response.tracks,lastTrackId:2,cues:[]});assert.equal(s.player.cachedSubtitleTrack,undefined);assert.equal(s.resets.length,0);}
+test('journal discovery follows language priority but never overrides a manual subtitle-off choice',()=>{
+ const automatic=setup();automatic.player.nativeSubtitleTracks=[{id:10,image:true,selected:true,language:'eng'}];
+ automatic.player.restoreCachedTracks();automatic.requests[0].done(null,{tracks:response.tracks,lastTrackId:2,cues:[]});
+ assert.equal(automatic.player.cachedSubtitleTrack,2);assert.equal(automatic.resets.length,1);
+ const manual=setup();manual.player.subtitleChosen=true;manual.player.nativeSubtitleTracks=[{id:10,image:true,selected:true,language:'eng'}];
+ manual.player.restoreCachedTracks();manual.requests[0].done(null,{tracks:response.tracks,lastTrackId:2,cues:[]});
+ assert.equal(manual.player.cachedSubtitleTrack,undefined);assert.equal(manual.resets.length,0);
 });

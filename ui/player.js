@@ -98,7 +98,7 @@
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
-    this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.subtitleChosen = false; this.trackLocale = this.uiLocale();
+    this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.subtitleChosen = false; this.autoSubtitleSelection = null; this.autoSubtitleMetadataReady = false; this.trackLocale = this.uiLocale();
     this.subtitleOwner = Date.now().toString(36) + '-' + this.session + '-' + Math.random().toString(36).slice(2);
     this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
@@ -207,6 +207,7 @@
           this.nativeSubtitleTracks = this.rawNativeSubtitles;
           this.mergeSubtitleTracks();
           this.normalizeNativeTracks();
+          if (!this.options.request) this.autoSelectPreferredSubtitle();
           this.syncNativeSubtitleFallback();
         } else this.chapters = JSON.parse(detail);
       } catch (_) {}
@@ -642,30 +643,10 @@
       if (this.video && this.video.audioTracks) { for (var i = 0; i < this.video.audioTracks.length; i += 1) this.video.audioTracks[i].enabled = i === value; }
       else this.command('audio', value); this.closeMenu();
     } else if (action.indexOf('cached-subtitle-') === 0) {
-      this.selectCachedSubtitle(Number(action.slice('cached-subtitle-'.length))); this.subtitleChosen = true; this.closeMenu(); this.render();
+      this.selectCachedSubtitle(Number(action.slice('cached-subtitle-'.length)), true); this.closeMenu(); this.render();
     } else if (action.indexOf('embedded-subtitle-') === 0) {
       var embeddedId = action.slice('embedded-subtitle-'.length);
-      this.nativeSubtitleSelection = embeddedId === 'off' ? -1 : Number(embeddedId);
-      this.cachedSubtitleTrack = null; this.subtitleChosen = true;
-      this.fallbackNativeId = null; this.fallbackToken = '';
-      this.externalSubtitleActive = false; this.activeDownloadId = null; this.overlay.clear();
-      this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
-      if (this.translator) this.translator.reset('',[]);
-      if (embeddedId === 'off') {
-        this.command('subtitle', { id: -1, image: false }); this.activeImageSubtitleId = null; this.subtitleName = '';
-        this.subtitleTracks.forEach(function (track) { track.selected = false; });
-      }
-      else {
-        value = Number(embeddedId);
-        var selected = this.subtitleTracks.filter(function (track) { return !track.cached && track.id === value; })[0];
-        this.command('subtitle', { id: value, image: !!(selected && selected.image) });
-        this.activeImageSubtitleId = selected && selected.image ? value : null;
-        this.subtitleTracks.forEach(function (track) { track.selected = !track.cached && track.id === value; });
-        this.subtitleName = selected ? this.trackLabel(selected) : '内置字幕';
-        if (!window.FlickTrackLabels && selected && selected.image) this.subtitleName += ' · PGS';
-        if (this.translator && selected && !selected.image) this.translator.reset('embedded:' + value, [], selected.lang_bcp47 || selected.language || 'auto', true);
-      }
-      this.subtitlePollAt = 0;
+      this.selectEmbeddedSubtitle(embeddedId === 'off' ? 'off' : Number(embeddedId), true);
       this.closeMenu(); this.render();
     } else if (action.indexOf('downloaded-subtitle-') === 0) {
       var sub = this.downloadedSubtitles[Number(action.slice('downloaded-subtitle-'.length))];
@@ -764,12 +745,7 @@
     this.journalRequest=this.options.request('/api/subtitles/translation-cache','POST',{source:{hash:item.torrentId,fileId:item.index,track:{id:0}},targetLanguage:this.translationTarget || 'zh',position:this.model.position,locale:this.uiLocale()},function(error,data){
       if(self.item!==item || self.session!==session || generation!==self.journalGeneration)return;self.journalRequest=null;
       if(error || !data || !Array.isArray(data.tracks))return;
-      self.journalTracks=data.tracks;self.mergeSubtitleTracks();self.refreshSubtitleMenu();
-      if(!self.subtitleChosen && self.cachedSubtitleTrack==null && !self.externalSubtitleActive){
-        var active=(self.nativeSubtitleTracks||[]).filter(function(track){return track.selected;})[0],family=window.FlickSubtitleLanguage&&window.FlickSubtitleLanguage.family;
-        var candidate=data.tracks.filter(function(track){return active ? !active.image && (family ? family(track.language)===family(active.language) : track.language===active.language) : track.id===data.lastTrackId;})[0];
-        if(candidate)self.selectCachedSubtitle(candidate.id);
-      }
+      self.journalTracks=data.tracks;self.mergeSubtitleTracks();self.autoSelectPreferredSubtitle();self.refreshSubtitleMenu();
     });
   };
   Player.prototype.refreshSubtitleMenu = function () {
@@ -782,17 +758,84 @@
     if (this.trackRequest && this.trackRequest.abort) this.trackRequest.abort();
     var self = this, session = this.session, generation = (this.nativeTrackGeneration || 0) + 1;
     this.nativeTrackGeneration = generation;
-    if (!(this.rawNativeSubtitles || []).length) { this.trackRequest = null; return; }
+    if (!(this.rawNativeSubtitles || []).length) { this.trackRequest = null; this.autoSubtitleMetadataReady = true; this.autoSelectPreferredSubtitle(); return; }
     var pending = {abort:function(){}}; this.trackRequest = pending;
     var xhr = this.options.request('/api/subtitles/tracks','POST',{locale:this.uiLocale(),tracks:this.rawNativeSubtitles},function (error,result) {
       if (session !== self.session || generation !== self.nativeTrackGeneration || !self.item) return;
       self.trackRequest = null;
-      if (error || !result || !Array.isArray(result.tracks)) return;
-      self.nativeSubtitleTracks = result.tracks; self.mergeSubtitleTracks(); self.refreshSubtitleMenu();
+      self.autoSubtitleMetadataReady = true;
+      if (error || !result || !Array.isArray(result.tracks)) { self.autoSelectPreferredSubtitle(); return; }
+      self.nativeSubtitleTracks = result.tracks; self.mergeSubtitleTracks(); self.autoSelectPreferredSubtitle(); self.refreshSubtitleMenu();
     });
     pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };
   };
-  Player.prototype.selectCachedSubtitle = function (id) {
+  Player.prototype.autoSelectPreferredSubtitle = function () {
+    var autoCached = this.autoSubtitleSelection && this.autoSubtitleSelection.kind === 'cached' && this.cachedSubtitleTrack != null;
+    if (!this.item || this.subtitleChosen || (this.externalSubtitleActive && !autoCached)) return false;
+    var language = window.FlickSubtitleLanguage;
+    if (!language || typeof language.preferred !== 'function') return false;
+    var cached = (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return track.supported !== false; });
+    var cachedChoice = language.preferred(cached);
+    var nativeChoice = language.preferred(this.nativeSubtitleTracks || []);
+    var choice = null, kind = '';
+    if (cachedChoice && nativeChoice) {
+      var order = language.compare(cachedChoice,nativeChoice);
+      if (order <= 0) { choice = cachedChoice; kind = 'cached'; }
+      else { choice = nativeChoice; kind = 'native'; }
+    } else if (cachedChoice) { choice = cachedChoice; kind = 'cached'; }
+    else if (nativeChoice) { choice = nativeChoice; kind = 'native'; }
+    if (!choice) {
+      var resolved = this.autoSubtitleMetadataReady || this.passiveState === 'ready' || this.passiveState === 'unsupported-container';
+      var hasTracks = (this.nativeSubtitleTracks || []).length > 0 || (this.passiveTracks || []).length > 0 || (this.journalTracks || []).length > 0;
+      if (resolved && hasTracks && (!this.autoSubtitleSelection || this.autoSubtitleSelection.kind !== 'off')) this.selectEmbeddedSubtitle('off', false);
+      return false;
+    }
+    if (this.autoSubtitleSelection && this.autoSubtitleSelection.kind === kind &&
+        Number(this.autoSubtitleSelection.id) === Number(choice.id)) return false;
+    if (this.autoSubtitleSelection && this.autoSubtitleSelection.kind !== 'off') {
+      var current = this.autoSubtitleSelection.kind === 'cached'
+        ? (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return Number(track.id) === Number(this.autoSubtitleSelection.id); },this)[0]
+        : (this.nativeSubtitleTracks || []).filter(function (track) { return Number(track.id) === Number(this.autoSubtitleSelection.id); },this)[0];
+      if (current) {
+        var comparison = language.compare(choice,current);
+        if (comparison > 0 || (comparison === 0 && this.autoSubtitleSelection.kind === 'cached')) return false;
+      }
+    } else if (!this.autoSubtitleSelection && (this.nativeSubtitleSelection != null || this.cachedSubtitleTrack != null)) return false;
+    if (kind === 'cached') this.selectCachedSubtitle(choice.id, false);
+    else this.selectEmbeddedSubtitle(choice.id, false);
+    this.autoSubtitleSelection = {kind:kind,id:choice.id};
+    return true;
+  };
+  Player.prototype.selectEmbeddedSubtitle = function (id, manual) {
+    if (!this.overlay) return false;
+    var off = id === 'off' || Number(id) < 0;
+    var selected = off ? null : (this.nativeSubtitleTracks || []).filter(function (track) { return Number(track.id) === Number(id); })[0] ||
+      (this.subtitleTracks || []).filter(function (track) { return !track.cached && Number(track.id) === Number(id); })[0];
+    if (!off && !selected) return false;
+    this.nativeSubtitleSelection = off ? -1 : Number(id);
+    this.cachedSubtitleTrack = null;
+    this.fallbackNativeId = null; this.fallbackToken = '';
+    this.externalSubtitleActive = false; this.activeDownloadId = null;
+    this.activeImageSubtitleId = !off && selected.image ? Number(id) : null;
+    this.overlay.clear(); this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
+    if (this.translator) {
+      if (!off && !selected.image) this.translator.reset('embedded:' + id, [], selected.lang_bcp47 || selected.language || 'auto', true);
+      else this.translator.reset('',[]);
+    }
+    if (off) {
+      this.command('subtitle', {id:-1,image:false}); this.subtitleName = '';
+    } else {
+      this.command('subtitle', {id:Number(id),image:!!selected.image});
+      this.subtitleName = this.trackLabel(selected);
+      if (!window.FlickTrackLabels && selected.image) this.subtitleName += ' · PGS';
+    }
+    this.subtitleTracks.forEach(function (track) { track.selected = !off && !track.cached && Number(track.id) === Number(id); });
+    this.subtitleChosen = manual === true;
+    this.autoSubtitleSelection = manual === true ? null : {kind:off ? 'off' : 'native',id:off ? -1 : Number(id)};
+    this.subtitlePollAt = 0;
+    return true;
+  };
+  Player.prototype.selectCachedSubtitle = function (id, manual) {
     var selected = (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return track.id === id; })[0];
     if (!selected || !this.overlay) return;
     this.cachedSubtitleTrack = id; this.externalSubtitleActive = true; this.activeDownloadId = null; this.activeImageSubtitleId = null;
@@ -804,6 +847,8 @@
     var stable='torrent:' + this.item.torrentId + ':' + this.item.index + ':' + id;
     this.translator.reset(stable, [], selected.lang_bcp47 || selected.language || 'auto', true, {hash:this.item.torrentId,fileId:this.item.index,track:selected});
     this.mergeSubtitleTracks(); this.passivePollAt = 0; this.passiveRevision = -1;
+    this.subtitleChosen = manual === true;
+    this.autoSubtitleSelection = manual === true ? null : {kind:'cached',id:id};
   };
   Player.prototype.nativeForCachedSubtitle = function (track) {
     var tracks = (this.rawNativeSubtitles && this.rawNativeSubtitles.length ? this.rawNativeSubtitles : this.nativeSubtitleTracks || []).filter(function(t) { return !t.image; });
@@ -857,12 +902,8 @@
       self.passiveUnsupported = (result.tracks || []).filter(function (track) { return !track.supported && track.codec !== 'S_HDMV/PGS'; }); self.passiveState = result.state;
       self.passiveDocument = result.documentId;
       self.mergeSubtitleTracks();
-      if (!self.subtitleChosen && self.cachedSubtitleTrack == null && !self.externalSubtitleActive) {
-        var nativeTracks = self.nativeSubtitleTracks || [];
-        var active = nativeTracks.filter(function (track) { return track.selected; })[0];
-        var candidate = self.passiveTracks.filter(function (track) { return active && !active.image && (track.lang_bcp47 || track.language) === (active.lang_bcp47 || active.language); })[0];
-        if (candidate) self.selectCachedSubtitle(candidate.id);
-      }
+      self.autoSubtitleMetadataReady = true;
+      self.autoSelectPreferredSubtitle();
       if (selected != null && self.cachedSubtitleTrack === selected && !result.unchanged) {
         var cues = result.cues || [];
         var track = self.passiveTracks.filter(function (track) { return track.id === selected; })[0];

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-global.window = { setTimeout, requestAnimationFrame: fn => fn() };
+global.window = { setTimeout, requestAnimationFrame: fn => fn(), FlickFocusModel: require('./focus-model') };
 require('./catalog.js');
 const Catalog = window.FlickCatalog;
 
@@ -63,6 +63,28 @@ test('TV filter vertical movement follows the selected provider and category',()
  c.view={provider:'hbo',category:'new'};
  c.move(categoryRow.querySelector('[data-category="new"]'),'up');
  assert.equal(focused[focused.length-1],'catalog-provider-hbo');
+});
+
+test('TV detail episode grid returns to the sidebar from the first column',()=>{
+ const {c,focused}=harness();
+ function makeButton(id){return {getAttribute:name=>name==='data-focus'?id:null};}
+ const episodes={classList:{contains:name=>name==='catalog-episode-grid'},children:[makeButton('catalog-episode-1'),makeButton('catalog-episode-2'),makeButton('catalog-episode-3')]};
+ episodes.children.forEach(button=>{button.parentNode=episodes;});
+ c.active=true;c.detail={kind:'tv'};c.root={contains:()=>true,querySelector:()=>null};
+ c.options.sidebar=()=>{focused.push('sidebar');};
+ c.move(episodes.children[2],'left');
+ assert.deepEqual(focused,['sidebar']);
+});
+
+test('TV detail season row returns to the sidebar from the first season',()=>{
+ const {c,focused}=harness();
+ function makeButton(id){return {getAttribute:name=>name==='data-focus'?id:null};}
+ const seasons={classList:{contains:name=>name==='catalog-seasons'},children:[makeButton('catalog-season-1'),makeButton('catalog-season-2')]};
+ seasons.children.forEach(button=>{button.parentNode=seasons;});
+ c.active=true;c.detail={kind:'tv'};c.root={contains:()=>true,querySelector:()=>null};
+ c.options.sidebar=()=>{focused.push('sidebar');};
+ c.move(seasons.children[0],'left');
+ assert.deepEqual(focused,['sidebar']);
 });
 (function () {
  'use strict';

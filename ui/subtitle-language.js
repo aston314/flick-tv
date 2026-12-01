@@ -11,6 +11,54 @@
     // Cantonese is not a script tag, and must not imply traditional Chinese.
     return aliases[code] || code;
   }
+  function subtitleScript(track) {
+    var value = [
+      track && track.lang_bcp47,
+      track && track.language,
+      track && track.lang_raw,
+      track && track.title,
+      track && track.display_title,
+      track && track.lang_name
+    ].filter(Boolean).join(' ').toLowerCase().replace(/_/g,'-');
+    if (/zh-(?:hans|cn|sg)\b|\bchs\b|\bsc\b|\bgb\b|\bsimplified\b|简体|簡體|简中|簡中/i.test(value)) return 'Hans';
+    if (/zh-(?:hant|tw|hk|mo)\b|\bzht\b|\bcht\b|\btc\b|\bbig5\b|\btraditional\b|繁体|繁體|繁中|正體|正体/i.test(value)) return 'Hant';
+    return '';
+  }
+  function preference(track) {
+    track = track || {};
+    var code = track.lang_bcp47 || track.language || track.lang_raw || '';
+    var base = family(code), script = subtitleScript(track), language = 99;
+    if (base === 'zh') language = script === 'Hans' ? 0 : script === 'Hant' ? 1 : 2;
+    else if (base === 'en') language = 3;
+    if (language === 99) return null;
+    return {
+      language: language,
+      image: track.image ? 1 : 0,
+      forced: (track.is_forced || track.forced) ? 1 : 0,
+      preferred: (track.is_default || track.default) ? 1 : 0,
+      id: Number(track.id == null ? track.track_id : track.id) || 0
+    };
+  }
+  function compare(a, b) {
+    var left = preference(a), right = preference(b);
+    if (!left) return right ? 1 : 0;
+    if (!right) return -1;
+    var keys = ['language','image','forced'];
+    for (var i=0;i<keys.length;i+=1) if (left[keys[i]] !== right[keys[i]]) return left[keys[i]] - right[keys[i]];
+    if (left.preferred !== right.preferred) return right.preferred - left.preferred;
+    return left.id - right.id;
+  }
+  function preferred(tracks) {
+    var best = null, bestScore = null;
+    (tracks || []).forEach(function (track) {
+      var score = preference(track);
+      if (!score) return;
+      if (!bestScore || compare(track,best) < 0) {
+        best = track; bestScore = score;
+      }
+    });
+    return best;
+  }
   function clean(value) {
     return String(value || '').replace(/\{[^}]*\}/g,'').replace(/<[^>]*>/g,'').replace(/\\[Nn]/g,'\n')
       .replace(/https?:\/\/\S+|www\.\S+/gi,'').replace(/&[a-z#0-9]+;/gi,' ').trim();
@@ -97,5 +145,5 @@
     // Short Latin text remains ambiguous when no track language is provided.
     return target === 'zh' && item.script === 'han' && count(item.text,/[\u4e00-\u9fff]/g) >= 2;
   };
-  return {family:family,Inspector:Inspector};
+  return {family:family,Inspector:Inspector,preference:preference,compare:compare,preferred:preferred};
 }));

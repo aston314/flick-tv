@@ -22,6 +22,10 @@ The current playback migration targets:
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 
+Online video sources are a deferred extension. See
+[online video sources](docs/video-sources.md) for the current VidSrc findings
+and the acceptance criteria for a future native MPV source.
+
 Subtitle handling keeps text and bitmap tracks on the renderer suited to each
 format. The WebView parses and renders SRT/VTT/ASS text cues and remains the
 extension point for translated text, bilingual layout, styling and positioning.

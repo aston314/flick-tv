@@ -20,4 +20,15 @@ separate WebView control icon. Track overrides affect video only.
 
 ## GitHub build and physical device
 
-Pending preview.9, versionCode 11. Android APK builds run on GitHub only.
+Pending preview.10, versionCode 12. Android APK builds run on GitHub only.
+
+
+## First-frame concealment
+
+The user reported that opening Media3 again displayed the old video's last
+frame during preparation. TextureView can retain that image. The native
+controller now sets alpha to zero before releasing the old player and before
+attaching the next one, while keeping the new surface attached for decoding.
+Only the current owner's first-frame callback restores alpha to one. Normal
+buffering after the first frame continues displaying the current frame.
+Physical verification must cover close/reopen and source switching.

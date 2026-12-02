@@ -4,7 +4,7 @@
   "applicationId": "tv.flick.local",
   "privateRepository": "aston314/flick-tv",
   "versionName": "0.1.3",
-  "versionCode": 11,
+  "versionCode": 12,
   "platform": "Android TV",
   "minSdk": 23,
   "abis": ["arm64-v8a"],

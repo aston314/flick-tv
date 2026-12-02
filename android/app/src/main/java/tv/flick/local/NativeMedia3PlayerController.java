@@ -62,7 +62,7 @@ final class NativeMedia3PlayerController {
 
     NativeMedia3PlayerController(Context context, FrameLayout root, NativeMpvPlayerController.Listener listener) {
         this.context = context.getApplicationContext(); this.listener = listener;
-        texture = new TextureView(context); texture.setOpaque(false); texture.setVisibility(View.INVISIBLE);
+        texture = new TextureView(context); texture.setOpaque(false); texture.setAlpha(0f); texture.setVisibility(View.INVISIBLE);
         texture.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
         root.addView(texture,0,new FrameLayout.LayoutParams(-1,-1));
     }
@@ -105,7 +105,7 @@ final class NativeMedia3PlayerController {
                 }
                 @Override public void onPlayWhenReadyChanged(boolean ready,int reason) { if(current()) emit(ready?"playing":"paused",""); }
                 @Override public void onRenderedFirstFrame() {
-                    if(current()&&!firstFrame){firstFrame=true;emit("first-frame","");log("first-frame",owner);}
+                    if(current()&&!firstFrame){firstFrame=true;texture.setAlpha(1f);emit("first-frame","");log("first-frame",owner);}
                 }
                 @Override public void onPlayerError(PlaybackException error) {
                     if(current()){emit("failed","在线视频播放失败（"+error.getErrorCodeName()+"）");log("error:"+error.getErrorCodeName(),owner);}
@@ -128,7 +128,9 @@ final class NativeMedia3PlayerController {
             });
             MediaItem.Builder item=new MediaItem.Builder().setUri(url);
             if("hls".equals(options.optString("format")))item.setMimeType(MimeTypes.APPLICATION_M3U8);
-            texture.setVisibility(View.VISIBLE); owner.setVideoTextureView(texture);
+            // Keep the surface attached for decoding, but conceal any frame
+            // retained by TextureView until this owner presents its first frame.
+            texture.setAlpha(0f); texture.setVisibility(View.VISIBLE); owner.setVideoTextureView(texture);
             owner.setMediaItem(item.build(),Math.max(0,(long)(position*1000)));
             owner.setVolume(muted?0:volume);emit("preparing","");emit("chapters","[]");owner.prepare();owner.play();
             main.post(ticker);
@@ -201,6 +203,6 @@ final class NativeMedia3PlayerController {
     private void seek(double seconds){if(player!=null&&!Double.isNaN(seconds)&&!Double.isInfinite(seconds)){emit("seeking","");player.seekTo(Math.max(0,(long)(seconds*1000)));}}
     void setBounds(float x,float y,float width,float height,int rw,int rh){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,Math.round(width*rw)),Math.max(1,Math.round(height*rh)));p.leftMargin=Math.round(x*rw);p.topMargin=Math.round(y*rh);texture.setLayoutParams(p);}
     Bitmap capturePoster(String token){if(player==null||!firstFrame||!session.equals(token)||!texture.isAvailable())return null;return texture.getBitmap(400,Math.max(1,Math.round(400f*size.height/Math.max(1,size.width))));}
-    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoTextureView(texture);old.release();}texture.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
+    private void closePlayer(){texture.setAlpha(0f);main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoTextureView(texture);old.release();}texture.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
     void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;}
 }

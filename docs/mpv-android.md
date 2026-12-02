@@ -33,3 +33,23 @@ translation, bilingual layout, styling and accessibility remain in WebView.
 The extracted mpv, FFmpeg and C++ runtime binaries retain their upstream
 licenses. Keep the mpv-android and FFmpeg notices with any distributed APK;
 do not remove those notices when adding other ABIs.
+
+## Media3 online playback trial
+
+Preview.7 adds `media3-exoplayer` and `media3-exoplayer-hls` 1.9.4 without
+Media3 UI, FFmpeg extensions or a disk media cache. `NativePlayerController`
+selects Media3 only for the new options bridge when `player=media3`. Existing
+`openSourceSession` calls, including all TorrServer media, retain libmpv.
+Switches stop the old adapter and release Media3; callbacks verify their
+player instance before updating the shared WebView player.
+
+Media3 uses a TextureView behind WebView and emits the existing first-frame,
+buffering, duration, clock, tracks, errors and size events. The WebView still
+owns controls and captions. Per-source HTTP headers are reset with a fresh
+data source factory on every open. Forward buffer duration is 15–45 seconds,
+with a 32 MiB allocation target that takes priority over duration, plus a
+5-second back buffer; no complete video file is stored.
+
+The first real-device sample is recorded in
+[media3-online-117.md](validation/media3-online-117.md). Online HLS playback
+is a trial, separate from the existing torrent subtitle extraction pipeline.

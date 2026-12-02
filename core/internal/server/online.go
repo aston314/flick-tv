@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -24,18 +23,30 @@ const onlineUserAgent = "Mozilla/5.0 (Android 11; SHIELD Android TV) AppleWebKit
 // 6c4b11e665e65ad130ca76ddf359d6f8405a608b9582763d77e30e5bad3d4171.
 const vidrockURLKey = "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
 
-var vidrockOrder = []string{"Nova", "Atlas", "Astra", "Orion", "Luna", "Lyra", "Elara", "Vega", "Aether", "Solara", "Altair", "Cyra", "Seren", "Aeris", "Vela"}
+type onlineProvider struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Line        string `json:"line,omitempty"`
+	Recommended bool   `json:"recommended"`
+}
+
+var onlineProviders = []onlineProvider{
+	{ID: "vidrock", Name: "Vidrock", Line: "Nova", Recommended: true},
+	{ID: "hexa", Name: "Hexa"},
+}
 
 type onlineService struct {
-	base   string
-	client *http.Client
+	base      string
+	sdkBase   string
+	client    *http.Client
+	manifests *onlineManifestStore
 }
 
 func newOnlineService() onlineService {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ForceAttemptHTTP2 = true
 	transport.ResponseHeaderTimeout = 25 * time.Second
-	return onlineService{base: "https://vidrock.to", client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
+	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 type onlinePlayback struct {
@@ -52,8 +63,9 @@ type onlinePlayback struct {
 }
 
 type onlineSources struct {
-	Provider string           `json:"provider"`
-	Items    []onlinePlayback `json:"items"`
+	Provider   string           `json:"provider"`
+	ProviderID string           `json:"providerId"`
+	Items      []onlinePlayback `json:"items"`
 }
 
 type vidrockSource struct {
@@ -108,38 +120,16 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&rows); err != nil {
 		return onlineSources{}, errors.New("Vidrock 响应无效，请稍后重试")
 	}
-	order := append([]string(nil), vidrockOrder...)
-	known := make(map[string]bool, len(order))
-	for _, name := range order {
-		known[name] = true
-	}
-	var extra []string
-	for name := range rows {
-		if !known[name] && len(name) <= 80 {
-			extra = append(extra, name)
-		}
-	}
-	sort.Strings(extra)
-	order = append(order, extra...)
-	result := onlineSources{Provider: "Vidrock", Items: []onlinePlayback{}}
+	result := onlineSources{Provider: "Vidrock", ProviderID: "vidrock", Items: []onlinePlayback{}}
 	invalid := false
-	for _, name := range order {
-		if strings.EqualFold(name, "Atlas") {
-			continue
-		}
-		row := rows[name]
-		if row.URL == "" || (row.Type != "hls" && row.Type != "mp4") {
-			continue
-		}
+	// Product policy: Nova is the sole Vidrock line. Do not decode or probe others.
+	row := rows["Nova"]
+	if row.URL != "" && (row.Type == "hls" || row.Type == "mp4") {
 		media, err := decodeVidrockURL(row.URL)
 		if err != nil {
 			invalid = true
-			continue
-		}
-		// Retain all languages; Atlas is excluded by product policy.
-		result.Items = append(result.Items, onlinePlayback{ID: name, Name: name, Language: row.Language, LangCode: onlineLanguageCode(row.Language), Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: row.Type, Player: "media3"})
-		if len(result.Items) >= 32 {
-			break
+		} else {
+			result.Items = append(result.Items, onlinePlayback{ID: "Nova", Name: "Nova", Language: row.Language, LangCode: onlineLanguageCode(row.Language), Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: row.Type, Player: "media3"})
 		}
 	}
 	if len(result.Items) == 0 {
@@ -149,6 +139,9 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 		return result, errors.New("Vidrock 暂无可用线路，请稍后重试或选择种子")
 	}
 	s.inspectQualities(ctx, result.Items)
+	if result.Items[0].Format == "hls" {
+		result.Items[0].Source = s.manifests.register(result.Items[0])
+	}
 	return result, nil
 }
 
@@ -157,8 +150,12 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 405, "POST required")
 		return
 	}
-	var identity sourceIdentity
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&identity) != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
+	var input struct {
+		sourceIdentity
+		Provider string `json:"provider"`
+	}
+	identity := &input.sourceIdentity
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
 		catalogError(w, 400, "无效的影片标识")
 		return
 	}
@@ -170,14 +167,35 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "电影不包含季集参数")
 		return
 	}
-	if s.fixture {
-		writeJSON(w, 200, onlineSources{Provider: "Vidrock", Items: []onlinePlayback{
-			{ID: "Nova", Name: "Nova", Language: "English", LangCode: "en", Quality: "最高 1080p", MaxHeight: 1080, Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
-			{ID: "Lyra", Name: "Lyra", Language: "Hindi", LangCode: "hi", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
-		}})
+	provider := input.Provider
+	if provider == "" {
+		provider = "vidrock"
+	}
+	if provider != "vidrock" && provider != "hexa" {
+		catalogError(w, 400, "不支持的播放网站")
 		return
 	}
-	result, err := s.online.resolve(r.Context(), identity)
+	if s.fixture {
+		name := "Vidrock"
+		lines := []string{"Nova"}
+		if provider == "hexa" {
+			name = "Hexa"
+			lines = []string{"alpha", "delta"}
+		}
+		result := onlineSources{Provider: name, ProviderID: provider, Items: []onlinePlayback{}}
+		for _, line := range lines {
+			result.Items = append(result.Items, onlinePlayback{ID: line, Name: line, Language: "English", LangCode: "en", Quality: "最高 1080p", MaxHeight: 1080, Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"})
+		}
+		writeJSON(w, 200, result)
+		return
+	}
+	var result onlineSources
+	var err error
+	if provider == "hexa" {
+		result, err = s.online.resolveHexa(r.Context(), *identity)
+	} else {
+		result, err = s.online.resolve(r.Context(), *identity)
+	}
 	if err != nil {
 		catalogError(w, 502, err.Error())
 		return

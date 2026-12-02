@@ -308,6 +308,7 @@
     this.sourceLayer.hidden = false;
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     if (sources) sources.scrollTop = this.sourceScroll || 0;
+    if (this.sourceMode === 'online' && this.onlineSelectionFocus) this.options.focus(this.onlineSelectionFocus);
     return true;
   };
   Catalog.prototype.closeSources = function (restoreFocus) {
@@ -325,49 +326,126 @@
     this.onlineGeneration = (this.onlineGeneration || 0) + 1;
     if (this.onlineRequest && this.onlineRequest.abort) this.onlineRequest.abort();
     this.onlineRequest = null;
-    if (this.onlineButton) { this.onlineButton.innerHTML = this.onlineButtonContent; this.onlineButton.removeAttribute('aria-busy'); }
-    this.onlineButton = null;
+    (this.onlineProviders || []).forEach(function (site) { if (site.request && site.request.abort) site.request.abort(); site.request = null; });
+    this.onlineProviders = [];
   };
   Catalog.prototype.playOnline = function (identity, button) {
-    if (this.onlineRequest || !this.options.playOnline || !this.detail) return;
+    if (!this.options.playOnline || !this.detail) return;
+    var key = [identity.kind,identity.tmdbId,identity.season,identity.episode].join(':');
+    if (this.sourceOpen && this.sourceMode === 'online' && this.onlineKey === key) return;
     this.cancelOnline();
-    var self = this, generation = this.onlineGeneration, t = this.detail;
+    var self = this, t = this.detail;
     if (!this.sourceOpen) this.sourceReturn = button ? button.getAttribute('data-focus') : this.options.currentFocus();
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
-    this.sourceRequest = null; this.sourceGeneration += 1; this.sourceFilterField = '';
+    this.sourceRequest = null; this.onlineKey = key; this.onlineIdentity = identity; this.onlineSelectionFocus = '';
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceMode = 'online';
+    this.onlineContext = {mediaType:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
     this.sourceLayer.hidden = false;
-    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog online-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div><span class="source-header-actions">' + this.button('catalog-source-torrents',sourceFilterMarkup('provider','种子资源',this.e.bind(this))) + this.button('catalog-source-close','关闭','aria-label="关闭播放线路"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"><div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在获取 Vidrock 线路</strong></div></div></section>';
+    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog online-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · 第 ' + identity.season + ' 季 · 第 ' + identity.episode + ' 集' : '') + '</h2></div><span class="source-header-actions">' + this.button('catalog-source-torrents',sourceFilterMarkup('provider','种子资源',this.e.bind(this))) + this.button('catalog-source-close','关闭','aria-label="关闭播放网站"') + '</span></header><div class="catalog-sources"><div class="source-heading online-source-heading"><span class="source-summary" role="status">正在加载播放网站…</span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新获取',this.e.bind(this))) + '</div><div class="online-provider-grid"></div></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
     this.sourceLayer.querySelector('[data-focus="catalog-source-torrents"]').onclick = function () { self.findSources(); };
-    this.options.focus('catalog-source-close');
-    var context = {kind:t.kind,tmdbId:t.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
-    this.onlineRequest = this.options.request('/api/player/online','POST',identity,function(error,result) {
-      if (!self.active || self.detail !== t || self.onlineGeneration !== generation || !self.sourceOpen) return;
+    this.sourceLayer.querySelector('[data-focus="source-refresh"]').onclick = function () { self.refreshOnline(); };
+    this.options.focus('source-refresh');
+    this.loadOnlineProviders();
+  };
+  Catalog.prototype.loadOnlineProviders = function () {
+    var self = this, generation = this.onlineGeneration, detail = this.detail;
+    this.onlineRequest = this.options.request('/api/player/online/providers','GET',null,function (error,result) {
+      if (!self.active || self.detail !== detail || self.onlineGeneration !== generation || !self.sourceOpen) return;
       self.onlineRequest = null;
-      var panel = self.sourceLayer.querySelector('.catalog-sources'); panel.setAttribute('aria-busy','false');
-      if (error || !result || !(result.items || []).length) {
-        panel.innerHTML = '<div class="catalog-message"><strong>暂时无法取得播放线路</strong><p class="menu-error">' + self.e(error ? error.message : 'Vidrock 暂无可用线路') + '</p>' + self.button('catalog-online-retry',sourceFilterMarkup('refresh','重试',self.e.bind(self))) + '</div>';
-        panel.querySelector('button').onclick = function () { self.playOnline(identity,this); };
-        self.options.focus('catalog-online-retry'); return;
+      var grid = self.sourceLayer.querySelector('.online-provider-grid');
+      var sites = result && result.providers;
+      if (error || !sites || !sites.length) {
+        self.sourceLayer.querySelector('.source-summary').textContent = '播放网站加载失败，请重新获取';
+        return;
       }
-      self.renderOnlineSources(identity,context,result);
+      self.onlineProviders = sites.filter(function (site) { return /^[a-z0-9-]{1,32}$/.test(site.id); }).map(function (site) {
+        return {id:site.id,name:site.name,line:site.line,recommended:!!site.recommended,status:'loading',items:[],version:0};
+      });
+      grid.innerHTML = self.onlineProviders.map(function (site) {
+        return '<section class="online-provider" data-online-provider="' + site.id + '"><div class="online-provider-heading"><span class="online-provider-symbol" aria-hidden="true">' + self.e(site.name.slice(0,1)) + '</span><strong>' + self.e(site.name) + '</strong>' + (site.recommended ? '<span class="online-default-badge">默认</span>' : '') + '<span class="online-provider-status"></span></div><div class="online-provider-options"><button type="button" class="online-line focusable" data-focus="catalog-online-' + site.id + '-0" data-online-primary="' + site.id + '"></button><div class="online-provider-extra"></div></div></section>';
+      }).join('');
+      self.onlineProviders.forEach(function (site) { self.fetchOnlineProvider(site); });
+      if (!self.sourceSuspended && self.options.currentFocus() === 'source-refresh' && self.onlineProviders.length) self.options.focus('catalog-online-' + self.onlineProviders[0].id + '-0');
     });
   };
-  Catalog.prototype.renderOnlineSources = function (identity, context, result) {
-    var self = this, t = this.detail, panel = this.sourceLayer.querySelector('.catalog-sources'), items = result.items || [];
-    panel.innerHTML = '<div class="source-heading"><span class="source-summary">' + this.e(result.provider) + ' · ' + items.length + ' 条线路</span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新获取',this.e.bind(this))) + '</div><div class="source-grid online-source-grid" data-focus-columns="2">' + items.map(function (item,index) {
-      var language = window.FlickTrackLabels && item.lang_bcp47 ? window.FlickTrackLabels.displayName({lang_bcp47:item.lang_bcp47,lang_name:item.language},document.documentElement.lang) : item.language || '未标语言';
-      return '<button type="button" class="source-card online-source-card focusable source-accent-' + sourceAccent(item.maxHeight ? item.maxHeight + 'p' : '') + '" data-focus="catalog-online-' + index + '" data-online-source="' + index + '"><strong class="source-card-title">' + self.e((item.quality || '清晰度待识别') + ' · ' + language) + '</strong><span class="source-card-meta">' + self.e(result.provider + ' · 线路 ' + (index + 1) + '（' + item.name + '）') + '</span><span class="source-card-tags"><span>' + sourceFilterMarkup('play','播放',self.e.bind(self)) + '</span></span></button>';
-    }).join('') + '</div>';
-    panel.querySelector('[data-focus="source-refresh"]').onclick = function () { self.playOnline(identity,this); };
-    Array.prototype.forEach.call(panel.querySelectorAll('[data-online-source]'),function (button) { button.onclick = function () {
-      var source = items[Number(this.getAttribute('data-online-source'))];
-      if (!source || !source.source || !self.active || self.detail !== t) return;
-      var id = 'online-' + identity.kind + '-' + identity.tmdbId + (identity.episode != null ? '-s' + identity.season + '-e' + identity.episode : '');
-      self.options.playOnline({id:id,title:t.title,source:source.source,headers:source.headers,format:source.format,player:source.player,meta:result.provider + ' · ' + source.name,posterUrl:t.posterUrl,subtitleContext:context});
-    }; });
-    this.options.focus('catalog-online-0');
+  Catalog.prototype.refreshOnline = function () {
+    if (this.onlineRequest) return;
+    if (!this.onlineProviders || !this.onlineProviders.length) { this.loadOnlineProviders(); return; }
+    var self = this;
+    this.onlineProviders.forEach(function (site) { self.fetchOnlineProvider(site); });
+  };
+  Catalog.prototype.fetchOnlineProvider = function (site) {
+    if (site.request) return;
+    var self = this, generation = this.onlineGeneration, detail = this.detail, version = ++site.version;
+    site.status = 'loading'; site.error = ''; site.items = []; this.updateOnlineProvider(site);
+    var body = {}, identity = this.onlineIdentity;
+    Object.keys(identity).forEach(function (key) { body[key] = identity[key]; }); body.provider = site.id;
+    site.request = this.options.request('/api/player/online','POST',body,function (error,result) {
+      if (!self.active || self.detail !== detail || self.onlineGeneration !== generation || site.version !== version || !self.sourceOpen) return;
+      site.request = null;
+      site.items = !error && result ? (result.items || []).filter(function (item) { return !!item.source; }) : [];
+      site.status = site.items.length ? 'ready' : 'error';
+      site.error = error ? error.message : '暂未找到这部影片的资源';
+      self.updateOnlineProvider(site);
+    });
+  };
+  Catalog.prototype.onlineLineMarkup = function (item,site) {
+    var language = window.FlickTrackLabels && item.lang_bcp47 ? window.FlickTrackLabels.displayName({lang_bcp47:item.lang_bcp47,lang_name:item.language},document.documentElement.lang) : item.language || '音轨待识别';
+    return '<span class="online-line-layout"><span class="online-line-copy"><strong>' + this.e(item.name || site.name) + '</strong><span>' + this.e((item.quality || '清晰度待识别') + ' · ' + language) + '</span></span><span class="online-play-mark" aria-hidden="true">' + sourceFilterIcon('play') + '</span></span>';
+  };
+  Catalog.prototype.updateOnlineProvider = function (site) {
+    var self = this, section = this.sourceLayer.querySelector('[data-online-provider="' + site.id + '"]');
+    if (!section) return;
+    var first = section.querySelector('[data-online-primary]'), extra = section.querySelector('.online-provider-extra');
+    first.className = 'online-line focusable is-' + site.status;
+    first.setAttribute('aria-busy',site.status === 'loading' ? 'true' : 'false');
+    first.setAttribute('aria-disabled',site.status === 'loading' ? 'true' : 'false');
+    section.querySelector('.online-provider-status').textContent = site.status === 'loading' ? '查找中' : site.status === 'ready' ? site.items.length + ' 条可选' : '暂无资源';
+    if (site.status === 'loading') {
+      first.innerHTML = '<span class="online-line-layout"><span class="online-line-copy"><strong>' + this.e(site.line || '正在查找资源') + '</strong><span>正在获取播放链接…</span></span><span class="catalog-inline-spinner" aria-hidden="true"></span></span>';
+    } else if (site.status === 'error') {
+      first.innerHTML = '<span class="online-line-layout"><span class="online-line-copy"><strong>重新尝试</strong><span>' + this.e(site.error) + '</span></span>' + sourceFilterIcon('refresh') + '</span>';
+    } else first.innerHTML = this.onlineLineMarkup(site.items[0],site);
+    first.onclick = function () { if (site.status === 'ready') self.selectOnlineSource(site,0); else if (site.status === 'error') self.fetchOnlineProvider(site); };
+    extra.innerHTML = site.items.slice(1).map(function (item,index) {
+      return '<button type="button" class="online-line focusable" data-focus="catalog-online-' + site.id + '-' + (index + 1) + '" data-online-index="' + (index + 1) + '">' + self.onlineLineMarkup(item,site) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(extra.querySelectorAll('[data-online-index]'),function (button) { button.onclick = function () { self.selectOnlineSource(site,Number(this.getAttribute('data-online-index'))); }; });
+    var loading = 0, ready = 0;
+    (this.onlineProviders || []).forEach(function (row) { if (row.status === 'loading') loading++; if (row.status === 'ready') ready++; });
+    this.sourceLayer.querySelector('.source-summary').textContent = loading ? (ready ? ready + ' 个网站可播放 · ' : '') + loading + ' 个网站查找中' : ready ? ready + ' 个网站可播放 · 请选择资源' : '暂未找到资源，可重试或选择种子';
+  };
+  Catalog.prototype.selectOnlineSource = function (site,index) {
+    var source = site.items[index], identity = this.onlineIdentity, t = this.detail;
+    if (!source || !source.source || !this.active || !t || this.sourceSuspended) return;
+    this.onlineSelectionFocus = 'catalog-online-' + site.id + '-' + index;
+    this.options.focus(this.onlineSelectionFocus);
+    var id = 'online-' + identity.kind + '-' + identity.tmdbId + (identity.episode != null ? '-s' + identity.season + '-e' + identity.episode : '');
+    this.options.playOnline({id:id,title:t.title,source:source.source,headers:source.headers,format:source.format,player:source.player,meta:site.name + ' · ' + source.name,posterUrl:t.posterUrl,subtitleContext:this.onlineContext});
+  };
+  Catalog.prototype.moveOnline = function (current,direction) {
+    var id = current.getAttribute('data-focus') || '', match = /^catalog-online-([a-z0-9-]+)-(\d+)$/.exec(id), sites = this.onlineProviders || [], index = -1;
+    if (match) {
+      for (var i = 0; i < sites.length; i++) if (sites[i].id === match[1]) index = i;
+      if (index < 0) return true;
+      var row = Number(match[2]), target = row, site = sites[index];
+      if (direction === 'left' || direction === 'right') {
+        var adjacent = sites[index + (direction === 'left' ? -1 : 1)];
+        if (adjacent) this.options.focus('catalog-online-' + adjacent.id + '-' + Math.min(row,Math.max(0,adjacent.items.length - 1)));
+      } else if (direction === 'up' && row === 0) this.options.focus('source-refresh');
+      else {
+        target += direction === 'up' ? -1 : direction === 'down' ? 1 : 0;
+        if (target >= 0 && target < Math.max(1,site.items.length)) this.options.focus('catalog-online-' + site.id + '-' + target);
+      }
+      return true;
+    }
+    if (direction === 'down' && sites.length) {
+      var selected = this.onlineSelectionFocus || 'catalog-online-' + sites[0].id + '-0';
+      if (!this.options.focus(selected)) this.options.focus('catalog-online-' + sites[0].id + '-0');
+      return true;
+    }
+    return false;
   };
   Catalog.prototype.renderSources = function () {
     var self = this, data = this.sourceData, sources = this.sourceLayer.querySelector('.catalog-sources'), t = this.detail;
@@ -446,6 +524,7 @@
     var self = this;
     function focusNode(node) { return node && self.options.focus(node.getAttribute('data-focus')); }
     function parentClass(node,name) { while (node && node !== scope) { if (node.classList && node.classList.contains(name)) return node; node = node.parentNode; } return null; }
+    if (this.sourceOpen && this.sourceMode === 'online' && this.moveOnline(current,direction)) return true;
     var optionPanel = scope.querySelector('.source-filter-options');
     if (optionPanel && !optionPanel.hidden) {
       var choices = optionPanel.querySelectorAll('.focusable'), selected = Array.prototype.indexOf.call(choices,current);

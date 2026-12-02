@@ -2,6 +2,8 @@
 
 分析日期：2026-12-02（北京时间）。关联：[播放源调研总表](vidsrc-provider-research.md)。
 
+后续实现：Hexa 已接入 Flick 的共享 Go / Web 取源和多网站弹窗，见 [多网站选择验证](validation/multisite-source-picker.md)。下面保留 APK 分析当时的证据与范围；117 尚未验证新网站。
+
 **结论：Cineby 使用「多源解析 SDK + 各网站专用解析器 + WebView 嗅探回退」取得媒体地址，再把 URL、请求头、备用线路和字幕交给播放器。它没有一个适用于所有网站的本地解密算法。**
 
 本次已从实际接口取得 Hexa 的电影、剧集媒体地址，并验证电影的 HLS 清单和媒体样本；没有安装 Cineby，也没有在 117 上验证这些来源。实测摘要和当日 77 项源目录见 [JSON 证据](validation/cineby-apk-analysis-2026-12-02.json)。

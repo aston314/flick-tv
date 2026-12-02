@@ -148,6 +148,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.subtitleTracks(w, r)
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
+	case r.URL.Path == "/api/player/online/providers":
+		if r.Method != http.MethodGet {
+			catalogError(w, 405, "GET required")
+			return
+		}
+		writeJSON(w, 200, map[string]interface{}{"providers": onlineProviders})
+	case strings.HasPrefix(r.URL.Path, "/api/player/online/manifest/"):
+		s.online.serveManifest(w, r)
 	case r.URL.Path == "/api/player/online":
 		s.resolveOnline(w, r)
 	default:

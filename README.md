@@ -22,8 +22,10 @@ The current playback migration targets:
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 
-Online playback currently trials Vidrock through Media3 alongside the libmpv
-Torrent path. See the [Vidsrc.win provider research log](docs/vidsrc-provider-research.md)
+Online playback offers Vidrock Nova and Hexa in a picker with independent
+website loading and retry, using Media3 alongside the libmpv Torrent path.
+Nova omits 360p when higher variants exist and retains a 360p-only source.
+See the [Vidsrc.win provider research log](docs/vidsrc-provider-research.md)
 for acquired-link methods, candidate sites, quality/speed measurements and
 pending verification; [online video sources](docs/video-sources.md) records
 adapter behavior and implementation boundaries.

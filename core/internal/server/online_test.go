@@ -10,7 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+
 	"strings"
 	"testing"
 
@@ -34,7 +34,7 @@ func TestVidrockPublicClientURLVector(t *testing.T) {
 	}
 }
 
-func TestVidrockPreservesEpisodeIdentityOrderLanguagesAndHeaders(t *testing.T) {
+func TestVidrockOnlyNovaPreservesEpisodeIdentityAndHeaders(t *testing.T) {
 	var base string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RequestURI() != "/api/tv/171802/1/2" || r.Header.Get("Referer") != base+"/tv/171802/1/2" || r.Header.Get("User-Agent") != onlineUserAgent || r.Header.Get("Cache-Control") != "no-cache" {
@@ -71,7 +71,7 @@ func TestVidrockPreservesEpisodeIdentityOrderLanguagesAndHeaders(t *testing.T) {
 			t.Fatal("incomplete player headers")
 		}
 	}
-	if result.Provider != "Vidrock" || !reflect.DeepEqual(names, []string{"Nova", "Lyra", "New source"}) || result.Items[1].Language != "Hindi" || result.Items[0].Source != "https://media.example/english.m3u8" {
+	if result.Provider != "Vidrock" || len(names) != 1 || names[0] != "Nova" || result.Items[0].Language != "English" || !strings.HasPrefix(result.Items[0].Source, "/api/player/online/manifest/") {
 		t.Fatalf("wrong source listing: %+v", result)
 	}
 }

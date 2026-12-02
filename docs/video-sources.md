@@ -5,9 +5,10 @@ the ongoing index of acquired-link methods, candidate websites and comparative
 quality/speed results. Update that index when evaluating another provider.
 
 The [Cineby APK analysis](cineby-apk-playback-analysis.md) records additional
-resolver methods and a verified Hexa HLS video sample through the external
-`sdk.vidsrc.party` service. These findings are research, not an integrated or
-device-validated Flick provider.
+resolver methods. Hexa is now enabled alongside Vidrock in the shared Go/Web
+flow through the external `sdk.vidsrc.party` service. See the
+[multisite picker validation](validation/multisite-source-picker.md) for the
+current implementation and its device-validation boundary.
 
 Flick keeps online video sources separate from the Torrent/TorrServer path.
 When a source is accepted, its adapter must return a time-limited media URL
@@ -131,14 +132,34 @@ overlay continues to render text and translated cues; the native player only
 supplies video, audio and playback-time events.
 
 
-## Active provider: Vidrock (2026-12-02)
+## Enabled providers: Vidrock Nova and Hexa (2026-12-02)
 
 The user requested replacing Brelix with a different website, Vidrock.
-`POST /api/player/online` now resolves Vidrock and returns `{provider, items}`.
+`GET /api/player/online/providers` returns the explicit product registry:
+Vidrock (recommended, Nova only) and Hexa. The UI sends one independent
+`POST /api/player/online` per site, with the same movie/episode identity plus
+`provider: "vidrock" | "hexa"`. Omitting provider retains the Vidrock default.
+The response is `{provider, providerId, items}`.
 Each item contains its stable line name/id, provider language label, URL,
-format, required headers and player adapter. The UI lists nonempty, valid lines with identified maximum quality first;
-Atlas is explicitly excluded. It does not filter or auto-select by language. Selecting a line starts playback. Returning from playback retains
-the line list so another line can be selected.
+format, required headers and player adapter. Vidrock only decodes/probes Nova;
+all other Vidrock lines are excluded. Hexa returns its independently available
+streams, inspects HLS metadata to correct mislabeled MP4, and derives audio
+language labels from explicit audio renditions when available. There is no
+automatic selection of an English audio track.
+
+The picker opens immediately, creates stable website columns, and lets each
+site change from loading to selectable results or retry. A late result does not
+steal focus. Selecting a line starts playback; returning retains all results,
+scroll and the selected line. Closing or changing the film/episode cancels all
+pending requests. The 77-entry remote SDK catalog is not exposed as the UI list.
+
+Nova HLS uses an opaque local manifest lease. When a higher resolution exists,
+360p variants are removed from the master, so both adaptive playback and native
+quality choices exclude 360p. A 360p-only master is retained. Relative media,
+audio and key URIs are made absolute; those resources remain direct CDN reads.
+The local endpoint does not relay video segments or create a disk media cache.
+Leases are capped at 64 and expire after six idle hours. Expired links require
+resolving the source again. Other websites keep their own quality ladders.
 
 The actual public player (`/assets/index-luXK8qtp.js`, SHA256
 `6c4b11e665e65ad130ca76ddf359d6f8405a608b9582763d77e30e5bad3d4171`)
@@ -150,12 +171,13 @@ No site JavaScript runs in the product WebView to obtain playback URLs.
 Media requests use `Referer: https://vidrock.to/` and
 `Origin: https://vidrock.to`, with the source User-Agent and Accept headers.
 
-The observed API has 15 named slots. Movie 603 returned 3 nonempty lines;
+The initial Vidrock investigation observed 15 named slots. Movie 603 returned 3 nonempty lines;
 movie 969681 returned 10; TV 171802 S1E1 returned 4. Names do not imply a fixed
 language: Lyra was Hindi for 603 and English for the tested TV episode.
-The label is displayed as supplied, not treated as a verified audio-track
-inspection. Empty slots, malformed URL ciphertext and unsupported types are
-omitted. API failure/empty output leaves a cancellable retry dialog.
+That initial inventory is historical; the current product retains Nova only.
+Vidrock's language label is displayed as supplied, not treated as a verified
+audio-track inspection. Empty slots, malformed URL ciphertext and unsupported
+types are omitted. Each site's failure leaves a cancellable retry control.
 
 Some Nova segments have a short PNG prefix followed by MPEG-TS. Manifest
 success alone is not proof of native compatibility. The online route retains

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/text/language"
 )
 
 func validOnlineMediaURL(raw string) (string, error) {
@@ -35,6 +37,7 @@ func onlineLanguageCode(raw string) string {
 }
 
 var hlsResolution = regexp.MustCompile(`(?:^|,)RESOLUTION=(\d+)x(\d+)(?:,|$)`)
+var hlsAudioLanguage = regexp.MustCompile(`(?:^|,)LANGUAGE="([^"]+)"`)
 
 // Inspect master metadata only. Do not guess a media playlist's resolution
 // from its URL or fetch media segments while browsing the source chooser.
@@ -85,7 +88,7 @@ func onlineMasterHeight(body []byte, base string) int {
 }
 
 func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback) {
-	if item.Format != "hls" {
+	if item.Format != "hls" && item.Format != "mp4" {
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, item.Source, nil)
@@ -103,10 +106,36 @@ func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback
 	if resp.StatusCode != 200 {
 		return
 	}
+	// A mislabeled SDK MP4 may be HLS, but never read a real video body.
+	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "image/") {
+		return
+	}
 	const limit = 512 * 1024
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(body) > limit || !bytes.HasPrefix(bytes.TrimSpace(body), []byte("#EXTM3U")) {
 		return
+	}
+	item.Format = "hls"
+	if item.Language == "" {
+		languages := map[string]bool{}
+		for _, line := range strings.Split(string(body), "\n") {
+			if !strings.HasPrefix(line, "#EXT-X-MEDIA:") || !strings.Contains(line, "TYPE=AUDIO") {
+				continue
+			}
+			if m := hlsAudioLanguage.FindStringSubmatch(strings.TrimPrefix(line, "#EXT-X-MEDIA:")); len(m) == 2 {
+				if tag, err := language.Parse(m[1]); err == nil && tag.String() != "und" {
+					languages[tag.String()] = true
+				}
+			}
+		}
+		if len(languages) == 1 {
+			for code := range languages {
+				item.Language, item.LangCode = code, code
+			}
+		} else if len(languages) > 1 {
+			item.Language = "多音轨"
+		}
 	}
 	item.MaxHeight = onlineMasterHeight(body, item.Source)
 	if item.MaxHeight > 0 {

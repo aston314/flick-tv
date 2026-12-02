@@ -39,16 +39,13 @@ func TestOnlineQualityReadsOnlyMasterMetadataAndSkipsAtlas(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
 	result, err := s.resolve(context.Background(), sourceIdentity{Kind: "movie", TMDBID: 603})
-	if err != nil || len(result.Items) != 2 {
+	if err != nil || len(result.Items) != 1 {
 		t.Fatalf("resolve: %+v %v", result, err)
 	}
 	if result.Items[0].Quality != "最高 1080p" || result.Items[0].MaxHeight != 1080 || result.Items[0].LangCode != "en" {
 		t.Fatalf("missing quality: %+v", result.Items[0])
 	}
-	if result.Items[1].Quality != "" || result.Items[1].MaxHeight != 0 {
-		t.Fatal("guessed quality from URL")
-	}
-	if len(paths) != 3 {
+	if len(paths) != 2 {
 		t.Fatalf("extra network work: %v", paths)
 	}
 }

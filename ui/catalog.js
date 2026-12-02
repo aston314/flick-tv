@@ -59,6 +59,7 @@
   }
   Catalog.isEpisodeUpcoming = episodeUpcoming;
   Catalog.prototype.cancel = function () {
+    this.cancelOnline();
     this.closeSources(false);
     this.generation += 1; this.seasonGeneration += 1; this.sourceGeneration += 1;
     this.pending.forEach(function (xhr) { if (xhr && xhr.abort) xhr.abort(); }); this.pending = [];
@@ -220,16 +221,18 @@
   Catalog.prototype.renderDetail = function () {
     var self = this, t = this.detail, e = this.e.bind(this), b = this.button.bind(this), tv = t.kind === 'tv';
     var meta = [t.year, Number(t.score) > 0 ? '评分 ' + Number(t.score).toFixed(1) : '', t.runtime ? t.runtime + ' 分钟' : '', (t.genres || []).join(' / ')].filter(function (v) { return !!v; }).join(' · ');
-    this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><span class="catalog-type">' + (tv ? '电视剧' : '电影') + '</span><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><p class="catalog-overview">' + e(t.overview || '暂无剧情简介。') + '</p><div class="catalog-detail-actions">' + b('catalog-find',tv ? '查看剧集种子' : '查找播放资源') + '</div></div></div>' +
+    this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><span class="catalog-type">' + (tv ? '电视剧' : '电影') + '</span><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><p class="catalog-overview">' + e(t.overview || '暂无剧情简介。') + '</p><div class="catalog-detail-actions">' + b('catalog-find',tv ? '查看剧集种子' : '查找播放资源') + (!tv ? b('catalog-online',sourceFilterMarkup('episode','在线播放',e)) : '') + '</div></div></div>' +
       (t.cast && t.cast.length ? '<div class="catalog-cast"><h3>主要演员</h3><p>' + t.cast.map(function (person) { return e(person.name); }).join('　·　') + '</p></div>' : '') +
       (tv ? '<section class="catalog-episodes"><h3>选集</h3><div class="catalog-seasons" aria-label="选择季">' + (t.seasons || []).map(function (season) { return b('catalog-season-' + season.season_number,e(season.name || '第 ' + season.season_number + ' 季'),'data-season="' + season.season_number + '" aria-pressed="false"'); }).join('') + '</div><div class="catalog-episode-content" aria-live="polite"></div></section>' : '');
     var find = this.root.querySelector('[data-focus="catalog-find"]'); if (find) find.onclick = function () { self.findSources(tv); };
+    var online = this.root.querySelector('[data-focus="catalog-online"]'); if (online) online.onclick = function () { self.playOnline({kind:t.kind,tmdbId:t.tmdbId},this); };
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.onclick = function () { self.loadSeason(Number(this.getAttribute('data-season'))); }; });
     this.imageFallbacks(this.root);
     if (tv) { var seasons = t.seasons || [], first = seasons.filter(function (s) { return s.season_number > 0; })[0] || seasons[0]; if (first) this.loadSeason(first.season_number); else this.root.querySelector('.catalog-episode-content').innerHTML = '<p class="menu-note">暂无可浏览的季集信息。</p>'; }
     this.options.focus('catalog-find');
   };
   Catalog.prototype.loadSeason = function (number) {
+    this.cancelOnline();
     var self = this, generation = this.generation, seasonGeneration = ++this.seasonGeneration, t = this.detail, container = this.root.querySelector('.catalog-episode-content');
     this.sourceGeneration += 1; this.selectedEpisode = null;
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort(); this.sourceRequest = null;
@@ -260,6 +263,7 @@
     }));
   };
   Catalog.prototype.findSources = function (browseAll) {
+    this.cancelOnline();
     var self = this, t = this.detail, generation = this.generation, sourceGeneration = ++this.sourceGeneration;
     if (!t || !t.tmdbId) return;
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
@@ -269,8 +273,9 @@
     if (!this.sourceOpen) this.sourceReturn = this.options.currentFocus();
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceFilterField = '';
     this.sourceLayer.hidden = false;
-    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div>' + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
+    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div><span class="source-header-actions">' + (t.kind === 'movie' || identity.episode != null ? this.button('catalog-source-online',sourceFilterMarkup('episode','在线播放',this.e.bind(this))) : '') + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
+    var online = this.sourceLayer.querySelector('[data-focus="catalog-source-online"]'); if (online) online.onclick = function () { self.playOnline(identity,this); };
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     sources.innerHTML = '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在查找播放资源</strong><p class="menu-note">正在匹配影片并查找种子…</p></div>';
     this.options.focus('catalog-source-close');
@@ -284,7 +289,7 @@
       self.sourceData = result;
       self.sourceFilters = { quality: 'all', provider: 'all', codec: 'all', release: 'all', season: identity.season != null ? String(identity.season) : 'all', episode: identity.episode != null ? String(identity.episode) : 'all', order: 'asc' };
       self.renderSources();
-      var first = sources.querySelector('.source-grid .focusable') || sources.querySelector('.focusable'); if (first) self.options.focus(first.getAttribute('data-focus'));
+      var first = sources.querySelector('.source-grid .focusable') || sources.querySelector('.focusable'); if (first && !self.sourceSuspended && !self.onlineRequest) self.options.focus(first.getAttribute('data-focus'));
     });
     this.pending.push(this.sourceRequest);
   };
@@ -306,6 +311,7 @@
   };
   Catalog.prototype.closeSources = function (restoreFocus) {
     if (!this.sourceOpen) return false;
+    this.cancelOnline();
     this.sourceOpen = false; this.sourceSuspended = false; this.sourceScroll = 0; this.sourceGeneration += 1; this.sourceFilterField = '';
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     this.sourceRequest = null; this.sourceLayer.hidden = true; this.sourceLayer.innerHTML = '';
@@ -313,6 +319,28 @@
       if (!this.options.focus(this.sourceReturn)) this.options.focus('catalog-find');
     }
     return true;
+  };
+  Catalog.prototype.cancelOnline = function () {
+    this.onlineGeneration = (this.onlineGeneration || 0) + 1;
+    if (this.onlineRequest && this.onlineRequest.abort) this.onlineRequest.abort();
+    this.onlineRequest = null;
+    if (this.onlineButton) { this.onlineButton.innerHTML = this.onlineButtonContent; this.onlineButton.removeAttribute('aria-busy'); }
+    this.onlineButton = null;
+  };
+  Catalog.prototype.playOnline = function (identity, button) {
+    if (this.onlineRequest || !this.options.playOnline) return;
+    this.cancelOnline();
+    var self = this, generation = this.onlineGeneration, t = this.detail;
+    this.onlineButton = button; this.onlineButtonContent = button.innerHTML;
+    button.innerHTML = '<span class="catalog-inline-spinner" aria-hidden="true"></span>正在连接…'; button.setAttribute('aria-busy','true');
+    var context = {kind:t.kind,tmdbId:t.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
+    this.onlineRequest = this.options.request('/api/player/online','POST',identity,function(error,result) {
+      if (!self.active || self.detail !== t || self.onlineGeneration !== generation) return;
+      self.cancelOnline();
+      if (error || !result || !result.source) { if(self.options.toast)self.options.toast(error ? error.message : '未找到可播放的在线视频'); return; }
+      var id = 'online-' + identity.kind + '-' + identity.tmdbId + (identity.episode != null ? '-s' + identity.season + '-e' + identity.episode : '');
+      self.options.playOnline({id:id,title:t.title,source:result.source,headers:result.headers,format:result.format,player:result.player,meta:'在线视频 · ' + result.provider,posterUrl:t.posterUrl,subtitleContext:context});
+    });
   };
   Catalog.prototype.renderSources = function () {
     var self = this, data = this.sourceData, sources = this.sourceLayer.querySelector('.catalog-sources'), t = this.detail;

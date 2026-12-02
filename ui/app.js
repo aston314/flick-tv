@@ -111,7 +111,8 @@
     sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
-    playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); }
+    playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); },
+    playOnline: function (item) { catalog.suspendSources(); player.open(item, [item]); }
   });
   var preparation = new window.FlickPlaybackPrepare.Controller({ request: request });
   function modalScope() {

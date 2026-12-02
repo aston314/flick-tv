@@ -205,3 +205,14 @@ test('embedded buffer events accept only the selected text track and never repla
   player.event('subtitle-cue',JSON.stringify({trackId:2,start:6,end:9,text:'stale'}));
   assert.equal(received.length,2);assert.deepEqual(originals,['original']);
 });
+
+test('online headers reach Media3 while torrent playback keeps the mpv bridge',()=>{
+ const old=window.FlickTVApp,calls=[];
+ window.FlickTVApp={openSourceSession:(...args)=>calls.push(['mpv',...args]),openSourceSessionWithOptions:(...args)=>calls.push(['media3',...args])};
+ const p=Object.assign(Object.create(Player.prototype),{session:7,item:{player:'media3',format:'hls',headers:{Referer:'https://source.invalid/movie/1'}},event:(...args)=>calls.push(args)});
+ try{
+  assert.equal(p.openNative('https://source.invalid/stream','Title',12),true);assert.equal(calls[0][0],'media3');assert.equal(JSON.parse(calls[0][5]).headers.Referer,'https://source.invalid/movie/1');
+  p.item.torrentId='torrent';p.openNative('/api/torrent/media/torrent','Torrent',0);assert.equal(calls[1][0],'mpv');assert.equal(calls[1].length,5);
+  delete p.item.torrentId;delete window.FlickTVApp.openSourceSessionWithOptions;assert.equal(p.openNative('https://source.invalid/stream','Title',0),false);assert.equal(calls[2][0],'failed');
+ }finally{window.FlickTVApp=old;}
+});

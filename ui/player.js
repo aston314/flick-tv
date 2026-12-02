@@ -143,11 +143,22 @@
     this.setFullscreen(true); this.showControls(); this.resize();
     var at = this.prefs().resume ? Model.resume(Number(item.position) || 0, Number(item.duration) || 0, item.completed) : 0;
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
-    if (this.native) { window.FlickTVApp.openSourceSession(source, mediaTitle, String(this.session), at); this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted); }
+    if (this.native) {
+      if (!this.openNative(source, mediaTitle, at)) return;
+      this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted);
+    }
     else this.attachVideo(source, at);
     this.pollEmbedded(true);
     this.restoreCachedTracks();
     this.options.focus('player-toggle');
+  };
+  Player.prototype.openNative = function (source, title, at) {
+    var bridge = window.FlickTVApp, item = this.item;
+    if (item.player === 'media3' && !item.torrentId) {
+      if (!bridge.openSourceSessionWithOptions) { this.event('failed','请更新应用后使用在线视频播放器'); return false; }
+      bridge.openSourceSessionWithOptions(source,title,String(this.session),at,JSON.stringify({player:'media3',format:item.format,headers:item.headers || {}}));
+    } else bridge.openSourceSession(source,title,String(this.session),at);
+    return true;
   };
   Player.prototype.attachVideo = function (source, at) {
     var self = this, session = this.session, video = this.root.querySelector('video'); this.video = video;

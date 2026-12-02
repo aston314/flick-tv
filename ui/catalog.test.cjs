@@ -220,3 +220,17 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
  aired.onclick.call(aired);
  assert.deepEqual(requests,['sources']);
 });
+
+test('online source resolution preserves episode identity, headers and rejects a late page result',()=>{
+ const {c,requests}=harness();const played=[],attrs={};
+ const button={innerHTML:'在线播放',setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k]};
+ c.detail={kind:'tv',tmdbId:171802,title:'中文剧名',originalTitle:'Series'};
+ c.selectedEpisode={episodeName:'第二集'};c.options.playOnline=item=>played.push(item);
+ c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:2},button);
+ assert.equal(requests[0].path,'/api/player/online');assert.equal(attrs['aria-busy'],'true');
+ c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:2},button);assert.equal(requests.length,1);
+ requests[0].done(null,{source:'https://media.invalid/stream',headers:{Referer:'https://media.invalid/tv/171802/1/2'},player:'media3',format:'hls',provider:'Brelix'});
+ assert.equal(played[0].subtitleContext.episode,2);assert.equal(played[0].subtitleContext.displayTitle,'中文剧名');assert.equal(played[0].player,'media3');assert.ok(played[0].headers.Referer);assert.equal(button.innerHTML,'在线播放');
+ c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:3},button);const late=requests[1];
+ c.unmount();late.done(null,{source:'https://media.invalid/stale'});assert.equal(played.length,1);assert.equal(late.aborted,true);assert.equal(button.innerHTML,'在线播放');
+});

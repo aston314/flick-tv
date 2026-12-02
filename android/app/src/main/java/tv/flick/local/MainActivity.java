@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private StartupView startup;
     private WebView web;
-    private NativeMpvPlayerController nativePlayer;
+    private NativePlayerController nativePlayer;
     private CoreEndpoint endpoint;
     private CoreService service;
     private boolean bound;
@@ -67,7 +67,7 @@ public final class MainActivity extends Activity {
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
-        nativePlayer = new NativeMpvPlayerController(this, root, this::dispatchPlaybackEvent);
+        nativePlayer = new NativePlayerController(this, root, this::dispatchPlaybackEvent);
         startup = new StartupView(this, this::startCore);
         root.addView(startup);
         setContentView(root);
@@ -214,6 +214,9 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void openSourceSession(String url, String title, String session, double position) {
             if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, session, position);
+        }
+        @JavascriptInterface public void openSourceSessionWithOptions(String url, String title, String session, double position, String options) {
+            if (nativePlayer != null) nativePlayer.open(absoluteSource(url), title, session, position, options);
         }
         @JavascriptInterface public void playerCommand(String name, String value) {
             if (nativePlayer != null) nativePlayer.command(name, value);

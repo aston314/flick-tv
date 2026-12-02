@@ -29,6 +29,7 @@ type Server struct {
 	fixtureRemovedTransfers map[string]bool
 	catalog                 catalogService
 	sources                 sourceService
+	online                  onlineService
 	publicSubs              publicSubtitleService
 	translation             *translationService
 	passive                 passiveSubtitleService
@@ -46,6 +47,7 @@ func New(cfg product.Config, instance string, fixture bool, transferURL string) 
 		fixtureRemovedTransfers: make(map[string]bool),
 		catalog:                 newCatalogService(),
 		sources:                 newSourceService(),
+		online:                  newOnlineService(),
 		publicSubs:              newPublicSubtitleService(),
 		translation:             newTranslationService(),
 	}
@@ -146,6 +148,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.subtitleTracks(w, r)
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
+	case r.URL.Path == "/api/player/online":
+		s.resolveOnline(w, r)
 	default:
 		http.NotFound(w, r)
 	}

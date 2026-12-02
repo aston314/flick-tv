@@ -44,6 +44,70 @@ VidSrc is recorded as a deferred candidate:
 
 ## Future source contract
 
+### Brelix / vidsrc.party verification (2026-12-02)
+
+This is a separate provider from the `vidsrc.sh` investigation above. The
+starting contract was the user's `vidsrc-party-playback.md` document.
+
+- Both `GET /api/play/movie/603?async=1&wait=1` and
+  `GET /api/play/tv/171802/1/1?async=1&wait=1` returned `ready` with an HLS
+  playlist. Matching player-page `Referer` headers were supplied. The TV
+  resolve and playlist were checked; TV native playback remains unverified.
+- The movie page played H.264/AAC at 1280×720 in a real browser, with
+  advancing time and decoded frames. This does not establish TV throughput.
+- Installed preview.6 (versionCode 8, commit `5967c50`) on SHIELD 117
+  initially failed direct HTTPS with libmpv's TLS certificate verification
+  error. The device clock was valid. Flick extracts native libraries but does
+  not yet provision the CA bundle or `tls-ca-file` used by upstream
+  mpv-android's `MPVView.kt`.
+- A corrected temporary proxy demonstrated a native first frame. The first
+  proxy attempt retained an upstream Content-Length while rewriting the
+  playlist, so that attempt is not reliable source-failure evidence. Later
+  proxy requests still recorded upstream 502 responses taking 8–12 seconds.
+- Runtime-only debugger configuration supplied a verified CA bundle,
+  `referrer`, `user-agent`, and `http-header-fields`. It retained TLS
+  verification and enabled bounded memory buffering: 32 MiB forward, 8 MiB
+  back, 45 seconds read-ahead, 5 seconds initial cache wait. A freshly
+  resolved 720p variant then played directly on 117, without a computer
+  proxy. No APK was rebuilt or installed for these probes.
+- Direct playback was **not smooth enough**: during a 60-second sample,
+  first frame appeared at approximately 7.3 seconds, initial buffering ended
+  at 20.4 seconds, and playback stalled again at 44.2–53.7 seconds. The
+  final media position was about 30.3 seconds. A later libmpv snapshot showed
+  `underrun=true`, zero forward cache duration, hardware decoding through
+  `mediacodec-copy`, and zero decoder/output frame drops. This supports
+  a delivery/buffering diagnosis for this run, not a decoding diagnosis.
+  It does not identify whether the bottleneck is the player HTTP behavior,
+  the route or upstream delivery. macOS had an enabled system HTTP(S)
+  proxy while Android's system HTTP proxy setting was empty; the actual
+  browser route was not traced, so this was not a controlled network
+  comparison. The browser segment sample used HTTP/2 without a Range
+  header; the libmpv fixture requests used `Range: bytes=0-`. This is a
+  request-shape difference to test, not a proven cause of the stalls.
+- An independent local HLS fixture confirmed the **same installed libmpv**
+  sends Referer, User-Agent, custom Accept and Range headers on the master
+  playlist, child playlist and media request. Header support is available in
+  libmpv; Flick's current `openSourceSession(url,title,session,position)`
+  bridge does not yet carry a per-source header object.
+- A saved stream token returned HTTP 410 on a later probe. Fresh resolution
+  is required; no fixed token lifetime was established.
+
+All runtime modifications, temporary CA files, servers and ADB reverse
+ports were removed and the app restarted. None is a product dependency.
+The provider is playable in principle but remains a candidate until sustained
+playback, seek, expiry/retry and subtitles pass on the target device. Formal
+integration needs CA provisioning, per-source headers with reset on switch,
+and an online-stream buffering policy separate from TorrServer's cache.
+A same-device, same-source comparison with a Media3 HLS adapter would isolate
+player effects more reliably than comparing a desktop browser with the TV.
+The repository does not currently include a Media3 adapter, and no Media3
+device playback was claimed by this investigation.
+
+References:
+
+- [mpv network options](https://mpv.io/manual/stable/#network)
+- [Pinned mpv-android CA and buffer initialization](https://github.com/mpv-android/mpv-android/blob/2026-09-17/app/src/main/java/is/xyz/mpv/MPVView.kt)
+
 An online source adapter should expose:
 
 ```text

@@ -1,0 +1,141 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+func validOnlineMediaURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || strings.ContainsAny(raw, "\r\n") {
+		return "", errors.New("invalid media URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || !strings.Contains(host, ".") || (ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast())) {
+		return "", errors.New("invalid media host")
+	}
+	return u.String(), nil
+}
+
+func onlineLanguageCode(raw string) string {
+	aliases := map[string]string{"english": "en", "hindi": "hi", "tamil": "ta", "telugu": "te", "kannada": "kn", "malayalam": "ml", "chinese": "zh", "japanese": "ja", "korean": "ko", "french": "fr", "spanish": "es", "german": "de", "portuguese": "pt", "russian": "ru", "italian": "it", "arabic": "ar", "bengali": "bn"}
+	return aliases[strings.ToLower(strings.TrimSpace(raw))]
+}
+
+var hlsResolution = regexp.MustCompile(`(?:^|,)RESOLUTION=(\d+)x(\d+)(?:,|$)`)
+
+// Inspect master metadata only. Do not guess a media playlist's resolution
+// from its URL or fetch media segments while browsing the source chooser.
+func onlineMasterHeight(body []byte, base string) int {
+	text := strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff"))
+	if !strings.HasPrefix(text, "#EXTM3U\n") && !strings.HasPrefix(text, "#EXTM3U\r\n") {
+		return 0
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	parsed, err := url.Parse(base)
+	if err != nil {
+		return 0
+	}
+	maxHeight := 0
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			continue
+		}
+		attrs := strings.TrimPrefix(line, "#EXT-X-STREAM-INF:")
+		m := hlsResolution.FindStringSubmatch(attrs)
+		if len(m) != 3 {
+			continue
+		}
+		width, _ := strconv.Atoi(m[1])
+		height, _ := strconv.Atoi(m[2])
+		if width < 1 || height < 1 || width > 16384 || height > 8640 {
+			continue
+		}
+		// A real following variant URI is required; iframe/image renditions are ignored.
+		for j := i + 1; j < len(lines); j++ {
+			uri := strings.TrimSpace(lines[j])
+			if uri == "" {
+				continue
+			}
+			if strings.HasPrefix(uri, "#") {
+				break
+			}
+			child, e := url.Parse(uri)
+			if e == nil {
+				if _, e = validOnlineMediaURL(parsed.ResolveReference(child).String()); e == nil && height > maxHeight {
+					maxHeight = height
+				}
+			}
+			break
+		}
+	}
+	return maxHeight
+}
+
+func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback) {
+	if item.Format != "hls" {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, item.Source, nil)
+	if err != nil {
+		return
+	}
+	for name, value := range item.Headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return
+	}
+	const limit = 512 * 1024
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit || !bytes.HasPrefix(bytes.TrimSpace(body), []byte("#EXTM3U")) {
+		return
+	}
+	item.MaxHeight = onlineMasterHeight(body, item.Source)
+	if item.MaxHeight > 0 {
+		item.Quality = "最高 " + strconv.Itoa(item.MaxHeight) + "p"
+	}
+}
+
+func (s *onlineService) inspectQualities(ctx context.Context, items []onlinePlayback) {
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	jobs := make(chan int, len(items))
+	for i := range items {
+		jobs <- i
+	}
+	close(jobs)
+	for n := 0; n < 4; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				s.inspectQuality(ctx, &items[i])
+			}
+		}()
+	}
+	wg.Wait()
+	// Known quality first, preserving upstream order for ties and unknown entries.
+	sort.SliceStable(items, func(i, j int) bool { return items[i].MaxHeight > items[j].MaxHeight })
+}

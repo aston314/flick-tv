@@ -216,3 +216,23 @@ test('online headers reach Media3 while torrent playback keeps the mpv bridge',(
   delete p.item.torrentId;delete window.FlickTVApp.openSourceSessionWithOptions;assert.equal(p.openNative('https://source.invalid/stream','Title',0),false);assert.equal(calls[2][0],'failed');
  }finally{window.FlickTVApp=old;}
 });
+
+test('quality icon is accessible and does not show a tooltip',()=>{
+ const html=Player.prototype.button.call({},'player-quality','清晰度','quality');
+ assert.match(html,/data-icon="quality"/);assert.match(html,/aria-label="清晰度"/);assert.match(html,/<svg/);assert.doesNotMatch(html,/title=/);
+});
+
+test('quality menu sorts native video formats and chooses a fixed track without reopening playback',()=>{
+ const first={getAttribute:()=> 'quality-auto'},panel={hidden:true,innerHTML:'',querySelector:()=>first};let focused='',closed=0;const commands=[];
+ const p=Object.assign(Object.create(Player.prototype),{native:true,android:true,item:{player:'media3'},videoResolution:'640 × 266',videoTracks:[{id:1,width:640,height:360,bitrate:800000},{id:3,width:1920,height:1080,bitrate:5000000},{id:2,width:1280,height:720,bitrate:3000000}],qualitySelection:-1,menu:'',menuGeneration:0,model:{position:240},root:{querySelector:()=>panel},options:{escape:String,focus:id=>{focused=id;return true}},bindMenu(){},showControls(){},closeMenu(){closed++},command:(...args)=>commands.push(args),open(){assert.fail('quality change restarted playback')}});
+ p.showMenu('quality');assert.match(panel.innerHTML,/当前画面/);assert.match(panel.innerHTML,/640 × 266/);assert.ok(panel.innerHTML.indexOf('1080p')<panel.innerHTML.indexOf('720p'));assert.equal(focused,'quality-auto');assert.match(panel.innerHTML,/自动 ✓/);
+ p.menuAction('quality-3');assert.deepEqual(commands,[['quality',3]]);assert.equal(p.model.position,240);assert.equal(closed,1);
+ p.menuAction('quality-auto');assert.deepEqual(commands[1],['quality',-1]);
+ p.menuAction('quality-99');assert.equal(commands.length,2);
+ p.qualitySelection=3;p.showMenu('quality');assert.match(panel.innerHTML,/1080p · 1920 × 1080 ✓/);
+ p.videoTracks=[{id:1,width:1280,height:720}];p.showMenu('quality');assert.match(panel.innerHTML,/仅提供这一种画质/);assert.doesNotMatch(panel.innerHTML,/data-player-action="quality-/);
+});
+
+test('quality tier accounts for cropped movie images',()=>{
+ assert.equal(Model.qualityLabel({width:1920,height:1000}),'1080p');assert.equal(Model.qualityLabel({width:1280,height:534}),'720p');assert.equal(Model.qualityLabel({width:640,height:266}),'360p');
+});

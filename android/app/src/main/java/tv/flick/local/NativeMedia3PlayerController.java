@@ -39,6 +39,8 @@ final class NativeMedia3PlayerController {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController.Listener listener;
     private final Map<Integer, TrackSelectionOverride> trackChoices = new HashMap<>();
+    private final Map<Integer, Integer> trackTypes = new HashMap<>();
+    private int qualityId = -1;
     private ExoPlayer player;
     private String session = "", subtitleToken = "";
     private int subtitleId = -1;
@@ -65,7 +67,7 @@ final class NativeMedia3PlayerController {
         root.addView(texture,0,new FrameLayout.LayoutParams(-1,-1));
     }
     void open(String url, String token, double position, JSONObject options) {
-        close(); session=token; openedAt=SystemClock.elapsedRealtime(); firstFrame=false; size=VideoSize.UNKNOWN;
+        close(); session=token; openedAt=SystemClock.elapsedRealtime(); firstFrame=false; size=VideoSize.UNKNOWN; qualityId=-1;
         try {
             Map<String,String> headers = new HashMap<>();
             JSONObject supplied = options.optJSONObject("headers");
@@ -113,6 +115,7 @@ final class NativeMedia3PlayerController {
                     try {emit("video-size",new JSONObject().put("width",size.width).put("height",size.height).toString());}catch(Exception ignored){}
                 }
                 @Override public void onTracksChanged(Tracks tracks) { if(current()) publishTracks(); }
+                @Override public void onTrackSelectionParametersChanged(androidx.media3.common.TrackSelectionParameters parameters) { if(current()) publishTracks(); }
                 @Override public void onCues(CueGroup group) {
                     if(!current())return;
                     StringBuilder text=new StringBuilder();
@@ -143,21 +146,22 @@ final class NativeMedia3PlayerController {
     private void publishTracks() {
         if(player==null)return;
         try {
-            trackChoices.clear();JSONArray result=new JSONArray();int id=0;
+            trackChoices.clear();trackTypes.clear();JSONArray result=new JSONArray();int id=0;
             for(Tracks.Group group:player.getCurrentTracks().getGroups()) {
                 int type=group.getType();
                 for(int i=0;i<group.length;i++) {
-                    int key=++id;if(type!=C.TRACK_TYPE_AUDIO&&type!=C.TRACK_TYPE_TEXT)continue;
+                    int key=++id;if(type!=C.TRACK_TYPE_AUDIO&&type!=C.TRACK_TYPE_TEXT&&type!=C.TRACK_TYPE_VIDEO)continue;
                     if(!group.isTrackSupported(i))continue;
-                    Format format=group.getTrackFormat(i);trackChoices.put(key,new TrackSelectionOverride(group.getMediaTrackGroup(),i));
-                    result.put(new JSONObject().put("id",key).put("type",type==C.TRACK_TYPE_AUDIO?"audio":"sub")
+                    Format format=group.getTrackFormat(i);trackChoices.put(key,new TrackSelectionOverride(group.getMediaTrackGroup(),i));trackTypes.put(key,type);
+                    result.put(new JSONObject().put("id",key).put("type",type==C.TRACK_TYPE_VIDEO?"video":type==C.TRACK_TYPE_AUDIO?"audio":"sub")
                             .put("title",format.label==null?"":format.label).put("language",format.language==null?"":format.language)
+                            .put("width",format.width).put("height",format.height).put("bitrate",format.bitrate)
                             .put("codec",format.sampleMimeType==null?"":format.sampleMimeType).put("image",false)
                             .put("default",(format.selectionFlags&C.SELECTION_FLAG_DEFAULT)!=0).put("forced",(format.selectionFlags&C.SELECTION_FLAG_FORCED)!=0)
                             .put("selected",group.isTrackSelected(i)));
                 }
             }
-            emit("tracks",result.toString());
+            emit("tracks",result.toString());emit("quality",Integer.toString(qualityId));
         }catch(Exception ignored){}
     }
     void command(String name,String json) {
@@ -171,11 +175,19 @@ final class NativeMedia3PlayerController {
             else if("mute".equals(name)){muted=Boolean.TRUE.equals(value);player.setVolume(muted?0:volume);emit("muted",Boolean.toString(muted));}
             else if("repeat".equals(name))player.setRepeatMode(Boolean.TRUE.equals(value)?Player.REPEAT_MODE_ONE:Player.REPEAT_MODE_OFF);
             else if("ab-loop".equals(name)){JSONObject loop=(JSONObject)value;loopA=loop.optDouble("a",-1);loopB=loop.optDouble("b",-1);}
+            else if("quality".equals(name)) {
+                int id=((Number)value).intValue();
+                TrackSelectionOverride choice=trackChoices.get(id);
+                if(id>=0&&(choice==null||!Integer.valueOf(C.TRACK_TYPE_VIDEO).equals(trackTypes.get(id))))throw new IllegalArgumentException();
+                androidx.media3.common.TrackSelectionParameters.Builder prefs=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO);
+                if(choice!=null)prefs.setOverrideForType(choice);
+                qualityId=id;player.setTrackSelectionParameters(prefs.build());emit("quality",Integer.toString(qualityId));
+            }
             else if("audio".equals(name)||"subtitle".equals(name)) {
                 boolean text="subtitle".equals(name);int id=text?((JSONObject)value).getInt("id"):((Number)value).intValue();
                 int type=text?C.TRACK_TYPE_TEXT:C.TRACK_TYPE_AUDIO;
                 androidx.media3.common.TrackSelectionParameters.Builder prefs=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,id<0);
-                TrackSelectionOverride selected=trackChoices.get(id);if(id>=0&&selected==null)throw new IllegalArgumentException();
+                TrackSelectionOverride selected=trackChoices.get(id);if(id>=0&&(selected==null||!Integer.valueOf(type).equals(trackTypes.get(id))))throw new IllegalArgumentException();
                 if(selected!=null)prefs.setOverrideForType(selected);
                 if(text){subtitleId=id;subtitleToken=((JSONObject)value).optString("token","");emit("subtitle-cue",new JSONObject().put("trackId",id).put("token",subtitleToken).put("text","").toString());}
                 player.setTrackSelectionParameters(prefs.build());
@@ -189,6 +201,6 @@ final class NativeMedia3PlayerController {
     private void seek(double seconds){if(player!=null&&!Double.isNaN(seconds)&&!Double.isInfinite(seconds)){emit("seeking","");player.seekTo(Math.max(0,(long)(seconds*1000)));}}
     void setBounds(float x,float y,float width,float height,int rw,int rh){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,Math.round(width*rw)),Math.max(1,Math.round(height*rh)));p.leftMargin=Math.round(x*rw);p.topMargin=Math.round(y*rh);texture.setLayoutParams(p);}
     Bitmap capturePoster(String token){if(player==null||!firstFrame||!session.equals(token)||!texture.isAvailable())return null;return texture.getBitmap(400,Math.max(1,Math.round(400f*size.height/Math.max(1,size.width))));}
-    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoTextureView(texture);old.release();}texture.setVisibility(View.INVISIBLE);trackChoices.clear();}
+    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoTextureView(texture);old.release();}texture.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
     void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;}
 }

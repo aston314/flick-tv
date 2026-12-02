@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -51,6 +52,13 @@ func TestVidrockPreservesEpisodeIdentityOrderLanguagesAndHeaders(t *testing.T) {
 	base = upstream.URL
 	s := New(product.Load(), "test", false, "")
 	s.online.base = base
+	originalTransport := s.online.client.Transport
+	s.online.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "media.example" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts\n")), Header: make(http.Header)}, nil
+		}
+		return originalTransport.RoundTrip(r)
+	})
 	response := send(t, s, "POST", "/api/player/online", `{"kind":"tv","tmdbId":171802,"season":1,"episode":2}`)
 	var result onlineSources
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil {
@@ -63,7 +71,7 @@ func TestVidrockPreservesEpisodeIdentityOrderLanguagesAndHeaders(t *testing.T) {
 			t.Fatal("incomplete player headers")
 		}
 	}
-	if result.Provider != "Vidrock" || !reflect.DeepEqual(names, []string{"Nova", "Atlas", "Lyra", "New source"}) || result.Items[2].Language != "Hindi" || result.Items[0].Source != "https://media.example/english.m3u8" {
+	if result.Provider != "Vidrock" || !reflect.DeepEqual(names, []string{"Nova", "Lyra", "New source"}) || result.Items[1].Language != "Hindi" || result.Items[0].Source != "https://media.example/english.m3u8" {
 		t.Fatalf("wrong source listing: %+v", result)
 	}
 }

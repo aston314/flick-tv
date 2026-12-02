@@ -234,10 +234,10 @@ test('Vidrock source dialog lists every returned language and only plays the sel
  assert.match(c.sourceLayer.innerHTML,/正在获取 Vidrock 线路/);assert.equal(c.sourceLayer.hidden,false);
  c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:2},button);assert.equal(requests.length,1);
  requests[0].done(null,{provider:'Vidrock',items:[
-  {name:'Nova',language:'English',source:'https://media.invalid/english',headers:{Referer:'https://vidrock.to/'},player:'media3',format:'hls'},
+  {name:'Nova',language:'English',quality:'最高 1080p',maxHeight:1080,source:'https://media.invalid/english',headers:{Referer:'https://vidrock.to/'},player:'media3',format:'hls'},
   {name:'Lyra',language:'Hindi',source:'https://media.invalid/hindi',headers:{Referer:'https://vidrock.to/'},player:'media3',format:'hls'}
  ]});
- assert.equal(played.length,0);assert.match(panel.innerHTML,/2 条线路/);assert.match(panel.innerHTML,/English/);assert.match(panel.innerHTML,/Hindi/);assert.equal(focused.at(-1),'catalog-online-0');
+ assert.equal(played.length,0);assert.match(panel.innerHTML,/2 条线路/);assert.match(panel.innerHTML,/最高 1080p · English/);assert.match(panel.innerHTML,/清晰度待识别 · Hindi/);assert.match(panel.innerHTML,/线路 1（Nova）/);assert.match(panel.innerHTML,/Hindi/);assert.equal(focused.at(-1),'catalog-online-0');
  cards[1].onclick.call(cards[1]);assert.equal(played[0].source,'https://media.invalid/hindi');
  assert.equal(played[0].subtitleContext.episode,2);assert.equal(played[0].subtitleContext.displayTitle,'中文剧名');assert.equal(played[0].player,'media3');assert.equal(played[0].headers.Referer,'https://vidrock.to/');
  const markup=panel.innerHTML;c.suspendSources();assert.equal(c.sourceLayer.hidden,true);assert.equal(c.resumeSources(),true);assert.equal(c.sourceLayer.hidden,false);assert.equal(panel.innerHTML,markup);

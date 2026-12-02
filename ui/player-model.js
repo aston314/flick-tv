@@ -40,11 +40,21 @@
     if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return '';
     return Math.round(width) + ' × ' + Math.round(height);
   }
+  function qualityLabel(track) {
+    var w = Number(track.width) || 0, h = Number(track.height) || 0;
+    // Film images may crop black bars; the long edge still identifies their tier.
+    if (w >= 3800 || h >= 2100) return '2160p';
+    if (w >= 1900 || h >= 1050) return '1080p';
+    if (w >= 1260 || h >= 700) return '720p';
+    if (w >= 850 || h >= 470) return '480p';
+    if (w >= 630 || h >= 350) return '360p';
+    return h > 0 ? Math.round(h) + 'p' : '原始画质';
+  }
   function videoSubheading(meta, resolution) {
     var parts = [];
     if (meta) parts.push(String(meta));
     if (resolution) parts.push('视频 ' + resolution);
     return parts.join(' · ');
   }
-  return { create: create, reduce: reduce, next: next, resume: resume, formatResolution: formatResolution, videoSubheading: videoSubheading };
+  return { create: create, reduce: reduce, next: next, resume: resume, formatResolution: formatResolution, qualityLabel: qualityLabel, videoSubheading: videoSubheading };
 }));

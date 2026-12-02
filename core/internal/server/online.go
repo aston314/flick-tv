@@ -10,9 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,13 +39,16 @@ func newOnlineService() onlineService {
 }
 
 type onlinePlayback struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Language string            `json:"language"`
-	Source   string            `json:"source"`
-	Headers  map[string]string `json:"headers"`
-	Format   string            `json:"format"`
-	Player   string            `json:"player"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Language  string            `json:"language"`
+	LangCode  string            `json:"lang_bcp47,omitempty"`
+	Quality   string            `json:"quality,omitempty"`
+	MaxHeight int               `json:"maxHeight,omitempty"`
+	Source    string            `json:"source"`
+	Headers   map[string]string `json:"headers"`
+	Format    string            `json:"format"`
+	Player    string            `json:"player"`
 }
 
 type onlineSources struct {
@@ -79,16 +80,7 @@ func decodeVidrockURL(encoded string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u, err := url.Parse(string(plain))
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || strings.ContainsAny(string(plain), "\r\n") {
-		return "", errors.New("invalid media URL")
-	}
-	host := strings.ToLower(u.Hostname())
-	ip := net.ParseIP(host)
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || !strings.Contains(host, ".") || (ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast())) {
-		return "", errors.New("invalid media host")
-	}
-	return u.String(), nil
+	return validOnlineMediaURL(string(plain))
 }
 
 func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (onlineSources, error) {
@@ -132,6 +124,9 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 	result := onlineSources{Provider: "Vidrock", Items: []onlinePlayback{}}
 	invalid := false
 	for _, name := range order {
+		if strings.EqualFold(name, "Atlas") {
+			continue
+		}
 		row := rows[name]
 		if row.URL == "" || (row.Type != "hls" && row.Type != "mp4") {
 			continue
@@ -141,8 +136,8 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 			invalid = true
 			continue
 		}
-		// Preserve the provider's order and language labels; selection belongs to the user.
-		result.Items = append(result.Items, onlinePlayback{ID: name, Name: name, Language: row.Language, Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: row.Type, Player: "media3"})
+		// Retain all languages; Atlas is excluded by product policy.
+		result.Items = append(result.Items, onlinePlayback{ID: name, Name: name, Language: row.Language, LangCode: onlineLanguageCode(row.Language), Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: row.Type, Player: "media3"})
 		if len(result.Items) >= 32 {
 			break
 		}
@@ -153,6 +148,7 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 		}
 		return result, errors.New("Vidrock 暂无可用线路，请稍后重试或选择种子")
 	}
+	s.inspectQualities(ctx, result.Items)
 	return result, nil
 }
 
@@ -176,8 +172,8 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.fixture {
 		writeJSON(w, 200, onlineSources{Provider: "Vidrock", Items: []onlinePlayback{
-			{ID: "Nova", Name: "Nova", Language: "English", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
-			{ID: "Lyra", Name: "Lyra", Language: "Hindi", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
+			{ID: "Nova", Name: "Nova", Language: "English", LangCode: "en", Quality: "最高 1080p", MaxHeight: 1080, Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
+			{ID: "Lyra", Name: "Lyra", Language: "Hindi", LangCode: "hi", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
 		}})
 		return
 	}

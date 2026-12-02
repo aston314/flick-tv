@@ -155,3 +155,26 @@ the Media3 trial adapter to compare the provider change; libmpv/TorrServer
 playback remains available. No new media disk cache or developer proxy is
 introduced. Physical-device results for this replacement are recorded in
 [vidrock-117.md](validation/vidrock-117.md).
+
+
+## Quality selection and Atlas exclusion
+
+Atlas is excluded before URL decoding and manifest inspection by explicit user
+request. The API retains every other language. The chooser shows maximum
+advertised master quality and localized language as the primary title, with
+provider/line name as secondary information. Single media playlists without
+resolution metadata remain unlabelled until native playback reports their size;
+URL directory names are not taken as proof of resolution.
+
+Resolution discovery reads at most 512 KiB per manifest, with four concurrent
+workers and a seven-second inspection budget. It never reads variant playlists
+or media segments while browsing. Failure to inspect metadata retains the line
+with unknown quality. All probes share source cancellation and request headers.
+
+For Media3 online sources the control bar has an independent quality icon.
+Native supported video formats populate the menu; automatic mode clears only
+the video override, while a fixed choice sets a one-format video override.
+Audio and text selections, playback position and the active player are retained.
+The menu separately shows actual decoded dimensions from video-size callbacks.
+Single-format sources display their limitation instead of invented choices.
+The libmpv/TorrServer route is unchanged.

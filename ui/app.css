@@ -428,18 +428,25 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-seasons { display: flex; flex-wrap: wrap; padding: 5px; margin: -5px -5px 16px; }
 .catalog-seasons .catalog-button { margin: 0 12px 12px 0; }
 .catalog-episode-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 5px; margin: -5px; }
-.catalog-episode-grid .catalog-button { display: flex; align-items: center; min-width: 0; min-height: 80px; padding: 16px; text-align: left; }
-.episode-number { flex: 0 0 36px; width: 36px; color: var(--cyan); font-size: 20px; font-variant-numeric: tabular-nums; }
+.catalog-episode-grid .catalog-button { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 112px; padding: 12px; text-align: left; }
+.catalog-episode-grid .catalog-button[aria-disabled="true"] { border-color: rgba(185,199,255,.16); background: rgba(16,22,42,.52); }
+.episode-thumb { position: relative; display: block; flex: 0 0 148px; width: 148px; height: 84px; overflow: hidden; border-radius: 8px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
+.episode-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.episode-thumb-placeholder, .episode-thumb.image-missing:after { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
+.episode-thumb.image-missing:after { content: '暂无剧照'; }
 .episode-copy { flex: 1; min-width: 0; }
-.episode-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+.episode-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.episode-number { margin-right: 7px; color: var(--cyan); font-size: 13px; font-variant-numeric: tabular-nums; }
 .episode-copy small { display: block; margin-top: 7px; color: var(--muted); font-size: 13px; }
-.episode-play { margin-left: 12px; color: var(--muted); font-size: 25px; }
+.episode-upcoming-label { display: inline-block; padding: 3px 7px; margin-top: 8px; border: 1px solid rgba(240,196,108,.25); border-radius: 6px; background: rgba(240,196,108,.08); color: var(--gold); font-size: 11px; }
+.episode-play { flex: 0 0 20px; width: 20px; margin-left: 4px; color: var(--muted); font-size: 22px; text-align: center; }
+.catalog-episode-grid .catalog-button[aria-disabled="true"] .episode-play { color: var(--gold); }
 .catalog-sources { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,22,42,.84); }
 .catalog-source-layer { z-index: 12; padding: 28px 32px; }
 .catalog-source-dialog { display: flex; flex-direction: column; width: 100%; max-width: 1400px; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: 0 20px 80px rgba(0,0,0,.5); }
 .catalog-source-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--line); }
 .catalog-source-header > div { min-width: 0; margin-right: 24px; }
-.catalog-source-header h2 { margin: 7px 0 0; font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catalog-source-header h2 { margin: 0; font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .catalog-source-header .catalog-button { flex-shrink: 0; }
 .catalog-source-dialog .catalog-sources { flex: 1; min-height: 0; margin: 0; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 0; background: transparent; }
 .catalog-source-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: 36px 0; text-align: center; }
@@ -462,7 +469,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-provider.is-error { color: var(--muted); border-color: var(--line); }
 .source-warning { margin: 0 0 14px; color: var(--gold); font-size: 13px; line-height: 1.6; }
 .source-filterbar { display: flex; flex-wrap: wrap; padding: 4px; margin: -4px -4px 10px; }
-.source-filterbar .catalog-button { margin: 0 10px 10px 0; padding: 9px 12px; font-size: 13px; }
+.source-filterbar .catalog-button { margin: 0 10px 10px 0; padding: 9px 12px; font-size: 13px; white-space: nowrap; }
+.source-filter-icon { display: inline-block; width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; color: var(--muted); }
+.source-filter-icon svg { display: block; width: 100%; height: 100%; }
+.source-filterbar .catalog-button[aria-pressed="true"] .source-filter-icon { color: var(--cyan); }
 .source-filter-options { padding: 12px; margin: 0 0 18px; border: 1px solid rgba(113,217,233,.24); border-radius: 12px; background: var(--panel-2); }
 .source-filter-options .catalog-button { margin: 4px 8px 4px 0; }
 .source-group { margin: 18px 0 26px; }
@@ -472,7 +482,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 4px; margin: -4px; }
 .source-card { position: relative; min-width: 0; min-height: 142px; padding: 18px 16px 16px 22px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: rgba(27,36,64,.58); cursor: pointer; }
 .source-card:before { content: ''; position: absolute; left: 8px; top: 18px; bottom: 18px; width: 3px; border-radius: 8px; background: var(--cyan); }
-.source-accent-1:before { background: var(--violet); }.source-accent-2:before { background: #76bda4; }.source-accent-3:before { background: var(--gold); }
+.source-accent-1:before { background: var(--violet); }.source-accent-2:before { background: #76bda4; }.source-accent-3:before { background: var(--gold); }.source-accent-neutral:before { background: var(--muted); }
 .source-card-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 16px; line-height: 1.5; font-weight: 600; overflow-wrap: break-word; word-break: break-word; }
 .source-card-meta { display: block; margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .source-card-tags { display: flex; flex-wrap: wrap; margin-top: 11px; }

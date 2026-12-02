@@ -109,7 +109,7 @@
   });
   var catalog = new window.FlickCatalog(content, {
     sourceLayer: document.getElementById('catalog-source-layer'),
-    request: request, escape: escape, focus: focus, currentFocus: function () { return state.focused; },
+    request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
     playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); }
   });

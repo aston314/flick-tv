@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-global.window = { setTimeout, requestAnimationFrame: fn => fn(), FlickFocusModel: require('./focus-model') };
+global.window = { setTimeout, requestAnimationFrame: fn => fn(), FlickFocusModel: require('./focus-model'), FlickSourceModel: require('./source-model') };
 require('./catalog.js');
 const Catalog = window.FlickCatalog;
 
@@ -142,4 +142,81 @@ test('leaving the detail while sources are suspended cannot reopen a stale resou
  assert.equal(layer.hidden,true);
  assert.equal(layer.innerHTML,'');
  assert.deepEqual(focused,[]);
+});
+
+test('resource filters have semantic icons and card accents stay tied to resolution',()=>{
+ const {c}=harness(), filters=[['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']];
+ const filterButtons=filters.map(([field])=>({
+  innerHTML:'',pressed:null,
+  getAttribute(name){return name==='data-source-filter'?field:null;},
+  setAttribute(name,value){if(name==='aria-pressed')this.pressed=value;}
+ }));
+ const summary={textContent:''}, results={innerHTML:''};
+ const sort={innerHTML:''}, reset={innerHTML:''}, refresh={innerHTML:''};
+ const sources={
+  innerHTML:'',
+  querySelector(selector){return selector==='.source-summary'?summary:selector==='.source-results'?results:selector==='[data-focus="source-sort"]'?sort:selector==='[data-focus="source-reset"]'?reset:selector==='[data-focus="source-refresh"]'?refresh:selector==='.source-filter-options'?{hidden:true}:null;},
+  querySelectorAll(selector){return selector==='[data-source-filter]'?filterButtons:[];}
+ };
+ c.sourceData={items:[
+  {title:'2160 source',quality:'2160p',seeders:8,magnet:'magnet:?xt=urn:btih:one'},
+  {title:'1080 source',quality:'1080p',seeders:4,magnet:'magnet:?xt=urn:btih:two'},
+  {title:'720 source',quality:'720p',seeders:2,magnet:'magnet:?xt=urn:btih:three'},
+  {title:'unknown source',quality:'',seeders:0,magnet:'magnet:?xt=urn:btih:four'}
+ ]};
+ c.sourceFilters={quality:'all',provider:'all',codec:'all',release:'all',season:'all',episode:'all',order:'asc'};
+ c.detail={kind:'movie'};c.e=String;
+ c.button=Catalog.prototype.button;
+ c.sourceLayer={querySelector:()=>sources};
+ c.options={playMagnet(){}};
+ c.renderSources();
+ filterButtons.forEach(button=>assert.match(button.innerHTML,/<svg viewBox="0 0 24 24">/));
+ assert.match(filterButtons[0].innerHTML,/清晰度 · 全部/);
+ assert.match(sources.innerHTML,/source-filter-icon/);
+ assert.match(sources.innerHTML,/重新搜索/);
+ assert.match(results.innerHTML,/source-accent-0/);
+ assert.match(results.innerHTML,/source-accent-1/);
+ assert.match(results.innerHTML,/source-accent-2/);
+ assert.match(results.innerHTML,/source-accent-neutral/);
+ assert.doesNotMatch(results.innerHTML,/source-accent-3/);
+});
+
+test('upcoming air dates stay visible but cannot start a source search',()=>{
+ assert.equal(Catalog.isEpisodeUpcoming('2026-12-03',new Date(2026,11,2,23,59)),true);
+ assert.equal(Catalog.isEpisodeUpcoming('2026-12-02',new Date(2026,11,2,23,59)),false);
+ assert.equal(Catalog.isEpisodeUpcoming('2026-12-01',new Date(2026,11,2)),false);
+ assert.equal(Catalog.isEpisodeUpcoming('2026-02-30',new Date(2026,1,1)),false);
+ assert.equal(Catalog.isEpisodeUpcoming('',new Date(2026,11,2)),false);
+
+ const future={getAttribute:name=>({ 'data-episode':'9','data-episode-name':'未来的一集','data-upcoming':'true' })[name]||null};
+ const aired={getAttribute:name=>({ 'data-episode':'1','data-episode-name':'已经播出','data-upcoming':null })[name]||null};
+ const container={innerHTML:'',querySelectorAll:selector=>selector==='[data-episode]'?[future,aired]:[]};
+ const requests=[],toasts=[];
+ let seasonDone;
+ const c=Object.create(Catalog.prototype);
+ Object.assign(c,{
+  active:true,generation:1,seasonGeneration:0,detail:{tmdbId:42},pending:[],
+  root:{querySelector:()=>container,querySelectorAll:()=>[]},
+  closeSources(){},imageFallbacks(){},findSources(){requests.push('sources');},
+  e:String,
+  options:{
+   request(path,method,body,done){seasonDone=done;return {path};},
+   toast(message){toasts.push(message);}
+  }
+ });
+ c.loadSeason(1);
+ seasonDone(null,{episodes:[
+  {episode_number:9,name:'第 9 集',air_date:'2999-01-02',runtime:45,stillUrl:'https://image.tmdb.org/t/p/w300/future.jpg'},
+  {episode_number:1,name:'已经播出',air_date:'2000-01-01',runtime:45}
+ ]});
+ assert.match(container.innerHTML,/loading="lazy"/);
+ assert.match(container.innerHTML,/future\.jpg/);
+ assert.match(container.innerHTML,/尚未播出/);
+ const visibleEpisodeText=container.innerHTML.replace(/<[^>]*>/g,'');
+ assert.equal((visibleEpisodeText.match(/第 9 集/g)||[]).length,1);
+ future.onclick.call(future);
+ assert.deepEqual(requests,[]);
+ assert.deepEqual(toasts,['该集尚未播出，暂不搜索播放资源']);
+ aired.onclick.call(aired);
+ assert.deepEqual(requests,['sources']);
 });

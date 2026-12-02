@@ -133,6 +133,7 @@ type catalogEpisode struct {
 	Overview string `json:"overview"`
 	Date     string `json:"air_date"`
 	Still    string `json:"still_path"`
+	StillURL string `json:"stillUrl,omitempty"`
 	Runtime  int    `json:"runtime"`
 }
 type catalogSeason struct {
@@ -366,6 +367,9 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if season >= 0 {
+			for i := range title.Episodes {
+				title.Episodes[i].StillURL = tmdbImage(title.Episodes[i].Still, "w300")
+			}
 			writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": title.Episodes, "fixture": false})
 			return
 		}

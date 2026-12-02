@@ -192,7 +192,7 @@ func TestCatalogSearchAndTVSeasonsKeepSeriesIdentity(t *testing.T) {
 		case "/tv/1396":
 			writeJSON(w, 200, map[string]interface{}{"id": 1396, "name": "绝命毒师", "seasons": []interface{}{map[string]interface{}{"id": 3572, "season_number": 1, "episode_count": 7}}, "credits": map[string]interface{}{"cast": []interface{}{map[string]string{"name": "演员"}}}})
 		case "/tv/1396/season/1":
-			writeJSON(w, 200, map[string]interface{}{"id": 3572, "episodes": []interface{}{map[string]interface{}{"id": 62085, "episode_number": 1, "name": "试播集"}}})
+			writeJSON(w, 200, map[string]interface{}{"id": 3572, "episodes": []interface{}{map[string]interface{}{"id": 62085, "episode_number": 1, "name": "试播集", "air_date": "2999-01-02", "still_path": "/sample-still.jpg"}}})
 		default:
 			t.Error("wrong path", r.URL.Path)
 			w.WriteHeader(404)
@@ -209,6 +209,9 @@ func TestCatalogSearchAndTVSeasonsKeepSeriesIdentity(t *testing.T) {
 		}
 		if path == "/api/catalog/tv/1396/season/1" && !strings.Contains(w.Body.String(), `"tmdbId":1396`) {
 			t.Fatal("season or episode ID replaced series identity")
+		}
+		if path == "/api/catalog/tv/1396/season/1" && !strings.Contains(w.Body.String(), `"stillUrl":"https://image.tmdb.org/t/p/w300/sample-still.jpg"`) {
+			t.Fatalf("episode still image was not normalized: %s", w.Body.String())
 		}
 	}
 }

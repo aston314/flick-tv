@@ -14,7 +14,7 @@
     this.fullscreen = false; this.loopA = null; this.loopB = null; this.repeat = false;
     this.runtime = { speed: 1, volume: 100, muted: false };
     this.scrub = null; this.seekPending = null; this.seekFeedback = null; this.stopScrub = null;
-    this.historyAt = 0; this.subtitleName = ''; this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false; this.activeImageSubtitleId = null;
+    this.historyAt = 0; this.subtitleName = ''; this.videoResolution = ''; this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false; this.activeImageSubtitleId = null;
     var self = this;
     window.FlickTVPlayerEvent = function (event, detail, session) {
       if (self.item && String(session) === String(self.session)) self.event(event, detail);
@@ -96,7 +96,7 @@
     var self = this;
     this.close(true, item); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
-    this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
+    this.audioTracks = []; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.videoResolution = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
     this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.subtitleChosen = false; this.autoSubtitleSelection = null; this.autoSubtitleMetadataReady = false; this.trackLocale = this.uiLocale();
     this.subtitleOwner = Date.now().toString(36) + '-' + this.session + '-' + Math.random().toString(36).slice(2);
@@ -110,7 +110,7 @@
     var b = this.button.bind(this), step = this.prefs().seekStep;
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
-      '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading">' + this.options.escape(item.meta || '') + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
+      '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading" data-player-subheading>' + this.options.escape(Model.videoSubheading(item.meta, this.videoResolution)) + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
@@ -158,6 +158,7 @@
     }
     on('loadedmetadata', function () {
       self.event('duration', video.duration);
+      self.updateVideoResolution(video.videoWidth, video.videoHeight);
       self.overlay.videoAspect = video.videoWidth / video.videoHeight || 16 / 9; self.overlay.resize();
       if (at > 0 && at < video.duration - 1) video.currentTime = at;
       self.playHTML();
@@ -237,7 +238,11 @@
       return;
     }
     if (event === 'video-size') {
-      try { var size = JSON.parse(detail); this.overlay.videoAspect = size.width / size.height || 16 / 9; this.overlay.resize(); } catch (_) {}
+      try {
+        var size = JSON.parse(detail);
+        this.updateVideoResolution(size.width, size.height);
+        this.overlay.videoAspect = size.width / size.height || 16 / 9; this.overlay.resize();
+      } catch (_) {}
       return;
     }
     if (event === 'time' && this.seekPending) {
@@ -290,6 +295,11 @@
     this.root.querySelector('[data-loop-label]').textContent = this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB);
     this.root.querySelector('[data-subtitle-name]').textContent = this.subtitleName;
     if (m.phase === 'failed' || m.phase === 'ended' || m.paused) this.showControls();
+  };
+  Player.prototype.updateVideoResolution = function (width, height) {
+    this.videoResolution = Model.formatResolution(width, height);
+    var subheading = this.root.querySelector('[data-player-subheading]');
+    if (subheading) subheading.textContent = Model.videoSubheading(this.item && this.item.meta, this.videoResolution);
   };
   Player.prototype.seekPosition = function () { return this.seekPending ? this.seekPending.position : this.model.position; };
   Player.prototype.paintTimeline = function () {

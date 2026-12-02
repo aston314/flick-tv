@@ -2,6 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('./player-model.js');
 const S = require('./subtitles.js');
+global.window = { FlickPlayerModel: M };
+global.document = {};
+require('./player.js');
+const Player = window.FlickPlayer;
 
 test('metadata, audio time and cache-ready cannot release the first-frame cover', () => {
   const s = M.create();
@@ -26,6 +30,26 @@ test('failed opens cannot be mistaken for a completed episode', () => {
   assert.equal(M.resume(899.8, 900, false), 0);
   assert.equal(M.resume(500, 900, true), 0);
   assert.equal(M.resume(500, 900, false), 500);
+});
+test('actual video dimensions format as a resolution and stay absent until known', () => {
+  assert.equal(M.formatResolution(1920, 1080), '1920 × 1080');
+  assert.equal(M.formatResolution(3840, 2160), '3840 × 2160');
+  assert.equal(M.formatResolution(0, 1080), '');
+  assert.equal(M.formatResolution(NaN, 1080), '');
+  assert.equal(M.videoSubheading('TMDB · 2026', ''), 'TMDB · 2026');
+  assert.equal(M.videoSubheading('TMDB · 2026', '1920 × 1080'), 'TMDB · 2026 · 视频 1920 × 1080');
+});
+test('native video-size events update the player subheading from decoded dimensions', () => {
+  const heading = { textContent: '' };
+  const player = Object.create(Player.prototype);
+  Object.assign(player, {
+    item: { meta: 'TMDB · 2026' },
+    root: { querySelector: selector => selector === '[data-player-subheading]' ? heading : null },
+    overlay: { resize() {}, videoAspect: 0 }
+  });
+  player.event('video-size', JSON.stringify({ width: 1920, height: 1080 }));
+  assert.equal(heading.textContent, 'TMDB · 2026 · 视频 1920 × 1080');
+  assert.equal(player.overlay.videoAspect, 1920 / 1080);
 });
 test('WebVTT cue settings do not erase end times; overlaps survive seeking backwards', () => {
   const cues = S.parse('WEBVTT\n\nA\n00:01.000 --> 00:05.000 align:start position:20%\nLong\n\nB\n00:02.500 --> 00:03.000\nShort','vtt');

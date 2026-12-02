@@ -15,6 +15,39 @@
     if (provider === 'hbo') return [['popular', '热门电视剧'], ['new', 'HBO/Max 新剧集']];
     return [['popular', '热门电视剧'], ['new', '新上映剧集']];
   }
+  function dateKey(date) {
+    function pad(value) { return value < 10 ? '0' + value : String(value); }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+  function episodeUpcoming(airDate, now) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(airDate || ''));
+    if (!match) return false;
+    var year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+    var parsed = new Date(year, month - 1, day);
+    if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) return false;
+    return match[0] > dateKey(now instanceof Date ? now : new Date());
+  }
+  function sourceFilterIcon(name) {
+    var paths = {
+      season: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m4 0h2m-8 3h2"/>',
+      episode: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h2m-2 5h2m4-5h3m-3 5h3"/>',
+      quality: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15v-3m4 3V9m4 6V7m4 8v-5"/>',
+      codec: '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4"/>',
+      release: '<path d="M20 13 13 20 4 11V4h7z"/><circle cx="8" cy="8" r="1"/>',
+      provider: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+      sort: '<path d="M8 5v14m0 0-4-4m4 4 4-4m4-10h4m-4 5h3m-3 5h2m-2 4h1"/>',
+      reset: '<path d="M20 7v5h-5"/><path d="M19 12a7 7 0 1 1-2-5l3 5"/>',
+      refresh: '<path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.35-5.65L20 9"/>'
+    };
+    return '<span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.quality) + '</g></svg></span>';
+  }
+  function sourceFilterMarkup(name, label, escape) {
+    return sourceFilterIcon(name) + '<span class="source-filter-label">' + escape(label) + '</span>';
+  }
+  function sourceAccent(quality) {
+    var rank = window.FlickSourceModel.rank(quality);
+    return rank >= 2000 ? '0' : rank >= 1000 ? '1' : rank >= 700 ? '2' : rank > 0 ? '3' : 'neutral';
+  }
   function Catalog(root, options) {
     this.root = root; this.options = options; this.kind = 'movie'; this.active = false;
     this.states = {}; this.pending = []; this.generation = 0; this.seasonGeneration = 0; this.sourceGeneration = 0; this.detail = null;
@@ -24,6 +57,7 @@
     root.addEventListener('scroll', function () { self.scheduleMore(); });
     if (this.sourceLayer) this.sourceLayer.addEventListener('click', function (event) { if (event.target === self.sourceLayer) self.closeSources(); });
   }
+  Catalog.isEpisodeUpcoming = episodeUpcoming;
   Catalog.prototype.cancel = function () {
     this.closeSources(false);
     this.generation += 1; this.seasonGeneration += 1; this.sourceGeneration += 1;
@@ -206,8 +240,23 @@
       if (!self.active || generation !== self.generation || seasonGeneration !== self.seasonGeneration) return;
       if (error) { container.innerHTML = '<div class="catalog-message"><p>' + self.e(error.message) + '</p>' + self.button('catalog-season-retry','重新加载选集') + '</div>'; container.querySelector('button').onclick = function () { self.loadSeason(number); }; return; }
       var episodes = result.episodes || [];
-      container.innerHTML = episodes.length ? '<div class="catalog-episode-grid">' + episodes.map(function (ep) { return self.button('catalog-episode-' + ep.episode_number,'<span class="episode-number">' + ep.episode_number + '</span><span class="episode-copy"><strong>' + self.e(ep.name || '第 ' + ep.episode_number + ' 集') + '</strong><small>' + self.e(ep.air_date || '播出时间未定') + (ep.runtime ? ' · ' + ep.runtime + ' 分钟' : '') + '</small></span><span class="episode-play" aria-hidden="true">▷</span>','data-episode="' + ep.episode_number + '" data-episode-name="' + self.e(ep.name || '') + '"'); }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
-      Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () { self.selectedEpisode = { season: number, episode: Number(this.getAttribute('data-episode')), episodeName: this.getAttribute('data-episode-name') || '' }; self.findSources(); }; });
+      container.innerHTML = episodes.length ? '<div class="catalog-episode-grid">' + episodes.map(function (ep) {
+        var episodeNumber = Number(ep.episode_number) || 0, upcoming = episodeUpcoming(ep.air_date), stillUrl = ep.stillUrl || '';
+        var image = stillUrl ? '<img loading="lazy" alt="" src="' + self.e(stillUrl) + '">' : '<span class="episode-thumb-placeholder">暂无剧照</span>';
+        var label = String(ep.name || '').trim(), episodeLabel = '第 ' + episodeNumber + ' 集';
+        if (label === episodeLabel || label === '第' + episodeNumber + '集') label = '';
+        var metadata = [ep.air_date || '播出时间未定', ep.runtime ? ep.runtime + ' 分钟' : ''].filter(function (value) { return !!value; }).join(' · ');
+        var upcomingAttrs = upcoming ? ' aria-disabled="true" data-upcoming="true"' : '';
+        return self.button('catalog-episode-' + episodeNumber,'<span class="episode-thumb">' + image + '</span><span class="episode-copy"><strong><span class="episode-number">' + episodeLabel + '</span>' + self.e(label) + '</strong><small>' + self.e(metadata) + '</small>' + (upcoming ? '<span class="episode-upcoming-label">尚未播出</span>' : '') + '</span><span class="episode-play" aria-hidden="true">' + (upcoming ? '◷' : '▷') + '</span>','data-episode="' + episodeNumber + '" data-episode-name="' + self.e(ep.name || '') + '"' + upcomingAttrs);
+      }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
+      self.imageFallbacks(container);
+      Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () {
+        if (this.getAttribute('data-upcoming') === 'true') {
+          if (self.options.toast) self.options.toast('该集尚未播出，暂不搜索播放资源');
+          return;
+        }
+        self.selectedEpisode = { season: number, episode: Number(this.getAttribute('data-episode')), episodeName: this.getAttribute('data-episode-name') || '' }; self.findSources();
+      }; });
     }));
   };
   Catalog.prototype.findSources = function (browseAll) {
@@ -220,7 +269,7 @@
     if (!this.sourceOpen) this.sourceReturn = this.options.currentFocus();
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceFilterField = '';
     this.sourceLayer.hidden = false;
-    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><span class="catalog-type">播放资源</span><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div>' + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
+    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div>' + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     sources.innerHTML = '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在查找播放资源</strong><p class="menu-note">正在匹配影片并查找种子…</p></div>';
@@ -270,11 +319,11 @@
     if (!sources || !data || !t) return;
     var items = data.items || [], tv = t.kind === 'tv', f = this.sourceFilters;
     var fields = tv ? [['season','季'],['episode','集'],['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']] : [['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']];
-    sources.innerHTML = '<div class="source-heading"><span class="source-summary"></span>' + this.button('source-refresh','重新搜索') + '</div>' +
+    sources.innerHTML = '<div class="source-heading"><span class="source-summary"></span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新搜索',self.e.bind(self))) + '</div>' +
       '<div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
       ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) +
-      '<div class="source-filterbar">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort','集数正序') : '') + this.button('source-reset','重置筛选') + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
+      '<div class="source-filterbar">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
     sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll); };
     sources.querySelector('[data-focus="source-reset"]').onclick = function () { Object.keys(f).forEach(function (key) { f[key] = key === 'order' ? 'asc' : 'all'; }); self.updateSources(); };
     var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.onclick = function () { f.order = f.order === 'asc' ? 'desc' : 'asc'; self.updateSources(); };
@@ -303,16 +352,18 @@
     sources.querySelector('.source-summary').textContent = visible + ' 个结果 / 共 ' + (data.items || []).length + ' 个种子';
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) {
       var field = button.getAttribute('data-source-filter'), label = { season:'季',episode:'集',quality:'清晰度',codec:'编码',release:'版本',provider:'来源' }[field];
-      button.textContent = label + ' · ' + (f[field] === 'all' ? '全部' : f[field]); button.setAttribute('aria-pressed',f[field] !== 'all');
+      button.innerHTML = sourceFilterMarkup(field, label + ' · ' + (f[field] === 'all' ? '全部' : f[field]), self.e.bind(self));
+      button.setAttribute('aria-pressed',f[field] !== 'all');
     });
-    var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.textContent = f.order === 'asc' ? '集数正序' : '集数倒序';
+    var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.innerHTML = sourceFilterMarkup('sort', f.order === 'asc' ? '集数正序' : '集数倒序', self.e.bind(self));
+    var reset = sources.querySelector('[data-focus="source-reset"]'); if (reset) reset.innerHTML = sourceFilterMarkup('reset', '重置筛选', self.e.bind(self));
     this.visibleSources = [];
     sources.querySelector('.source-results').innerHTML = groups.map(function (group,index) {
       return '<section class="source-group"><div class="source-group-heading"><strong>' + self.e(group.label) + '</strong><span>' + group.items.length + ' 个版本</span></div><div class="source-grid" data-focus-columns="2">' + group.items.map(function (item) {
         var i = self.visibleSources.length; self.visibleSources.push(item);
         var meta = [item.size, '做种 ' + (item.seeders || 0), '连接 ' + (item.peers || 0), item.audio ? item.audio + ' 声道' : '', item.bitDepth ? item.bitDepth + ' bit' : ''].filter(function (v) { return !!v; }).join(' · ');
         var tags = [item.pack ? '合集' : '',item.quality,item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });
-        return '<button type="button" class="source-card focusable source-accent-' + (index % 4) + '" data-focus="catalog-source-' + i + '" data-source="' + i + '"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta">' + self.e(meta) + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span></button>';
+        return '<button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + '" data-focus="catalog-source-' + i + '" data-source="' + i + '"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta">' + self.e(meta) + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span></button>';
       }).join('') + '</div></section>';
     }).join('') || '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>';
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {

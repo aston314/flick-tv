@@ -35,5 +35,16 @@
   }
   function next(queue, id) { for (var i = 0; i < queue.length - 1; i += 1) if (queue[i].id === id) return queue[i + 1]; return null; }
   function resume(position, duration, completed) { return completed || !isFinite(position) || position < 0 || (duration > 0 && position >= duration - 1) ? 0 : position; }
-  return { create: create, reduce: reduce, next: next, resume: resume };
+  function formatResolution(width, height) {
+    width = Number(width); height = Number(height);
+    if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return '';
+    return Math.round(width) + ' × ' + Math.round(height);
+  }
+  function videoSubheading(meta, resolution) {
+    var parts = [];
+    if (meta) parts.push(String(meta));
+    if (resolution) parts.push('视频 ' + resolution);
+    return parts.join(' · ');
+  }
+  return { create: create, reduce: reduce, next: next, resume: resume, formatResolution: formatResolution, videoSubheading: videoSubheading };
 }));

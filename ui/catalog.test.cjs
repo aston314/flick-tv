@@ -86,6 +86,56 @@ test('TV detail season row returns to the sidebar from the first season',()=>{
  c.move(seasons.children[0],'left');
  assert.deepEqual(focused,['sidebar']);
 });
+
+function detailFocusHarness({cast=true,seasons=true,episodes=true}={}) {
+ const h=harness(),{c,focused}=h;
+ const node=id=>({getAttribute:name=>name==='data-focus'?id:null});
+ const actions={find:node('catalog-find'),online:node('catalog-online'),back:node('catalog-back'),cast:cast?node('catalog-cast'):null};
+ const seasonGroup={classList:{contains:name=>name==='catalog-seasons'},children:seasons?[node('catalog-season-1')]:[]};
+ const episodeGroup={classList:{contains:name=>name==='catalog-episode-grid'},children:episodes?[node('catalog-episode-1')]:[]};
+ seasonGroup.children.forEach(n=>{n.parentNode=seasonGroup;});episodeGroup.children.forEach(n=>{n.parentNode=episodeGroup;});
+ c.detail={kind:'tv'};c.root={contains:()=>true,querySelector(selector){
+  if(selector==='[data-focus="catalog-cast"]')return actions.cast;
+  if(selector==='.catalog-seasons [aria-pressed="true"]'||selector==='.catalog-seasons .focusable')return seasonGroup.children[0]||null;
+  if(selector==='.catalog-episode-grid .focusable')return episodeGroup.children[0]||null;
+  if(selector==='[data-focus="catalog-find"]')return actions.find;
+  return null;
+ }};
+ c.options.sidebar=()=>focused.push('sidebar');
+ c.options.focus=id=>{focused.push(id);return true;};
+ return {...h,actions,season:seasonGroup.children[0],episode:episodeGroup.children[0]};
+}
+
+test('detail actions reach the cast reading region and Up restores the originating action',()=>{
+ const {c,focused,actions}=detailFocusHarness({seasons:false,episodes:false});c.detail.kind='movie';
+ c.move(actions.find,'right');assert.equal(focused.at(-1),'catalog-online');
+ c.move(actions.online,'down');assert.equal(focused.at(-1),'catalog-cast');
+ c.move(actions.cast,'up');assert.equal(focused.at(-1),'catalog-online');
+ c.move(actions.find,'down');c.move(actions.cast,'up');assert.equal(focused.at(-1),'catalog-find');
+ c.move(actions.cast,'left');assert.equal(focused.at(-1),'sidebar');
+ c.move(actions.find,'up');assert.equal(focused.at(-1),'catalog-back');
+ c.move(actions.back,'down');assert.equal(focused.at(-1),'catalog-find');
+ const count=focused.length;c.move(actions.cast,'down');assert.equal(focused.length,count);
+});
+
+test('TV detail routes connect actions, cast, seasons and episodes in both directions',()=>{
+ const {c,focused,actions,season,episode}=detailFocusHarness();
+ c.move(actions.find,'down');assert.equal(focused.at(-1),'catalog-cast');
+ c.move(actions.cast,'down');assert.equal(focused.at(-1),'catalog-season-1');
+ c.move(season,'down');assert.equal(focused.at(-1),'catalog-episode-1');
+ c.move(episode,'up');assert.equal(focused.at(-1),'catalog-season-1');
+ c.move(season,'up');assert.equal(focused.at(-1),'catalog-cast');
+ c.move(actions.cast,'up');assert.equal(focused.at(-1),'catalog-find');
+});
+
+test('detail navigation skips absent cast and season sections',()=>{
+ let h=detailFocusHarness({cast:false});
+ h.c.move(h.actions.find,'down');assert.equal(h.focused.at(-1),'catalog-season-1');
+ h.c.move(h.season,'up');assert.equal(h.focused.at(-1),'catalog-find');
+ h=detailFocusHarness({seasons:false});
+ h.c.move(h.actions.cast,'down');assert.equal(h.focused.at(-1),'catalog-episode-1');
+ h.c.move(h.episode,'up');assert.equal(h.focused.at(-1),'catalog-cast');
+});
 (function () {
  'use strict';
  const c=Object.create(Catalog.prototype);

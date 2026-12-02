@@ -405,6 +405,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail { padding: 5px 0 20px; }
 .catalog-detail-toolbar { margin-bottom: 16px; }
 .catalog-detail-toolbar .catalog-button { background: rgba(16,22,42,.6); }
+.catalog-detail-toolbar .source-filter-icon { width: 18px; height: 18px; margin-right: 8px; vertical-align: -4px; color: inherit; }
 .catalog-detail-hero { position: relative; display: flex; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(130deg,#19213b,#11172a); }
 .catalog-backdrop { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; border-radius: 17px; opacity: .2; pointer-events: none; }
 .catalog-backdrop img { width: 100%; height: 100%; object-fit: cover; }

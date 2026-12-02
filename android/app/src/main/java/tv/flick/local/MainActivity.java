@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
         nativePlayer = new NativePlayerController(this, root, this::dispatchPlaybackEvent);
         startup = new StartupView(this, this::startCore);
         root.addView(startup);

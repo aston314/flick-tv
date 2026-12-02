@@ -66,3 +66,45 @@ Online-source expiry/re-resolution, provider subtitle acquisition and
 extended multi-source stability remain outside this short playback trial.
 Existing downloaded subtitles and the shared WebView overlay are retained;
 the trial does not claim Brelix subtitle integration.
+
+## Subsequent user playback: recurring stalls and wrong language
+
+The user's movie 969681 run decoded 1728×720 but exposed only one audio
+track, `ta` (Tamil). The title metadata reported original language `en`.
+Changing the selected audio track cannot restore English when the supplied
+release contains only Tamil.
+
+Media3 repeatedly exhausted its forward buffer, including approximately
+17.7 seconds of buffering at media time 289.7 seconds and repeated 4–10
+second waits later. The user reported that playback was still choppy. This
+trial therefore did not resolve the delivery problem and is not evidence
+that libmpv caused it. The earlier libmpv probe reported zero decoder/output
+drops while its forward cache was empty.
+
+The current Brelix web client has token exclusion, stats polling and bounded
+stall recovery. A fresh resolve with an excluded token nevertheless returned
+the same underlying movie 969681 media path in this probe. Exclusion or
+quality changes within Brelix must not be described as switching websites.
+The user's requested source change means a different website/provider.
+
+## Independent website candidate: Vidrock
+
+Inspected the actual `vidsrc.win` provider list and
+`https://vidrock.to/movie/603`. Its public player requests
+`/api/movie/603` (`/api/tv/{id}/{season}/{episode}` is the TV path in its
+client) and decodes the response's obfuscated URL using the public client's
+AES-GCM routine. Source acquisition can remain independent of the player.
+
+For movie 603 the response labelled Nova and Atlas as English and Lyra as
+Hindi. Nova's `vercetti.org` master and 720p child playlist returned 200;
+Atlas's `cdn2.ngcloud.app` playlist returned 502. Three Nova segments returned
+200 in approximately 6.57, 3.55 and 3.20 seconds for 5.005 seconds of media
+each. These are small desktop fetch samples, not a sustained device pass.
+
+The first Nova segment begins with a 64-byte PNG prefix followed by MPEG-TS.
+Automatic file probing identifies the image; forced TS probing identifies
+H.264 1280×534 and AAC. This needs real native HLS compatibility verification.
+The API's English label is metadata, not a verified spoken-language result.
+Vidrock has not been integrated into Flick or validated on 117. Neither a
+successful manifest request nor three successful segment reads establish
+stable playback, seeking, expiry handling or subtitle support.

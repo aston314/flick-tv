@@ -70,7 +70,5 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 	if len(result.Items) == 0 {
 		return result, errors.New("Hexa 暂无可用资源")
 	}
-	// Some SDK entries claim MP4 but actually return HLS. Inspect metadata only.
-	s.inspectQualities(ctx, result.Items)
 	return result, nil
 }

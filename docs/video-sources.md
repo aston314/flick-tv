@@ -153,13 +153,18 @@ steal focus. Selecting a line starts playback; returning retains all results,
 scroll and the selected line. Closing or changing the film/episode cancels all
 pending requests. The 77-entry remote SDK catalog is not exposed as the UI list.
 
-Nova HLS uses an opaque local manifest lease. When a higher resolution exists,
+Every website's HLS uses an opaque local manifest lease through the shared
+provider-resolution path. When a higher resolution exists,
 360p variants are removed from the master, so both adaptive playback and native
 quality choices exclude 360p. A 360p-only master is retained. Relative media,
 audio and key URIs are made absolute; those resources remain direct CDN reads.
 The local endpoint does not relay video segments or create a disk media cache.
 Leases are capped at 64 and expire after six idle hours. Expired links require
-resolving the source again. Other websites keep their own quality ladders.
+resolving the source again. This policy applies to Vidrock, all Hexa HLS
+streams (including SDK MP4 entries corrected to HLS), and future HLS provider
+adapters added to the shared path. Single MP4 files have no adaptive ladder.
+Preview.11 contains the Nova-only policy; the all-website extension requires
+a subsequent APK build.
 
 The actual public player (`/assets/index-luXK8qtp.js`, SHA256
 `6c4b11e665e65ad130ca76ddf359d6f8405a608b9582763d77e30e5bad3d4171`)

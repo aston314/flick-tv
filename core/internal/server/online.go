@@ -138,9 +138,29 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 		}
 		return result, errors.New("Vidrock 暂无可用线路，请稍后重试或选择种子")
 	}
+	return result, nil
+}
+
+// All provider adapters share metadata inspection and the playback quality policy.
+func (s *onlineService) resolveProvider(ctx context.Context, provider string, identity sourceIdentity) (onlineSources, error) {
+	var result onlineSources
+	var err error
+	switch provider {
+	case "vidrock":
+		result, err = s.resolve(ctx, identity)
+	case "hexa":
+		result, err = s.resolveHexa(ctx, identity)
+	default:
+		return result, errors.New("不支持的播放网站")
+	}
+	if err != nil {
+		return result, err
+	}
 	s.inspectQualities(ctx, result.Items)
-	if result.Items[0].Format == "hls" {
-		result.Items[0].Source = s.manifests.register(result.Items[0])
+	for i := range result.Items {
+		if result.Items[i].Format == "hls" {
+			result.Items[i].Source = s.manifests.register(result.Items[i])
+		}
 	}
 	return result, nil
 }
@@ -189,13 +209,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, result)
 		return
 	}
-	var result onlineSources
-	var err error
-	if provider == "hexa" {
-		result, err = s.online.resolveHexa(r.Context(), *identity)
-	} else {
-		result, err = s.online.resolve(r.Context(), *identity)
-	}
+	result, err := s.online.resolveProvider(r.Context(), provider, *identity)
 	if err != nil {
 		catalogError(w, 502, err.Error())
 		return

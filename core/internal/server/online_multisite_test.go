@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -47,7 +48,7 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
 	season, episode := 2, 3
-	result, err := s.resolveHexa(context.Background(), sourceIdentity{Kind: "tv", TMDBID: 1396, Season: &season, Episode: &episode})
+	result, err := s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "tv", TMDBID: 1396, Season: &season, Episode: &episode})
 	if err != nil || len(result.Items) != 1 {
 		t.Fatalf("%+v %v", result, err)
 	}
@@ -57,7 +58,7 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 	}
 }
 
-func TestNovaManifestRemoves360OnlyWhenHigherVariantExists(t *testing.T) {
+func TestOnlineManifestRemoves360OnlyWhenHigherVariantExists(t *testing.T) {
 	low := "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360/list.m3u8\n"
 	high := "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO=\"audio\"\n1080/list.m3u8\n"
 	for _, tt := range []struct {
@@ -69,7 +70,7 @@ func TestNovaManifestRemoves360OnlyWhenHigherVariantExists(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body := "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",URI=\"/audio/en.m3u8\",LANGUAGE=\"en\"\n" + tt.variants
-			out, err := prepareNovaManifest([]byte(body), "https://media.example/master/list.m3u8?token=test")
+			out, err := prepareOnlineManifest([]byte(body), "https://media.example/master/list.m3u8?token=test")
 			if err != nil || strings.Contains(string(out), "640x360") != tt.keep || !strings.Contains(string(out), `URI="https://media.example/audio/en.m3u8"`) {
 				t.Fatalf("%s %v", out, err)
 			}
@@ -79,14 +80,14 @@ func TestNovaManifestRemoves360OnlyWhenHigherVariantExists(t *testing.T) {
 		})
 	}
 	// Cinemascope 360p often encodes to 640x266, with no padded black bars.
-	out, err := prepareNovaManifest([]byte("#EXTM3U\n"+strings.ReplaceAll(low, "640x360", "640x266")+high), "https://media.example/master")
+	out, err := prepareOnlineManifest([]byte("#EXTM3U\n"+strings.ReplaceAll(low, "640x360", "640x266")+high), "https://media.example/master")
 	if err != nil || strings.Contains(string(out), "640x266") {
 		t.Fatalf("%s %v", out, err)
 	}
 }
 
-func TestNovaManifestKeepsKeysAndMediaDirectAndBoundsLeases(t *testing.T) {
-	out, err := prepareNovaManifest([]byte("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:6,\nvideo.ts\n"), "https://media.example/dir/list.m3u8")
+func TestOnlineManifestKeepsKeysAndMediaDirectAndBoundsLeases(t *testing.T) {
+	out, err := prepareOnlineManifest([]byte("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:6,\nvideo.ts\n"), "https://media.example/dir/list.m3u8")
 	if err != nil || !strings.Contains(string(out), `URI="https://media.example/dir/key.bin"`) || !strings.Contains(string(out), "https://media.example/dir/video.ts") {
 		t.Fatalf("%s %v", out, err)
 	}
@@ -113,5 +114,63 @@ func TestNovaManifestKeepsKeysAndMediaDirectAndBoundsLeases(t *testing.T) {
 	}
 	if send(t, s, "GET", "/api/player/online/manifest/missing", "").Code != 404 {
 		t.Fatal("unknown lease accepted")
+	}
+}
+
+func TestEveryWebsiteFilters360ThroughPlaybackEndpoint(t *testing.T) {
+	for _, provider := range []string{"vidrock", "hexa"} {
+		for _, higher := range []bool{false, true} {
+			scenario := "360-only"
+			if higher {
+				scenario = "360-and-720"
+			}
+			t.Run(provider+"/"+scenario, func(t *testing.T) {
+				s := New(product.Load(), "test", false, "")
+				manifest := "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360.m3u8\n"
+				if higher {
+					manifest += "#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\n720.m3u8\n"
+				}
+				s.online.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+					body := ""
+					switch r.URL.Host {
+					case "vidrock.to":
+						body = `{"Nova":{"url":"` + encodedOnlineURL("https://media.example/master") + `","type":"hls"}}`
+					case "sdk.vidsrc.party":
+						// Exercise both a declared HLS and the SDK's mislabeled MP4.
+						body = `{"ok":true,"streams":[{"url":"https://media.example/master","type":"hls","label":"Hexa - alpha","headers":{"Referer":"https://hexa.su/"}},{"url":"https://media.example/alternate","type":"mp4","label":"Hexa - delta","headers":{"Referer":"https://hexa.su/"}}]}`
+					case "media.example":
+						if r.URL.Path != "/master" && r.URL.Path != "/alternate" {
+							t.Errorf("unexpected media download: %s", r.URL.Path)
+						}
+						origin := "https://vidrock.to/"
+						if provider == "hexa" {
+							origin = "https://hexa.su/"
+						}
+						if r.Header.Get("Referer") != origin {
+							t.Error("lost per-website media headers")
+						}
+						body = manifest
+					default:
+						t.Errorf("unexpected host: %s", r.URL.Host)
+					}
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+				})
+				response := send(t, s, "POST", "/api/player/online", `{"kind":"movie","tmdbId":603,"provider":"`+provider+`"}`)
+				var result onlineSources
+				if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Items) == 0 {
+					t.Fatalf("invalid source response: %s", response.Body.String())
+				}
+				for _, item := range result.Items {
+					if item.Format != "hls" || !strings.HasPrefix(item.Source, "/api/player/online/manifest/") {
+						t.Fatalf("source bypassed common manifest policy: %+v", item)
+					}
+					playback := send(t, s, "GET", item.Source, "")
+					body := playback.Body.String()
+					if playback.Code != 200 || strings.Contains(body, "360.m3u8") == higher || strings.Contains(body, "720.m3u8") != higher {
+						t.Fatalf("wrong playback ladder: %s", body)
+					}
+				}
+			})
+		}
 	}
 }

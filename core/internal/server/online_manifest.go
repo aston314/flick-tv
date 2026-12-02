@@ -105,7 +105,7 @@ func (s *onlineService) serveManifest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "清单无效", 502)
 		return
 	}
-	body, err = prepareNovaManifest(body, lease.item.Source)
+	body, err = prepareOnlineManifest(body, lease.item.Source)
 	if err != nil {
 		http.Error(w, "清单无效", 502)
 		return
@@ -121,7 +121,7 @@ var onlineHLSURI = regexp.MustCompile(`URI="([^"]+)"`)
 
 // Filter at the manifest boundary, so all player adapters have the same ladder.
 // Only the master passes through Go; audio, keys and media segments stay direct.
-func prepareNovaManifest(body []byte, base string) ([]byte, error) {
+func prepareOnlineManifest(body []byte, base string) ([]byte, error) {
 	text := strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff"))
 	if !strings.HasPrefix(text, "#EXTM3U\n") && !strings.HasPrefix(text, "#EXTM3U\r\n") {
 		return nil, errors.New("not HLS")

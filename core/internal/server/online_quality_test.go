@@ -38,7 +38,7 @@ func TestOnlineQualityReadsOnlyMasterMetadataAndSkipsAtlas(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
-	result, err := s.resolve(context.Background(), sourceIdentity{Kind: "movie", TMDBID: 603})
+	result, err := s.resolveProvider(context.Background(), "vidrock", sourceIdentity{Kind: "movie", TMDBID: 603})
 	if err != nil || len(result.Items) != 1 {
 		t.Fatalf("resolve: %+v %v", result, err)
 	}

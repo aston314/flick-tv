@@ -92,7 +92,6 @@ h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .poster[data-poster="poster-cosmos"] { background: linear-gradient(145deg, #2f466f, #4f7a9e 45%, #d3a76f); }
 .poster[data-poster="poster-spring"] { background: linear-gradient(145deg, #152e44, #2d6c73 52%, #e1a86f); }
 .poster[data-poster="poster-bunny"] { background: linear-gradient(145deg, #294d68, #7ca166 52%, #e2bd72); }
-.poster-title { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 700; text-shadow: 0 2px 12px #07101b; }
 .poster:after { content: "✦"; position: absolute; right: 22px; top: 18px; color: rgba(255,255,255,.65); font-size: 38px; transform: rotate(18deg); }
 .card-body { padding: 14px; text-align: left; }
 .card-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 700; }
@@ -298,7 +297,6 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .pip-mode .subtitle-text { bottom: 24px; }
 .poster-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .poster.has-poster:after { display: none; }
-.poster.has-poster .poster-title { background: #0009; padding: 4px 7px; border-radius: 6px; }
 
 .app-shell { background: radial-gradient(ellipse at 78% 0%, rgba(155,140,255,.06), transparent 38%), linear-gradient(120deg, #0a0e1d, #0c1122 52%, #10182e); }
 .focusable:focus, .focusable.is-focused { outline: 0; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--cyan), 0 8px 22px rgba(0,0,0,.45); }

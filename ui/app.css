@@ -421,6 +421,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-actions { display: flex; flex-wrap: wrap; }
 .catalog-detail-actions .catalog-button { margin: 0 12px 12px 0; }
 .catalog-detail-actions [data-focus="catalog-find"] { color: #090c18; background: var(--violet); font-weight: 700; }
+.catalog-detail-actions .source-filter-icon { color: inherit; }
 .catalog-cast, .catalog-episodes, .catalog-sources { margin-top: 24px; }
 .catalog-cast { padding: 20px 24px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,22,42,.5); }
 .catalog-cast h3, .catalog-episodes h3, .catalog-sources h3 { color: var(--text); font-size: 19px; margin: 0 0 15px; }

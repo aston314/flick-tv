@@ -4,6 +4,11 @@ The Chinese [Vidsrc.win provider research log](vidsrc-provider-research.md) is
 the ongoing index of acquired-link methods, candidate websites and comparative
 quality/speed results. Update that index when evaluating another provider.
 
+The [Cineby APK analysis](cineby-apk-playback-analysis.md) records additional
+resolver methods and a verified Hexa HLS video sample through the external
+`sdk.vidsrc.party` service. These findings are research, not an integrated or
+device-validated Flick provider.
+
 Flick keeps online video sources separate from the Torrent/TorrServer path.
 When a source is accepted, its adapter must return a time-limited media URL
 (HLS or another format supported by the selected native player), required

@@ -1,0 +1,731 @@
+{
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "apk": {
+    "name": "Cineby",
+    "package": "com.cineby.app",
+    "version_name": "3.1.10",
+    "version_code": 100025,
+    "sha256": "5cfdebe539c9faac7574083eb204ba452756650d27b3c216dc814fd914b324a3"
+  },
+  "method": {
+    "static": "Androguard manifest / DEX, Blutter annotated ARM64 Dart AOT disassembly",
+    "blutter_commit": "4a60ac648bf448c5a7596437243bcd0b9376fdf0",
+    "network": "Local Python requests; no HTTP(S)_PROXY configured; system routing unchanged",
+    "device_playback_tested": false,
+    "long_running_playback_tested": false
+  },
+  "source_catalog": {
+    "endpoint": "https://sdk.vidsrc.party/api/sources",
+    "count": 77,
+    "entries": [
+      {
+        "key": "02movie",
+        "label": "02Movie",
+        "dedicated": false
+      },
+      {
+        "key": "3eyedraven",
+        "label": "3eyedraven",
+        "dedicated": false
+      },
+      {
+        "key": "4khdhub",
+        "label": "4KHDHub",
+        "dedicated": false
+      },
+      {
+        "key": "4movies",
+        "label": "4Movies",
+        "dedicated": false
+      },
+      {
+        "key": "123anime",
+        "label": "123Anime",
+        "dedicated": true
+      },
+      {
+        "key": "111477",
+        "label": "111477",
+        "dedicated": true
+      },
+      {
+        "key": "aether",
+        "label": "Aether",
+        "dedicated": false
+      },
+      {
+        "key": "anikoto",
+        "label": "Anikoto",
+        "dedicated": true
+      },
+      {
+        "key": "anizone",
+        "label": "AniZone",
+        "dedicated": true
+      },
+      {
+        "key": "anilight",
+        "label": "AniLight",
+        "dedicated": true
+      },
+      {
+        "key": "anv",
+        "label": "ANV",
+        "dedicated": true
+      },
+      {
+        "key": "bikiniflix",
+        "label": "BikiniFlix",
+        "dedicated": true
+      },
+      {
+        "key": "braflix",
+        "label": "Braflix",
+        "dedicated": true
+      },
+      {
+        "key": "castle",
+        "label": "Castle",
+        "dedicated": true
+      },
+      {
+        "key": "chillflix",
+        "label": "ChillFlix",
+        "dedicated": false
+      },
+      {
+        "key": "cinemaos",
+        "label": "CinemaOS",
+        "dedicated": false
+      },
+      {
+        "key": "cinezo",
+        "label": "Cinezo",
+        "dedicated": false
+      },
+      {
+        "key": "cno",
+        "label": "Cno",
+        "dedicated": true
+      },
+      {
+        "key": "driftly",
+        "label": "Driftly",
+        "dedicated": false
+      },
+      {
+        "key": "fli",
+        "label": "Fli",
+        "dedicated": false
+      },
+      {
+        "key": "flaxmovies",
+        "label": "FlaxMovies",
+        "dedicated": false
+      },
+      {
+        "key": "fmov",
+        "label": "FMOV",
+        "dedicated": false
+      },
+      {
+        "key": "fmovies4u",
+        "label": "Fmovies4U",
+        "dedicated": false
+      },
+      {
+        "key": "framextv",
+        "label": "FrameXTV",
+        "dedicated": false
+      },
+      {
+        "key": "fsonline",
+        "label": "FSOnline",
+        "dedicated": true
+      },
+      {
+        "key": "fusionmovies",
+        "label": "FusionMovies",
+        "dedicated": true
+      },
+      {
+        "key": "greyboxtv",
+        "label": "GreyboxTV",
+        "dedicated": false
+      },
+      {
+        "key": "hdhub",
+        "label": "HDHub",
+        "dedicated": true
+      },
+      {
+        "key": "hicine",
+        "label": "Hicine",
+        "dedicated": true
+      },
+      {
+        "key": "hexa",
+        "label": "Hexa",
+        "dedicated": false
+      },
+      {
+        "key": "kickassanime",
+        "label": "KickAssAnime",
+        "dedicated": true
+      },
+      {
+        "key": "hyper",
+        "label": "Hyper",
+        "dedicated": false
+      },
+      {
+        "key": "kisskh",
+        "label": "KissKH",
+        "dedicated": true
+      },
+      {
+        "key": "lmscript",
+        "label": "LMScript",
+        "dedicated": true
+      },
+      {
+        "key": "lookmovie",
+        "label": "LookMovie",
+        "dedicated": true
+      },
+      {
+        "key": "meowtv",
+        "label": "MeowTV",
+        "dedicated": false
+      },
+      {
+        "key": "movenerds",
+        "label": "MoverNerds",
+        "dedicated": true
+      },
+      {
+        "key": "moviebox",
+        "label": "MovieBox",
+        "dedicated": true
+      },
+      {
+        "key": "movienerds",
+        "label": "MovieNerds",
+        "dedicated": false
+      },
+      {
+        "key": "movy",
+        "label": "Movy",
+        "dedicated": true
+      },
+      {
+        "key": "mynimeku",
+        "label": "Mynimeku",
+        "dedicated": true
+      },
+      {
+        "key": "net79",
+        "label": "Net79",
+        "dedicated": false
+      },
+      {
+        "key": "netmirror",
+        "label": "NetMirror",
+        "dedicated": false
+      },
+      {
+        "key": "netplayz",
+        "label": "NetPlayz",
+        "dedicated": false
+      },
+      {
+        "key": "nuuh",
+        "label": "NUUH",
+        "dedicated": false
+      },
+      {
+        "key": "pengu",
+        "label": "Pengu",
+        "dedicated": false
+      },
+      {
+        "key": "purstream",
+        "label": "Purstream",
+        "dedicated": true
+      },
+      {
+        "key": "reanime",
+        "label": "ReAnime",
+        "dedicated": true
+      },
+      {
+        "key": "rivestream",
+        "label": "RiveStream",
+        "dedicated": false
+      },
+      {
+        "key": "sceneflix",
+        "label": "Sceneflix",
+        "dedicated": false
+      },
+      {
+        "key": "showbox",
+        "label": "FEB",
+        "dedicated": false
+      },
+      {
+        "key": "shrooms",
+        "label": "Shrooms",
+        "dedicated": false
+      },
+      {
+        "key": "streamrip",
+        "label": "Streamrip",
+        "dedicated": false
+      },
+      {
+        "key": "subsl",
+        "label": "SubSL",
+        "dedicated": false
+      },
+      {
+        "key": "subzero",
+        "label": "SubZero",
+        "dedicated": false
+      },
+      {
+        "key": "taroflix",
+        "label": "TaroFlix",
+        "dedicated": false
+      },
+      {
+        "key": "tattooin",
+        "label": "Tattooin",
+        "dedicated": true
+      },
+      {
+        "key": "streamaggregator",
+        "label": "StreamAggregator",
+        "dedicated": false
+      },
+      {
+        "key": "thugtv",
+        "label": "ThugTV",
+        "dedicated": false
+      },
+      {
+        "key": "todaytvseries",
+        "label": "TodayTVSeries",
+        "dedicated": false
+      },
+      {
+        "key": "toonix",
+        "label": "Toonix",
+        "dedicated": true
+      },
+      {
+        "key": "torrentio",
+        "label": "Torrentio",
+        "dedicated": false
+      },
+      {
+        "key": "vegamovies",
+        "label": "Vegamovies",
+        "dedicated": true
+      },
+      {
+        "key": "vidapi",
+        "label": "VidAPI",
+        "dedicated": false
+      },
+      {
+        "key": "vidbolt",
+        "label": "VidBolt",
+        "dedicated": false
+      },
+      {
+        "key": "vidlink",
+        "label": "Vidlink",
+        "dedicated": true
+      },
+      {
+        "key": "vidly",
+        "label": "Vidly",
+        "dedicated": false
+      },
+      {
+        "key": "vidspark",
+        "label": "VidSpark",
+        "dedicated": false
+      },
+      {
+        "key": "vidsrcmov",
+        "label": "VidSrc",
+        "dedicated": false
+      },
+      {
+        "key": "vidy",
+        "label": "Vidy",
+        "dedicated": false
+      },
+      {
+        "key": "vidzee",
+        "label": "VidZee",
+        "dedicated": true
+      },
+      {
+        "key": "vivarium",
+        "label": "Vivarium",
+        "dedicated": false
+      },
+      {
+        "key": "vumeto",
+        "label": "Vumeto",
+        "dedicated": false
+      },
+      {
+        "key": "watchout",
+        "label": "Watchout",
+        "dedicated": false
+      },
+      {
+        "key": "willow",
+        "label": "Willow",
+        "dedicated": false
+      },
+      {
+        "key": "yastream",
+        "label": "YaStream",
+        "dedicated": false
+      },
+      {
+        "key": "xpass",
+        "label": "XPass",
+        "dedicated": false
+      }
+    ]
+  },
+  "resolver_probes": [
+    {
+      "name": "sdk-moviebox",
+      "endpoint": "https://sdk.vidsrc.party/api/moviebox/movie/603",
+      "status": 404,
+      "seconds": 8.29,
+      "bytes": 71,
+      "content_type": "application/json; charset=utf-8",
+      "final_host": "sdk.vidsrc.party",
+      "keys": [
+        "ok",
+        "source",
+        "label",
+        "error"
+      ],
+      "ok": false,
+      "error": "no stream",
+      "streams": []
+    },
+    {
+      "name": "sdk-hexa",
+      "endpoint": "https://sdk.vidsrc.party/api/hexa/movie/603",
+      "status": 200,
+      "seconds": 12.33,
+      "bytes": 2930,
+      "content_type": "application/json; charset=utf-8",
+      "final_host": "sdk.vidsrc.party",
+      "keys": [
+        "ok",
+        "source",
+        "label",
+        "url",
+        "type",
+        "headers",
+        "proxyUrl",
+        "streams"
+      ],
+      "ok": true,
+      "error": "",
+      "streams": [
+        {
+          "keys": [
+            "url",
+            "type",
+            "quality",
+            "label",
+            "audio",
+            "headers",
+            "proxyUrl"
+          ],
+          "type": "hls",
+          "quality": "Auto",
+          "label": "Hexa - alpha",
+          "host": "fuckme.dragonballzfans.xyz",
+          "headers": [
+            "User-Agent",
+            "Referer",
+            "Origin"
+          ]
+        },
+        {
+          "keys": [
+            "url",
+            "type",
+            "quality",
+            "label",
+            "audio",
+            "headers",
+            "proxyUrl"
+          ],
+          "type": "mp4",
+          "quality": "Auto",
+          "label": "Hexa - delta",
+          "host": "shrek.dragonballzfans.xyz",
+          "headers": [
+            "User-Agent",
+            "Referer",
+            "Origin"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sdk-braflix",
+      "endpoint": "https://sdk.vidsrc.party/api/braflix/movie/603",
+      "status": 200,
+      "seconds": 1.3,
+      "bytes": 1491,
+      "content_type": "application/json; charset=utf-8",
+      "final_host": "sdk.vidsrc.party",
+      "keys": [
+        "ok",
+        "source",
+        "label",
+        "url",
+        "type",
+        "headers",
+        "proxyUrl",
+        "streams"
+      ],
+      "ok": true,
+      "error": "",
+      "streams": [
+        {
+          "keys": [
+            "url",
+            "type",
+            "quality",
+            "label",
+            "audio",
+            "headers",
+            "proxyUrl"
+          ],
+          "type": "dash",
+          "quality": "480p",
+          "label": "Braflix - DASH (480pp)",
+          "host": "braflix.dev",
+          "headers": [
+            "Referer",
+            "Origin"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "vix-api",
+      "endpoint": "https://vixsrc.to/api/movie/603?lang=en",
+      "status": 403,
+      "seconds": 1.42,
+      "bytes": 4544,
+      "content_type": "text/html; charset=UTF-8",
+      "final_host": "vixsrc.to",
+      "body_kind": "encrypted-or-html"
+    },
+    {
+      "name": "videasy-neon",
+      "endpoint": "https://api.videasy.net/myflixerzupcloud/sources-with-title?title=The%20Matrix&mediaType=movie&year=1999&tmdbId=603",
+      "error": "HTTPSConnectionPool(host='api.videasy.net', port=443): Read timed out. (read timeout=28)",
+      "seconds": 29.45
+    }
+  ],
+  "media_probes": [
+    {
+      "name": "sdk-hexa-0",
+      "declared_type": "hls",
+      "request": {
+        "status": 200,
+        "seconds": 2.19,
+        "bytes_read": 801,
+        "content_type": "application/x-mpegurl",
+        "host": "fuckme.dragonballzfans.xyz",
+        "is_hls": true,
+        "is_dash": false
+      },
+      "resolutions": [
+        "2592x1080"
+      ],
+      "variant": {
+        "status": 200,
+        "seconds": 1.33,
+        "bytes_read": 59855,
+        "content_type": "application/x-mpegurl",
+        "host": "fuckme.dragonballzfans.xyz",
+        "is_hls": true,
+        "is_dash": false
+      },
+      "segment": {
+        "status": 200,
+        "seconds": 11.32,
+        "bytes_read": 2097152,
+        "content_type": "video/mp4",
+        "host": "fuckme.dragonballzfans.xyz",
+        "is_hls": false,
+        "is_dash": false
+      }
+    },
+    {
+      "name": "sdk-hexa-1",
+      "declared_type": "mp4",
+      "request": {
+        "status": 200,
+        "seconds": 1.56,
+        "bytes_read": 1544,
+        "content_type": "application/vnd.apple.mpegurl",
+        "host": "shrek.dragonballzfans.xyz",
+        "is_hls": true,
+        "is_dash": false
+      },
+      "resolutions": [
+        "1920x1080",
+        "1280x720",
+        "640x360"
+      ],
+      "variant": {
+        "status": 200,
+        "seconds": 3.1,
+        "bytes_read": 262144,
+        "content_type": "application/vnd.apple.mpegurl",
+        "host": "shrek.dragonballzfans.xyz",
+        "is_hls": true,
+        "is_dash": false
+      },
+      "segment": {
+        "status": 200,
+        "seconds": 4.55,
+        "bytes_read": 493768,
+        "content_type": "image/png",
+        "host": "shrek.dragonballzfans.xyz",
+        "is_hls": false,
+        "is_dash": false
+      }
+    },
+    {
+      "name": "sdk-braflix-0",
+      "declared_type": "dash",
+      "request": {
+        "status": 429,
+        "seconds": 2.77,
+        "bytes_read": 185,
+        "content_type": "text/html",
+        "host": "bcdnt.hakunaymatata.com",
+        "is_hls": false,
+        "is_dash": false
+      }
+    },
+    {
+      "name": "sdk-hexa-proxy",
+      "declared_type": "hls",
+      "request": {
+        "status": 200,
+        "seconds": 1.36,
+        "bytes_read": 2369,
+        "content_type": "application/vnd.apple.mpegurl",
+        "host": "sdk.vidsrc.party",
+        "is_hls": true,
+        "is_dash": false
+      },
+      "resolutions": [
+        "2592x1080"
+      ],
+      "variant": {
+        "status": 200,
+        "seconds": 1.73,
+        "bytes_read": 262144,
+        "content_type": "application/vnd.apple.mpegurl",
+        "host": "sdk.vidsrc.party",
+        "is_hls": true,
+        "is_dash": false
+      },
+      "segment": {
+        "status": 200,
+        "seconds": 13.72,
+        "bytes_read": 2097152,
+        "content_type": "video/mp4",
+        "host": "sdk.vidsrc.party",
+        "is_hls": false,
+        "is_dash": false
+      }
+    }
+  ],
+  "followup_probes": [
+    {
+      "name": "hexa-alpha-init",
+      "status": 200,
+      "seconds": 1.12,
+      "bytes": 759,
+      "content_type": "video/mp4"
+    },
+    {
+      "name": "sdk-hexa-tv",
+      "status": 200,
+      "seconds": 11.69,
+      "bytes": 2920,
+      "content_type": "application/json; charset=utf-8",
+      "ok": true,
+      "error": null,
+      "streams": [
+        {
+          "type": "hls",
+          "quality": "Auto",
+          "label": "Hexa - alpha"
+        },
+        {
+          "type": "mp4",
+          "quality": "Auto",
+          "label": "Hexa - delta"
+        }
+      ]
+    }
+  ],
+  "local_media_detection": {
+    "hexa_alpha": {
+      "sample": "initialization segment plus at most 2 MiB of first video segment",
+      "video_codec": "h264",
+      "width": 2592,
+      "height": 1080,
+      "audio": "separate rendition; three English-labelled tracks in master; audio media not probed"
+    },
+    "hexa_delta": {
+      "master_claims": [
+        "1920x1080",
+        "1280x720",
+        "640x360"
+      ],
+      "sample": "last / lowest declared variant",
+      "raw_detection": "1x1 PNG",
+      "offset_to_repeated_mpegts_sync": 64,
+      "forced_mpegts_detection_after_offset": {
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "width": 640,
+        "height": 266
+      },
+      "note": "Observed wrapper only; no general-purpose unwrapper verified"
+    }
+  },
+  "limits": [
+    "Dynamic media URLs and third-party account credentials omitted",
+    "A directory entry or resolver HTTP 200 is not proof of playback",
+    "No full visual title-match, audio, seeking or sustained-transfer validation",
+    "No Cineby installation and no change to Flick source selection"
+  ]
+}

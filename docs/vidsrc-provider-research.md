@@ -6,6 +6,8 @@
 
 本文是后续调研的总入口。取源实现与播放器适配的边界见 [video-sources.md](video-sources.md)，详细实机记录见各网站下的验证链接。临时地址、签名和会话 token 不作为可复用的方法保存，示例均使用占位符。
 
+新增：[Cineby APK 取源分析](cineby-apk-playback-analysis.md)。已从 APK 恢复多源 SDK、Videasy、VixSrc、MovieBox、VidStuck、VidSrc.sh 和 WebView 嗅探链路；SDK 当日目录有 77 项。Hexa 已取得电影 / 剧集链接，电影 HLS 视频样本验证通过，尚未在 Flick 或 117 验证。
+
 ## 1. 当前结论
 
 | 网站 | Vidsrc.win 中的名称 | 真实链接获取 | 实机结果 | 当前决定 |
@@ -16,8 +18,11 @@
 | [vidnest.fun](https://vidnest.fun) | Nest | 入口页面返回 200，尚未取得媒体链接 | 未验证 | 待分析 |
 | [embed.wplay.me](https://embed.wplay.me) | Vid | 入口页面返回 200，尚未取得媒体链接 | 未验证 | 待分析 |
 | [vidsrc.sh](https://vidsrc.sh) | 不在本次 34 项快照内；此前单独调研 | 已追踪页面链路，受保护接口返回 403，没有取得 HLS | 未验证 | 暂缓，不与 Brelix 混同 |
+| [hexa.su](https://hexa.su) | 从 Cineby APK 扩充的候选，非下表 34 项快照 | 通过 `sdk.vidsrc.party/api/hexa/...` 取得电影 / 剧集链接，电影 HLS 及视频样本可读 | 未在 Flick / 117 验证；另一线路存在格式误标和 PNG 包装 | 下一轮候选，详见 Cineby 分析 |
 
-**已掌握完整取源方法的是 Brelix 和 Vidrock。** 其他网站即使存在本地脚本、能打开页面或返回资源服务器域名，也尚不能据此记为“已取源”。
+**已掌握独立网站取源方法的是 Brelix 和 Vidrock；新增 Hexa 的外部 SDK 取源路径。** 后者仍依赖解析服务，未恢复 Hexa 自身的独立接口。其他网站即使存在本地脚本、能打开页面或返回资源服务器域名，也尚不能据此记为“已取源”。
+
+Cineby SDK 的 Braflix 能返回标称 480p DASH，但媒体 CDN 返回 429，因此尚未通过媒体验证。APK 的 Aura / Nova / Alpha 分别对应 VixSrc / Videasy / MovieBox，不能与 Vidrock 的同名线路混同。
 
 “换源”在这里指换另一个网站。Vidrock 内的 Nova、Lyra 等属于同一个网站的线路；切换这些线路或在 Brelix 中排除一个 token，都不代表换了网站。
 

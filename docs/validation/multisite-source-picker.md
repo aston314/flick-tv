@@ -1,6 +1,6 @@
 # 多网站播放选择验证
 
-日期：2026-12-02（北京时间）。本次完成共享 Go / WebView 实现，未发布 APK、未更新或遥控 117。
+日期：2026-12-02（北京时间）。先完成共享 Go / WebView 验证，随后按用户要求发布 preview.11 并覆盖安装 117；构建与实机记录见末节。
 
 ## 最终行为
 
@@ -36,4 +36,17 @@
 
 耗时含接口与清单检查，只是本次样本的解析耗时，不是持续传输测速或首帧。只有 360p 的保底路径由确定性测试验证，本次真实 Nova 样本为多档。
 
-Hexa 先前在 [Cineby 分析](../cineby-apk-playback-analysis.md) 中验证过视频样本；本次验证新增适配器和选源流程，尚未验证这些改动在 117 上的实际解码、音频和连续播放。APK 编译仍使用 GitHub Actions。
+Hexa 先前在 [Cineby 分析](../cineby-apk-playback-analysis.md) 中验证过视频样本。网页阶段验证适配器和选源流程，未验证安卓解码、音频和连续播放。APK 编译使用 GitHub Actions。
+
+## preview.11 构建与 117 安装
+
+- GitHub Actions 全部通过：[46915048328](https://github.com/aston314/flick-tv/actions/runs/46915048328)，包括 Go / WebView、TorrServer、Android Java 与 arm64 原生构建、APK 身份和签名检查。
+- 发布：[v0.1.3-preview.11](https://github.com/aston314/flick-tv/releases/tag/v0.1.3-preview.11)。源提交 `eba41dd41f8928f84a949733ea74a89d2806da8d`，版本码 13。
+- 包名 `tv.flick.local.debug.preview117`；版本名 `0.1.3-debug-117`；大小 48,112,245 字节。
+- APK SHA256：`ae9f2cbcf56c81df6bb42c41ba0af77486f9e0e0225b4124e33a26a60ce74f95`。
+- 签名证书 SHA256：`d9050ec6da27f42eed1b21f53fe2b9c07f49fb70f73f463932fc597d73f05cbe`，与旧安装一致；本机用 Android apksig 验证 APK 签名通过。
+- 117 为 SHIELD Android TV / Android 11 / WebView 120.0.6099.230。ADB 覆盖安装成功，包管理器确认版本码从 12 升到 13；从设备拉回的 base.apk 与 Release 文件 SHA256 完全一致。
+- 安装后正常启动。设备 WebView 中观察到两网站结果：Vidrock 仅 Nova，Hexa 两条资源；当前影片的音轨标签和清晰度上限分别展示。
+- 用户已开始操作新版并用 Nova 播放《蜘蛛侠：崭新之日》。之后只读取页面与日志，没有代替用户切站、切档、返回或停止播放。
+- 该次 Media3 首帧约 22.9 秒，READY 约 23.8 秒，页面报告实际视频 1280×534。播放到约 4.65 秒再次缓冲约 35 秒，约 8.74 秒又进入缓冲。这是用户启动会话的观察记录，不是持续高清流畅播放验收；截图时处于缓冲黑底，不能用该截图证明可见画面或听到声音。
+- 本轮没有操作用户当前播放来打开安卓清晰度菜单，也没有在 117 上试播 Hexa。Nova 的 360p 过滤已由真实清单与确定性测试验证；安卓菜单实际档位、Hexa 解码、持续播放与完整遥控回归仍待后续专门验证。

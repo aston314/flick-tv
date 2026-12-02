@@ -8,7 +8,7 @@ function harness() {
  const note = { innerHTML:'', querySelector:()=>({}) }, footer={innerHTML:'',querySelector:()=>({})};
  const root = { scrollHeight:2000,scrollTop:0,clientHeight:600,addEventListener(){},querySelector:s=>s==='.catalog-notice'?note:s==='.catalog-list-footer'?footer:null,querySelectorAll:()=>[] };
  const requests=[],focused=[],prefs={};
- const c=new Catalog(root,{escape:s=>String(s),focus:id=>focused.push(id),currentFocus:()=>prefs.focus||'nav-movies',request:(path,method,body,done)=>{const req={path,done,aborted:false,abort(){this.aborted=true;}};requests.push(req);return req;}});
+ const c=new Catalog(root,{escape:s=>String(s),focus:id=>focused.push(id),currentFocus:()=>prefs.focus||'nav-movies',request:(path,method,body,done)=>{const req={path,method,body,done,aborted:false,abort(){this.aborted=true;}};requests.push(req);return req;}});
  Object.assign(c,{active:true,kind:'movie',view:{items:[],page:0,category:'popular',query:'',hasMore:false},appendCards(){},listFooter(){}});
  return {c,requests,focused,root,prefs,note};
 }
@@ -221,16 +221,46 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
  assert.deepEqual(requests,['sources']);
 });
 
-test('online source resolution preserves episode identity, headers and rejects a late page result',()=>{
- const {c,requests}=harness();const played=[],attrs={};
- const button={innerHTML:'在线播放',setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k]};
+test('Vidrock source dialog lists every returned language and only plays the selected line',()=>{
+ const {c,requests,focused}=harness(), played=[];
+ const cards=[0,1].map(index=>({getAttribute:name=>name==='data-online-source'?String(index):'catalog-online-'+index}));
+ const refresh={},close={},torrents={},panel={innerHTML:'',setAttribute(){},querySelector:()=>refresh,querySelectorAll:()=>cards};
+ c.sourceLayer={hidden:true,innerHTML:'',querySelector:selector=>selector==='.catalog-sources'?panel:selector.indexOf('catalog-source-close')>=0?close:torrents};
  c.detail={kind:'tv',tmdbId:171802,title:'中文剧名',originalTitle:'Series'};
  c.selectedEpisode={episodeName:'第二集'};c.options.playOnline=item=>played.push(item);
+ const button={getAttribute:()=> 'catalog-online'};
  c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:2},button);
- assert.equal(requests[0].path,'/api/player/online');assert.equal(attrs['aria-busy'],'true');
+ assert.equal(requests[0].path,'/api/player/online');assert.deepEqual(requests[0].body,{kind:'tv',tmdbId:171802,season:1,episode:2});
+ assert.match(c.sourceLayer.innerHTML,/正在获取 Vidrock 线路/);assert.equal(c.sourceLayer.hidden,false);
  c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:2},button);assert.equal(requests.length,1);
- requests[0].done(null,{source:'https://media.invalid/stream',headers:{Referer:'https://media.invalid/tv/171802/1/2'},player:'media3',format:'hls',provider:'Brelix'});
- assert.equal(played[0].subtitleContext.episode,2);assert.equal(played[0].subtitleContext.displayTitle,'中文剧名');assert.equal(played[0].player,'media3');assert.ok(played[0].headers.Referer);assert.equal(button.innerHTML,'在线播放');
- c.playOnline({kind:'tv',tmdbId:171802,season:1,episode:3},button);const late=requests[1];
- c.unmount();late.done(null,{source:'https://media.invalid/stale'});assert.equal(played.length,1);assert.equal(late.aborted,true);assert.equal(button.innerHTML,'在线播放');
+ requests[0].done(null,{provider:'Vidrock',items:[
+  {name:'Nova',language:'English',source:'https://media.invalid/english',headers:{Referer:'https://vidrock.to/'},player:'media3',format:'hls'},
+  {name:'Lyra',language:'Hindi',source:'https://media.invalid/hindi',headers:{Referer:'https://vidrock.to/'},player:'media3',format:'hls'}
+ ]});
+ assert.equal(played.length,0);assert.match(panel.innerHTML,/2 条线路/);assert.match(panel.innerHTML,/English/);assert.match(panel.innerHTML,/Hindi/);assert.equal(focused.at(-1),'catalog-online-0');
+ cards[1].onclick.call(cards[1]);assert.equal(played[0].source,'https://media.invalid/hindi');
+ assert.equal(played[0].subtitleContext.episode,2);assert.equal(played[0].subtitleContext.displayTitle,'中文剧名');assert.equal(played[0].player,'media3');assert.equal(played[0].headers.Referer,'https://vidrock.to/');
+ const markup=panel.innerHTML;c.suspendSources();assert.equal(c.sourceLayer.hidden,true);assert.equal(c.resumeSources(),true);assert.equal(c.sourceLayer.hidden,false);assert.equal(panel.innerHTML,markup);
+ refresh.onclick();assert.equal(requests.length,2);const late=requests[1];
+ c.unmount();late.done(null,{provider:'Vidrock',items:[{source:'https://media.invalid/stale'}]});assert.equal(played.length,1);assert.equal(late.aborted,true);assert.equal(c.sourceLayer.hidden,true);
+});
+
+test('online source failure stays in the dialog and retry can be cancelled',()=>{
+ const {c,requests,focused}=harness(),retry={};const panel={innerHTML:'',setAttribute(){},querySelector:()=>retry};
+ c.detail={kind:'movie',tmdbId:603,title:'黑客帝国'};c.options.playOnline=()=>assert.fail('error opened the player');
+ c.sourceLayer={hidden:true,innerHTML:'',querySelector:s=>s==='.catalog-sources'?panel:{}};
+ c.playOnline({kind:'movie',tmdbId:603},{getAttribute:()=> 'catalog-online'});
+ requests[0].done(Error('暂时不可用'));
+ assert.match(panel.innerHTML,/暂时不可用/);assert.equal(focused.at(-1),'catalog-online-retry');
+ retry.onclick();assert.equal(requests.length,2);c.closeSources();assert.equal(requests[1].aborted,true);
+ requests[1].done(null,{items:[{source:'https://stale.invalid'}]});assert.equal(c.sourceLayer.hidden,true);
+});
+
+test('online source cards use the two-column route and Up returns to refresh',()=>{
+ const {c,focused}=harness();const cards=[0,1,2].map(i=>({getAttribute:()=> 'catalog-online-'+i}));
+ const grid={classList:{contains:n=>n==='source-grid'},children:cards};cards.forEach(card=>card.parentNode=grid);
+ c.sourceOpen=true;c.sourceMode='online';c.sourceLayer={querySelector:()=>null,querySelectorAll:s=>s==='.source-grid'?[grid]:[]};
+ c.move(cards[0],'right');assert.equal(focused.at(-1),'catalog-online-1');
+ c.move(cards[0],'down');assert.equal(focused.at(-1),'catalog-online-2');
+ c.move(cards[0],'up');assert.equal(focused.at(-1),'source-refresh');
 });

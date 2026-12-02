@@ -2,18 +2,31 @@ package server
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const onlineUserAgent = "Mozilla/5.0 (Android 11; SHIELD Android TV) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+
+// URL obfuscation in Vidrock's public player, not media/DRM encryption.
+// Verified assets/index-luXK8qtp.js SHA256:
+// 6c4b11e665e65ad130ca76ddf359d6f8405a608b9582763d77e30e5bad3d4171.
+const vidrockURLKey = "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
+
+var vidrockOrder = []string{"Nova", "Atlas", "Astra", "Orion", "Luna", "Lyra", "Elara", "Vega", "Aether", "Solara", "Altair", "Cyra", "Seren", "Aeris", "Vela"}
 
 type onlineService struct {
 	base   string
@@ -23,95 +36,124 @@ type onlineService struct {
 func newOnlineService() onlineService {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ForceAttemptHTTP2 = true
-	transport.ResponseHeaderTimeout = 30 * time.Second
-	return onlineService{base: "https://vidsrc.party", client: &http.Client{Transport: transport, Timeout: 35 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
-}
-
-type onlineJob struct {
-	ID     string `json:"jobId"`
-	Status string `json:"status"`
-	Result struct {
-		File struct {
-			Playlist string `json:"playlist"`
-			Stream   string `json:"stream"`
-			Playback string `json:"playback"`
-			MIME     string `json:"mime"`
-		} `json:"file"`
-	} `json:"result"`
+	transport.ResponseHeaderTimeout = 25 * time.Second
+	return onlineService{base: "https://vidrock.to", client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 type onlinePlayback struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Language string            `json:"language"`
 	Source   string            `json:"source"`
 	Headers  map[string]string `json:"headers"`
 	Format   string            `json:"format"`
 	Player   string            `json:"player"`
-	Provider string            `json:"provider"`
 }
 
-func (s *onlineService) get(ctx context.Context, path, referer string) (onlineJob, error) {
-	var job onlineJob
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+path, nil)
-	if err != nil {
-		return job, errors.New("无法创建播放请求")
-	}
-	req.Header.Set("Referer", referer)
-	req.Header.Set("User-Agent", onlineUserAgent)
-	req.Header.Set("Accept", "*/*")
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return job, errors.New("在线视频连接失败，请重试")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return job, fmt.Errorf("在线视频服务返回 HTTP %d", resp.StatusCode)
-	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&job); err != nil {
-		return job, errors.New("在线视频响应无效")
-	}
-	return job, nil
+type onlineSources struct {
+	Provider string           `json:"provider"`
+	Items    []onlinePlayback `json:"items"`
 }
 
-func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (onlinePlayback, error) {
-	ctx, cancel := context.WithTimeout(ctx, 70*time.Second)
-	defer cancel()
+type vidrockSource struct {
+	URL      string `json:"url"`
+	Language string `json:"language"`
+	Type     string `json:"type"`
+}
+
+func decodeVidrockURL(encoded string) (string, error) {
+	if len(encoded) > 16384 {
+		return "", errors.New("invalid encoded URL")
+	}
+	data, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(encoded, "="))
+	if err != nil {
+		return "", err
+	}
+	key, _ := hex.DecodeString(vidrockURLKey)
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
+	if len(data) < gcm.NonceSize()+gcm.Overhead() {
+		return "", errors.New("invalid encoded URL")
+	}
+	plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], nil)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(string(plain))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || strings.ContainsAny(string(plain), "\r\n") {
+		return "", errors.New("invalid media URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || !strings.Contains(host, ".") || (ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast())) {
+		return "", errors.New("invalid media host")
+	}
+	return u.String(), nil
+}
+
+func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (onlineSources, error) {
 	path := identity.Kind + "/" + strconv.Itoa(identity.TMDBID)
 	if identity.Kind == "tv" {
 		path += "/" + strconv.Itoa(*identity.Season) + "/" + strconv.Itoa(*identity.Episode)
 	}
-	referer := s.base + "/" + path
-	job, err := s.get(ctx, "/api/play/"+path+"?async=1&wait=1", referer)
-	for err == nil && job.Status == "running" {
-		if job.ID == "" || len(job.ID) > 128 {
-			return onlinePlayback{}, errors.New("在线视频任务无效")
-		}
-		select {
-		case <-ctx.Done():
-			return onlinePlayback{}, errors.New("在线视频准备超时，请重试")
-		case <-time.After(250 * time.Millisecond):
-		}
-		job, err = s.get(ctx, "/api/jobs/"+url.PathEscape(job.ID)+"?wait=1", referer)
-	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"/api/"+path, nil)
 	if err != nil {
-		return onlinePlayback{}, err
+		return onlineSources{}, errors.New("无法创建播放请求")
 	}
-	if job.Status != "ready" {
-		return onlinePlayback{}, errors.New("暂时没有可用的在线视频，请重试或选择种子")
+	req.Header.Set("Referer", s.base+"/"+path)
+	req.Header.Set("User-Agent", onlineUserAgent)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Cache-Control", "no-cache")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return onlineSources{}, errors.New("Vidrock 连接失败，请重试")
 	}
-	file := job.Result.File
-	raw := file.Playlist
-	if raw == "" {
-		raw = file.Stream
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return onlineSources{}, fmt.Errorf("Vidrock 返回 HTTP %d，请稍后重试", resp.StatusCode)
 	}
-	base, _ := url.Parse(s.base)
-	media, err := url.Parse(raw)
-	if err != nil || raw == "" {
-		return onlinePlayback{}, errors.New("没有取得视频播放地址")
+	var rows map[string]vidrockSource
+	if err = json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&rows); err != nil {
+		return onlineSources{}, errors.New("Vidrock 响应无效，请稍后重试")
 	}
-	media = base.ResolveReference(media)
-	if media.Scheme != base.Scheme || media.Host != base.Host || media.User != nil || !strings.HasPrefix(media.Path, "/v/") || !strings.HasSuffix(media.Path, "/stream") || file.Playback != "hls" {
-		return onlinePlayback{}, errors.New("在线视频格式暂不支持")
+	order := append([]string(nil), vidrockOrder...)
+	known := make(map[string]bool, len(order))
+	for _, name := range order {
+		known[name] = true
 	}
-	return onlinePlayback{Source: media.String(), Headers: map[string]string{"Referer": referer, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: "hls", Player: "media3", Provider: "Brelix"}, nil
+	var extra []string
+	for name := range rows {
+		if !known[name] && len(name) <= 80 {
+			extra = append(extra, name)
+		}
+	}
+	sort.Strings(extra)
+	order = append(order, extra...)
+	result := onlineSources{Provider: "Vidrock", Items: []onlinePlayback{}}
+	invalid := false
+	for _, name := range order {
+		row := rows[name]
+		if row.URL == "" || (row.Type != "hls" && row.Type != "mp4") {
+			continue
+		}
+		media, err := decodeVidrockURL(row.URL)
+		if err != nil {
+			invalid = true
+			continue
+		}
+		// Preserve the provider's order and language labels; selection belongs to the user.
+		result.Items = append(result.Items, onlinePlayback{ID: name, Name: name, Language: row.Language, Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: row.Type, Player: "media3"})
+		if len(result.Items) >= 32 {
+			break
+		}
+	}
+	if len(result.Items) == 0 {
+		if invalid {
+			return result, errors.New("Vidrock 取源规则已变化，请稍后更新")
+		}
+		return result, errors.New("Vidrock 暂无可用线路，请稍后重试或选择种子")
+	}
+	return result, nil
 }
 
 func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +175,10 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.fixture {
-		writeJSON(w, 200, onlinePlayback{Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3", Provider: "Brelix"})
+		writeJSON(w, 200, onlineSources{Provider: "Vidrock", Items: []onlinePlayback{
+			{ID: "Nova", Name: "Nova", Language: "English", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
+			{ID: "Lyra", Name: "Lyra", Language: "Hindi", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"},
+		}})
 		return
 	}
 	result, err := s.online.resolve(r.Context(), identity)

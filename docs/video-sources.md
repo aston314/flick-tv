@@ -100,8 +100,8 @@ integration needs CA provisioning, per-source headers with reset on switch,
 and an online-stream buffering policy separate from TorrServer's cache.
 A same-device, same-source comparison with a Media3 HLS adapter would isolate
 player effects more reliably than comparing a desktop browser with the TV.
-The repository does not currently include a Media3 adapter, and no Media3
-device playback was claimed by this investigation.
+That initial investigation preceded the Media3 trial. The subsequent
+Media3 device results are recorded in [media3-online-117.md](validation/media3-online-117.md); they did not establish a decoder fault in libmpv.
 
 References:
 
@@ -120,3 +120,38 @@ its result without knowing how it was resolved. Source errors, URL expiry and
 retry remain separate from Torrent cache errors. The shared WebView subtitle
 overlay continues to render text and translated cues; the native player only
 supplies video, audio and playback-time events.
+
+
+## Active provider: Vidrock (2026-12-02)
+
+The user requested replacing Brelix with a different website, Vidrock.
+`POST /api/player/online` now resolves Vidrock and returns `{provider, items}`.
+Each item contains its stable line name/id, provider language label, URL,
+format, required headers and player adapter. The UI lists every nonempty,
+valid returned line in provider order; it does not filter or auto-select by
+language. Selecting a line starts playback. Returning from playback retains
+the line list so another line can be selected.
+
+The actual public player (`/assets/index-luXK8qtp.js`, SHA256
+`6c4b11e665e65ad130ca76ddf359d6f8405a608b9582763d77e30e5bad3d4171`)
+uses `GET /api/movie/{tmdb}` or `/api/tv/{tmdb}/{season}/{episode}`.
+Each source URL is base64url of a 12-byte nonce followed by AES-GCM
+ciphertext/tag; this is URL obfuscation in the public client, not media DRM.
+The decoder is implemented in Go and covered by a fixed client-format vector.
+No site JavaScript runs in the product WebView to obtain playback URLs.
+Media requests use `Referer: https://vidrock.to/` and
+`Origin: https://vidrock.to`, with the source User-Agent and Accept headers.
+
+The observed API has 15 named slots. Movie 603 returned 3 nonempty lines;
+movie 969681 returned 10; TV 171802 S1E1 returned 4. Names do not imply a fixed
+language: Lyra was Hindi for 603 and English for the tested TV episode.
+The label is displayed as supplied, not treated as a verified audio-track
+inspection. Empty slots, malformed URL ciphertext and unsupported types are
+omitted. API failure/empty output leaves a cancellable retry dialog.
+
+Some Nova segments have a short PNG prefix followed by MPEG-TS. Manifest
+success alone is not proof of native compatibility. The online route retains
+the Media3 trial adapter to compare the provider change; libmpv/TorrServer
+playback remains available. No new media disk cache or developer proxy is
+introduced. Physical-device results for this replacement are recorded in
+[vidrock-117.md](validation/vidrock-117.md).

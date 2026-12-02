@@ -29,6 +29,7 @@
   }
   function sourceFilterIcon(name) {
     var paths = {
+      play: '<path d="m9 5 12 7-12 7z"/>',
       season: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m4 0h2m-8 3h2"/>',
       episode: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h2m-2 5h2m4-5h3m-3 5h3"/>',
       quality: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15v-3m4 3V9m4 6V7m4 8v-5"/>',
@@ -221,7 +222,7 @@
   Catalog.prototype.renderDetail = function () {
     var self = this, t = this.detail, e = this.e.bind(this), b = this.button.bind(this), tv = t.kind === 'tv';
     var meta = [t.year, Number(t.score) > 0 ? '评分 ' + Number(t.score).toFixed(1) : '', t.runtime ? t.runtime + ' 分钟' : '', (t.genres || []).join(' / ')].filter(function (v) { return !!v; }).join(' · ');
-    this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><span class="catalog-type">' + (tv ? '电视剧' : '电影') + '</span><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><p class="catalog-overview">' + e(t.overview || '暂无剧情简介。') + '</p><div class="catalog-detail-actions">' + b('catalog-find',tv ? '查看剧集种子' : '查找播放资源') + (!tv ? b('catalog-online',sourceFilterMarkup('episode','在线播放',e)) : '') + '</div></div></div>' +
+    this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><span class="catalog-type">' + (tv ? '电视剧' : '电影') + '</span><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><p class="catalog-overview">' + e(t.overview || '暂无剧情简介。') + '</p><div class="catalog-detail-actions">' + b('catalog-find',tv ? '查看剧集种子' : '查找播放资源') + (!tv ? b('catalog-online',sourceFilterMarkup('play','在线播放',e)) : '') + '</div></div></div>' +
       (t.cast && t.cast.length ? '<div class="catalog-cast"><h3>主要演员</h3><p>' + t.cast.map(function (person) { return e(person.name); }).join('　·　') + '</p></div>' : '') +
       (tv ? '<section class="catalog-episodes"><h3>选集</h3><div class="catalog-seasons" aria-label="选择季">' + (t.seasons || []).map(function (season) { return b('catalog-season-' + season.season_number,e(season.name || '第 ' + season.season_number + ' 季'),'data-season="' + season.season_number + '" aria-pressed="false"'); }).join('') + '</div><div class="catalog-episode-content" aria-live="polite"></div></section>' : '');
     var find = this.root.querySelector('[data-focus="catalog-find"]'); if (find) find.onclick = function () { self.findSources(tv); };
@@ -269,11 +270,11 @@
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     var identity = { kind: t.kind, tmdbId: t.tmdbId };
     if (t.kind === 'tv' && !browseAll) { if (!this.selectedEpisode) return; identity.season = this.selectedEpisode.season; identity.episode = this.selectedEpisode.episode; }
-    this.sourceBrowseAll = !!browseAll;
+    this.sourceBrowseAll = !!browseAll; this.sourceMode = 'torrent';
     if (!this.sourceOpen) this.sourceReturn = this.options.currentFocus();
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceFilterField = '';
     this.sourceLayer.hidden = false;
-    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div><span class="source-header-actions">' + (t.kind === 'movie' || identity.episode != null ? this.button('catalog-source-online',sourceFilterMarkup('episode','在线播放',this.e.bind(this))) : '') + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
+    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div><span class="source-header-actions">' + (t.kind === 'movie' || identity.episode != null ? this.button('catalog-source-online',sourceFilterMarkup('play','在线播放',this.e.bind(this))) : '') + this.button('catalog-source-close','关闭','aria-label="关闭播放资源"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
     var online = this.sourceLayer.querySelector('[data-focus="catalog-source-online"]'); if (online) online.onclick = function () { self.playOnline(identity,this); };
     var sources = this.sourceLayer.querySelector('.catalog-sources');
@@ -328,19 +329,44 @@
     this.onlineButton = null;
   };
   Catalog.prototype.playOnline = function (identity, button) {
-    if (this.onlineRequest || !this.options.playOnline) return;
+    if (this.onlineRequest || !this.options.playOnline || !this.detail) return;
     this.cancelOnline();
     var self = this, generation = this.onlineGeneration, t = this.detail;
-    this.onlineButton = button; this.onlineButtonContent = button.innerHTML;
-    button.innerHTML = '<span class="catalog-inline-spinner" aria-hidden="true"></span>正在连接…'; button.setAttribute('aria-busy','true');
+    if (!this.sourceOpen) this.sourceReturn = button ? button.getAttribute('data-focus') : this.options.currentFocus();
+    if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
+    this.sourceRequest = null; this.sourceGeneration += 1; this.sourceFilterField = '';
+    this.sourceOpen = true; this.sourceSuspended = false; this.sourceMode = 'online';
+    this.sourceLayer.hidden = false;
+    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog online-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div><span class="source-header-actions">' + this.button('catalog-source-torrents',sourceFilterMarkup('provider','种子资源',this.e.bind(this))) + this.button('catalog-source-close','关闭','aria-label="关闭播放线路"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"><div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在获取 Vidrock 线路</strong></div></div></section>';
+    this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
+    this.sourceLayer.querySelector('[data-focus="catalog-source-torrents"]').onclick = function () { self.findSources(); };
+    this.options.focus('catalog-source-close');
     var context = {kind:t.kind,tmdbId:t.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
     this.onlineRequest = this.options.request('/api/player/online','POST',identity,function(error,result) {
-      if (!self.active || self.detail !== t || self.onlineGeneration !== generation) return;
-      self.cancelOnline();
-      if (error || !result || !result.source) { if(self.options.toast)self.options.toast(error ? error.message : '未找到可播放的在线视频'); return; }
-      var id = 'online-' + identity.kind + '-' + identity.tmdbId + (identity.episode != null ? '-s' + identity.season + '-e' + identity.episode : '');
-      self.options.playOnline({id:id,title:t.title,source:result.source,headers:result.headers,format:result.format,player:result.player,meta:'在线视频 · ' + result.provider,posterUrl:t.posterUrl,subtitleContext:context});
+      if (!self.active || self.detail !== t || self.onlineGeneration !== generation || !self.sourceOpen) return;
+      self.onlineRequest = null;
+      var panel = self.sourceLayer.querySelector('.catalog-sources'); panel.setAttribute('aria-busy','false');
+      if (error || !result || !(result.items || []).length) {
+        panel.innerHTML = '<div class="catalog-message"><strong>暂时无法取得播放线路</strong><p class="menu-error">' + self.e(error ? error.message : 'Vidrock 暂无可用线路') + '</p>' + self.button('catalog-online-retry',sourceFilterMarkup('refresh','重试',self.e.bind(self))) + '</div>';
+        panel.querySelector('button').onclick = function () { self.playOnline(identity,this); };
+        self.options.focus('catalog-online-retry'); return;
+      }
+      self.renderOnlineSources(identity,context,result);
     });
+  };
+  Catalog.prototype.renderOnlineSources = function (identity, context, result) {
+    var self = this, t = this.detail, panel = this.sourceLayer.querySelector('.catalog-sources'), items = result.items || [];
+    panel.innerHTML = '<div class="source-heading"><span class="source-summary">' + this.e(result.provider) + ' · ' + items.length + ' 条线路</span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新获取',this.e.bind(this))) + '</div><div class="source-grid online-source-grid" data-focus-columns="2">' + items.map(function (item,index) {
+      return '<button type="button" class="source-card online-source-card focusable" data-focus="catalog-online-' + index + '" data-online-source="' + index + '"><strong class="source-card-title">' + self.e(item.name) + '</strong><span class="source-card-meta">' + self.e(item.language || '未标语言') + '</span><span class="source-card-tags"><span>' + sourceFilterMarkup('play','播放',self.e.bind(self)) + '</span></span></button>';
+    }).join('') + '</div>';
+    panel.querySelector('[data-focus="source-refresh"]').onclick = function () { self.playOnline(identity,this); };
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-online-source]'),function (button) { button.onclick = function () {
+      var source = items[Number(this.getAttribute('data-online-source'))];
+      if (!source || !source.source || !self.active || self.detail !== t) return;
+      var id = 'online-' + identity.kind + '-' + identity.tmdbId + (identity.episode != null ? '-s' + identity.season + '-e' + identity.episode : '');
+      self.options.playOnline({id:id,title:t.title,source:source.source,headers:source.headers,format:source.format,player:source.player,meta:result.provider + ' · ' + source.name,posterUrl:t.posterUrl,subtitleContext:context});
+    }; });
+    this.options.focus('catalog-online-0');
   };
   Catalog.prototype.renderSources = function () {
     var self = this, data = this.sourceData, sources = this.sourceLayer.querySelector('.catalog-sources'), t = this.detail;
@@ -435,7 +461,7 @@
       else if (direction === 'up' || direction === 'down') {
         var grids = scope.querySelectorAll('.source-grid'), gridIndex = Array.prototype.indexOf.call(grids,sourceGrid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
         if (nextGrid) focusNode(nextGrid.children[direction === 'up' ? Math.max(0,nextGrid.children.length - 2 + sourceIndex % 2) : Math.min(sourceIndex % 2,nextGrid.children.length - 1)] || nextGrid.children[0]);
-        else if (direction === 'up') this.options.focus('source-filter-quality');
+        else if (direction === 'up') this.options.focus(this.sourceMode === 'online' ? 'source-refresh' : 'source-filter-quality');
       }
       return true;
     }

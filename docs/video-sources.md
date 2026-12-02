@@ -1,5 +1,9 @@
 # Online video sources
 
+The Chinese [Vidsrc.win provider research log](vidsrc-provider-research.md) is
+the ongoing index of acquired-link methods, candidate websites and comparative
+quality/speed results. Update that index when evaluating another provider.
+
 Flick keeps online video sources separate from the Torrent/TorrServer path.
 When a source is accepted, its adapter must return a time-limited media URL
 (HLS or another format supported by the selected native player), required
@@ -127,9 +131,8 @@ supplies video, audio and playback-time events.
 The user requested replacing Brelix with a different website, Vidrock.
 `POST /api/player/online` now resolves Vidrock and returns `{provider, items}`.
 Each item contains its stable line name/id, provider language label, URL,
-format, required headers and player adapter. The UI lists every nonempty,
-valid returned line in provider order; it does not filter or auto-select by
-language. Selecting a line starts playback. Returning from playback retains
+format, required headers and player adapter. The UI lists nonempty, valid lines with identified maximum quality first;
+Atlas is explicitly excluded. It does not filter or auto-select by language. Selecting a line starts playback. Returning from playback retains
 the line list so another line can be selected.
 
 The actual public player (`/assets/index-luXK8qtp.js`, SHA256

@@ -87,7 +87,7 @@ the same underlying movie 969681 media path in this probe. Exclusion or
 quality changes within Brelix must not be described as switching websites.
 The user's requested source change means a different website/provider.
 
-## Independent website candidate: Vidrock
+## Independent website candidate: Vidrock (initial investigation)
 
 Inspected the actual `vidsrc.win` provider list and
 `https://vidrock.to/movie/603`. Its public player requests
@@ -105,6 +105,8 @@ The first Nova segment begins with a 64-byte PNG prefix followed by MPEG-TS.
 Automatic file probing identifies the image; forced TS probing identifies
 H.264 1280×534 and AAC. This needs real native HLS compatibility verification.
 The API's English label is metadata, not a verified spoken-language result.
-Vidrock has not been integrated into Flick or validated on 117. Neither a
+At this initial investigation stage Vidrock had not been integrated into Flick
+or validated on 117. Subsequent integration and quality selection are recorded
+in [the provider research log](../vidsrc-provider-research.md). Neither a
 successful manifest request nor three successful segment reads establish
 stable playback, seeking, expiry handling or subtitle support.

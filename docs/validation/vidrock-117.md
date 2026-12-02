@@ -62,6 +62,6 @@ respectively. This is a small route-specific sample and does not establish
 universal provider bandwidth, but it explains why forcing HD without exposing
 quality and buffering tradeoffs would be premature.
 
-The current list uses provider names and has no explicit quality chooser.
-That limitation is visible to the user; provider labels do not communicate
-resolution. Quality selection/UI needs a separate follow-up.
+Preview.8 used provider names and had no explicit quality chooser. This
+limitation led to the subsequent [quality selection update](vidrock-quality-117.md).
+The current comparison index is [the provider research log](../vidsrc-provider-research.md).

@@ -22,9 +22,11 @@ The current playback migration targets:
   WebView renders the subtitle overlay so translation and dual-language
   layouts can be added later; A–B looping, speed control and Android PiP.
 
-Online video sources are a deferred extension. See
-[online video sources](docs/video-sources.md) for the current VidSrc findings
-and the acceptance criteria for a future native MPV source.
+Online playback currently trials Vidrock through Media3 alongside the libmpv
+Torrent path. See the [Vidsrc.win provider research log](docs/vidsrc-provider-research.md)
+for acquired-link methods, candidate sites, quality/speed measurements and
+pending verification; [online video sources](docs/video-sources.md) records
+adapter behavior and implementation boundaries.
 
 Subtitle handling keeps text and bitmap tracks on the renderer suited to each
 format. The WebView parses and renders SRT/VTT/ASS text cues and remains the

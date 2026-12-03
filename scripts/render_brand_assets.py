@@ -83,11 +83,25 @@ def main():
   <foreground android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>''')
     write("drawable-v26/ic_launcher_background.xml", f'''<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <gradient android:angle="315" android:startColor="{STOPS[0].attrib['stop-color']}" android:endColor="{STOPS[1].attrib['stop-color']}" />
+  <solid android:color="{STAR.attrib['fill']}" />
 </shape>''')
-    write("drawable-v26/ic_launcher_foreground.xml", f'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    # Preserve the complete shared mark inside the adaptive icon safe area.
+    # The launcher may mask the surrounding background; it must not redraw
+    # the logo as a different colored shape with a standalone star.
+    radius = float(RECT.attrib["rx"])
+    edge = 64 - radius
+    rounded = f"M{radius:g} 0 H{edge:g} A{radius:g} {radius:g} 0 0 1 64 {radius:g} V{edge:g} A{radius:g} {radius:g} 0 0 1 {edge:g} 64 H{radius:g} A{radius:g} {radius:g} 0 0 1 0 {edge:g} V{radius:g} A{radius:g} {radius:g} 0 0 1 {radius:g} 0 Z"
+    write("drawable-v26/ic_launcher_foreground.xml", f'''<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-  <group android:scaleX="1.125" android:scaleY="1.125" android:translateX="18" android:translateY="18">
+  <group android:scaleX="1.03125" android:scaleY="1.03125" android:translateX="21" android:translateY="21">
+    <path android:pathData="{rounded}">
+      <aapt:attr name="android:fillColor">
+        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="64" android:endY="64">
+          <item android:offset="0" android:color="{STOPS[0].attrib['stop-color']}" />
+          <item android:offset="1" android:color="{STOPS[1].attrib['stop-color']}" />
+        </gradient>
+      </aapt:attr>
+    </path>
     <path android:fillColor="{STAR.attrib['fill']}" android:pathData="{STAR.attrib['d']}" />
   </group>
 </vector>''')

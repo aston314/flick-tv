@@ -1,6 +1,6 @@
 /* Full-screen person profiles use the same canvas and palette as title details. */
 .person-page { position: relative; min-height: 100%; padding-bottom: 44px; background: var(--bg); }
-.person-hero { position: relative; display: flex; align-items: flex-start; padding: 112px 48px 40px; background: linear-gradient(150deg,#1b2340,var(--bg) 80%); }
+.person-hero { position: relative; display: flex; align-items: flex-start; padding: 112px var(--detail-gutter) 40px; background: linear-gradient(150deg,#1b2340,var(--bg) 80%); }
 .person-hero:after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 80px; background: linear-gradient(0deg,var(--bg),rgba(9,12,24,0)); pointer-events: none; }
 .person-hero > div { position: relative; z-index: 1; }
 .android-detail .person-hero { padding-top: 32px; }
@@ -13,7 +13,7 @@
 .person-biography { margin: 0; color: #c3cce1; font-size: 16px; line-height: 1.9; white-space: pre-line; overflow-wrap: break-word; }
 .person-biography.is-collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; max-height: 7.6em; overflow: hidden; }
 .person-copy [data-focus="person-bio-toggle"] { padding: 6px 10px; margin: 12px 0 0 -10px; border-color: transparent; background: transparent; color: var(--cyan); font-size: 14px; }
-.person-works { padding: 0 48px; }
+.person-works { padding: 0 var(--detail-gutter); }
 .person-works-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 0 0 24px; }
 .person-works h3 { margin: 10px 20px 10px 0; font-size: 23px; }
 .person-tabs { display: flex; align-items: center; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }

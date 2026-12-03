@@ -31,6 +31,38 @@ The native gap-source marker survives successful-cue persistence and restore,
 so a cached native cue keeps the same lower display priority after app restart.
 It is metadata, not an additional journal identity or provider input.
 
+## Native-to-cache subtitle handoff — 2026-12-03
+
+When MPV reports track metadata before TorrServer returns verified text-track
+metadata, the UI may initially select the MPV track. The two adapters use
+different IDs (`sid` versus Matroska track number); comparing those IDs as a
+language tie-break previously prevented an equivalent cached track from taking
+over. It also left the merged cache row without a checkmark.
+
+The selection policy now compares language/image/forced/default preference
+without cross-adapter IDs, maps equivalent MPV and container tracks by source
+ID (or the existing unique metadata fallback), then hands text tracks to the
+TorrServer cache path. The merged row reflects the native selection during
+discovery and the cache selection afterward. Manual track choices remain
+locked to that same underlying track while its acquisition path changes.
+Before handoff, already visible MPV cues are retained temporarily as bounded
+gap fillers; cached cues take precedence when they arrive. Translation remains
+on the stable torrent/file/container-track identity and reuses matching in-flight
+or saved results instead of starting a second cue-by-cue native translation
+stream. MPV continues to supply only missing spans.
+
+Regression tests cover differing adapter IDs, equal preference with a larger
+container ID, metadata that is still `und`, checkmark continuity, automatic and
+manual selection, preservation of already translated cues, translation batching
+from cached cues, repeated metadata callbacks, and fallback gaps. The 117 device
+was inspected read-only: during that session a manually selected cached track
+showed 456 cached primary cues and zero MPV fallback cues. This live snapshot
+confirmed the expected cached-first state but did not reproduce the original
+automatic-selection race on-device or install a new build.
+
+Local validation after the handoff fix: `scripts/validate.sh` (134 frontend
+tests) and `go test -race ./...` passed.
+
 Local verification: 98 frontend tests, Go race checks, packaging checks and the
 TV application contract passed. Regression cases cover translation off/pending/
 failure, native-buffer supplementation, rounded timestamp replacement, partial

@@ -39,14 +39,18 @@
       id: Number(track.id == null ? track.track_id : track.id) || 0
     };
   }
-  function compare(a, b) {
+  function comparePreference(a, b) {
     var left = preference(a), right = preference(b);
     if (!left) return right ? 1 : 0;
     if (!right) return -1;
     var keys = ['language','image','forced'];
     for (var i=0;i<keys.length;i+=1) if (left[keys[i]] !== right[keys[i]]) return left[keys[i]] - right[keys[i]];
     if (left.preferred !== right.preferred) return right.preferred - left.preferred;
-    return left.id - right.id;
+    return 0;
+  }
+  function compare(a, b) {
+    var order = comparePreference(a,b), left = preference(a), right = preference(b);
+    return order || (left && right ? left.id - right.id : 0);
   }
   function preferred(tracks) {
     var best = null, bestScore = null;
@@ -145,5 +149,5 @@
     // Short Latin text remains ambiguous when no track language is provided.
     return target === 'zh' && item.script === 'han' && count(item.text,/[\u4e00-\u9fff]/g) >= 2;
   };
-  return {family:family,Inspector:Inspector,preference:preference,compare:compare,preferred:preferred};
+  return {family:family,Inspector:Inspector,preference:preference,comparePreference:comparePreference,compare:compare,preferred:preferred};
 }));

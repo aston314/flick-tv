@@ -92,3 +92,69 @@ test('when available track metadata has no Chinese or English track, auto select
  assert.equal(player.nativeSubtitleSelection,-1);
  assert.deepEqual(commands,[['subtitle',{id:-1,image:false}]]);
 });
+
+test('native and container track numbers cannot make the same English subtitle stay on MPV',()=>{
+ const native={id:1,sourceId:3,lang_bcp47:'en-US',language:'en-us',codec:'subrip',title:'English SDH'};
+ const cached={id:3,lang_bcp47:'en-US',language:'en-US',codec:'S_TEXT/UTF8',title:'English SDH',supported:true};
+ const {player}=setup([native]);
+ player.rawNativeSubtitles=[native];
+ player.autoSelectPreferredSubtitle();
+ assert.equal(player.nativeSubtitleSelection,1);
+ player.passiveTracks=[cached];
+ player.autoSelectPreferredSubtitle();
+ assert.equal(player.cachedSubtitleTrack,3);
+ assert.equal(player.autoSubtitleSelection.kind,'cached');
+});
+
+test('equal subtitle preferences use cached text even when its container ID is larger',()=>{
+ const native={id:1,sourceId:3,lang_bcp47:'en',codec:'subrip'};
+ const {player}=setup([native]);
+ player.rawNativeSubtitles=[native];
+ player.passiveTracks=[{id:3,lang_bcp47:'en',codec:'S_TEXT/UTF8',supported:true}];
+ player.autoSelectPreferredSubtitle();
+ assert.equal(player.cachedSubtitleTrack,3);
+});
+
+test('an exact same-track match uses cached text even before its language/default metadata is normalized',()=>{
+ const native={id:1,sourceId:3,lang_bcp47:'en',codec:'subrip',default:true};
+ const {player}=setup([native]);
+ player.rawNativeSubtitles=[native];
+ player.autoSelectPreferredSubtitle();
+ player.passiveTracks=[{id:3,language:'und',codec:'S_TEXT/UTF8',supported:true}];
+ player.autoSelectPreferredSubtitle();
+ assert.equal(player.cachedSubtitleTrack,3);
+ assert.equal(player.autoSubtitleSelection.kind,'cached');
+});
+
+test('a manual native choice adopts the same cached track without changing the chosen language',()=>{
+ const native={id:1,sourceId:3,lang_bcp47:'en',codec:'subrip'};
+ const {player}=setup([native]);
+ player.rawNativeSubtitles=[native];
+ player.selectEmbeddedSubtitle(1,true);
+ player.passiveTracks=[
+  {id:3,lang_bcp47:'en',codec:'S_TEXT/UTF8',supported:true},
+  {id:4,lang_bcp47:'zh-Hans',codec:'S_TEXT/UTF8',supported:true}
+ ];
+ player.autoSelectPreferredSubtitle();
+ assert.equal(player.cachedSubtitleTrack,3);
+ assert.equal(player.subtitleChosen,true);
+ assert.equal(player.autoSubtitleSelection,null);
+ player.autoSelectPreferredSubtitle();
+ assert.equal(player.cachedSubtitleTrack,3);
+});
+
+test('merged cached rows retain the selected native track checkmark during metadata handoff',()=>{
+ const native={id:1,sourceId:3,lang_bcp47:'en',codec:'subrip',selected:true};
+ const {player}=setup([native]);
+ player.rawNativeSubtitles=[native];
+ player.nativeSubtitleSelection=1;
+ player.passiveTracks=[{id:3,lang_bcp47:'en',codec:'S_TEXT/UTF8',supported:true}];
+ player.mergeSubtitleTracks=Player.prototype.mergeSubtitleTracks;
+ player.mergeSubtitleTracks();
+ assert.equal(player.subtitleTracks.length,1);
+ assert.equal(player.subtitleTracks[0].id,3);
+ assert.equal(player.subtitleTracks[0].selected,true);
+ player.nativeSubtitleSelection=-1;
+ player.mergeSubtitleTracks();
+ assert.equal(player.subtitleTracks[0].selected,false);
+});

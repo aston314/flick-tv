@@ -771,7 +771,14 @@
     (this.journalTracks||[]).forEach(function(track){if(!passive.some(function(current){return current.id===track.id;}))passive.push(track);});
     this.subtitleTracks = passive.map(function (track) {
       var copy = {}; Object.keys(track).forEach(function (key) { copy[key] = track[key]; });
-      copy.cached = true; copy.selected = self.cachedSubtitleTrack === track.id; return copy;
+      var native = self.nativeForCachedSubtitle(track);
+      copy.cached = true;
+      copy.selected = self.cachedSubtitleTrack != null
+        ? Number(self.cachedSubtitleTrack) === Number(track.id)
+        : !self.externalSubtitleActive && !!native && (self.nativeSubtitleSelection != null
+          ? Number(self.nativeSubtitleSelection) === Number(native.id)
+          : !!native.selected);
+      return copy;
     }).concat(nativeTracks.filter(function (track) {
       return !(self.item && self.item.torrentId) || track.image || !passive.some(function(cached) { var native = self.nativeForCachedSubtitle(cached); return native && native.id === track.id; });
     }).map(function (track) {
@@ -831,9 +838,31 @@
     });
     pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };
   };
+  Player.prototype.cachedForNativeSubtitle = function (native) {
+    if (!native || native.image || !this.item || !this.item.torrentId) return null;
+    var self = this, matches = [], seen = {};
+    (this.passiveTracks || []).concat(this.journalTracks || []).forEach(function (track) {
+      if (track.supported === false || seen['$' + track.id]) return;
+      seen['$' + track.id] = true;
+      var match = self.nativeForCachedSubtitle(track);
+      if (match && Number(match.id) === Number(native.id)) matches.push(track);
+    });
+    return matches.length === 1 ? matches[0] : null;
+  };
   Player.prototype.autoSelectPreferredSubtitle = function () {
     var autoCached = this.autoSubtitleSelection && this.autoSubtitleSelection.kind === 'cached' && this.cachedSubtitleTrack != null;
-    if (!this.item || this.subtitleChosen || (this.externalSubtitleActive && !autoCached)) return false;
+    if (!this.item) return false;
+    if (this.subtitleChosen) {
+      // A manual choice locks the container track, not its acquisition adapter.
+      // Once its cached text arrives, keep that choice and adopt the main path.
+      if (this.cachedSubtitleTrack != null || this.externalSubtitleActive || this.nativeSubtitleSelection == null || this.nativeSubtitleSelection < 0) return false;
+      var manualNative = (this.nativeSubtitleTracks || []).filter(function (track) { return Number(track.id) === Number(this.nativeSubtitleSelection); },this)[0];
+      var manualCached = this.cachedForNativeSubtitle(manualNative);
+      if (!manualCached) return false;
+      this.selectCachedSubtitle(manualCached.id, true);
+      return true;
+    }
+    if (this.externalSubtitleActive && !autoCached) return false;
     var language = window.FlickSubtitleLanguage;
     if (!language || typeof language.preferred !== 'function') return false;
     var cached = (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return track.supported !== false; });
@@ -841,7 +870,9 @@
     var nativeChoice = language.preferred(this.nativeSubtitleTracks || []);
     var choice = null, kind = '';
     if (cachedChoice && nativeChoice) {
-      var order = language.compare(cachedChoice,nativeChoice);
+      // IDs are only a stable tie-break within one inventory. MPV sid=1 and
+      // Matroska TrackNumber=3 may denote the very same subtitle.
+      var order = language.comparePreference(cachedChoice,nativeChoice);
       if (order <= 0) { choice = cachedChoice; kind = 'cached'; }
       else { choice = nativeChoice; kind = 'native'; }
     } else if (cachedChoice) { choice = cachedChoice; kind = 'cached'; }
@@ -852,6 +883,11 @@
       if (resolved && hasTracks && (!this.autoSubtitleSelection || this.autoSubtitleSelection.kind !== 'off')) this.selectEmbeddedSubtitle('off', false);
       return false;
     }
+    var rankedChoice = choice;
+    if (kind === 'native') {
+      var sameCached = this.cachedForNativeSubtitle(choice);
+      if (sameCached) { choice = sameCached; kind = 'cached'; }
+    }
     if (this.autoSubtitleSelection && this.autoSubtitleSelection.kind === kind &&
         Number(this.autoSubtitleSelection.id) === Number(choice.id)) return false;
     if (this.autoSubtitleSelection && this.autoSubtitleSelection.kind !== 'off') {
@@ -859,8 +895,10 @@
         ? (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return Number(track.id) === Number(this.autoSubtitleSelection.id); },this)[0]
         : (this.nativeSubtitleTracks || []).filter(function (track) { return Number(track.id) === Number(this.autoSubtitleSelection.id); },this)[0];
       if (current) {
-        var comparison = language.compare(choice,current);
-        if (comparison > 0 || (comparison === 0 && this.autoSubtitleSelection.kind === 'cached')) return false;
+        var sameCurrent = this.autoSubtitleSelection.kind === 'native' && kind === 'cached' && this.cachedForNativeSubtitle(current);
+        var comparison = language.comparePreference(rankedChoice,current);
+        if (!(sameCurrent && Number(sameCurrent.id) === Number(choice.id)) &&
+            (comparison > 0 || (comparison === 0 && this.autoSubtitleSelection.kind === 'cached'))) return false;
       }
     } else if (!this.autoSubtitleSelection && (this.nativeSubtitleSelection != null || this.cachedSubtitleTrack != null)) return false;
     if (kind === 'cached') this.selectCachedSubtitle(choice.id, false);
@@ -874,6 +912,8 @@
     var selected = off ? null : (this.nativeSubtitleTracks || []).filter(function (track) { return Number(track.id) === Number(id); })[0] ||
       (this.subtitleTracks || []).filter(function (track) { return !track.cached && Number(track.id) === Number(id); })[0];
     if (!off && !selected) return false;
+    var cached = !off && this.cachedForNativeSubtitle(selected);
+    if (cached) { this.selectCachedSubtitle(cached.id, manual); return true; }
     this.nativeSubtitleSelection = off ? -1 : Number(id);
     this.cachedSubtitleTrack = null;
     this.fallbackNativeId = null; this.fallbackToken = '';
@@ -898,16 +938,33 @@
     return true;
   };
   Player.prototype.selectCachedSubtitle = function (id, manual) {
-    var selected = (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return track.id === id; })[0];
+    var selected = (this.passiveTracks || []).concat(this.journalTracks || []).filter(function (track) { return Number(track.id) === Number(id); })[0];
     if (!selected || !this.overlay) return;
-    this.cachedSubtitleTrack = id; this.externalSubtitleActive = true; this.activeDownloadId = null; this.activeImageSubtitleId = null;
+    id = selected.id;
+    var previousNative = this.nativeForCachedSubtitle(selected);
+    var sameTrack = this.cachedSubtitleTrack == null && !this.externalSubtitleActive && previousNative &&
+      Number(this.nativeSubtitleSelection) === Number(previousNative.id);
+    var previousCues = sameTrack && this.translator ? (this.translator.cues || []).map(function (cue) {
+      var copy = {}; Object.keys(cue).forEach(function (key) { copy[key] = cue[key]; });
+      copy.fallback = true; return copy;
+    }) : [];
+    var previousResults = sameTrack && this.translator ? this.translator.results || {} : {};
+    this.cachedSubtitleTrack = id; this.nativeSubtitleSelection = null; this.externalSubtitleActive = true; this.activeDownloadId = null; this.activeImageSubtitleId = null;
     this.fallbackNativeId = null; this.fallbackToken = '';
     this.syncNativeSubtitleFallback();
     this.overlay.clear(); this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize);
     this.subtitleName = this.trackLabel(selected);
     this.translator.position=Math.max(0,this.model.position-this.overlay.delay);
     var stable='torrent:' + this.item.torrentId + ':' + this.item.index + ':' + id;
-    this.translator.reset(stable, [], selected.lang_bcp47 || selected.language || 'auto', true, {hash:this.item.torrentId,fileId:this.item.index,track:selected});
+    this.translator.reset(stable, previousCues, selected.lang_bcp47 || selected.language || 'auto', true, {hash:this.item.torrentId,fileId:this.item.index,track:selected});
+    // Keep already-visible text/results during a same-track adapter handoff.
+    // They remain gap fillers and cached cues replace their rounded timing.
+    if (previousCues.length) {
+      var translator = this.translator;
+      (translator.cues || []).forEach(function (cue) { if (previousResults[cue.id]) translator.results[cue.id] = previousResults[cue.id]; });
+      translator.publish();
+      this.overlay.setEmbedded(translator.cues, selected); this.overlay.update(this.model.position);
+    }
     this.mergeSubtitleTracks(); this.passivePollAt = 0; this.passiveRevision = -1;
     this.subtitleChosen = manual === true;
     this.autoSubtitleSelection = manual === true ? null : {kind:'cached',id:id};

@@ -314,6 +314,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		s.catalogRecommendations(w, r, kind, parts[1])
 		return
 	}
+	if kind == "tv" && len(parts) == 3 && parts[2] == "progress" {
+		s.catalogEpisodeProgress(w, r, parts[1])
+		return
+	}
 	if len(parts) != 1 && len(parts) != 2 && !(len(parts) == 4 && kind == "tv" && parts[2] == "season") {
 		catalogError(w, 404, "未知媒体库请求")
 		return

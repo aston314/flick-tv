@@ -76,3 +76,15 @@ test('nested work back button names the actor page it will return to',()=>{
  c.root={innerHTML:'',scrollTop:0,querySelector:()=>({})};c.loadDetail(157336);
  assert.match(c.root.innerHTML,/返回演员/);assert.doesNotMatch(c.root.innerHTML,/返回片库/);
 });
+
+test('Android actor profile loading and Up boundaries never focus the hidden return button',()=>{
+ const {c,focus}=harness();let loadingFocused=false;
+ const region={setAttribute(){},focus(){loadingFocused=true;}};
+ c.root={innerHTML:'',scrollTop:0,querySelector:s=>s==='.catalog-detail-state'?region:s==='[data-focus="person-back"]'?{}:null};
+ window.FlickTVApp={getPlatform:()=> 'android'};
+ c.loadPerson();assert.equal(loadingFocused,true);assert.deepEqual(focus,[]);assert.match(c.root.innerHTML,/catalog-detail-toolbar" hidden/);
+ for(const id of ['person-retry','person-bio-toggle','person-kind-movie'])c.movePerson({getAttribute:()=>id},'up');
+ assert.deepEqual(focus,[]);
+ window.FlickTVApp={getPlatform:()=> 'desktop'};c.loadPerson();assert.equal(focus.at(-1),'person-back');assert.doesNotMatch(c.root.innerHTML,/catalog-detail-toolbar" hidden/);
+ delete window.FlickTVApp;
+});

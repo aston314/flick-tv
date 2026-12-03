@@ -26,10 +26,11 @@
     this.root.innerHTML = ''; this.root.appendChild(frame.nodes); this.detailMode(true);
     if (this.person) { this.personFooter(); if (!this.person.loaded) this.loadPersonCredits(false); }
     else if (frame.reloadSeason && frame.season != null) this.loadSeason(frame.season);
+    if (!this.person && !frame.reloadSeason && this.refreshEpisodeProgress) this.refreshEpisodeProgress();
     if (!this.person && this.recommendations && this.paintRecommendations) { this.paintRecommendations(); if (!this.recommendations.loaded && !this.recommendations.error) this.loadRecommendations(false); }
     frame.scrolls.forEach(function (value) { value.node.scrollLeft = value.left; });
     this.root.scrollTop = frame.scroll;
-    if (!this.options.focus(frame.focus)) this.options.focus(this.person ? 'person-kind-' + this.person.kind : this.detailActionFocus || 'catalog-back');
+    if (!this.options.focus(frame.focus)) this.options.focus(this.person ? 'person-kind-' + this.person.kind : this.detailActionFocus || 'catalog-find');
     return true;
   };
   Catalog.prototype.openPerson = function (id) {
@@ -46,14 +47,14 @@
     this.cancelPersonRequests();
     var self=this,p=this.person,generation=this.generation,revision=this.personRevision;
     this.root.scrollTop=0;
-    this.root.innerHTML='<section class="person-page"><div class="catalog-detail-toolbar">' + this.button('person-back',sourceFilterMarkup('back','返回影片',this.e.bind(this))) + '</div><div class="person-body"><div class="catalog-detail-state"><div class="catalog-message" role="status"><span class="catalog-inline-spinner"></span>正在加载演员资料…</div></div></div></section>';
-    this.root.querySelector('[data-focus="person-back"]').onclick=function(){self.back();};this.options.focus('person-back');
+    this.root.innerHTML='<section class="person-page'+(this.androidHost()?' android-detail':'')+'"><div class="catalog-detail-toolbar"'+(this.androidHost()?' hidden':'')+'>' + this.button('person-back',sourceFilterMarkup('back','返回影片',this.e.bind(this))) + '</div><div class="person-body"><div class="catalog-detail-state"><div class="catalog-message" role="status"><span class="catalog-inline-spinner"></span>正在加载演员资料…</div></div></div></section>';
+    this.root.querySelector('[data-focus="person-back"]').onclick=function(){self.back();};this.focusDetailLoading('person-back');
     this.personRequest=this.options.request('/api/catalog/person/'+p.id,'GET',null,function(error,data){
       if(!self.active || self.person!==p || self.generation!==generation || revision!==self.personRevision)return;
       self.personRequest=null;
       if(error){
         self.root.querySelector('.person-body').innerHTML='<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>演员资料暂时无法加载</strong><p>'+self.e(error.message)+'</p>'+self.button('person-retry','重试')+'</div></div>';
-        self.root.querySelector('[data-focus="person-retry"]').onclick=function(){self.loadPerson();};return;
+        self.root.querySelector('[data-focus="person-retry"]').onclick=function(){self.loadPerson();};self.options.focus('person-retry');return;
       }
       p.data=data;p.kind=data.movieCount>0 || !data.tvCount ? 'movie':'tv';self.renderPerson();self.loadPersonCredits(false);
     });
@@ -144,12 +145,12 @@
     var tab=this.root.querySelector('[data-focus="person-kind-'+p.kind+'"]'),bio=this.root.querySelector('[data-focus="person-bio-toggle"]');
     var retry=this.root.querySelector('[data-focus="person-retry"]');
     if(id==='person-back'){if(direction==='down')focus(retry||bio||tab);return true;}
-    if(id==='person-retry'){if(direction==='up')this.options.focus('person-back');return true;}
-    if(id==='person-bio-toggle'){if(direction==='up')this.options.focus('person-back');else if(direction==='down')focus(tab);return true;}
+    if(id==='person-retry'){if(direction==='up'&&!this.androidHost())this.options.focus('person-back');return true;}
+    if(id==='person-bio-toggle'){if(direction==='up'&&!this.androidHost())this.options.focus('person-back');else if(direction==='down')focus(tab);return true;}
     if(id==='person-kind-movie'||id==='person-kind-tv'){
       if(direction==='left'&&id==='person-kind-tv')this.options.focus('person-kind-movie');
       else if(direction==='right'&&id==='person-kind-movie')this.options.focus('person-kind-tv');
-      else if(direction==='up'){if(bio)focus(bio);else this.options.focus('person-back');}
+      else if(direction==='up'){if(bio)focus(bio);else if(!this.androidHost())this.options.focus('person-back');}
       else if(direction==='down')focus(this.root.querySelector('.person-work-grid .focusable')||this.root.querySelector('[data-focus="person-credits-retry"]'));
       return true;
     }

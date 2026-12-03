@@ -3,6 +3,7 @@
 .person-hero { position: relative; display: flex; align-items: flex-start; padding: 112px 48px 40px; background: linear-gradient(150deg,#1b2340,var(--bg) 80%); }
 .person-hero:after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 80px; background: linear-gradient(0deg,var(--bg),rgba(9,12,24,0)); pointer-events: none; }
 .person-hero > div { position: relative; z-index: 1; }
+.android-detail .person-hero { padding-top: 32px; }
 .person-portrait { position: relative; flex: 0 0 180px; width: 180px; height: 270px; overflow: hidden; border-radius: 14px; background: var(--panel-2); box-shadow: 0 12px 32px rgba(0,0,0,.3); }
 .person-portrait-placeholder { display: block; margin-top: 110px; text-align: center; color: var(--violet); font-size: 36px; }
 .person-portrait img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }

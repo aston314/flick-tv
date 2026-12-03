@@ -26,3 +26,9 @@ checks plus the TV project contract.
 
 GitHub build and 117 validation pending. Preview.25's transparent launcher
 icon fix and larger TV banner carry forward unchanged.
+
+The shared TMDB poster card renderer also removes the redundant movie/series
+suffix after the year. Title, year (or the existing unknown-date placeholder),
+rating, actor role and special release notes remain in their existing fields.
+This applies consistently to catalog grids, person works, collections and
+recommendations without changing focus IDs or layouts.

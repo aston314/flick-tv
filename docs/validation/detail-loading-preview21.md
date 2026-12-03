@@ -19,5 +19,26 @@ loading state; simulated failures focused the existing Retry control and
 removed the loading height class. Back from actor error restored Matrix.
 `scripts/validate.sh` passed 163 frontend tests plus Go/Python/format checks.
 
-GitHub build and 117 confirmation pending. This change does not alter native
-playback, torrent caching or subtitle behavior.
+## GitHub and 117
+
+GitHub run `47075415561` passed all three jobs from main commit
+`ae28e26f2e043b1a1beccbd6cfc139a7267de46f`. The release checksum files passed
+verification before `adb install -r`. Installed preview package versionCode 23
+on SHIELD Android TV / Android 11 / WebView 120, preserving existing data.
+
+Held title/person callbacks in DevTools to observe the initial loading state.
+Both measured 72×72 logical px, 5px borders, cyan/violet colors and a loading
+region matching the 540px visible viewport. Content scrollHeight and
+clientHeight both measured 720 logical px, with no extra scrolling. Android
+outline computed none/0px; navigation toolbars remained hidden. Captured both
+screenshots and verified the actor-loading composition visually.
+
+Physical Back left the held actor-loading page; a subsequently delivered stale
+callback was rejected. Restored the original request function and opened an
+actor using real TMDB data: Robert Downey Jr. loaded successfully, removed the
+loading-height class and focused the Movie tab. Physical Back was exercised
+again. All temporary request interception was removed; automation stopped.
+
+Evidence: sibling `flick-tv-validation/20261203-preview21/` contains exact APK,
+checksums, install log, loading screenshots, geometry and completion JSON.
+This change does not alter native playback, torrent caching or subtitles.

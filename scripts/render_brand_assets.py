@@ -67,51 +67,28 @@ def save(image, relative):
     print(path.relative_to(ROOT))
 
 
-def write(relative, text):
-    path = RES / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text + "\n")
-
-
 def main():
     source = mark(768)
     for density, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
         save(source.resize((size, size), Image.Resampling.LANCZOS), f"mipmap-{density}/ic_launcher.png")
     save(source.resize((448, 448), Image.Resampling.LANCZOS), "drawable-nodpi/flick_mark.png")
-    write("mipmap-anydpi-v26/ic_launcher.xml", '''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-  <background android:drawable="@drawable/ic_launcher_background" />
-  <foreground android:drawable="@drawable/ic_launcher_foreground" />
-</adaptive-icon>''')
-    write("drawable-v26/ic_launcher_background.xml", '''<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="#00000000" />
-</shape>''')
-    # Preserve the complete shared mark inside the adaptive icon safe area.
-    # The launcher may mask the surrounding background; it must not redraw
-    # the logo as a different colored shape with a standalone star.
-    radius = float(RECT.attrib["rx"])
-    edge = 64 - radius
-    rounded = f"M{radius:g} 0 H{edge:g} A{radius:g} {radius:g} 0 0 1 64 {radius:g} V{edge:g} A{radius:g} {radius:g} 0 0 1 {edge:g} 64 H{radius:g} A{radius:g} {radius:g} 0 0 1 0 {edge:g} V{radius:g} A{radius:g} {radius:g} 0 0 1 {radius:g} 0 Z"
-    write("drawable-v26/ic_launcher_foreground.xml", f'''<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-  <group android:scaleX="1.03125" android:scaleY="1.03125" android:translateX="21" android:translateY="21">
-    <path android:pathData="{rounded}">
-      <aapt:attr name="android:fillColor">
-        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="64" android:endY="64">
-          <item android:offset="0" android:color="{STOPS[0].attrib['stop-color']}" />
-          <item android:offset="1" android:color="{STOPS[1].attrib['stop-color']}" />
-        </gradient>
-      </aapt:attr>
-    </path>
-    <path android:fillColor="{STAR.attrib['fill']}" android:pathData="{STAR.attrib['d']}" />
-  </group>
-</vector>''')
+    # TV app drawers can flatten AdaptiveIconDrawable onto an opaque black
+    # mask, even with a transparent background. Use the RGBA density PNGs
+    # directly so launcher, startup and sidebar keep the same outer shape.
+    for obsolete in ("mipmap-anydpi-v26/ic_launcher.xml",
+                     "drawable-v26/ic_launcher_background.xml",
+                     "drawable-v26/ic_launcher_foreground.xml"):
+        (RES / obsolete).unlink(missing_ok=True)
     # Android TV displays the banner rather than the square launcher icon.
     # Use the bundled font so regeneration is identical on macOS and Linux.
     banner = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
-    banner.alpha_composite(source.resize((256, 256), Image.Resampling.LANCZOS), (120, 232))
-    font = ImageFont.truetype(str(ROOT / "ui/vendor/libass/NotoSansCJKsc-Regular.otf"), 124)
+    logo_size, gap = 480, 64
+    font = ImageFont.truetype(str(ROOT / "ui/vendor/libass/NotoSansCJKsc-Regular.otf"), 180)
     name = json.loads((ROOT / "app.json").read_text())["displayName"]
-    ImageDraw.Draw(banner).text((432, 360), name, font=font, fill="#f5f7ff", anchor="lm", stroke_width=1)
+    label_width = font.getlength(name)
+    left = round((banner.width - logo_size - gap - label_width) / 2)
+    banner.alpha_composite(source.resize((logo_size, logo_size), Image.Resampling.LANCZOS), (left, (banner.height - logo_size) // 2))
+    ImageDraw.Draw(banner).text((left + logo_size + gap, 360), name, font=font, fill="#f5f7ff", anchor="lm", stroke_width=1)
     save(banner.resize((640, 360), Image.Resampling.LANCZOS), "drawable-xhdpi/tv_banner.png")
 
 

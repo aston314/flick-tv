@@ -49,6 +49,10 @@
   function sourceFilterMarkup(name, label, escape) {
     return '<span class="button-content">' + sourceFilterIcon(name) + '<span class="source-filter-label">' + escape(label) + '</span></span>';
   }
+  function episodeStatusIcon(upcoming) {
+    return '<span class="episode-play" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle class="episode-status-disc" cx="12" cy="12" r="10"/><circle class="episode-status-ring" cx="12" cy="12" r="10"/>' +
+      (upcoming ? '<path class="episode-status-clock" d="M12 6.5V12l3.5 2"/>' : '<path class="episode-status-triangle" d="m10 7.5 6.5 4.5-6.5 4.5z"/>') + '</svg></span>';
+  }
   function sourceAccent(quality) {
     var rank = window.FlickSourceModel.rank(quality);
     return rank >= 2000 ? '0' : rank >= 1000 ? '1' : rank >= 700 ? '2' : rank > 0 ? '3' : 'neutral';
@@ -371,7 +375,7 @@
         if (label === episodeLabel || label === '第' + episodeNumber + '集') label = '';
         var metadata = [ep.air_date || '播出时间未定', ep.runtime ? ep.runtime + ' 分钟' : ''].filter(function (value) { return !!value; }).join(' · ');
         var upcomingAttrs = upcoming ? ' aria-disabled="true" data-upcoming="true"' : '';
-        return self.button('catalog-episode-' + episodeNumber,'<span class="episode-thumb">' + image + '<span class="progress-track episode-progress-track" data-episode-progress-track hidden><span class="progress-value" data-episode-progress-fill></span></span></span><span class="episode-copy"><strong><span class="episode-number">' + episodeLabel + '</span>' + self.e(label) + '</strong><small>' + self.e(metadata) + '</small><span class="episode-watch-status" data-episode-watch-status hidden></span>' + (upcoming ? '<span class="episode-upcoming-label">尚未播出</span>' : '') + '</span><span class="episode-play" aria-hidden="true">' + (upcoming ? '◷' : '▷') + '</span>','data-episode="' + episodeNumber + '" data-episode-name="' + self.e(ep.name || '') + '"' + upcomingAttrs);
+        return self.button('catalog-episode-' + episodeNumber,'<span class="episode-thumb">' + image + '<span class="progress-track episode-progress-track" data-episode-progress-track hidden><span class="progress-value" data-episode-progress-fill></span></span></span><span class="episode-copy"><strong><span class="episode-number">' + episodeLabel + '</span>' + self.e(label) + '</strong><small>' + self.e(metadata) + '</small><span class="episode-watch-status" data-episode-watch-status hidden></span>' + (upcoming ? '<span class="episode-upcoming-label">尚未播出</span>' : '') + '</span>' + episodeStatusIcon(upcoming),'data-episode="' + episodeNumber + '" data-episode-name="' + self.e(ep.name || '') + '"' + upcomingAttrs);
       }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
       self.imageFallbacks(container);
       Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () {

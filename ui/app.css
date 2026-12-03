@@ -517,7 +517,13 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .episode-number { margin-right: 7px; color: var(--cyan); font-size: 13px; font-variant-numeric: tabular-nums; }
 .episode-copy small { display: block; margin-top: 7px; color: var(--muted); font-size: 13px; }
 .episode-upcoming-label { display: inline-block; padding: 3px 7px; margin-top: 8px; border: 1px solid rgba(240,196,108,.25); border-radius: 6px; background: rgba(240,196,108,.08); color: var(--gold); font-size: 11px; }
-.episode-play { flex: 0 0 20px; width: 20px; margin-left: 4px; color: var(--muted); font-size: 22px; text-align: center; }
+.episode-play { display: inline-flex; flex: 0 0 36px; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: 4px; color: var(--muted); }
+.episode-play svg { display: block; width: 36px; height: 36px; }
+.episode-status-disc { fill: currentColor; opacity: .06; }
+.episode-status-ring, .episode-status-clock { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.episode-status-triangle { fill: currentColor; }
+.catalog-episode-grid .catalog-button:focus .episode-play, .catalog-episode-grid .catalog-button.is-focused .episode-play { color: var(--cyan); }
+.catalog-episode-grid .catalog-button:focus .episode-status-disc, .catalog-episode-grid .catalog-button.is-focused .episode-status-disc { opacity: .13; }
 .catalog-episode-grid .catalog-button[aria-disabled="true"] .episode-play { color: var(--gold); }
 .catalog-sources { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,22,42,.84); }
 .catalog-source-layer { z-index: 12; padding: 28px 32px; }

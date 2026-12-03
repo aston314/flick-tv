@@ -41,4 +41,28 @@ still cannot be loaded, instead of closing it and showing only a toast.
   the chosen file, opens the player once, and leaves the unrelated deletion
   hidden. This is fixture UI acceptance, not a real-swarm playback claim.
 
-GitHub build and 117 same-source replay pending. No APK is built locally.
+## GitHub package and 117
+
+- [GitHub Actions 47131674379](https://github.com/aston314/flick-tv/actions/runs/47131674379)
+  passed all three jobs from main commit
+  `d66907a6b7b1165ffc0ffbc6c6a12dbe54eca77a`, tag `v0.1.3-preview.29`.
+- APK is 49,279,891 bytes, SHA256
+  `d4eb77c4099a4e28574720f001d1ec6875b27ef8c9b4b65fc5c2b795bd2f637f`.
+  Downloaded APK and manifest match the published checksum file.
+- ADB initially reported no route despite the TV TCP endpoint being reachable;
+  restarting the local ADB server restored the existing device connection.
+- Exact APK installed with `adb install -r`; package reports versionCode 31.
+  Before installation the selected `hash:0` remained hidden, preserving the
+  original regression condition. No application data was cleared.
+- Device source results contain the same infohash and the restored file is
+  subsequently visible, with its hidden flag cleared. During replay navigation
+  the user switched to the library and another title; no uninterrupted same-
+  source first-frame observation was obtained. Automated remote operation
+  stopped and temporary XHR/player instrumentation was removed.
+- A new playback-preparation screen for the user's chosen title was observed;
+  it is not evidence of the originally reported source playing successfully.
+
+The deletion/reselection fix passes API, persistence and fixture UI checks.
+The exact original source's real playback still awaits a device control window.
+Evidence/artifacts are under sibling `flick-tv-validation/20261203-preview29/`.
+No APK was built locally.

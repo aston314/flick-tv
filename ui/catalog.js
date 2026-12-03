@@ -74,6 +74,35 @@
   };
   Catalog.prototype.detailMode = function (enabled) {
     if (this.options.detailChanged) this.options.detailChanged(enabled);
+    this.syncSearch();
+  };
+  Catalog.prototype.syncSearch = function () {
+    var v = this.view, shown = !!(v && v.searchOpen), form = this.root.querySelector('.catalog-search');
+    if (form) form.hidden = !shown;
+    if (this.options.searchChanged) this.options.searchChanged(this.active && !this.detail && !this.person,shown,this.kind);
+  };
+  Catalog.prototype.finishSearchEditing = function () {
+    if (this.options.finishEditing) this.options.finishEditing();
+  };
+  Catalog.prototype.toggleSearch = function () {
+    if (!this.active || this.detail || this.person) return;
+    if (this.view.searchOpen) { this.closeSearch(); return; }
+    this.view.searchOpen = true; this.syncSearch(); this.root.scrollTop = 0; this.options.focus('catalog-query');
+  };
+  Catalog.prototype.clearSearch = function (keepFocus) {
+    var v = this.view, hadQuery = !!v.query;
+    v.query = ''; v.searchDraft = '';
+    var input = this.root.querySelector('.catalog-search input'); if (input) input.value = '';
+    this.updateSearchClear(); this.renderFilters();
+    if (keepFocus) this.options.focus('catalog-query');
+    if (hadQuery) this.load(false);
+  };
+  Catalog.prototype.closeSearch = function () {
+    this.finishSearchEditing(); this.clearSearch(false); this.view.searchOpen = false; this.syncSearch(); this.root.scrollTop = 0; this.options.focus('catalog-search-toggle');
+  };
+  Catalog.prototype.updateSearchClear = function () {
+    var clear = this.root.querySelector('[data-focus="catalog-search-clear"]');
+    if (clear) clear.hidden = !this.view.searchDraft && !this.view.query;
   };
   Catalog.prototype.androidHost = function () {
     var host = window.FlickTVApp;
@@ -88,7 +117,7 @@
     var region = this.root.querySelector('.catalog-detail-state');
     if (region) { region.setAttribute('tabindex','-1'); region.focus(); }
   };
-  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.detailMode(false); };
+  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.finishSearchEditing(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.detailMode(false); };
   Catalog.prototype.remember = function () {
     if (this.active && !this.detail && !this.person && !(this.frames || []).length && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
   };
@@ -103,17 +132,26 @@
   };
   Catalog.prototype.renderList = function () {
     var self = this, v = this.view, b = this.button.bind(this), noun = this.kind === 'movie' ? '电影' : '剧集';
-    this.root.innerHTML = '<section class="catalog-browser"><form class="catalog-search" role="search"><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="search" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.query) + '">' + b('catalog-search', '搜索', 'type="submit"') + '</form>' +
+    if (v.searchOpen == null) v.searchOpen = !!v.query;
+    if (v.searchDraft == null) v.searchDraft = v.query || '';
+    this.root.innerHTML = '<section class="catalog-browser"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + '</form>' +
       '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
       '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="5"></div><div class="catalog-list-footer"></div></section>';
     var form = this.root.querySelector('.catalog-search');
     form.onsubmit = function (event) {
       event.preventDefault();
       self.view.query = form.querySelector('input').value.trim();
-      if (self.view.query) { self.view.provider = 'all'; self.view.category = 'popular'; }
+      self.view.searchDraft = form.querySelector('input').value;
+      self.finishSearchEditing(); self.options.focus('catalog-search'); self.updateSearchClear();
       self.renderFilters();
       self.load(false, true);
     };
+    form.querySelector('input').oninput = function () {
+      v.searchDraft = this.value; self.updateSearchClear();
+      if (!this.value && v.query) self.clearSearch(false);
+    };
+    form.querySelector('[data-focus="catalog-search-clear"]').onclick = function () { self.clearSearch(true); };
+    this.syncSearch(); this.updateSearchClear();
     this.renderFilters();
     this.appendCards(v.items, false); this.listFooter(); this.root.scrollTop = v.scroll;
   };
@@ -133,9 +171,11 @@
     Array.prototype.forEach.call(panel.querySelectorAll('[data-provider]'), function (button) {
       button.onclick = function () {
         v.query = '';
+        v.searchDraft = ''; v.searchOpen = false;
         v.provider = this.getAttribute('data-provider');
         v.category = v.provider === 'all' ? 'trending' : v.provider === 'paramount' ? 'original' : 'popular';
         self.root.querySelector('.catalog-search input').value = '';
+        self.syncSearch(); self.updateSearchClear(); self.finishSearchEditing();
         self.renderFilters();
         self.options.focus('catalog-provider-' + v.provider);
         self.load(false);
@@ -144,8 +184,10 @@
     Array.prototype.forEach.call(panel.querySelectorAll('[data-category]'), function (button) {
       button.onclick = function () {
         v.query = '';
+        v.searchDraft = ''; v.searchOpen = false;
         v.category = this.getAttribute('data-category');
         self.root.querySelector('.catalog-search input').value = '';
+        self.syncSearch(); self.updateSearchClear(); self.finishSearchEditing();
         self.renderFilters();
         self.options.focus('catalog-category-' + v.category);
         self.load(false);
@@ -206,7 +248,7 @@
   };
   Catalog.prototype.load = function (append, focusResults) {
     if (append && (this.loading || !this.view.hasMore)) return;
-    var self = this; this.cancel(); var generation = this.generation, v = this.view, page = append ? v.page + 1 : 1;
+    var self = this; this.cancel(); var generation = this.generation, v = this.view, page = append ? v.page + 1 : 1, from = this.options.currentFocus();
     this.loading = true; this.loadError = false;
     var note = this.root.querySelector(append ? '.catalog-list-footer' : '.catalog-notice'), more = this.root.querySelector('[data-focus="catalog-load-more"]');
     if (!note) return; if (more) more.disabled = true;
@@ -221,7 +263,7 @@
         self.loadError = true;
         note.innerHTML = '<div class="catalog-message"><strong>' + (append ? '更多影片加载失败' : '媒体库暂时无法加载') + '</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-retry','重试') + '</div>';
         note.querySelector('[data-focus="catalog-retry"]').onclick = function () { self.load(append, true); };
-        if (self.pendingDown) { self.pendingDown = null; self.options.focus('catalog-retry'); }
+        if (self.pendingDown || (focusResults && self.options.currentFocus() === from)) { self.pendingDown = null; self.options.focus('catalog-retry'); }
         return;
       }
       var rows = result.items || [], seen = {};
@@ -233,7 +275,7 @@
       self.appendCards(rows, append); self.listFooter();
       Array.prototype.forEach.call(self.root.querySelectorAll('[data-category]'),function (button) { button.setAttribute('aria-pressed', !v.query && button.getAttribute('data-category') === v.category); });
       Array.prototype.forEach.call(self.root.querySelectorAll('[data-provider]'),function (button) { button.setAttribute('aria-pressed', !v.query && button.getAttribute('data-provider') === (v.provider || 'all')); });
-      if (focusResults) self.options.focus(rows.length ? 'catalog-' + self.kind + '-' + rows[0].tmdbId : 'catalog-query');
+      if (focusResults && self.options.currentFocus() === from) self.options.focus(rows.length ? 'catalog-' + self.kind + '-' + rows[0].tmdbId : v.searchOpen ? 'catalog-query' : 'catalog-search-toggle');
       var pending = self.pendingDown; self.pendingDown = null;
       if (pending && self.options.currentFocus() === pending.from) {
         var cards = self.root.querySelector('.catalog-grid').children;
@@ -561,7 +603,8 @@
     }; });
   };
   Catalog.prototype.back = function () {
-    if (!this.active || (!this.detail && !this.person)) return false;
+    if (!this.active) return false;
+    if (!this.detail && !this.person) { if (this.view && this.view.searchOpen) { this.closeSearch(); return true; } return false; }
     if (this.closeSourceFilter()) return true;
     if (this.closeSources()) return true;
     if ((this.frames || []).length && this.restoreFrame) return this.restoreFrame();
@@ -571,6 +614,14 @@
   };
   Catalog.prototype.move = function (current,direction) {
     var scope = this.sourceOpen ? this.sourceLayer : this.root;
+    if (this.active && !this.detail && !this.person && !this.sourceOpen && current.getAttribute('data-focus') === 'catalog-search-toggle') {
+      if (direction === 'left') this.options.sidebar();
+      else if (direction === 'down') {
+        if (this.view.searchOpen) this.options.focus('catalog-query');
+        else { var first = this.root.querySelector('.catalog-filter-row [aria-pressed="true"]') || this.root.querySelector('.catalog-filter-row .focusable') || this.root.querySelector('.catalog-grid .focusable') || this.root.querySelector('[data-focus="catalog-retry"]'); if (first) this.options.focus(first.getAttribute('data-focus')); }
+      }
+      return true;
+    }
     if (!this.active || (!this.sourceOpen && !scope.contains(current))) return false;
     var self = this;
     function focusNode(node) { return node && self.options.focus(node.getAttribute('data-focus')); }
@@ -624,12 +675,14 @@
       }
       var search = parentClass(current,'catalog-search'), filterRow = parentClass(current,'catalog-filter-row');
       if (search) {
-        var searchNodes = search.querySelectorAll('.focusable'), searchPosition = Array.prototype.indexOf.call(searchNodes,current);
+        if (current.getAttribute('data-focus') === 'catalog-query') this.finishSearchEditing();
+        var searchNodes = Array.prototype.filter.call(search.querySelectorAll('.focusable'),function(node){return !node.hidden;}), searchPosition = Array.prototype.indexOf.call(searchNodes,current);
         if (direction === 'left' || direction === 'right') {
           var searchNext = searchPosition + (direction === 'left' ? -1 : 1);
           if (searchNodes[searchNext]) focusNode(searchNodes[searchNext]);
           else if (direction === 'left') this.options.sidebar();
-        } else if (direction === 'down') {
+        } else if (direction === 'up') this.options.focus('catalog-search-toggle');
+        else if (direction === 'down') {
           var firstFilter = this.root.querySelector('.catalog-filter-row .focusable');
           if (firstFilter) focusNode(firstFilter);
         }
@@ -647,7 +700,7 @@
             focusNode(providers[Math.min(pos,providers.length - 1)]);
           }
         } else if (direction === 'up') {
-          if (rowIndex === 0) this.options.focus('catalog-query');
+          if (rowIndex === 0) this.options.focus(this.view.searchOpen ? 'catalog-query' : 'catalog-search-toggle');
           else {
             var above = rows[rowIndex - 1].querySelectorAll('.focusable');
             var provider = rows[rowIndex - 1].querySelector('[data-provider="' + (this.view.provider || 'all') + '"]');
@@ -667,6 +720,11 @@
       }
       if (current.getAttribute('data-focus') === 'catalog-load-more') {
         if (direction === 'up') { var all = this.root.querySelectorAll('.catalog-grid .focusable'); if (all.length) focusNode(all[all.length-1]); } else if (direction === 'left') this.options.sidebar();
+        return true;
+      }
+      if (current.getAttribute('data-focus') === 'catalog-retry') {
+        if (direction === 'up') { var filter = this.root.querySelector('.catalog-filter-row [aria-pressed="true"]') || this.root.querySelector('.catalog-filter-row .focusable'); if (filter) focusNode(filter); else this.options.focus(this.view.searchOpen ? 'catalog-query' : 'catalog-search-toggle'); }
+        else if (direction === 'left') this.options.sidebar();
         return true;
       }
     } else {

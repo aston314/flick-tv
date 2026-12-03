@@ -112,6 +112,12 @@
     sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
+    searchChanged: function (visible, expanded, kind) {
+      var toggle = document.querySelector('[data-focus="catalog-search-toggle"]');
+      toggle.hidden = !visible; toggle.setAttribute('aria-expanded',String(expanded));
+      toggle.setAttribute('aria-label',expanded ? '收起搜索' : '搜索' + (kind === 'tv' ? '电视剧' : '电影'));
+    },
+    finishEditing: function () { if (window.FlickTVApp && window.FlickTVApp.finishTextEditing) window.FlickTVApp.finishTextEditing(); },
     detailChanged: function (enabled) {
       document.getElementById('app').classList.toggle('detail-mode',enabled);
       document.querySelector('.sidebar').hidden = enabled;
@@ -121,6 +127,7 @@
     playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); },
     playOnline: function (item) { catalog.suspendSources(); player.open(item, [item]); }
   });
+  document.querySelector('[data-focus="catalog-search-toggle"]').onclick = function () { catalog.toggleSearch(); };
   var preparation = new window.FlickPlaybackPrepare.Controller({ request: request });
   function modalScope() {
     if (state.dialog) return dialog;

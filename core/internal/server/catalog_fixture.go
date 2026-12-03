@@ -15,7 +15,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 		{TMDBID: 438631, Kind: "movie", Title: "沙丘", OriginalTitle: "Dune", Year: "2021", Score: 7.8, Runtime: 155, Overview: "年轻的保罗来到沙漠星球，面对家族的命运与未知的未来。", Poster: tmdbImage("/d5NXSklXo0qyIYkgV94XAgMIckC.jpg", "w342"), Genres: []string{"科幻", "冒险"}},
 		{TMDBID: 11, Kind: "movie", Title: "星球大战", OriginalTitle: "Star Wars", Year: "1977", Score: 8.2, Runtime: 121, Overview: "在遥远的银河系，一段冒险由此开始。", Poster: tmdbImage("/6FfCtAuVAW8XJjZ7eWeLibRLWTw.jpg", "w342"), Genres: []string{"冒险", "科幻"}},
 		{TMDBID: 129, Kind: "movie", Title: "千与千寻", OriginalTitle: "千と千尋の神隠し", Year: "2001", Score: 8.5, Runtime: 125, Overview: "千寻在陌生的世界里寻找勇气，踏上解救父母的旅程。", Genres: []string{"动画", "奇幻"}},
-		{TMDBID: 603, Kind: "movie", Title: "黑客帝国", OriginalTitle: "The Matrix", Year: "1999", Score: 8.2, Runtime: 136, Genres: []string{"科幻", "动作"}},
+		{TMDBID: 603, Kind: "movie", Title: "黑客帝国", OriginalTitle: "The Matrix", Year: "1999", Score: 8.2, Runtime: 136, Genres: []string{"科幻", "动作"}, Collection: &catalogCollection{ID: 2344, Name: "黑客帝国（系列）"}},
 		{TMDBID: 550, Kind: "movie", Title: "搏击俱乐部", OriginalTitle: "Fight Club", Year: "1999", Score: 8.4, Runtime: 139, Genres: []string{"剧情"}},
 		{TMDBID: 680, Kind: "movie", Title: "低俗小说", OriginalTitle: "Pulp Fiction", Year: "1994", Score: 8.5, Runtime: 154, Genres: []string{"犯罪", "剧情"}},
 	}

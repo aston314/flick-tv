@@ -147,23 +147,24 @@ type catalogSeason struct {
 	Poster       string `json:"poster_path"`
 }
 type tmdbTitle struct {
-	ID            int     `json:"id"`
-	Title         string  `json:"title"`
-	Name          string  `json:"name"`
-	OriginalTitle string  `json:"original_title"`
-	OriginalName  string  `json:"original_name"`
-	Overview      string  `json:"overview"`
-	Poster        string  `json:"poster_path"`
-	Backdrop      string  `json:"backdrop_path"`
-	Release       string  `json:"release_date"`
-	AirDate       string  `json:"first_air_date"`
-	Score         float64 `json:"vote_average"`
-	Popularity    float64 `json:"popularity"`
-	Adult         bool    `json:"adult"`
-	Runtime       int     `json:"runtime"`
-	Status        string  `json:"status"`
-	Tagline       string  `json:"tagline"`
-	IMDB          string  `json:"imdb_id"`
+	ID            int                `json:"id"`
+	Title         string             `json:"title"`
+	Name          string             `json:"name"`
+	OriginalTitle string             `json:"original_title"`
+	OriginalName  string             `json:"original_name"`
+	Overview      string             `json:"overview"`
+	Poster        string             `json:"poster_path"`
+	Backdrop      string             `json:"backdrop_path"`
+	Release       string             `json:"release_date"`
+	AirDate       string             `json:"first_air_date"`
+	Score         float64            `json:"vote_average"`
+	Popularity    float64            `json:"popularity"`
+	Adult         bool               `json:"adult"`
+	Runtime       int                `json:"runtime"`
+	Status        string             `json:"status"`
+	Tagline       string             `json:"tagline"`
+	IMDB          string             `json:"imdb_id"`
+	Collection    *catalogCollection `json:"belongs_to_collection"`
 	Genres        []struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
@@ -178,23 +179,24 @@ type tmdbTitle struct {
 	} `json:"external_ids"`
 }
 type catalogTitle struct {
-	TMDBID        int             `json:"tmdbId"`
-	Kind          string          `json:"kind"`
-	Title         string          `json:"title"`
-	OriginalTitle string          `json:"originalTitle"`
-	Overview      string          `json:"overview"`
-	Poster        string          `json:"posterUrl"`
-	Backdrop      string          `json:"backdropUrl"`
-	Date          string          `json:"date"`
-	Year          string          `json:"year"`
-	Score         float64         `json:"score"`
-	Runtime       int             `json:"runtime"`
-	Status        string          `json:"status"`
-	Tagline       string          `json:"tagline"`
-	IMDB          string          `json:"imdbId"`
-	Genres        []string        `json:"genres"`
-	Seasons       []catalogSeason `json:"seasons,omitempty"`
-	Cast          []catalogPerson `json:"cast,omitempty"`
+	TMDBID        int                `json:"tmdbId"`
+	Kind          string             `json:"kind"`
+	Title         string             `json:"title"`
+	OriginalTitle string             `json:"originalTitle"`
+	Overview      string             `json:"overview"`
+	Poster        string             `json:"posterUrl"`
+	Backdrop      string             `json:"backdropUrl"`
+	Date          string             `json:"date"`
+	Year          string             `json:"year"`
+	Score         float64            `json:"score"`
+	Runtime       int                `json:"runtime"`
+	Status        string             `json:"status"`
+	Tagline       string             `json:"tagline"`
+	IMDB          string             `json:"imdbId"`
+	Genres        []string           `json:"genres"`
+	Seasons       []catalogSeason    `json:"seasons,omitempty"`
+	Cast          []catalogPerson    `json:"cast,omitempty"`
+	Collection    *catalogCollection `json:"collection,omitempty"`
 }
 
 func tmdbImage(path, size string) string {
@@ -231,7 +233,12 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	for i := range cast {
 		cast[i].ProfileURL = tmdbImage(cast[i].ProfilePath, "w185")
 	}
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast}
+	var collection *catalogCollection
+	if kind == "movie" && t.Collection != nil && t.Collection.ID > 0 {
+		copy := *t.Collection
+		collection = &copy
+	}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection}
 }
 func catalogError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
@@ -302,6 +309,14 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/catalog/"), "/")
 	kind := parts[0]
+	if kind == "collection" {
+		if len(parts) != 2 {
+			catalogError(w, 404, "未知合集请求")
+			return
+		}
+		s.catalogCollection(w, r, parts[1])
+		return
+	}
 	if kind == "person" {
 		s.catalogPerson(w, r, parts)
 		return

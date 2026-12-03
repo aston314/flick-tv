@@ -459,12 +459,17 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-person-role { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
 .catalog-person:focus, .catalog-person.is-focused { outline: 0; box-shadow: none; background: rgba(113,217,233,.05); }
 .catalog-person:focus .catalog-person-photo, .catalog-person.is-focused .catalog-person-photo { box-shadow: 0 0 0 3px var(--bg),0 0 0 7px var(--cyan); }
-.catalog-recommendations { margin-top: 38px; }
-.catalog-cast + .catalog-recommendations { margin-top: 12px; }
-.catalog-recommendations h3 { margin: 0 0 22px; font-size: 23px; }
-.recommendation-row { display: flex; overflow-x: auto; padding: 8px 8px 16px; margin: -8px -8px 0; }
-.recommendation-row .catalog-card { flex: 0 0 180px; width: 180px; margin-right: 18px; }
-.recommendation-row .catalog-card:last-child { margin-right: 0; }
+.catalog-recommendations, .catalog-collection { margin-top: 38px; }
+.catalog-cast + .catalog-recommendations, .catalog-cast + .catalog-collection, .catalog-collection + .catalog-recommendations { margin-top: 12px; }
+.catalog-recommendations h3, .catalog-collection h3 { margin: 0 0 22px; font-size: 23px; }
+.recommendation-row, .collection-row { display: flex; overflow-x: auto; padding: 8px 8px 16px; margin: -8px -8px 0; }
+.recommendation-row .catalog-card, .collection-row .catalog-card { flex: 0 0 180px; width: 180px; margin-right: 18px; }
+.recommendation-row .catalog-card:last-child, .collection-row .catalog-card:last-child { margin-right: 0; }
+.collection-status { color: var(--muted); font-size: 14px; line-height: 1.8; }
+.collection-status .catalog-button { margin: 8px 0 0 14px; }
+.catalog-card-note { margin-top: 5px; color: var(--gold); font-size: 12px; }
+.catalog-collection[hidden] + .catalog-recommendations { margin-top: 12px; }
+.catalog-detail-sections > .catalog-collection[hidden]:first-child + .catalog-recommendations { margin-top: 0; }
 .recommendation-status { color: var(--muted); font-size: 14px; line-height: 1.8; }
 .recommendation-status .catalog-button { margin: 8px 0 0 14px; }
 .catalog-person:focus .catalog-person-name, .catalog-person.is-focused .catalog-person-name { color: var(--cyan); }

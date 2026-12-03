@@ -46,5 +46,35 @@ Non-catalog pages and full-screen details hide the heading icon.
   and restored icon focus. Library hid the icon and returning to Movies
   restored the applied query and expanded form.
 
-GitHub build and physical IME/remote verification pending. Browser keyboard
-checks alone do not establish Android system-keyboard behavior.
+## GitHub and 117 acceptance
+
+GitHub run `47060978483` passed all three jobs (Go/WebView, TorrServer,
+Android). Release `v0.1.3-preview.17` is built from main commit
+`637c3e697f5c971d8458aaffae419c50cf6fcda7`. Downloaded release files passed
+SHA256 verification. APK digest:
+`d0252222b71e527fe4c6291cbe9b1abcc134462324e8e107f03db008ddbfd09c`.
+
+Installed the exact GitHub APK with `adb install -r` on SHIELD Android TV,
+Android 11 / WebView 120, package `tv.flick.local.debug.preview117`,
+versionCode 19. Local library/history/settings were preserved.
+
+- Physical Up from Movie category reached the heading icon. Center opened
+  search with `catalog-query` focused and document focus true.
+- Native ADB key input entered `Interstellar`; Enter submitted, hid the IME
+  (`mInputShown=false`) and focused the Interstellar result poster. Center
+  opened its detail; physical Back restored the same query and poster focus.
+  Another Back collapsed search and focused the icon; Down reached Trending.
+- TV independently started collapsed. Opening its input showed the actual
+  Android keyboard (`mInputShown=true`). Center on the keyboard committed `q`
+  into the field. This verifies a real IME commit as well as the DOM focus path;
+  it does not claim composed Chinese-input coverage on every IME/WebView.
+- With the IME visible, first Back hid it while retaining the expanded form
+  and `q`; second Back cleared/collapsed search and focused the TV search icon.
+- With search collapsed, physical Down traversed provider → category → first
+  poster. Left reached the sidebar, Right restored that poster; no hidden
+  editor received focus. The final screenshot shows the compact TV catalog.
+
+Native and browser screenshots, focused-state JSON, checksums and install log
+are in sibling local directory `flick-tv-validation/20261203-preview17/`.
+Remote automation has stopped. Playback/subtitle code was not part of this
+acceptance.

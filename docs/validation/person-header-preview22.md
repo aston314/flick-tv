@@ -22,4 +22,24 @@ Browser evidence at 1920×1080, mobile/touch 960×540 and desktop 1280×720:
   The added behavior regression covers movie/TV tabs, biography controls,
   scaled geometry, a long expanded biography, and preservation of work scrolling.
 
-GitHub build and 117 verification pending. APKs are not compiled locally.
+## GitHub and 117 acceptance
+
+GitHub run `47079221386` passed all three jobs from main commit
+`d27fee176af493619b80d3aefa0c0c0b33ef346c`. Release APK and update manifest
+passed SHA256 verification. Exact APK digest:
+`013df89771a2f69e7d6841852737407b656ecca1cf587879bf3c429753837096`.
+
+Installed the GitHub APK with `adb install -r` on SHIELD Android TV, Android 11,
+WebView 120, preview package versionCode 24. No APK was compiled locally.
+
+- Robert Downey Jr.'s actor label was absent, with portrait and name both at
+  visible top 24px (32 logical px).
+- Physical Down/Down reached movie-grid scrollTop 473; Up/Up restored Movie
+  tab focus and scrollTop 0. Portrait, name and focused tab were all visible.
+  Another Up reached `person-bio-toggle` at scrollTop 0.
+- Physical Down/Right/Center selected TV; entering a TV work and Back restored
+  `person-work-tv-59941`, scrollTop 88. Up restored TV tab and 0; Up restored
+  biography toggle and 0, with portrait/name/control visible throughout.
+- Automation stopped at the actor header. Screenshots, focused-state JSON,
+  checksum files and install log are in sibling
+  `flick-tv-validation/20261203-preview22/`.

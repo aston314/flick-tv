@@ -409,6 +409,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-toolbar .catalog-button { min-height: 44px; background: rgba(16,22,42,.6); }
 .catalog-detail-toolbar .source-filter-icon { width: 18px; height: 18px; margin-right: 8px; vertical-align: -4px; color: inherit; }
 .catalog-detail-state { min-height: 440px; padding: 112px 48px 32px; }
+.catalog-detail-state:focus { outline: 0; }
 /* Full-width backdrop with the original 117 veil and top-aligned foreground. */
 .catalog-detail-hero { position: relative; padding: 112px 48px 28px; background: linear-gradient(155deg,#19213b,var(--bg) 90%); }
 .android-detail .catalog-detail-hero { padding-top: 32px; }

@@ -184,10 +184,20 @@
   };
   Catalog.prototype.onFocus = function (node) {
     if (this.active && this.person && this.personOnFocus) { this.personOnFocus(node); return; }
+    if (this.active && this.detail) { this.revealDetailHeader(node); return; }
     if (!this.active || this.detail || !this.view || !this.view.hasMore || this.loading || this.loadError) return;
     var grid = this.root.querySelector('.catalog-grid'); if (!grid || node.parentNode !== grid) return;
     var index = Array.prototype.indexOf.call(grid.children, node);
     if (index >= Math.floor((grid.children.length - 1) / 5) * 5) this.load(true, false);
+  };
+  Catalog.prototype.revealDetailHeader = function (node) {
+    var id = node.getAttribute('data-focus');
+    if (['catalog-online','catalog-find','catalog-watch','catalog-overview-toggle'].indexOf(id) < 0 || !this.root.scrollTop) return;
+    var view = this.root.getBoundingClientRect(), target = node.getBoundingClientRect();
+    var scale = view.height / this.root.clientHeight || 1;
+    // Show the whole hero again when it fits, without hiding controls below a
+    // long expanded synopsis. Do not override wheel scrolling or card focus.
+    if (target.bottom - view.top + this.root.scrollTop * scale <= view.height - 10 * scale) this.root.scrollTop = 0;
   };
   Catalog.prototype.listPath = function (page) {
     var v = this.view, query = 'category=' + encodeURIComponent(v.category) + '&query=' + encodeURIComponent(v.query) + '&page=' + page;

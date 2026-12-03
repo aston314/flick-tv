@@ -13,6 +13,14 @@ function harness() {
  return {c,requests,focused,root,prefs,note};
 }
 function response(page,ids,hasMore=true){return {page,items:ids.map(tmdbId=>({kind:'movie',tmdbId})),total:60,hasMore};}
+test('returning focus to hero actions reveals poster while long expanded overviews keep their controls visible',()=>{
+ const {c,root}=harness();c.detail={kind:'movie'};
+ root.clientHeight=720;root.getBoundingClientRect=()=>({top:0,height:1080});root.scrollTop=300;
+ const action={getAttribute:()=> 'catalog-online',getBoundingClientRect:()=>({bottom:120})};
+ c.onFocus(action);assert.equal(root.scrollTop,0,'the complete normal hero fits above the action');
+ root.scrollTop=700;c.onFocus(action);assert.equal(root.scrollTop,700,'an expanded hero must not scroll its action out of view');
+ root.scrollTop=300;c.onFocus({getAttribute:()=> 'catalog-cast-0'});assert.equal(root.scrollTop,300,'actor and recommendation focus retain normal scrolling');
+});
 test('one lazy request runs at a time and uses the next upstream page',()=>{
  const {c,requests}=harness();c.load(false);requests[0].done(null,response(1,[11,12]));
  c.load(true,false);c.load(true,false);

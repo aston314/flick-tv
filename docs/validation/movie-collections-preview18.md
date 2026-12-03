@@ -36,7 +36,7 @@ sections and stay bounded at horizontal row edges.
   film and Back restored both focus and the horizontal scroll offset.
 - Interstellar had no collection section. A simulated collection failure
   exposed a reachable Retry; retry recovered to the first collection poster.
-- 960×540 mobile/touch and 1920×1080: no page-level horizontal overflow;
+- 960×540 mobile/touch, 1280×720 and 1920×1080: no page-level horizontal overflow;
   actor → collection → recommendation and reverse arrows worked. The measured
   gap from the lowest actor text to the collection heading was 28 logical px.
 - 163 frontend tests, Go/Python/format checks, Go race/vet and the TV project
@@ -84,3 +84,28 @@ scheduling are retained. This is isolated from the metadata/collection code.
 Repeated local verification runs use separate processes: upstream settings DB
 singletons cannot be reinitialized with `go test -count=3` in one process after
 `CloseDB`. This test-harness limitation does not establish another app failure.
+
+## Final acceptance · preview.20
+
+GitHub run `47071301785` passed all three jobs from main commit
+`df80cb7ad567fdb0514985edcb9d26e186329b89`. The race fix also passed three
+independent local `go test -race -tags=nosqlite -count=1 ./...` processes plus
+the upstream storage/utils tests. No APK was compiled locally.
+
+Downloaded release checksums passed. Exact APK digest:
+`b36e67e3991a687a972258fde543012049749645382d8c1c930684376108c8eb`.
+Covered the same preview package with `adb install -r`, versionCode 22;
+library/history/settings remain intact.
+
+- Matrix and Avengers collections both loaded on the final APK. Avengers'
+  five poster tops measured exactly 262.3359375 device CSS pixels, including
+  the two cards with upcoming notes. Row alignment computed `flex-start`.
+- Physical Enter/Back on the last Avengers collection card restored that
+  card, visible focus, scrollTop 364.5, 5px poster border and 28px actor gap.
+- Harry Potter's seven other films exercised horizontal scrolling. Physical
+  Right reached the last card, revealing it with rowScroll 182. Enter/Back
+  restored `collection-movie-12445`, rowScroll 182 and page scrollTop 342.
+- Automation stopped on that Harry Potter collection row. Evidence is in
+  sibling `flick-tv-validation/20261203-preview20/` (APK/checksums, install log,
+  screenshots and focused-state/alignment JSON). This is UI plus engine
+  regression evidence; no new native playback performance claim is made.

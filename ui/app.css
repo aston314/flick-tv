@@ -463,6 +463,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-cast + .catalog-recommendations, .catalog-cast + .catalog-collection, .catalog-collection + .catalog-recommendations { margin-top: 12px; }
 .catalog-recommendations h3, .catalog-collection h3 { margin: 0 0 22px; font-size: 23px; }
 .recommendation-row, .collection-row { display: flex; overflow-x: auto; padding: 8px 8px 16px; margin: -8px -8px 0; }
+.collection-row { align-items: flex-start; }
 .recommendation-row .catalog-card, .collection-row .catalog-card { flex: 0 0 180px; width: 180px; margin-right: 18px; }
 .recommendation-row .catalog-card:last-child, .collection-row .catalog-card:last-child { margin-right: 0; }
 .collection-status { color: var(--muted); font-size: 14px; line-height: 1.8; }

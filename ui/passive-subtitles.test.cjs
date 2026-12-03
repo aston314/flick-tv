@@ -62,6 +62,20 @@ test('a recent persisted track can restore before the live torrent header arrive
  assert.equal(s.player.cachedSubtitleTrack,2);assert.equal(s.player.passiveTracks.length,0);assert.equal(s.player.journalTracks.length,1);assert.equal(s.resets[0][4].hash,'a'.repeat(40));
 });
 
+test('language refresh keeps the focused container track and menu scroll position',()=>{
+ const Player=window.FlickPlayer;let focused='';
+ const body={scrollTop:137};
+ const panel={querySelector:selector=>selector==='.menu-body'?body:null};
+ const p=Object.assign(Object.create(Player.prototype),{
+  menu:'subtitles',nativeSubtitleTracks:[{id:1,sourceId:3}],passiveTracks:[{id:3}],
+  root:{querySelector:()=>panel},options:{focus:id=>{focused=id;}},
+  showMenu(name,refreshing){assert.equal(name,'subtitles');assert.equal(refreshing,true);},
+ });
+ global.document.activeElement={getAttribute:name=>name==='data-focus'?'embedded-subtitle-1':null};
+ p.refreshSubtitleMenu();
+ assert.equal(focused,'cached-subtitle-3');assert.equal(body.scrollTop,137);
+});
+
 test('journal discovery follows language priority but never overrides a manual subtitle-off choice',()=>{
  const automatic=setup();automatic.player.nativeSubtitleTracks=[{id:10,image:true,selected:true,language:'eng'}];
  automatic.player.restoreCachedTracks();automatic.requests[0].done(null,{tracks:response.tracks,lastTrackId:2,cues:[]});

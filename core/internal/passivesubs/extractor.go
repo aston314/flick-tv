@@ -16,10 +16,12 @@ import (
 type Track struct {
 	subtitlemeta.Metadata
 	ID                        uint64 `json:"id"`
+	UID                       string `json:"track_uid,omitempty"`
 	Language                  string `json:"language"`
 	Title                     string `json:"title"`
 	Codec                     string `json:"codec"`
 	Supported                 bool   `json:"supported"`
+	SampleState               string `json:"sample_state,omitempty"`
 	Reason                    string `json:"reason,omitempty"`
 	Private                   string `json:"private,omitempty"`
 	kind                      uint64
@@ -27,6 +29,7 @@ type Track struct {
 	delay, offset, duration   int64
 	bcp47, legacy             string
 	defaultTrack, forced, sdh bool
+	evidence                  subtitlemeta.LanguageEvidence
 }
 
 type Cue struct {
@@ -73,6 +76,8 @@ type Extractor struct {
 	cues                map[string]Cue
 	Status              string
 	Unsupported         bool
+	probes              map[uint64]*subtitlemeta.LanguageProbe
+	tagged              map[uint64]trackTags
 }
 
 func New() *Extractor {
@@ -108,6 +113,8 @@ func (x *Extractor) tracks(b []byte) error {
 			switch id {
 			case 0xd7:
 				t.ID = uintValue(v)
+			case 0x73c5:
+				t.UID = fmt.Sprint(uintValue(v))
 			case 0x83:
 				t.kind = uintValue(v)
 			case 0x86:
@@ -162,6 +169,10 @@ func (x *Extractor) tracks(b []byte) error {
 			t.Reason = "压缩或加密字幕暂不支持缓存抽取"
 		}
 		t.Language = subtitlemeta.Normalize(t.bcp47, t.legacy, t.Title, "zh-Hans").BCP47
+		if t.kind == 17 && (t.Codec == "S_TEXT/ASS" || t.Codec == "S_TEXT/SSA") {
+			t.Title = scriptTitle(t.Private, t.Title)
+			t.Language = subtitlemeta.Normalize(t.bcp47, t.legacy, t.Title, "zh-Hans").BCP47
+		}
 		if t.kind != 17 {
 			t.Private = ""
 		} else {
@@ -185,10 +196,24 @@ func (x *Extractor) TrackList(locale string) []Track {
 	byID := map[uint64]Track{}
 	for _, t := range x.Tracks {
 		legacy := t.legacy
+		bcp47 := t.bcp47
 		if legacy == "" && t.bcp47 == "" {
 			legacy = t.Language
 		}
-		inputs = append(inputs, subtitlemeta.Input{ID: t.ID, BCP47: t.bcp47, Language: legacy, Title: t.Title, Codec: t.Codec, Default: t.defaultTrack, Forced: t.forced, SDH: t.sdh})
+		if hint, ok := x.tagged[t.ID]; ok {
+			if t.Title == "" {
+				t.Title = hint.title
+			}
+			if subtitlemeta.Normalize(t.bcp47, legacy, t.Title, locale).BCP47 == "und" && hint.language != "" {
+				legacy = hint.language
+				bcp47 = ""
+			}
+		}
+		evidence := t.evidence
+		if p := x.probes[t.ID]; p != nil {
+			evidence = p.Evidence
+		}
+		inputs = append(inputs, subtitlemeta.Input{ID: t.ID, BCP47: bcp47, Language: legacy, Title: t.Title, Codec: t.Codec, Default: t.defaultTrack, Forced: t.forced, SDH: t.sdh, Evidence: evidence})
 		byID[t.ID] = t
 	}
 	out := make([]Track, 0, len(inputs))
@@ -196,6 +221,15 @@ func (x *Extractor) TrackList(locale string) []Track {
 		t := byID[meta.TrackID]
 		t.Metadata = meta
 		t.Language = meta.LangBCP47
+		if t.Supported && subtitlemeta.Normalize(t.bcp47, t.legacy, t.Title, locale).BCP47 == "und" {
+			t.SampleState = "waiting"
+			if meta.SampleLine != "" {
+				t.SampleState = "sampling"
+			}
+			if meta.LanguageSource == "content" {
+				t.SampleState = "identified"
+			}
+		}
 		out = append(out, t)
 	}
 	return out
@@ -558,6 +592,7 @@ func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 			for _, cue := range c.readyCues {
 				if _, exists := x.cues[cue.ID]; !exists {
 					x.Revision++
+					x.observeLanguage(cue)
 				}
 				x.cues[cue.ID] = cue
 			}
@@ -606,6 +641,7 @@ func (x *Extractor) Scan(size int64, ranges []Range, read ReadFunc, position flo
 		}
 	}
 	x.Status = "ready"
+	x.cachedTags(s)
 	// Prefer newly arrived seek ranges before unfinished old clusters.
 	newRanges := subtract(ranges, x.previous)
 	x.previous = append(x.previous[:0], ranges...)

@@ -76,6 +76,7 @@ func (s *Server) OpenState(dir string) error {
 		s.state.HiddenMedia = make(map[string]bool)
 	}
 	s.stateDir = dir
+	pruneLanguageHints(dir)
 	removeTranslationTemps(dir)
 	s.translation.journal.mu.Lock()
 	s.translation.journal.pruneLocked(dir, true)

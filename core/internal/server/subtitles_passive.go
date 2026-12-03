@@ -14,16 +14,20 @@ import (
 	"time"
 
 	"tv.flick.local/core/internal/passivesubs"
+	"tv.flick.local/core/internal/subtitlemeta"
 )
 
 type passiveSubtitleService struct {
-	mu           sync.Mutex
-	key, session string
-	extractor    *passivesubs.Extractor
-	last         time.Time
-	client       *http.Client
-	owner        string
-	retired      map[string]time.Time
+	mu              sync.Mutex
+	key, session    string
+	extractor       *passivesubs.Extractor
+	last            time.Time
+	client          *http.Client
+	owner           string
+	retired         map[string]time.Time
+	languageHints   map[string]subtitlemeta.LanguageEvidence
+	languageSaved   []byte
+	languageSavedAt time.Time
 }
 
 func (p *passiveSubtitleService) retire(owner string) {
@@ -66,9 +70,7 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		}
 		p.retire(owner)
 		if (owner != "" && owner == p.owner) || (owner == "" && p.owner == "" && r.URL.Query().Get("documentId") == p.key+":"+p.session) {
-			p.extractor = nil
-			p.key = ""
-			p.session = ""
+			p.clearLanguages(s.stateDir)
 			p.owner = ""
 		}
 		writeJSON(w, 200, map[string]bool{"released": true})
@@ -108,9 +110,7 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	if owner != "" && owner != p.owner {
 		p.retire(p.owner)
 		p.owner = owner
-		p.extractor = nil
-		p.key = ""
-		p.session = ""
+		p.clearLanguages(s.stateDir)
 	}
 	if p.client == nil {
 		p.client = &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -142,8 +142,7 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	b, code, err := get("/cache/ranges?"+query.Encode(), 512<<10)
 	if err != nil || code != 200 || json.Unmarshal(b, &snapshot) != nil || snapshot.Session == "" {
 		if code == 404 {
-			p.extractor = nil
-			p.key = ""
+			p.clearLanguages(s.stateDir)
 			writeJSON(w, 200, map[string]any{"state": "inactive", "tracks": []any{}, "cues": []any{}})
 			return
 		}
@@ -152,10 +151,12 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	}
 	key := hash + ":" + strconv.Itoa(index)
 	if p.key != key || p.session != snapshot.Session || p.extractor == nil || time.Since(p.last) > 2*time.Minute {
+		p.clearLanguages(s.stateDir)
 		p.extractor = passivesubs.New()
 		p.key = key
 		p.session = snapshot.Session
 		p.last = time.Time{}
+		p.languageHints = loadLanguageHints(s.stateDir, key)
 	}
 	if time.Since(p.last) >= 750*time.Millisecond {
 		p.extractor.Scan(snapshot.Size, snapshot.Ranges, func(off, n int64) ([]byte, error) {
@@ -172,6 +173,8 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		p.last = time.Now()
 	}
 	x := p.extractor
+	x.RestoreLanguageHints(p.languageHints)
+	p.saveLanguages(s.stateDir, false)
 	tracks := x.TrackList(q.Get("locale"))
 	if tracks == nil {
 		tracks = []passivesubs.Track{}

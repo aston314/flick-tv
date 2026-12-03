@@ -512,7 +512,7 @@
   Player.prototype.menuHTML = function (title, body) {
     return '<div class="menu-heading"><strong>' + title + '</strong>' + (this.android ? '' : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body">' + body + '</div>';
   };
-  Player.prototype.showMenu = function (name) {
+  Player.prototype.showMenu = function (name, refreshing) {
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
     if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || ({ subtitles: 'player-subtitles', 'subtitle-download': 'player-subtitle-download', 'subtitle-language': 'player-subtitle-download', 'subtitle-translation': 'player-subtitle-translation', quality: 'player-quality' }[name] || 'player-more');
     this.menu = name; this.menuGeneration += 1;
@@ -552,7 +552,8 @@
       var embeddedBody = embedded.length ? '<div class="menu-divider"></div><p class="menu-note">种子内置字幕</p>' + embedded.map(function (track) {
         var label = self.trackLabel(track);
         var action = (track.cached ? 'cached-subtitle-' : 'embedded-subtitle-') + track.id;
-        return b(action, e(label) + (track.selected ? ' ✓' : ''), action);
+        var preview = window.FlickTrackLabels && window.FlickTrackLabels.preview ? window.FlickTrackLabels.preview(track,self.uiLocale()) : '';
+        return b(action, '<span class="subtitle-track-label">' + e(label) + (track.selected ? ' ✓' : '') + '</span>' + (preview ? '<span class="subtitle-track-preview" dir="auto">' + e(preview) + '</span>' : ''), action);
       }).join('') : '<div class="menu-divider"></div><p class="menu-note">' + (this.item.torrentId && this.passiveState !== 'unsupported-container' && this.passiveState !== 'ready' ? '等待缓存中的字幕轨道信息' : '没有可选择的内置字幕轨道') + '</p>';
       if (this.passiveState === 'unsupported-container') embeddedBody += '<p class="menu-note">此容器暂不支持缓存字幕抽取，可搜索在线字幕。</p>';
       if ((this.passiveUnsupported || []).length) embeddedBody += '<p class="menu-note">' + this.passiveUnsupported.map(function (track) { return e((track.title || track.language || track.codec) + '：' + track.reason); }).join('；') + '</p>';
@@ -597,7 +598,7 @@
       }
       entry = first.getAttribute('data-focus');
     }
-    this.options.focus(entry); this.showControls();
+    if (!refreshing) { this.options.focus(entry); this.showControls(); }
     if (name === 'subtitle-download') this.searchSubtitles();
     this.updateTranslationStatus();
   };
@@ -798,7 +799,21 @@
   Player.prototype.refreshSubtitleMenu = function () {
     if (this.menu !== 'subtitles') return;
     var active = document.activeElement, focus = active && active.getAttribute && active.getAttribute('data-focus');
-    this.showMenu('subtitles'); if (focus) this.options.focus(focus);
+    var panel = this.root.querySelector('.player-menu'), body = panel && panel.querySelector('.menu-body');
+    var scroll = body ? body.scrollTop : 0;
+    // The same container track may move from the native list to the passive
+    // list when metadata arrives. Preserve its identity across that handoff.
+    if (/^embedded-subtitle-\d+$/.test(focus || '')) {
+      var nativeId = Number(focus.slice('embedded-subtitle-'.length));
+      var native = (this.nativeSubtitleTracks || []).filter(function (t) { return Number(t.id) === nativeId; })[0];
+      if (native && Number(native.sourceId)) {
+        var cached = (this.passiveTracks || []).filter(function (t) { return Number(t.id) === Number(native.sourceId); })[0];
+        if (cached) focus = 'cached-subtitle-' + cached.id;
+      }
+    }
+    this.showMenu('subtitles',true);
+    body = panel && panel.querySelector('.menu-body'); if (body) body.scrollTop = scroll;
+    if (focus) this.options.focus(focus);
   };
   Player.prototype.normalizeNativeTracks = function () {
     if (!this.item || !this.options.request) return;

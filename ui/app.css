@@ -197,6 +197,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .menu-heading .player-button { padding: 7px 12px; font-size: 13px; }
 .menu-body { overflow-y: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 10px; }
 .menu-body > .player-button { text-align: left; flex-shrink: 0; }
+.subtitle-track-label { display: block; overflow-wrap: break-word; line-height: 1.45; }
+.subtitle-track-preview { display: block; max-width: 100%; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--muted); text-align: start; }
 .menu-label { display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
 .menu-label input:not([type="range"]), .settings-row select { padding: 10px 12px; border: 1px solid rgba(185,199,255,.25); border-radius: 8px; color: var(--text); background: var(--panel-2); font: inherit; }
 .menu-label input[type="range"] { width: 100%; height: 24px; accent-color: var(--cyan); }

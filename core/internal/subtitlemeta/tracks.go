@@ -12,26 +12,31 @@ type Input struct {
 	ID                            uint64
 	BCP47, Language, Title, Codec string
 	Default, Forced, SDH          bool
+	Evidence                      LanguageEvidence
 }
 
 // Metadata supplements the legacy id/language/title/codec fields. Playback
 // always uses the original ID; presentation order never changes that identity.
 type Metadata struct {
-	TrackID        uint64 `json:"track_id"`
-	LangBCP47      string `json:"lang_bcp47"`
-	LangName       string `json:"lang_name"`
-	LangNative     string `json:"lang_native"`
-	LangEnglish    string `json:"lang_english"`
-	LangRaw        string `json:"lang_raw,omitempty"`
-	DisplayTitle   string `json:"display_title"`
-	CodecName      string `json:"codec_name"`
-	IsDefault      bool   `json:"is_default"`
-	IsForced       bool   `json:"is_forced"`
-	IsSDH          bool   `json:"is_sdh"`
-	DisplayLabel   string `json:"display_label"`
-	LabelLocale    string `json:"label_locale"`
-	DuplicateIndex int    `json:"duplicate_index"`
-	SortPriority   int    `json:"sort_priority"`
+	TrackID            uint64  `json:"track_id"`
+	LangBCP47          string  `json:"lang_bcp47"`
+	LangName           string  `json:"lang_name"`
+	LangNative         string  `json:"lang_native"`
+	LangEnglish        string  `json:"lang_english"`
+	LangRaw            string  `json:"lang_raw,omitempty"`
+	DisplayTitle       string  `json:"display_title"`
+	CodecName          string  `json:"codec_name"`
+	IsDefault          bool    `json:"is_default"`
+	IsForced           bool    `json:"is_forced"`
+	IsSDH              bool    `json:"is_sdh"`
+	DisplayLabel       string  `json:"display_label"`
+	LabelLocale        string  `json:"label_locale"`
+	DuplicateIndex     int     `json:"duplicate_index"`
+	SortPriority       int     `json:"sort_priority"`
+	LanguageSource     string  `json:"language_source,omitempty"`
+	LanguageConfidence float64 `json:"language_confidence,omitempty"`
+	SampleLine         string  `json:"sample_line,omitempty"`
+	SDHSuspected       bool    `json:"sdh_suspected,omitempty"`
 }
 
 var (
@@ -76,8 +81,20 @@ func titleKey(s string) string {
 
 func describe(input Input, locale string) Metadata {
 	lang := Normalize(input.BCP47, input.Language, input.Title, locale)
+	raw := lang.Raw
+	inferred := false
+	if lang.BCP47 == "und" && input.Evidence.BCP47 != "" && input.Evidence.Confidence >= .9 {
+		lang = Normalize(input.Evidence.BCP47, "", "", locale)
+		inferred = lang.BCP47 != "und"
+	}
 	_, labelLocale := Dictionary(locale)
 	m := Metadata{TrackID: input.ID, LangBCP47: lang.BCP47, LangName: lang.Name, LangNative: lang.Native, LangEnglish: lang.English, LangRaw: lang.Raw, CodecName: CodecName(input.Codec), IsDefault: input.Default, IsForced: input.Forced || forcedMarker.MatchString(input.Title), IsSDH: input.SDH || sdhMarker.MatchString(input.Title), LabelLocale: labelLocale}
+	m.LangRaw = raw
+	m.SampleLine = input.Evidence.Preview
+	m.SDHSuspected = input.Evidence.SDH && !m.IsSDH
+	if inferred {
+		m.LanguageSource, m.LanguageConfidence = "content", input.Evidence.Confidence
+	}
 	title := input.Title
 	if m.IsSDH {
 		title = sdhMarker.ReplaceAllString(title, "")
@@ -141,6 +158,14 @@ func format(m Metadata) string {
 	}
 	if m.DisplayTitle != "" && !sourceLabel {
 		label += " · " + m.DisplayTitle
+	}
+	if m.LanguageSource == "content" {
+		switch m.LabelLocale {
+		case "zh-Hans", "zh-Hant":
+			label += "（识别）"
+		default:
+			label += " (detected)"
+		}
 	}
 	if m.DuplicateIndex > 0 {
 		label += fmt.Sprintf(" #%d", m.DuplicateIndex)

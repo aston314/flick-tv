@@ -17,6 +17,23 @@
     'ru': ['Неизвестный язык','По умолчанию','Принудительные','Дорожка субтитров']
   };
   var namers = {}, keys = [];
+  var evidenceWords = {
+    'zh': ['识别','未标明','暂无台词','疑似 SDH'],
+    'zh-Hant': ['識別','未標明','暫無台詞','疑似 SDH'],
+    'en': ['detected','Unlabelled','No dialogue yet','Possible SDH'],
+    'ja': ['推定','未指定','台詞なし','SDH の可能性'],
+    'ko': ['감지됨','미지정','아직 대사 없음','SDH 추정'],
+    'fr': ['détecté','Non renseigné','Aucun dialogue','SDH possible'],
+    'de': ['erkannt','Ohne Sprachangabe','Noch kein Dialog','Möglicherweise SDH'],
+    'es': ['detectado','Sin identificar','Sin diálogo todavía','Posible SDH'],
+    'pt': ['identificado','Não identificado','Sem diálogo ainda','Possível SDH'],
+    'ru': ['определено','Без метки','Пока нет реплик','Возможно SDH']
+  };
+  function evidenceDictionary(value) {
+    var d = dictionary(value);
+    for (var key in words) if (Object.prototype.hasOwnProperty.call(words,key) && words[key] === d) return evidenceWords[key];
+    return evidenceWords.en;
+  }
   function locale(value) {
     return String(value || (root.document && root.document.documentElement.lang) || 'zh-Hans').replace(/_/g,'-');
   }
@@ -46,22 +63,33 @@
     return track.lang_name || track.lang_native || track.lang_english || dictionary(ui)[0];
   }
   function sourceName(track, value) {
+    var id = track.track_id == null ? track.id : track.track_id;
+    if (track.sample_state && !track.display_title && !track.title && (!track.lang_raw || /^(und|unknown)$/i.test(track.lang_raw))) return evidenceDictionary(value)[1] + ' #' + id;
     var candidates = [track.display_title,track.title,track.lang_raw,track.language];
     for (var i=0;i<candidates.length;i+=1) {
       var name = String(candidates[i] || '').trim();
       if (name) return name;
     }
-    var id = track.track_id == null ? track.id : track.track_id;
     return dictionary(value)[3] + (id == null ? '' : ' ' + id);
   }
   function label(track, value) {
     if (!track) return dictionary(value)[0];
     var lexicon = dictionary(value), text = displayName(track,value);
     if (track.lang_bcp47 && track.lang_bcp47 !== 'und' && track.display_title) text += ' · ' + track.display_title;
+    if (track.language_source === 'content') {
+      var evidenceTag = '(' + evidenceDictionary(value)[0] + ')';
+      var separator = ' ';
+      if (locale(value).toLowerCase().indexOf('zh') === 0) {
+        evidenceTag = '（' + evidenceDictionary(value)[0] + '）';
+        separator = '';
+      }
+      text += separator + evidenceTag;
+    }
     if (track.duplicate_index > 0) text += ' #' + track.duplicate_index;
     if (track.is_default) text += ' [' + lexicon[1] + ']';
     if (track.is_forced) text += ' [' + lexicon[2] + ']';
     if (track.is_sdh) text += ' [SDH]';
+    else if (track.sdh_suspected) text += ' [' + evidenceDictionary(value)[3] + ']';
     if (track.codec_name) text += ' [' + track.codec_name + ']';
     return text;
   }
@@ -71,5 +99,11 @@
       return aw - bw || Number(a.track_id || a.id) - Number(b.track_id || b.id);
     });
   }
-  return {locale:locale,label:label,displayName:displayName,ordered:ordered};
+  function preview(track, value) {
+    var text = String(track.sample_line || '').replace(/\s+/g,' ').trim();
+    if (!text) return track.sample_state ? evidenceDictionary(value)[2] : '';
+    var runes = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+    return runes.slice(0,25).join('') + (runes.length > 25 ? '…' : '');
+  }
+  return {locale:locale,label:label,displayName:displayName,ordered:ordered,preview:preview};
 }));

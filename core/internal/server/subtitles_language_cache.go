@@ -15,7 +15,8 @@ import (
 	"tv.flick.local/core/internal/subtitlemeta"
 )
 
-const languageCacheVersion = 1
+// Version 2 invalidates decisions made by the former hand-written script table.
+const languageCacheVersion = 2
 const languageDocumentLimit = 64 << 10
 const languageCacheLimit = 4 << 20
 

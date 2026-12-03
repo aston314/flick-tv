@@ -1,0 +1,12 @@
+Flick Chinese script detection tables
+
+Derived from Open Chinese Convert (OpenCC) by BYVoid and contributors.
+Upstream: https://github.com/BYVoid/OpenCC
+Revision: 73c59b131d602223e91a02d6d094f787488160a9
+License: Apache-2.0; see opencc-LICENSE.txt.
+
+Flick generates conservative script hints from the original STCharacters.txt
+and TSCharacters.txt dictionaries. Self-mappings, cross-direction conflicts
+and unsupported reverse mappings are excluded. The complete original source
+files, checksums and generation instructions are in scripts/opencc/ in Flick's
+source repository.

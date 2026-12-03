@@ -1,2 +1,5 @@
 # Unified-diff context lines intentionally begin with a space before Go tabs.
 torrent/patches/*.patch -whitespace
+# Preserve the exact, checksummed upstream license including its final blank line.
+scripts/opencc/LICENSE whitespace=-blank-at-eof
+ui/assets/opencc-LICENSE.txt whitespace=-blank-at-eof

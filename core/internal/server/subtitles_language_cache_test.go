@@ -2,12 +2,14 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"tv.flick.local/core/internal/passivesubs"
+	"tv.flick.local/core/internal/subtitlemeta"
 )
 
 func TestLanguageHintsPersistPerTrackAndReleaseWithSession(t *testing.T) {
@@ -36,6 +38,40 @@ func TestLanguageHintsPersistPerTrackAndReleaseWithSession(t *testing.T) {
 	}
 	if got := loadLanguageHints(dir, "torrent-hash:0"); len(got) == 0 {
 		t.Fatal("release removed reusable language evidence", got)
+	}
+}
+
+func TestLanguageHintsRejectFormerScriptDetectorVersion(t *testing.T) {
+	dir := t.TempDir()
+	key := "torrent-hash:3"
+	doc := languageDocument{
+		Version: 1,
+		File:    key,
+		Tracks: map[string]subtitlemeta.LanguageEvidence{
+			"111:3:S_TEXT/UTF8": {BCP47: "zh-Hans", Confidence: .97, Preview: "先前的字幕"},
+		},
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := languageCachePath(dir, key)
+	if err := atomicCueDocument(path, data); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLanguageHints(dir, key); got != nil {
+		t.Fatal("old script decision prevented re-detection", got)
+	}
+	doc.Version = languageCacheVersion
+	data, err = json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicCueDocument(path, data); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLanguageHints(dir, key); got["111:3:S_TEXT/UTF8"].BCP47 != "zh-Hans" {
+		t.Fatal("current evidence did not restore", got)
 	}
 }
 

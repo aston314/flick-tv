@@ -57,7 +57,7 @@ func (x *Extractor) RestoreLanguageHints(hints map[string]subtitlemeta.LanguageE
 			continue
 		}
 		if p := x.probes[t.ID]; p != nil {
-			if p.Evidence.BCP47 != "" {
+			if !p.Evidence.CanRefine() || p.Evidence.BCP47 == "zh" && e.BCP47 == "zh" {
 				continue
 			}
 			if e.BCP47 != "" {

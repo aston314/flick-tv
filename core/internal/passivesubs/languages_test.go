@@ -75,6 +75,46 @@ func TestHintIdentityAndContainerMetadataHavePriority(t *testing.T) {
 	}
 }
 
+func TestRestoredGenericChineseCanRefineWithoutStaleCacheOverwrite(t *testing.T) {
+	tracks := el(0xae, u(0xd7, 3), u(0x73c5, 111), u(0x83, 17), el(0x86, []byte("S_TEXT/UTF8")), el(0x22b59c, []byte("und")))
+	x := New()
+	if err := x.tracks(tracks); err != nil {
+		t.Fatal(err)
+	}
+	hints := map[string]subtitlemeta.LanguageEvidence{
+		"111:3:S_TEXT/UTF8": {BCP47: "zh", Confidence: .9, Preview: "早先保存的字幕内容"},
+	}
+	x.RestoreLanguageHints(hints)
+	initialRevision := x.Revision
+	for _, line := range []string{
+		"我们现在必须带着铁盒和鱼一起离开这里否则他们就会发现事情的真相",
+		"你不是说过那个可爱的小鸟今天晚上不会再回到这个地方等我们的吗",
+		"我不知道这个故事里到底有没有龙但是你应该先告诉我们完整的真相",
+		"你应该早一点告诉我关于这里发生的事情我们现在就不会如此被动",
+		"如果我们一直留在这里就没办法知道外面发生了什么事情必须先离开",
+	} {
+		x.observeLanguage(Cue{Track: 3, Text: line})
+		// The server restores on every poll, including after an in-memory hint
+		// becomes more specific. The old generic cache must not freeze/downgrade it.
+		x.RestoreLanguageHints(hints)
+	}
+	row := x.TrackList("zh-Hans")[0]
+	if row.LangBCP47 != "zh-Hans" || row.ID != 3 || row.UID != "111" || row.LanguageSource != "content" || row.SampleLine != hints["111:3:S_TEXT/UTF8"].Preview {
+		t.Fatal("restored generic hint did not refine", row)
+	}
+	if x.Revision <= initialRevision {
+		t.Fatal("refinement did not notify the subtitle list")
+	}
+	reopened := New()
+	if err := reopened.tracks(tracks); err != nil {
+		t.Fatal(err)
+	}
+	reopened.RestoreLanguageHints(x.LanguageHints())
+	if got := reopened.TrackList("zh-Hant")[0]; got.LangBCP47 != "zh-Hans" || got.LangName != "簡體中文" || len(reopened.cues) != 0 {
+		t.Fatal("refined hint was not reusable across UI locales without media reads", got)
+	}
+}
+
 func TestCachedTrackTagsAndASSPrivateTitle(t *testing.T) {
 	x := New()
 	x.tracks(el(0xae, u(0xd7, 3), u(0x73c5, 111), u(0x83, 17), el(0x86, []byte("S_TEXT/ASS")), el(0x22b59d, []byte("und")), el(0x63a2, []byte("[Script Info]\nTitle: Commentary\n[V4+ Styles]\nStyle: Default,Arial,28"))))

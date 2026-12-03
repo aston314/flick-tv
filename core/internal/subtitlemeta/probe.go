@@ -18,10 +18,16 @@ type LanguageEvidence struct {
 	SDH        bool    `json:"sdh_suspected,omitempty"`
 }
 
+// CanRefine keeps generic Chinese eligible for later script evidence.
+func (e LanguageEvidence) CanRefine() bool {
+	return e.BCP47 == "" || e.BCP47 == "zh"
+}
+
 type LanguageProbe struct {
 	Evidence LanguageEvidence
 	lines    []string
 	seen     map[string]bool
+	newLines int
 }
 
 var probeMarkup = regexp.MustCompile(`\{[^}]*\}|<[^>]*>|https?://\S+`)
@@ -56,10 +62,10 @@ func boundedRunes(s string, n int) string {
 	return string([]rune(s)[:n])
 }
 
-// Add observes already-extracted cues only. At most eight 160-rune lines are
-// retained per track, including unreliable tracks.
+// Add observes already-extracted cues only. An unresolved probe rolls over at
+// eight 160-rune lines; later dialogue can refine weak/generic Chinese evidence.
 func (p *LanguageProbe) Add(text string) bool {
-	if p.Evidence.BCP47 != "" || len(p.lines) >= 8 {
+	if !p.Evidence.CanRefine() {
 		return false
 	}
 	text = probeMarkup.ReplaceAllString(text, "")
@@ -84,9 +90,15 @@ func (p *LanguageProbe) Add(text string) bool {
 	if p.Evidence.Preview == "" {
 		p.Evidence.Preview = boundedRunes(text, 80)
 	}
+	if len(p.lines) == 8 {
+		delete(p.seen, p.lines[0])
+		copy(p.lines, p.lines[1:])
+		p.lines = p.lines[:7]
+	}
 	p.seen[text] = true
 	p.lines = append(p.lines, text)
-	if len(p.lines) >= 5 {
+	p.newLines++
+	if len(p.lines) >= 5 && !p.Evidence.SDH {
 		sdh := 0
 		for _, line := range p.lines {
 			if soundDescription.MatchString(line) {
@@ -95,70 +107,55 @@ func (p *LanguageProbe) Add(text string) bool {
 		}
 		p.Evidence.SDH = sdh >= 2
 	}
-	if len(p.lines) == 5 || len(p.lines) == 8 {
-		count := 0
-		for _, r := range strings.Join(p.lines, " ") {
-			if unicode.IsLetter(r) {
-				count++
-			}
-		}
-		if count >= 120 {
-			p.Evidence.BCP47, p.Evidence.Confidence = probeLanguage(p.lines)
+	if len(p.lines) >= 5 && (len(p.lines) == 5 || p.newLines >= 3) {
+		p.newLines = 0
+		if code, confidence := probeLanguage(p.lines); code != "" {
+			p.Evidence.BCP47, p.Evidence.Confidence = code, confidence
 		}
 	}
-	if p.Evidence.BCP47 != "" {
+	if !p.Evidence.CanRefine() {
 		p.lines, p.seen = nil, nil
+		p.newLines = 0
 	}
 	return before != p.Evidence
 }
 
 func probeLanguage(lines []string) (string, float64) {
-	text := strings.Join(lines, " ")
-	han, kana, hangul, total := 0, 0, 0, 0
-	simplified, traditional := map[rune]bool{}, map[rune]bool{}
-	// Deliberately omit ambiguous forms such as 后/後, 干/乾 and 里/裏.
-	const hans = "这们国说没为时会来对个发过学经还让从当应现样见点动实间车边长东关门问听声无开尔"
-	const hant = "這們國說沒為時會來對個發過學經還讓從當應現樣見點動實間車邊長東關門問聽聲無開爾"
-	for _, r := range text {
-		if unicode.IsLetter(r) {
-			total++
-		}
-		if unicode.In(r, unicode.Hiragana, unicode.Katakana) {
-			kana++
-		}
-		if unicode.In(r, unicode.Hangul) {
-			hangul++
-		}
-		if unicode.In(r, unicode.Han) {
-			han++
-			if strings.ContainsRune(hans, r) {
-				simplified[r] = true
+	han, kana, kanaLines, hangul, total := 0, 0, 0, 0, 0
+	for _, line := range lines {
+		hasKana := false
+		for _, r := range line {
+			if unicode.IsLetter(r) {
+				total++
 			}
-			if strings.ContainsRune(hant, r) {
-				traditional[r] = true
+			if unicode.In(r, unicode.Hiragana, unicode.Katakana) {
+				kana++
+				hasKana = true
 			}
+			if unicode.In(r, unicode.Hangul) {
+				hangul++
+			}
+			if unicode.In(r, unicode.Han) {
+				han++
+			}
+		}
+		if hasKana {
+			kanaLines++
 		}
 	}
 	if total < 120 {
 		return "", 0
 	}
-	if kana >= 12 && (kana+han)*10 >= total*7 {
+	if kana >= 12 && kanaLines >= 2 && (kana+han)*10 >= total*7 {
 		return "ja", .98
 	}
 	if hangul >= 40 && hangul*10 >= total*7 {
 		return "ko", .98
 	}
 	if han*10 >= total*8 && kana == 0 {
-		switch {
-		case len(simplified) >= 3 && len(traditional) == 0:
-			return "zh-Hans", .97
-		case len(traditional) >= 3 && len(simplified) == 0:
-			return "zh-Hant", .97
-		case len(simplified) >= 3 && len(traditional) >= 3:
-			return "zh", .9 // mixed scripts must not imply a preferred script
-		}
-		return "", 0 // shared Han characters alone do not prove Chinese
+		return probeChineseScript(lines)
 	}
+	text := strings.Join(lines, " ")
 	info := whatlanggo.DetectWithOptions(text, probeOptions)
 	// whatlanggo maps some scripts directly to one language (for example all
 	// Han to Mandarin, or all Georgian script to Georgian). Those are script

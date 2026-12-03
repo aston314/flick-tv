@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/BYVoid/OpenCC",
+  "revision": "73c59b131d602223e91a02d6d094f787488160a9",
+  "license": "Apache-2.0",
+  "sha256": {
+    "STCharacters.txt": "a0ca1601c70648cf48b33c3c6210ccbecc5c7eead4b4c3daf76587ba2c03582b",
+    "TSCharacters.txt": "9ff46a7d30e5765375eb13d33f2b03a34d298913caf2b120380679f33ae1642d",
+    "LICENSE": "b534e465949558eec2597b04f5092b5e161236a68dfbfd04d547592ac3964308"
+  }
+}

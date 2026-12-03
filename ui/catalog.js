@@ -242,7 +242,11 @@
   };
   Catalog.prototype.revealDetailHeader = function (node) {
     var id = node.getAttribute('data-focus');
-    if (['catalog-online','catalog-find','catalog-watch','catalog-overview-toggle'].indexOf(id) < 0 || !this.root.scrollTop) return;
+    if (['catalog-online','catalog-find','catalog-watch','catalog-overview-toggle'].indexOf(id) < 0) return;
+    this.revealPageHeader(node);
+  };
+  Catalog.prototype.revealPageHeader = function (node) {
+    if (!this.root.scrollTop) return;
     var view = this.root.getBoundingClientRect(), target = node.getBoundingClientRect();
     var scale = view.height / this.root.clientHeight || 1;
     // Show the whole hero again when it fits, without hiding controls below a

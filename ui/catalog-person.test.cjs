@@ -10,6 +10,17 @@ function harness(){
  return {c,requests,focus,prefs,grid};
 }
 const work=(id,kind='movie')=>({tmdbId:id,kind,title:'影片'+id});
+test('actor category and biography focus reveal the header without losing long-bio controls or work scroll',()=>{
+ const {c,grid}=harness();c.root.clientHeight=720;c.root.getBoundingClientRect=()=>({top:0,height:540});
+ for(const id of ['person-kind-movie','person-kind-tv','person-bio-toggle']){
+  c.root.scrollTop=300;c.onFocus({getAttribute:()=>id,getBoundingClientRect:()=>({bottom:150})});
+  assert.equal(c.root.scrollTop,0,id+' must restore the portrait and name');
+ }
+ c.root.scrollTop=800;c.onFocus({getAttribute:()=> 'person-bio-toggle',getBoundingClientRect:()=>({bottom:450})});
+ assert.equal(c.root.scrollTop,800,'expanded long biography keeps its action visible');
+ c.root.scrollTop=300;c.onFocus({getAttribute:()=> 'person-work-movie-1',parentNode:grid});
+ assert.equal(c.root.scrollTop,300,'filmography cards keep their own scroll position');
+});
 test('person filmography loads one page at a time and preserves distinct movie/TV identity',()=>{
  const {c,requests}=harness();c.loadPersonCredits(false);c.loadPersonCredits(false);
  assert.equal(requests.length,1);assert.equal(requests[0].path,'/api/catalog/person/10297/credits?kind=movie&page=1');

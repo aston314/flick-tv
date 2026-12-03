@@ -683,8 +683,9 @@
                     (subtitleContext.episode && item.subtitleContext.episode !== subtitleContext.episode)) item.subtitleContext.episodeName = '';
               }
             });
+            if (!queue.length) { selectionFailure('未能加载选定的视频，请重试'); return; }
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
-            if (queue.length) { player.open(queue[0], queue); } else toast('未找到刚选定的视频，请刷新任务');
+            player.open(queue[0], queue);
           });
         });
       }

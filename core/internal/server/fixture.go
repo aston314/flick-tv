@@ -30,6 +30,10 @@ func (s *Server) fixtureTorrent(w http.ResponseWriter, r *http.Request, start bo
 		http.Error(w, "select a video file", 400)
 		return
 	}
+	if err := s.restoreSelectedMedia([]string{"fixture-sintel:5"}); err != nil {
+		catalogError(w, http.StatusInternalServerError, "无法恢复选定的视频，请重试")
+		return
+	}
 	s.mu.Lock()
 	s.previewVideos = []map[string]interface{}{{"id": fmt.Sprintf("fixture-sintel:%d", 5), "title": "Sintel", "torrentId": "fixture-sintel", "index": 5, "duration": 6, "position": 0, "progress": 0, "meta": "预览 Torrent · 6 秒"}}
 	s.mu.Unlock()

@@ -553,6 +553,28 @@ func (s *Server) proxyTransfer(w http.ResponseWriter, r *http.Request, path stri
 		return
 	}
 	defer resp.Body.Close()
+	if path == "/v1/torrents" && r.Method == http.MethodPost && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		// Restore only the files accepted by the engine, before the caller reloads
+		// /api/library to build its playback queue. Other deleted media stay hidden.
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20+1))
+		if err != nil || len(data) > 2<<20 {
+			catalogError(w, http.StatusBadGateway, "无法读取种子启动结果，请重试")
+			return
+		}
+		ids, err := startedTorrentMediaIDs(data)
+		if err != nil {
+			catalogError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if err := s.restoreSelectedMedia(ids); err != nil {
+			catalogError(w, http.StatusInternalServerError, "无法恢复选定的视频，请重试")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(data)
+		return
+	}
 	for key, values := range resp.Header {
 		for _, value := range values {
 			w.Header().Add(key, value)

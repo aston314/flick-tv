@@ -201,6 +201,7 @@ public final class MainActivity extends Activity {
         private final WebView owner;
         AppBridge(WebView owner) { this.owner = owner; }
         @JavascriptInterface public String getPlatform() { return "android"; }
+        @JavascriptInterface public String lanAddress() { return PhoneInputNetwork.address(MainActivity.this); }
         @JavascriptInterface public void startupState(String state, String message) {
             main.post(() -> {
                 if (destroyed || web != owner || startup.getVisibility() != View.VISIBLE) return;

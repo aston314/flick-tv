@@ -189,3 +189,15 @@ func TestConcurrentPhoneSubmissionsHaveOneWinner(t *testing.T) {
 		t.Fatal("more than one final value accepted", a, b)
 	}
 }
+
+func TestNativePhoneAddressRejectsInvalidHostsWithoutEnumeratingInterfaces(t *testing.T) {
+	s := phoneTestServer(t)
+	s.phoneInput.findHost = func() (string, error) { t.Fatal("native address path must not enumerate interfaces"); return "", nil }
+	for _, address := range []string{"untrusted.example", "8.8.8.8", "127.0.0.1", "0.0.0.0", "::1", "192.168.1.2:80"} {
+		payload, _ := json.Marshal(map[string]string{"kind": "movie", "lanAddress": address})
+		w := send(t, s, "POST", "/api/phone-input", string(payload))
+		if w.Code != 503 || strings.Contains(w.Body.String(), "netlink") {
+			t.Fatal("invalid native address did not fail cleanly", address, w.Code)
+		}
+	}
+}

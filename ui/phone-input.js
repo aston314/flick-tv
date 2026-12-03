@@ -28,7 +28,9 @@
     if (this.creating || !this.pendingKind) return;
     var self = this, generation = this.generation, kind = this.pendingKind;
     this.pendingKind = ''; this.creating = true;
-    this.options.request('/api/phone-input', 'POST', { kind: kind }, function (error, session) {
+    var payload = { kind: kind }, address = this.options.lanAddress && this.options.lanAddress();
+    if (address) payload.lanAddress = address;
+    this.options.request('/api/phone-input', 'POST', payload, function (error, session) {
       self.creating = false;
       if (generation !== self.generation) {
         if (session && session.id) self.options.request('/api/phone-input/' + session.id, 'DELETE', null, function () {});

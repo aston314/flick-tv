@@ -53,7 +53,7 @@ func phoneInputLimit(kind string) int {
 func phoneInputIP() (string, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("无法获取局域网地址，请确认设备已连接 Wi-Fi 或网线后重试")
 	}
 	for _, iface := range interfaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
@@ -88,14 +88,24 @@ func (s *Server) ClosePhoneInput() {
 	s.phoneInput.stopLocked()
 }
 
-func (p *phoneInputService) create(kind string) (phoneInputSession, error) {
+func (p *phoneInputService) create(kind, hostHint string) (phoneInputSession, error) {
 	findHost := p.findHost
 	if findHost == nil {
 		findHost = phoneInputIP
 	}
-	host, err := findHost()
-	if err != nil {
-		return phoneInputSession{}, err
+	host := strings.TrimSpace(hostHint)
+	if host != "" {
+		ip := net.ParseIP(host)
+		if ip == nil || ip.To4() == nil || !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) || ip.IsLoopback() {
+			return phoneInputSession{}, fmt.Errorf("局域网地址不可用，请重新连接网络后重试")
+		}
+		host = ip.String()
+	} else {
+		var err error
+		host, err = findHost()
+		if err != nil {
+			return phoneInputSession{}, err
+		}
 	}
 	var secret [24]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -104,7 +114,7 @@ func (p *phoneInputService) create(kind string) (phoneInputSession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.stopLocked()
-	listener, err := net.Listen("tcp4", "0.0.0.0:0")
+	listener, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
 	if err != nil {
 		return phoneInputSession{}, fmt.Errorf("手机输入服务暂时无法启动，请重试")
 	}
@@ -147,13 +157,14 @@ func (s *Server) phoneInputAPI(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/phone-input")
 	if path == "" && r.Method == http.MethodPost {
 		var body struct {
-			Kind string `json:"kind"`
+			Kind       string `json:"kind"`
+			LANAddress string `json:"lanAddress"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || phoneInputLimit(body.Kind) == 0 {
 			catalogError(w, 400, "请选择有效的手机输入类型")
 			return
 		}
-		session, err := s.phoneInput.create(body.Kind)
+		session, err := s.phoneInput.create(body.Kind, body.LANAddress)
 		if err != nil {
 			catalogError(w, 503, err.Error())
 			return

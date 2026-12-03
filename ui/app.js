@@ -129,7 +129,9 @@
   });
   document.querySelector('[data-focus="catalog-search-toggle"]').onclick = function () { catalog.toggleSearch(); };
   var preparation = new window.FlickPlaybackPrepare.Controller({ request: request });
-  var phoneInput = new window.FlickPhoneInput.Controller({ request: request, update: updatePhoneInput });
+  var phoneInput = new window.FlickPhoneInput.Controller({ request: request, update: updatePhoneInput, lanAddress: function () {
+    try { return window.FlickTVApp && window.FlickTVApp.lanAddress ? window.FlickTVApp.lanAddress() : ''; } catch (_) { return ''; }
+  } });
 
   function openPhoneInput(kind, returnFocus, apply) {
     if (state.busy) return;

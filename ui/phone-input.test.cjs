@@ -36,3 +36,9 @@ test('network and expired-session errors remain retryable and stop pending work'
   assert.equal(updates.at(-1).phase,status===410?'expired':'error');assert.equal(timers.size,0);assert.equal(c.session,null);
  }
 });
+test('native LAN address is read afresh for each create and passed only to the loopback API',()=>{
+ const h=harness(),{c,requests}=h;let address='192.168.2.117';c.options.lanAddress=()=>address;
+ c.open('movie');assert.deepEqual(requests[0].body,{kind:'movie',lanAddress:'192.168.2.117'});
+ requests[0].done(null,h.session());address='192.168.3.117';c.open('tv');
+ assert.deepEqual(requests.at(-1).body,{kind:'tv',lanAddress:'192.168.3.117'});
+});

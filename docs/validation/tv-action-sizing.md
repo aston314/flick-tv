@@ -45,3 +45,39 @@ button rule is scoped to dialog layers and does not reach the player layer.
 
 This is browser UI evidence. No APK was built locally, no version tag was
 created, and 117 was not operated or updated during this change.
+
+## Preview.30 on 117
+
+The subsequent requested device verification used tag `v0.1.3-preview.30`,
+commit `ea09d09295155d2a3b7d823a01293025bf00e6b8` and
+[GitHub Actions 47154533247](https://github.com/aston314/flick-tv/actions/runs/47154533247).
+All three CI jobs passed. VersionCode 32 was installed with `adb install -r`
+over versionCode 31, retaining the package and signing identity. Existing app
+files/preferences were backed up before installation; no app data was cleared.
+
+The APK is 49,279,888 bytes, SHA256
+`2b1b12f0c9567aedb4241a7825ca1a23ba0d771fabf91b2f8d97605142715638`.
+Downloaded bytes and manifest passed SHA256SUMS, source-commit, size, package,
+version and previous-certificate comparisons. No APK was compiled locally.
+
+SHIELD Android TV / Android 11 / WebView 120.0.6099.230 reports a 960×540
+viewport. It was initially asleep without active playback, then woken for
+acceptance. The exact installed bundle passed 27 device checks covering
+movie/TV pages, search, actual generated QR, detail actions, source filters,
+management and settings. ADB D-pad key events verified both filter rows,
+Left/Right boundaries, entry to actual resource cards, returning to the lower
+filter row, management entry and Back restoration. The real TV torrent search
+returned 47 results. No source was started, no deletion confirmed, and no
+setting changed during this UI acceptance.
+
+Device measurements confirm primary actions at 20px/26px/56px, resource
+filters at 18px/24px/48px, header search at 52px with a 28px glyph, and player
+control boxes unchanged at 60×60 and 54×54 with 26px glyphs. The latter were
+measured using the existing player markup in a temporary hidden probe; this
+is control-layout evidence, not a new playback test. Temporary review globals
+and the probe were removed. Movie detail, QR and TV resource screenshots were
+visually inspected; captured error logcat contained no AndroidRuntime errors.
+
+Device evidence and exact APK are in sibling
+`flick-tv-validation/20261204-preview30/`. The application is left on the
+movie detail page for user inspection.

@@ -56,5 +56,9 @@ and the native background-cancel entry point closes it and restores scan focus.
 Final source checks pass: Go checks, 170 frontend tests, three Python tests,
 focused Go race tests, `go vet ./...` and the TV project contract.
 
-GitHub build and 117 validation pending. APK builds run only on GitHub; local
-Go preview/tests do not compile an APK.
+GitHub Actions 47113171940 passed and the exact checked preview.27 APK was
+installed as versionCode 29. Android 11 rejected Go's netlink-based interface
+enumeration, preventing session creation on 117. This device-only failure and
+its verified native-address fix are recorded in
+`phone-input-android-preview28.md`. Preview.28 retains these shared flows and
+passes the actual TV/LAN input checks. APK builds run only on GitHub.

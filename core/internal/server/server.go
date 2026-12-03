@@ -33,6 +33,7 @@ type Server struct {
 	publicSubs              publicSubtitleService
 	translation             *translationService
 	passive                 passiveSubtitleService
+	phoneInput              phoneInputService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -74,6 +75,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.asset(w, r, strings.TrimPrefix(r.URL.Path, "/ui/"))
 	case r.URL.Path == "/api/library":
 		s.library(w, r)
+	case r.URL.Path == "/api/phone-input" || strings.HasPrefix(r.URL.Path, "/api/phone-input/"):
+		s.phoneInputAPI(w, r)
 	case r.URL.Path == "/api/library/remove":
 		s.removeLibraryEntries(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/catalog/"):

@@ -44,7 +44,9 @@ the upstream APK SHA256 before extracting `libmpv`, `libplayer`, FFmpeg and
 license obligations.
 
 It does not contain live sports sources, YouTube/X downloading, `yt-dlp`,
-Tailscale, remote libraries, pairing or remote synchronization.
+Tailscale, remote libraries or remote synchronization. Phone-assisted search
+and magnet input use a temporary LAN input page; media/library APIs remain
+loopback-only, and the input listener closes on cancellation or expiry.
 
 “本地模式” still permits the public BitTorrent DHT and tracker path required
 to discover peers for a magnet. It does not expose a remote media-library

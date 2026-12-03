@@ -373,11 +373,11 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-search-icon svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .catalog-search-clear { flex: 0 0 36px; width: 36px; height: 36px; margin-right: 12px; padding: 8px; border: 0; border-radius: 9px; background: var(--panel-2); color: var(--muted); cursor: pointer; }
 .catalog-search-clear svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.catalog-search [data-focus="catalog-search-scan"] { margin-left: 10px; white-space: nowrap; }
 .catalog-search[hidden] + .catalog-toolbar { margin-top: 0; }
 .catalog-toolbar { display: flex; align-items: flex-start; justify-content: space-between; margin: 18px 0 8px; }
 .catalog-filter-panel { min-width: 0; flex: 1; }
 .catalog-filter-row { display: flex; align-items: flex-start; margin-bottom: 8px; }
-.catalog-filter-label { flex: 0 0 64px; padding: 10px 10px 0 2px; color: var(--muted); font-size: 14px; }
 .catalog-filter-choices { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; }
 .catalog-filter-choices .catalog-button { margin: 0 10px 8px 0; padding: 9px 16px; border-radius: 99px; font-size: 14px; }
 .catalog-count { color: var(--muted); font-size: 13px; padding: 10px 0 0 12px; white-space: nowrap; }
@@ -395,6 +395,16 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-card .card-body { padding: 2px 2px 10px; }
 .catalog-card .card-title { font-size: 17px; line-height: 1.5; }
 .catalog-card .card-meta { font-size: 13px; margin-top: 4px; }
+
+.phone-input-card { width: 800px; }
+.phone-input-body { display: flex; align-items: center; margin: 24px 0; }
+.phone-input-code { display: flex; align-items: center; justify-content: center; flex: 0 0 272px; width: 272px; height: 272px; border-radius: 16px; background: var(--panel-2); }
+.phone-input-code img { display: block; width: 272px; height: 272px; border-radius: 12px; }
+.phone-input-code img[hidden], .phone-input-code [hidden] { display: none; }
+.phone-input-copy { min-width: 0; margin-left: 32px; }
+.phone-input-copy > p { margin: 0 0 16px; line-height: 1.8; }
+.phone-input-status { color: var(--muted); font-size: 15px; }
+.phone-input-preview { max-height: 100px; overflow: hidden; overflow-wrap: break-word; word-break: break-word; padding: 12px 16px; border-radius: 10px; background: var(--panel-2); color: var(--text); font-size: 17px; }
 .catalog-card.is-focused .card-body { background: transparent; }
 .library-grid .media-card { padding: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; text-align: left; }
 .library-grid .media-card:focus, .library-grid .media-card.is-focused { box-shadow: none; background: transparent; }

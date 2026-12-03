@@ -41,7 +41,8 @@
       provider: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
       sort: '<path d="M8 5v14m0 0-4-4m4 4 4-4m4-10h4m-4 5h3m-3 5h2m-2 4h1"/>',
       reset: '<path d="M20 7v5h-5"/><path d="M19 12a7 7 0 1 1-2-5l3 5"/>',
-      refresh: '<path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.35-5.65L20 9"/>'
+      refresh: '<path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.35-5.65L20 9"/>',
+      scan: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/><rect x="7" y="7" width="3" height="3"/><rect x="14" y="7" width="3" height="3"/><rect x="7" y="14" width="3" height="3"/><path d="M14 14h3v3h-3z"/>'
     };
     return '<span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.quality) + '</g></svg></span>';
   }
@@ -143,32 +144,45 @@
     var self = this, v = this.view, b = this.button.bind(this), noun = this.kind === 'movie' ? '电影' : '剧集';
     if (v.searchOpen == null) v.searchOpen = !!v.query;
     if (v.searchDraft == null) v.searchDraft = v.query || '';
-    this.root.innerHTML = '<section class="catalog-browser"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + '</form>' +
+    this.root.innerHTML = '<section class="catalog-browser"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + b('catalog-search-scan', sourceFilterMarkup('scan', '扫码搜索', this.e.bind(this)), 'aria-label="用手机扫码搜索"') + '</form>' +
       '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
       '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="5"></div><div class="catalog-list-footer"></div></section>';
     var form = this.root.querySelector('.catalog-search');
     form.onsubmit = function (event) {
       event.preventDefault();
-      self.view.query = form.querySelector('input').value.trim();
-      self.view.searchDraft = form.querySelector('input').value;
-      self.finishSearchEditing(); self.options.focus('catalog-search'); self.updateSearchClear();
-      self.renderFilters();
-      self.load(false, true);
+      self.submitSearch(form.querySelector('input').value);
     };
     form.querySelector('input').oninput = function () {
       v.searchDraft = this.value; self.updateSearchClear();
       if (!this.value && v.query) self.clearSearch(false);
     };
     form.querySelector('[data-focus="catalog-search-clear"]').onclick = function () { self.clearSearch(true); };
+    form.querySelector('[data-focus="catalog-search-scan"]').onclick = function () { self.scanSearch(); };
     this.syncSearch(); this.updateSearchClear();
     this.renderFilters();
     this.appendCards(v.items, false); this.listFooter(); this.root.scrollTop = v.scroll;
+  };
+  Catalog.prototype.submitSearch = function (value) {
+    var input = this.root.querySelector('.catalog-search input');
+    input.value = String(value || '');
+    this.view.query = input.value.trim(); this.view.searchDraft = input.value;
+    this.finishSearchEditing(); this.options.focus('catalog-search'); this.updateSearchClear();
+    this.renderFilters(); this.load(false, true);
+  };
+  Catalog.prototype.scanSearch = function () {
+    if (!this.active || this.detail || this.person || !this.view.searchOpen || !this.options.phoneInput) return;
+    var self = this, view = this.view, kind = this.kind, generation = this.generation;
+    this.finishSearchEditing();
+    this.options.phoneInput(kind, 'catalog-search-scan', function (value) {
+      if (!self.active || self.detail || self.person || self.view !== view || self.kind !== kind || self.generation !== generation) return;
+      self.submitSearch(value);
+    });
   };
   Catalog.prototype.renderFilters = function () {
     var self = this, v = this.view, panel = this.root.querySelector('.catalog-filter-panel');
     if (!panel) return;
     function row(name, label, choices, selected, attribute) {
-      return '<div class="catalog-filter-row" data-filter-row="' + name + '" role="group" aria-label="' + label + '"><span class="catalog-filter-label">' + label + '</span><div class="catalog-filter-choices">' + choices.map(function (choice) {
+      return '<div class="catalog-filter-row" data-filter-row="' + name + '" role="group" aria-label="' + label + '"><div class="catalog-filter-choices">' + choices.map(function (choice) {
         var value = choice.id || choice[0], text = choice.label || choice[1], key = attribute === 'provider' ? 'provider' : 'category';
         return self.button('catalog-' + key + '-' + value, text, 'data-' + key + '="' + value + '" aria-pressed="' + (!v.query && selected === value) + '"');
       }).join('') + '</div></div>';

@@ -388,6 +388,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        if (web != null) web.evaluateJavascript("window.FlickPhoneInputCancel&&window.FlickPhoneInputCancel()", null);
         if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode()) {
             if (nativePlayer != null) nativePlayer.pause();
         }

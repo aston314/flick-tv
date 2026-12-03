@@ -1,6 +1,5 @@
 (function () {
   'use strict';
-  var SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel';
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
@@ -9,7 +8,7 @@
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
     function finish(error, value) { if (finished) return; finished = true; done(error, value); }
-    xhr.open(method || 'GET', path, true); xhr.timeout = 75000;
+    xhr.open(method || 'GET', path, true); xhr.timeout = path.indexOf('/api/phone-input') === 0 ? 10000 : 75000;
     if (payload != null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () {
       var value; try { value = JSON.parse(xhr.responseText); } catch (_) {}
@@ -118,6 +117,7 @@
       toggle.setAttribute('aria-label',expanded ? '收起搜索' : '搜索' + (kind === 'tv' ? '电视剧' : '电影'));
     },
     finishEditing: function () { if (window.FlickTVApp && window.FlickTVApp.finishTextEditing) window.FlickTVApp.finishTextEditing(); },
+    phoneInput: openPhoneInput,
     detailChanged: function (enabled) {
       document.getElementById('app').classList.toggle('detail-mode',enabled);
       document.querySelector('.sidebar').hidden = enabled;
@@ -129,6 +129,48 @@
   });
   document.querySelector('[data-focus="catalog-search-toggle"]').onclick = function () { catalog.toggleSearch(); };
   var preparation = new window.FlickPlaybackPrepare.Controller({ request: request });
+  var phoneInput = new window.FlickPhoneInput.Controller({ request: request, update: updatePhoneInput });
+
+  function openPhoneInput(kind, returnFocus, apply) {
+    if (state.busy) return;
+    if (state.phoneInput) closeDialog();
+    catalog.finishSearchEditing();
+    var title = kind === 'torrent' ? '扫码添加' : '扫码搜索' + (kind === 'tv' ? '电视剧' : '电影');
+    state.dialogReturnFocus = returnFocus; state.dialog = true;
+    state.phoneInput = { kind: kind, apply: apply, returnFocus: returnFocus, phase: '', id: '' };
+    dialog.hidden = false;
+    dialog.innerHTML = '<section class="dialog-card phone-input-card" role="dialog" aria-modal="true" aria-labelledby="phone-input-title"><h2 id="phone-input-title">' + title + '</h2><div class="phone-input-body"><div class="phone-input-code"><div class="loading-spinner" data-phone-spinner></div><img data-phone-qr alt="手机输入二维码" hidden></div><div class="phone-input-copy"><p>手机与电视连接同一局域网<br>扫码后，在手机上' + (kind === 'torrent' ? '粘贴磁力链接' : '输入片名') + '</p><p class="phone-input-status" data-phone-status role="status">正在生成二维码…</p><p class="phone-input-preview" data-phone-preview hidden></p></div></div><div class="dialog-actions">' + button('phone-cancel', '取消', 'phone-cancel') + button('phone-refresh', '刷新二维码', 'phone-refresh') + '<button class="player-button focusable" data-focus="phone-apply" data-action="phone-apply" disabled>' + (kind === 'torrent' ? '选择视频' : '搜索') + '</button></div></section>';
+    dialog.querySelector('[data-action="phone-cancel"]').onclick = closeDialog;
+    dialog.querySelector('[data-action="phone-refresh"]').onclick = function () { phoneInput.open(kind); focus('phone-refresh', dialog); };
+    dialog.querySelector('[data-action="phone-apply"]').onclick = function () {
+      var result = phoneInput.take(), current = state.phoneInput;
+      if (!result || !current || result.kind !== current.kind) return;
+      closeDialog(current.returnFocus); current.apply(result.value);
+    };
+    phoneInput.open(kind); focus('phone-cancel', dialog);
+  }
+  function updatePhoneInput(update) {
+    var current = state.phoneInput; if (!current) return;
+    var status = dialog.querySelector('[data-phone-status]'), img = dialog.querySelector('[data-phone-qr]');
+    var spinner = dialog.querySelector('[data-phone-spinner]');
+    var preview = dialog.querySelector('[data-phone-preview]'), apply = dialog.querySelector('[data-action="phone-apply"]');
+    var session = update.session, received = update.phase === 'received', wasApply = document.activeElement === apply;
+    spinner.hidden = update.phase !== 'creating';
+    img.hidden = !session || update.phase === 'expired' || update.phase === 'error';
+    if (session && current.id !== session.id) {
+      current.id = session.id; img.src = '/api/phone-input/' + session.id + '/qr';
+      img.onerror = function () { if (state.phoneInput === current) { img.hidden = true; status.textContent = '二维码暂时无法显示，请刷新'; } };
+    }
+    status.textContent = update.phase === 'creating' ? '正在生成二维码…' : update.phase === 'error' ? update.error || '暂时无法连接，请刷新二维码' : update.phase === 'expired' ? '二维码已过期，请刷新' : received ? '已收到，请确认后' + (current.kind === 'torrent' ? '选择视频' : '搜索') : '等待手机输入 · ' + Math.floor(update.seconds / 60) + ':' + (update.seconds % 60 < 10 ? '0' : '') + update.seconds % 60;
+    preview.hidden = !received; preview.textContent = received ? session.value : '';
+    apply.disabled = !received;
+    if (received && current.phase !== 'received') focus('phone-apply', dialog);
+    else if (!received && wasApply) focus('phone-refresh', dialog);
+    current.phase = update.phase;
+  }
+  window.FlickPhoneInputCancel = function () { if (state.phoneInput) closeDialog(); };
+  document.addEventListener('visibilitychange', function () { if (document.hidden) window.FlickPhoneInputCancel(); });
+  window.addEventListener('pagehide', function () { phoneInput.close(); });
   function modalScope() {
     if (state.dialog) return dialog;
     return catalog && catalog.sourceOpen && !catalog.sourceSuspended ? catalog.sourceLayer : null;
@@ -358,6 +400,7 @@
     player.open(item, queue);
   }
   function navigate(page) {
+    if (state.phoneInput) closeDialog();
     if (player.item) player.close(true);
     catalog.unmount();
     state.pageScroll[state.page] = content.scrollTop;
@@ -380,11 +423,11 @@
   }
   function renderTransfers() {
     var allSelected = state.transfers.length && state.transfers.every(function (item) { return !!state.transferSelection[item.id]; });
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-sintel', '试播短片', 'sintel') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">' + (state.transferManage ? '完成' : '管理') + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? '取消全选' : '全选') + '</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"' + (state.transfers.length ? '' : ' disabled') + '>全部删除</button>' : '') + '</div><div class="transfer-list"></div>';
+    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-scan', '扫码添加', 'scan-torrent') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">' + (state.transferManage ? '完成' : '管理') + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? '取消全选' : '全选') + '</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"' + (state.transfers.length ? '' : ' disabled') + '>全部删除</button>' : '') + '</div><div class="transfer-list"></div>';
     var input = content.querySelector('#torrent-input');
     input.oninput = function () { state.torrentInput = this.value; };
     content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
-    content.querySelector('[data-action="sintel"]').onclick = function () { input.value = SINTEL; state.torrentInput = SINTEL; resolveTorrent(SINTEL); };
+    content.querySelector('[data-action="scan-torrent"]').onclick = function () { openPhoneInput('torrent', 'torrent-scan', function (value) { input.value = value; state.torrentInput = value; resolveTorrent(value, 'torrent-scan'); }); };
     bindTransferManagement();
     renderTransferRows();
   }
@@ -396,7 +439,7 @@
     Array.prototype.forEach.call(list.querySelectorAll('.transfer-row'), function (row) { existing[row.getAttribute('data-id')] = row; });
     if (!state.transfers.length) {
       Object.keys(existing).forEach(function (id) { existing[id].remove(); });
-      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state"><h2>还没有添加种子</h2><p>粘贴磁力链接开始观看，或使用上方短片测试播放。</p></div>';
+      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state"><h2>还没有添加种子</h2><p>粘贴磁力链接，或扫码添加视频开始观看。</p></div>';
       if (hadRowFocus) focus('torrent-add', content);
       return;
     }
@@ -539,6 +582,7 @@
   }
   function loadLibrary(done) { request('/api/library', 'GET', null, function (error, data) { if (!error) state.library = data.items || []; if (done) done(error); }); }
   function closeDialog(restoreFocus) {
+    if (state.phoneInput) { phoneInput.close(); state.phoneInput = null; }
     if (state.libraryDeletePending) { closeLibraryDelete(); return; }
     if (state.transferDeletePending) {
       var returnFocus = state.transferDeletePending.focusId;

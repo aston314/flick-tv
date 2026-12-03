@@ -34,6 +34,7 @@ func main() {
 	defer stop()
 
 	core := server.New(product.Load(), *instance, *fixture, *transferURL)
+	defer core.ClosePhoneInput()
 	if err := core.OpenState(*stateDir); err != nil {
 		log.Fatal(err)
 	}

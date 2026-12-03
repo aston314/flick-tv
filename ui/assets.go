@@ -10,6 +10,9 @@ import (
 //go:embed index.html
 var IndexHTML []byte
 
+//go:embed phone-input.html
+var PhoneInputHTML []byte
+
 //go:embed *.js *.css assets/* vendor/libass/* vendor/franc/*
 var files embed.FS
 

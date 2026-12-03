@@ -20,5 +20,10 @@ Browser verification on 2026-12-03 at 1920×1080 with Android presentation:
 - `scripts/validate.sh` passed 152 JavaScript tests, Go/Python/format checks.
   The added regression checks normal hero restoration, the long-overview
   boundary and preservation of actor-card scrolling.
+- The title is enlarged from 31px to 36px. Cast bottom padding and the
+  following recommendation margin are reduced together; the measured gap
+  from the lowest actor text to the recommendation heading is 28 logical px.
+  Both 1920×1080 and mobile/touch 960×540 had no horizontal overflow, retained
+  the 28px hero gap, and restored scrollTop 0 on returning to a normal action.
 
 GitHub build and final Android acceptance pending.

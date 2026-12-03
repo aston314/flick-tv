@@ -424,7 +424,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-poster > span { display: block; margin-top: 115px; text-align: center; font-size: 38px; color: var(--violet); }
 .catalog-detail-copy { position: relative; flex: 1; min-width: 0; margin-left: 24px; }
 .catalog-type { font-size: 12px; color: var(--cyan); }
-.catalog-detail-copy h2 { margin: 0 0 8px; font-size: 31px; line-height: 1.3; overflow-wrap: break-word; }
+.catalog-detail-copy h2 { margin: 0 0 8px; font-size: 36px; line-height: 1.25; overflow-wrap: break-word; }
 .catalog-original-title { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
 .catalog-detail-meta { color: #c3cae0; font-size: 15px; line-height: 1.7; margin: 15px 0; }
 .catalog-synopsis { margin: 12px 0 20px; }
@@ -440,7 +440,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-sections > section:first-child { margin-top: 0; }
 .catalog-cast { padding: 0; margin-top: 38px; }
 .catalog-cast h3, .catalog-episodes h3, .catalog-sources h3 { color: var(--text); font-size: 23px; margin: 0 0 22px; }
-.catalog-cast-row { display: flex; align-items: stretch; overflow-x: auto; padding: 8px 8px 16px; margin: -8px -8px 0; }
+.catalog-cast-row { display: flex; align-items: stretch; overflow-x: auto; padding: 8px 8px 8px; margin: -8px -8px 0; }
 .catalog-person { display: flex; flex-direction: column; align-items: center; flex: 0 0 134px; width: 134px; margin-right: 22px; padding: 0 4px 8px; border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; text-align: center; }
 .catalog-person[data-person-id] { cursor: pointer; }
 .catalog-person:last-child { margin-right: 0; }
@@ -453,6 +453,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-person:focus, .catalog-person.is-focused { outline: 0; box-shadow: none; background: rgba(113,217,233,.05); }
 .catalog-person:focus .catalog-person-photo, .catalog-person.is-focused .catalog-person-photo { box-shadow: 0 0 0 3px var(--bg),0 0 0 7px var(--cyan); }
 .catalog-recommendations { margin-top: 38px; }
+.catalog-cast + .catalog-recommendations { margin-top: 12px; }
 .catalog-recommendations h3 { margin: 0 0 22px; font-size: 23px; }
 .recommendation-row { display: flex; overflow-x: auto; padding: 8px 8px 16px; margin: -8px -8px 0; }
 .recommendation-row .catalog-card { flex: 0 0 180px; width: 180px; margin-right: 18px; }

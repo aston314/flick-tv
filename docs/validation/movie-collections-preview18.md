@@ -44,5 +44,43 @@ sections and stay bounded at horizontal row edges.
   chronological order, invalid/adult/duplicate parts, current-film exclusion,
   stale replies, retry, incomplete replies and row focus boundaries.
 
-GitHub build and final 117 acceptance pending. Movie metadata and upcoming
-labels do not claim that a playback resource is available.
+## Initial physical acceptance · preview.18
+
+GitHub run `47066935031` passed all three jobs. The exact release APK from
+commit `cd8df267c9cab4c584688f89da98f5edf107fed2` passed checksum validation:
+`f983839c0c4fe72689c9c879146a4aa5c3b7ab0e4537592cfbc9c9392687ea13`.
+Installed with `adb install -r` on SHIELD Android TV / Android 11 / WebView 120,
+package `tv.flick.local.debug.preview117`, versionCode 20.
+
+- Matrix showed the three expected other films. Physical Down from cast and
+  Right selected Matrix Revolutions; its focus was visible and poster border
+  computed 5px. Enter opened that film; Back restored the original collection
+  card and scrollTop 319. Up/Down connected the recommendation row correctly.
+- Avengers showed five other films, two with upcoming notes. Physical Right
+  reached the final film; Enter/Back restored its focus and page position.
+  Cast-to-collection gap was 28 logical pixels for both movie pages.
+- Interstellar contained only cast and recommendation sections, without a
+  collection placeholder.
+- The device exposed native button vertical centering when upcoming-note
+  cards made a flex row taller: some poster tops were 8.4375 physical pixels
+  lower. The follow-up sets only the collection row to `align-items:flex-start`.
+  Browser control showed all five poster tops at the same coordinate afterward.
+  Final delivery is preview.20 to include this correction and the CI-detected
+  cache-pointer synchronization fix.
+
+Screenshots, focus/geometry JSON, checksums and install log are in sibling
+`flick-tv-validation/20261203-preview18/`. Movie metadata and upcoming labels
+do not claim that a playback resource is available.
+
+## CI follow-up
+
+The first preview.19 run `47069008365` failed its existing seeded torrent race
+test: `Torrent.WaitInfo` wrote `cache` while the periodic expiration watcher
+read it. No APK was published from that failed run. Patch 0004 publishes that
+pointer atomically after `cache.SetTorrent`, uses atomic reads and skips
+readahead before publication. The upstream cache object, sizes, Readers and
+scheduling are retained. This is isolated from the metadata/collection code.
+
+Repeated local verification runs use separate processes: upstream settings DB
+singletons cannot be reinitialized with `go test -count=3` in one process after
+`CloseDB`. This test-harness limitation does not establish another app failure.

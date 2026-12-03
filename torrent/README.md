@@ -28,6 +28,12 @@ independent Go subtitle service consumes only those routes. See
 [`docs/passive-subtitles.md`](../docs/passive-subtitles.md) for API contracts,
 format limits and validation.
 
+The fourth patch publishes the torrent's cache pointer atomically after cache
+association. Metadata readiness and the periodic expiration/readahead watcher
+can otherwise read/write that pointer concurrently. It retains the upstream
+cache object and scheduling policy, and skips readahead while no cache has
+been published. The seeded playback race test exercises this startup boundary.
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote

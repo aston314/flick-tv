@@ -39,7 +39,28 @@ highlights, masks and shadows are controlled by the host launcher.
   the packaged PNGs confirms startup and banner RGBA transparency survived
   Android packaging.
 
-117 was playing a movie before installation, so installation and device UI
-acceptance await the user's update timing. No playback was stopped. No APK is
-built locally. Evidence/artifacts are under the sibling
+## 117 installation and observed UI
+
+The user authorized installation after the initial playback deferral. The
+published checksum was checked again, then `adb install -r` succeeded on SHIELD
+Android TV / Android 11. Package inspection confirms versionCode 26 and
+`0.1.3-debug-117`. Startup reached the existing catalog with saved navigation
+state; no uninstall or data clearing was performed.
+
+- Movie search toggle is a direct topbar child, vertically aligned with the
+  heading, with a 4.5px physical inset at the device scale.
+- Matrix detail hero and sections both use 32px logical side padding, and the
+  Android return toolbar is hidden.
+- Person 6384 movie works start with dates 2027-08-12, 2027-03-11, 2026-06-21,
+  2026-06-17, 2026-04-06, 2025-10-14, 2025-06-04 and 2025-05-09. Actor hero
+  and works gutters are 32px, without horizontal overflow.
+- A held-source measurement did not produce a loading node, so device ring
+  size is not claimed from that attempt; the request override was restored.
+- The device then moved to the system launcher, and the WebView no longer
+  exposed a page. Automatic navigation stopped to avoid conflicting with the
+  user's operation. TV ordering/pagination remain covered by browser/API and
+  automated tests above; final launcher transparency rendering and those
+  additional device routes were not accepted in this run.
+
+No APK is built locally. Evidence/artifacts are under the sibling
 `flick-tv-validation/20261203-preview24/` folder.

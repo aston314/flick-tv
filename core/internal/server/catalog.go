@@ -122,6 +122,7 @@ func (c *catalogService) get(ctx context.Context, token, path string, query url.
 }
 
 type catalogPerson struct {
+	ID          int    `json:"id,omitempty"`
 	Name        string `json:"name"`
 	Character   string `json:"character"`
 	ProfilePath string `json:"profile_path"`
@@ -157,6 +158,8 @@ type tmdbTitle struct {
 	Release       string  `json:"release_date"`
 	AirDate       string  `json:"first_air_date"`
 	Score         float64 `json:"vote_average"`
+	Popularity    float64 `json:"popularity"`
+	Adult         bool    `json:"adult"`
 	Runtime       int     `json:"runtime"`
 	Status        string  `json:"status"`
 	Tagline       string  `json:"tagline"`
@@ -299,6 +302,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/catalog/"), "/")
 	kind := parts[0]
+	if kind == "person" {
+		s.catalogPerson(w, r, parts)
+		return
+	}
 	if kind != "movie" && kind != "tv" {
 		catalogError(w, 400, "请选择电影或剧集")
 		return

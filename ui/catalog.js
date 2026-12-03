@@ -54,6 +54,7 @@
   function Catalog(root, options) {
     this.root = root; this.options = options; this.kind = 'movie'; this.active = false;
     this.states = {}; this.pending = []; this.generation = 0; this.seasonGeneration = 0; this.sourceGeneration = 0; this.detail = null;
+    this.frames = []; this.person = null;
     this.loading = false; this.loadError = false; this.pendingDown = null;
     this.sourceLayer = options.sourceLayer; this.sourceOpen = false; this.sourceSuspended = false;
     var self = this;
@@ -62,21 +63,23 @@
   }
   Catalog.isEpisodeUpcoming = episodeUpcoming;
   Catalog.prototype.cancel = function () {
+    if (this.cancelPersonRequests) this.cancelPersonRequests();
     this.cancelOnline();
     this.closeSources(false);
     this.generation += 1; this.seasonGeneration += 1; this.sourceGeneration += 1;
+    this.seasonLoading = false;
     this.pending.forEach(function (xhr) { if (xhr && xhr.abort) xhr.abort(); }); this.pending = [];
     this.loading = false; this.pendingDown = null;
   };
   Catalog.prototype.detailMode = function (enabled) {
     if (this.options.detailChanged) this.options.detailChanged(enabled);
   };
-  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.active = false; this.detail = null; this.detailMode(false); };
+  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.detailMode(false); };
   Catalog.prototype.remember = function () {
-    if (this.active && !this.detail && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
+    if (this.active && !this.detail && !this.person && !(this.frames || []).length && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
   };
   Catalog.prototype.mount = function (kind) {
-    this.cancel(); this.kind = kind; this.active = true; this.detail = null; this.detailMode(false);
+    this.cancel(); this.kind = kind; this.active = true; this.detail = null; this.person = null; this.frames = []; this.detailMode(false);
     this.view = this.states[kind] || (this.states[kind] = { items: [], page: 0, provider: 'all', category: 'trending', query: '', hasMore: false, scroll: 0, focus: '', loaded: false });
     this.renderList(); if (!this.view.loaded) this.load(false);
   };
@@ -138,11 +141,14 @@
   Catalog.prototype.appendCards = function (items, append) {
     var self = this, grid = this.root.querySelector('.catalog-grid'); if (!grid) return;
     var html = items.map(function (item) {
-      return '<button type="button" class="media-card catalog-card focusable" data-focus="catalog-' + item.kind + '-' + item.tmdbId + '" data-tmdb-id="' + item.tmdbId + '" aria-label="' + self.e(item.title + (item.year ? '，' + item.year : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + self.e(item.posterUrl) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + self.e(item.title) + '</div><div class="card-meta">' + self.e(item.year || '待定') + ' · ' + (item.kind === 'movie' ? '电影' : '剧集') + '</div></div></button>';
+      return self.cardMarkup(item);
     }).join('');
     if (append) grid.insertAdjacentHTML('beforeend', html); else grid.innerHTML = html;
     Array.prototype.forEach.call(grid.querySelectorAll('[data-tmdb-id]'), function (button) { button.onclick = function () { self.open(Number(this.getAttribute('data-tmdb-id'))); }; });
     this.imageFallbacks(grid);
+  };
+  Catalog.prototype.cardMarkup = function (item, focus, attrs) {
+    return '<button type="button" class="media-card catalog-card focusable" data-focus="' + this.e(focus || 'catalog-' + item.kind + '-' + item.tmdbId) + '" data-tmdb-id="' + item.tmdbId + '" ' + (attrs || '') + ' aria-label="' + this.e(item.title + (item.year ? '，' + item.year : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + this.e(item.posterUrl) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + this.e(item.title) + '</div><div class="card-meta">' + this.e(item.year || '待定') + ' · ' + (item.kind === 'movie' ? '电影' : '剧集') + '</div>' + (item.character ? '<div class="person-credit-role">饰演 ' + this.e(item.character) + '</div>' : '') + '</div></button>';
   };
   Catalog.prototype.imageFallbacks = function (root) {
     Array.prototype.forEach.call(root.querySelectorAll('img'), function (img) { img.onerror = function () { this.hidden = true; this.parentNode.classList.add('image-missing'); }; });
@@ -158,10 +164,12 @@
     this.scrollScheduled = true;
     (window.requestAnimationFrame || function (fn) { window.setTimeout(fn, 16); })(function () {
       self.scrollScheduled = false;
+      if (self.active && self.person && self.schedulePersonMore) { self.schedulePersonMore(); return; }
       if (self.active && !self.detail && self.view && self.view.hasMore && !self.loading && !self.loadError && self.root.scrollHeight - self.root.scrollTop - self.root.clientHeight < 260) self.load(true, false);
     });
   };
   Catalog.prototype.onFocus = function (node) {
+    if (this.active && this.person && this.personOnFocus) { this.personOnFocus(node); return; }
     if (!this.active || this.detail || !this.view || !this.view.hasMore || this.loading || this.loadError) return;
     var grid = this.root.querySelector('.catalog-grid'); if (!grid || node.parentNode !== grid) return;
     var index = Array.prototype.indexOf.call(grid.children, node);
@@ -211,12 +219,14 @@
     }));
   };
   Catalog.prototype.open = function (id) {
-    this.remember(); this.cancel(); this.detail = { id: id }; this.castFocus = ''; this.lastEpisodeFocus = ''; this.detailMode(true); this.loadDetail(id);
+    this.remember(); this.cancel(); this.person = null; this.detail = { id: id }; this.castFocus = ''; this.lastEpisodeFocus = ''; this.detailMode(true); this.loadDetail(id);
   };
   Catalog.prototype.loadDetail = function (id) {
     var self = this, generation = this.generation;
+    var previous = (this.frames || [])[((this.frames || []).length || 1) - 1];
+    var backLabel = previous && previous.person ? '返回演员' : '返回片库';
     this.root.scrollTop = 0;
-    this.root.innerHTML = '<section class="catalog-detail"><div class="catalog-detail-toolbar">' + this.button('catalog-back',sourceFilterMarkup('back','返回片库',this.e.bind(this))) + '</div><div class="catalog-detail-body"><div class="catalog-detail-state"><div class="catalog-message" role="status"><span class="catalog-inline-spinner"></span>正在加载影片详情…</div></div></div></section>';
+    this.root.innerHTML = '<section class="catalog-detail"><div class="catalog-detail-toolbar">' + this.button('catalog-back',sourceFilterMarkup('back',backLabel,this.e.bind(this))) + '</div><div class="catalog-detail-body"><div class="catalog-detail-state"><div class="catalog-message" role="status"><span class="catalog-inline-spinner"></span>正在加载影片详情…</div></div></div></section>';
     this.root.querySelector('[data-focus="catalog-back"]').onclick = function () { self.back(); }; this.options.focus('catalog-back');
     this.pending.push(this.options.request('/api/catalog/' + this.kind + '/' + id, 'GET', null, function (error, result) {
       if (!self.active || generation !== self.generation || !self.detail) return;
@@ -229,7 +239,8 @@
     var meta = [t.year, Number(t.score) > 0 ? '评分 ' + Number(t.score).toFixed(1) : '', t.runtime ? t.runtime + ' 分钟' : '', (t.genres || []).join(' / ')].filter(function (v) { return !!v; }).join(' · ');
     var overview = t.overview || '暂无剧情简介。', expandable = overview.length > 100;
     var cast = t.cast && t.cast.length ? '<section class="catalog-cast" aria-labelledby="catalog-cast-title"><h3 id="catalog-cast-title">主要演员</h3><div class="catalog-cast-row">' + t.cast.map(function (person, index) {
-      return '<div class="catalog-person focusable" tabindex="0" role="group" data-focus="catalog-cast-' + index + '" aria-label="' + e(person.name + (person.character ? '，饰演 ' + person.character : '')) + '"><span class="catalog-person-photo"><span class="catalog-person-placeholder" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="17" r="8"/><path d="M9 44v-4a15 15 0 0 1 30 0v4"/></svg></span>' + (person.profileUrl ? '<img loading="lazy" alt="" src="' + e(person.profileUrl) + '">' : '') + '</span><span class="catalog-person-name">' + e(person.name) + '</span>' + (person.character ? '<span class="catalog-person-role">' + e(person.character) + '</span>' : '') + '</div>';
+      var tag = Number(person.id) > 0 ? 'button' : 'div';
+      return '<' + tag + ' class="catalog-person focusable" ' + (tag === 'button' ? 'type="button" data-person-id="' + Number(person.id) + '"' : 'tabindex="0" role="group"') + ' data-focus="catalog-cast-' + index + '" aria-label="' + e((tag === 'button' ? '查看演员：' : '') + person.name + (person.character ? '，饰演 ' + person.character : '')) + '"><span class="catalog-person-photo"><span class="catalog-person-placeholder" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="17" r="8"/><path d="M9 44v-4a15 15 0 0 1 30 0v4"/></svg></span>' + (person.profileUrl ? '<img loading="lazy" alt="" src="' + e(person.profileUrl) + '">' : '') + '</span><span class="catalog-person-name">' + e(person.name) + '</span>' + (person.character ? '<span class="catalog-person-role">' + e(person.character) + '</span>' : '') + '</' + tag + '>';
     }).join('') + '</div></section>' : '';
     this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-identity"><div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><span class="catalog-type">' + (tv ? '电视剧' : '电影') + '</span><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><div class="catalog-synopsis"><p id="catalog-overview" class="catalog-overview' + (expandable ? ' is-collapsed' : '') + '">' + e(overview) + '</p>' + (expandable ? b('catalog-overview-toggle','展开简介','aria-expanded="false" aria-controls="catalog-overview"') : '') + '</div><div class="catalog-detail-actions">' + (tv ? (hasSeasons ? b('catalog-watch',sourceFilterMarkup('play','选集播放',e)) : '') : b('catalog-online',sourceFilterMarkup('play','在线播放',e))) + b('catalog-find',sourceFilterMarkup('magnet',tv ? '查看剧集种子' : '查找种子资源',e)) + '</div></div></div></div><div class="catalog-detail-sections">' +
       (tv ? '<section class="catalog-episodes"><h3>选集</h3><div class="catalog-seasons" aria-label="选择季">' + (t.seasons || []).map(function (season) { return b('catalog-season-' + season.season_number,e(season.name || '第 ' + season.season_number + ' 季'),'data-season="' + season.season_number + '" aria-pressed="false"'); }).join('') + '</div><div class="catalog-episode-content" aria-live="polite"></div></section>' : '') + cast + '</div>';
@@ -237,6 +248,7 @@
     var toggle = this.root.querySelector('[data-focus="catalog-overview-toggle"]'); if (toggle) toggle.onclick = function () { var expanded = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded',String(expanded)); this.textContent = expanded ? '收起简介' : '展开简介'; self.root.querySelector('.catalog-overview').classList.toggle('is-collapsed',!expanded); self.options.focus('catalog-overview-toggle'); };
     var find = this.root.querySelector('[data-focus="catalog-find"]'); if (find) find.onclick = function () { self.findSources(tv); };
     var online = this.root.querySelector('[data-focus="catalog-online"]'); if (online) online.onclick = function () { self.playOnline({kind:t.kind,tmdbId:t.tmdbId},this); };
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-person-id]'), function (button) { button.onclick = function () { if (self.openPerson) self.openPerson(Number(this.getAttribute('data-person-id'))); }; });
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.onclick = function () { self.loadSeason(Number(this.getAttribute('data-season'))); }; });
     this.imageFallbacks(this.root);
     if (tv) { var seasons = t.seasons || [], first = seasons.filter(function (s) { return s.season_number > 0; })[0] || seasons[0]; if (first) this.loadSeason(first.season_number); else this.root.querySelector('.catalog-episode-content').innerHTML = '<p class="menu-note">暂无可浏览的季集信息。</p>'; }
@@ -246,12 +258,14 @@
     this.cancelOnline();
     var self = this, generation = this.generation, seasonGeneration = ++this.seasonGeneration, t = this.detail, container = this.root.querySelector('.catalog-episode-content');
     this.sourceGeneration += 1; this.selectedEpisode = null;
+    this.seasonLoading = true;
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort(); this.sourceRequest = null;
     this.closeSources(false);
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.setAttribute('aria-pressed',Number(button.getAttribute('data-season')) === number); });
     container.innerHTML = '<p class="menu-note"><span class="catalog-inline-spinner"></span>正在加载选集…</p>';
     this.pending.push(this.options.request('/api/catalog/tv/' + t.tmdbId + '/season/' + number,'GET',null,function (error,result) {
       if (!self.active || generation !== self.generation || seasonGeneration !== self.seasonGeneration) return;
+      self.seasonLoading = false;
       if (error) { container.innerHTML = '<div class="catalog-message"><p>' + self.e(error.message) + '</p>' + self.button('catalog-season-retry','重新加载选集') + '</div>'; container.querySelector('button').onclick = function () { self.loadSeason(number); }; return; }
       var episodes = result.episodes || [];
       container.innerHTML = episodes.length ? '<div class="catalog-episode-grid">' + episodes.map(function (ep) {
@@ -521,10 +535,11 @@
     }; });
   };
   Catalog.prototype.back = function () {
-    if (!this.active || !this.detail) return false;
+    if (!this.active || (!this.detail && !this.person)) return false;
     if (this.closeSourceFilter()) return true;
     if (this.closeSources()) return true;
-    this.cancel(); this.detail = null; this.detailMode(false); this.renderList(); this.root.scrollTop = this.view.scroll || 0;
+    if ((this.frames || []).length && this.restoreFrame) return this.restoreFrame();
+    this.cancel(); this.detail = null; this.person = null; this.detailMode(false); this.renderList(); this.root.scrollTop = this.view.scroll || 0;
     if (this.view.focus) this.options.focus(this.view.focus);
     return true;
   };
@@ -534,6 +549,7 @@
     var self = this;
     function focusNode(node) { return node && self.options.focus(node.getAttribute('data-focus')); }
     function parentClass(node,name) { while (node && node !== scope) { if (node.classList && node.classList.contains(name)) return node; node = node.parentNode; } return null; }
+    if (this.person && !this.sourceOpen && this.movePerson) return this.movePerson(current,direction);
     if (this.sourceOpen && this.sourceMode === 'online' && this.moveOnline(current,direction)) return true;
     var optionPanel = scope.querySelector('.source-filter-options');
     if (optionPanel && !optionPanel.hidden) {

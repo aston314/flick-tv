@@ -44,7 +44,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 				if id == 157336 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
 					title.Cast = []catalogPerson{
-						{Name: "马修·麦康纳", Character: "Cooper", ProfilePath: "/lCySuYjhXix3FzQdS4oceDDrXKI.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/lCySuYjhXix3FzQdS4oceDDrXKI.jpg"},
+						{ID: 10297, Name: "马修·麦康纳", Character: "Cooper", ProfilePath: "/lCySuYjhXix3FzQdS4oceDDrXKI.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/lCySuYjhXix3FzQdS4oceDDrXKI.jpg"},
 						{Name: "安妮·海瑟薇", Character: "Brand", ProfilePath: "/s6tflSD20MGz04ZR2R1lZvhmC4Y.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/s6tflSD20MGz04ZR2R1lZvhmC4Y.jpg"},
 						{Name: "迈克尔·凯恩", Character: "Professor Brand", ProfilePath: "/bVZRMlpjTAO2pJK6v90buFgVbSW.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/bVZRMlpjTAO2pJK6v90buFgVbSW.jpg"},
 						{Name: "杰西卡·查斯坦", Character: "Murph", ProfilePath: "/lodMzLKSdrPcBry6TdoDsMN3Vge.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/lodMzLKSdrPcBry6TdoDsMN3Vge.jpg"},
@@ -54,7 +54,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 				if id == 1396 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg"
 					title.Cast = []catalogPerson{
-						{Name: "布莱恩·克兰斯顿", Character: "Walter White", ProfilePath: "/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg"},
+						{ID: 17419, Name: "布莱恩·克兰斯顿", Character: "Walter White", ProfilePath: "/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg"},
 						{Name: "亚伦·保尔", Character: "Jesse Pinkman", ProfilePath: "/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg"},
 						{Name: "安娜·冈", Character: "Skyler White", ProfilePath: "/adppyeu1a4REN3khtgmXusrapFi.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/adppyeu1a4REN3khtgmXusrapFi.jpg"},
 						{Name: "RJ·米特", Character: "Walter White Jr.", ProfilePath: "/sNPA92ZrssYhlaB1UA2pWcLD9db.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/sNPA92ZrssYhlaB1UA2pWcLD9db.jpg"},

@@ -6,7 +6,8 @@
     { id: 'hbo', label: 'HBO' },
     { id: 'prime', label: 'Prime Video' },
     { id: 'apple', label: 'Apple TV+' },
-    { id: 'paramount', label: 'Paramount+' }
+    { id: 'paramount', label: 'Paramount+' },
+    { id: 'disney', label: 'Disney+' }
   ];
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];

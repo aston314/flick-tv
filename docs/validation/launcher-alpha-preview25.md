@@ -23,7 +23,17 @@ the banner height instead of approximately 1/3.
   approximately x83–556 / y57–303 with transparent outer margins.
 - `scripts/validate.sh`: Go checks, 164 frontend tests, three Python tests and
   formatting pass; TV project contract passes.
-- APK build and 117 launchers pending; no APK is compiled locally.
+- [GitHub Actions 47096961274](https://github.com/aston314/flick-tv/actions/runs/47096961274)
+  passed all three jobs. Preview.25 is versionCode 27; APK SHA256
+  `98d60b35c89b135b8ac83980d0f28f1e70d4840733b5f60f040492a22343cda9`.
+  Release checksums passed, and inspecting the packaged resources confirms
+  only PNG launcher variants remain, with transparent corners in both icons
+  and banner.
+- The exact GitHub APK installed successfully on 117 with data retained.
+  The user subsequently confirmed that the application icon now looks normal.
+  A scripted drawer capture was interrupted by navigation back into Flick;
+  the icon acceptance comes from the user's on-device report.
+- No APK is compiled locally.
 
 Before screenshots and package evidence are under sibling
 `flick-tv-validation/20261203-preview24/`; new evidence will be in

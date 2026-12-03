@@ -66,6 +66,8 @@ func TestTVProviderCategoriesBuildOfficialDiscoverQueries(t *testing.T) {
 		{name: "Apple TV popular", provider: "apple", category: "popular", watchProviders: "350", watchRegion: "UA"},
 		{name: "Apple TV new", provider: "apple", category: "new", watchProviders: "350", watchRegion: "UA", newReleases: true, minVotes: "5"},
 		{name: "Paramount originals", provider: "paramount", category: "original", network: "4330"},
+		{name: "Disney popular", provider: "disney", category: "popular", network: "2739"},
+		{name: "Disney new", provider: "disney", category: "new", network: "2739", newReleases: true, minVotes: "5"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -117,6 +119,7 @@ func TestTVProviderAndSubcategoryAllowlist(t *testing.T) {
 		"provider=paramount&category=new",
 		"provider=apple&category=top_rated",
 		"provider=netflix&category=trending",
+		"provider=disney&category=original",
 	} {
 		s := New(product.Load(), "test", false, "")
 		s.state.TMDBToken = "private"

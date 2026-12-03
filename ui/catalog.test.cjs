@@ -57,6 +57,8 @@ test('TV provider and child category stay in the paged native catalog request',(
  assert.equal(c.listPath(3),'/api/catalog/tv?category=new&query=&page=3&provider=hbo');
  c.view.provider='apple';c.view.category='popular';
  assert.equal(c.listPath(1),'/api/catalog/tv?category=popular&query=&page=1&provider=apple');
+ c.view.provider='disney';c.view.category='new';
+ assert.equal(c.listPath(2),'/api/catalog/tv?category=new&query=&page=2&provider=disney');
 });
 test('TV filter vertical movement follows the selected provider and category',()=>{
  const {c,focused}=harness();
@@ -163,7 +165,11 @@ test('detail chrome resets on Back and unmount while list state is preserved',()
  c.renderFilters();
  assert.match(root.panel.innerHTML,/HBO\/Max 新剧集/);
  assert.match(root.panel.innerHTML,/data-provider="netflix"/);
+ assert.ok(root.panel.innerHTML.indexOf('data-provider="paramount"')<root.panel.innerHTML.indexOf('data-provider="disney"'));
  assert.match(root.panel.innerHTML,/aria-pressed="true"/);
+ c.view={provider:'disney',category:'popular',query:''};c.renderFilters();
+ assert.match(root.panel.innerHTML,/data-provider="disney" aria-pressed="true"/);
+ assert.match(root.panel.innerHTML,/热门电视剧/);assert.match(root.panel.innerHTML,/新上映剧集/);
  c.kind='movie';c.view={provider:'all',category:'popular',query:''};
  c.renderFilters();
  assert.ok(root.panel.innerHTML.indexOf('data-category="trending"')<root.panel.innerHTML.indexOf('data-category="new"'));

@@ -258,7 +258,7 @@ func validCatalogCategory(kind, provider, category string) bool {
 	switch provider {
 	case "", "all":
 		return category == "trending" || category == "popular" || category == "top_rated" || category == "new"
-	case "netflix", "hbo", "prime", "apple":
+	case "netflix", "hbo", "prime", "apple", "disney":
 		return category == "popular" || category == "new"
 	case "paramount":
 		return category == "original"
@@ -285,6 +285,8 @@ func providerCatalog(provider, category string, now time.Time) (string, url.Valu
 		params.Set("watch_region", "UA")
 	case "paramount":
 		params.Set("with_networks", "4330")
+	case "disney":
+		params.Set("with_networks", "2739")
 	}
 	if category == "new" {
 		params.Set("sort_by", "first_air_date.desc")

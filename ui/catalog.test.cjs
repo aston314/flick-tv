@@ -75,6 +75,27 @@ test('TV filter vertical movement follows the selected provider and category',()
  assert.equal(focused[focused.length-1],'catalog-provider-hbo');
 });
 
+test('TV resource filters follow both visual rows and return from cards to the lower row',()=>{
+ const {c,focused}=harness();
+ function node(id,left,top,width=100){return {getAttribute:()=>id,getBoundingClientRect:()=>({left,top,width,height:48})};}
+ const filters=['season','episode','quality','codec','release','provider','sort','reset'].map((id,i)=>node('source-'+id,i%4*120,i<4?100:162));
+ const cards=[node('source-card-0',0,250,220),node('source-card-1',240,250,220)];
+ const toolbar={classList:{contains:n=>n==='source-filterbar-tv'},querySelectorAll:()=>filters};
+ const grid={children:cards,classList:{contains:n=>n==='source-grid'}};
+ filters.forEach(n=>n.parentNode=toolbar);cards.forEach(n=>n.parentNode=grid);
+ const scope={contains:()=>true,querySelector:s=>s==='.source-grid'?grid:s==='.source-filterbar-tv'?toolbar:null,querySelectorAll:s=>s==='.source-grid'?[grid]:[]};
+ Object.assign(c,{sourceOpen:true,sourceMode:'torrent',sourceLayer:scope});
+ c.move(filters[2],'down');assert.equal(focused.at(-1),'source-sort');
+ c.move(filters[6],'up');assert.equal(focused.at(-1),'source-quality');
+ c.move(filters[4],'right');assert.equal(focused.at(-1),'source-provider');
+ focused.length=0;c.move(filters[4],'left');assert.equal(focused.length,0,'Left stays at the visual row edge');
+ c.move(filters[0],'up');assert.equal(focused.at(-1),'source-refresh');
+ c.move(filters[4],'down');assert.equal(focused.at(-1),'source-card-0');
+ c.move(filters[7],'down');assert.equal(focused.at(-1),'source-card-1');
+ c.move(cards[0],'up');assert.equal(focused.at(-1),'source-release');
+ c.move(cards[1],'up');assert.equal(focused.at(-1),'source-sort');
+});
+
 function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false,tv=true}={}) {
  const h=harness(),{c,focused}=h;
  const node=id=>({getAttribute:name=>name==='data-focus'?id:null});

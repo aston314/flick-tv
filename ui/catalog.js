@@ -44,10 +44,10 @@
       refresh: '<path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.35-5.65L20 9"/>',
       scan: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/><rect x="7" y="7" width="3" height="3"/><rect x="14" y="7" width="3" height="3"/><rect x="7" y="14" width="3" height="3"/><path d="M14 14h3v3h-3z"/>'
     };
-    return '<span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.quality) + '</g></svg></span>';
+    return '<span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.quality) + '</g></svg></span>';
   }
   function sourceFilterMarkup(name, label, escape) {
-    return sourceFilterIcon(name) + '<span class="source-filter-label">' + escape(label) + '</span>';
+    return '<span class="button-content">' + sourceFilterIcon(name) + '<span class="source-filter-label">' + escape(label) + '</span></span>';
   }
   function sourceAccent(quality) {
     var rank = window.FlickSourceModel.rank(quality);
@@ -577,7 +577,7 @@
       '<div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
       ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) +
-      '<div class="source-filterbar">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
+      '<div class="source-filterbar' + (tv ? ' source-filterbar-tv' : '') + '">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
     sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll); };
     sources.querySelector('[data-focus="source-reset"]').onclick = function () { Object.keys(f).forEach(function (key) { f[key] = key === 'order' ? 'asc' : 'all'; }); self.updateSources(); };
     var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.onclick = function () { f.order = f.order === 'asc' ? 'desc' : 'asc'; self.updateSources(); };
@@ -665,6 +665,18 @@
       else if (direction === 'up') this.closeSourceFilter();
       return true;
     }
+    var sourceToolbar = parentClass(current,'source-filterbar-tv');
+    if (sourceToolbar) {
+      var toolbarButtons = sourceToolbar.querySelectorAll('.focusable'), toolbarIndex = Array.prototype.indexOf.call(toolbarButtons,current);
+      var toolbarNext = window.FlickFocusModel.grid(toolbarIndex,toolbarButtons.length,4,direction);
+      if (toolbarNext >= 0) focusNode(toolbarButtons[toolbarNext]);
+      else if (direction === 'up') this.options.focus('source-refresh');
+      else if (direction === 'down') {
+        var firstSources = scope.querySelector('.source-grid');
+        if (firstSources) focusNode(firstSources.children[Math.min(toolbarIndex % 4 < 2 ? 0 : 1,firstSources.children.length - 1)]);
+      }
+      return true;
+    }
     var sourceGrid = parentClass(current,'source-grid');
     if (sourceGrid) {
       var sourceCards = sourceGrid.children, sourceIndex = Array.prototype.indexOf.call(sourceCards,current);
@@ -673,7 +685,13 @@
       else if (direction === 'up' || direction === 'down') {
         var grids = scope.querySelectorAll('.source-grid'), gridIndex = Array.prototype.indexOf.call(grids,sourceGrid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
         if (nextGrid) focusNode(nextGrid.children[direction === 'up' ? Math.max(0,nextGrid.children.length - 2 + sourceIndex % 2) : Math.min(sourceIndex % 2,nextGrid.children.length - 1)] || nextGrid.children[0]);
-        else if (direction === 'up') this.options.focus(this.sourceMode === 'online' ? 'source-refresh' : 'source-filter-quality');
+        else if (direction === 'up') {
+          var tvToolbar = scope.querySelector('.source-filterbar-tv');
+          if (tvToolbar) {
+            var lastFilters = Array.prototype.slice.call(tvToolbar.querySelectorAll('.focusable'),-4).map(function (node) { return { value:node,rect:node.getBoundingClientRect() }; });
+            focusNode(window.FlickFocusModel.nearest(current.getBoundingClientRect(),lastFilters,'up'));
+          } else this.options.focus(this.sourceMode === 'online' ? 'source-refresh' : 'source-filter-quality');
+        }
       }
       return true;
     }

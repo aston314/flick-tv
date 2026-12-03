@@ -12,12 +12,12 @@
 .person-facts { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.8; overflow-wrap: break-word; }
 .person-biography { margin: 0; color: #c3cce1; font-size: 16px; line-height: 1.9; white-space: pre-line; overflow-wrap: break-word; }
 .person-biography.is-collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; max-height: 7.6em; overflow: hidden; }
-.person-copy [data-focus="person-bio-toggle"] { padding: 6px 10px; margin: 12px 0 0 -10px; border-color: transparent; background: transparent; color: var(--cyan); font-size: 14px; }
+.person-copy [data-focus="person-bio-toggle"] { min-height: 44px; padding: 8px 10px; margin: 12px 0 0 -10px; border-color: transparent; background: transparent; color: var(--cyan); }
 .person-works { padding: 0 var(--detail-gutter); }
 .person-works-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 0 0 24px; }
 .person-works h3 { margin: 10px 20px 10px 0; font-size: 23px; }
-.person-tabs { display: flex; align-items: center; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-.person-tabs .catalog-button { margin-left: 8px; border-color: transparent; background: transparent; color: var(--muted); }
+.person-tabs { display: flex; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.person-tabs .catalog-button { margin-left: 14px; border-color: transparent; background: transparent; color: var(--muted); }
 .person-tabs .catalog-button:first-child { margin-left: 0; }
 .person-tabs [aria-selected="true"] { color: var(--cyan); background: rgba(113,217,233,.12); }
 .person-work-grid { grid-template-columns: repeat(6,minmax(0,1fr)); }

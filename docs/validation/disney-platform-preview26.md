@@ -24,11 +24,32 @@ the last provider is visible without horizontal overflow and Down enters the
 category row. Source validation passes with 164 frontend tests, Go and Python
 checks plus the TV project contract.
 
-GitHub build and 117 validation pending. Preview.25's transparent launcher
-icon fix and larger TV banner carry forward unchanged.
+Preview.25's transparent launcher icon fix and larger TV banner carry forward
+unchanged.
 
 The shared TMDB poster card renderer also removes the redundant movie/series
 suffix after the year. Title, year (or the existing unknown-date placeholder),
 rating, actor role and special release notes remain in their existing fields.
 This applies consistently to catalog grids, person works, collections and
 recommendations without changing focus IDs or layouts.
+
+## GitHub package and 117
+
+- Tag `v0.1.3-preview.26`, main commit
+  `c7af9e8ab991955a0e04af2140466761a432a8e4`, versionCode 28.
+- [GitHub Actions 47103668031](https://github.com/aston314/flick-tv/actions/runs/47103668031)
+  passed all three jobs. The released 48,374,318-byte APK SHA256 is
+  `9d72c9dbd4ce04e662fd3fd849df5f5c9fe582195559f46facb9a4c344825f2d`.
+- An initial install attempt while the asset was still downloading was
+  rejected as an incomplete APK, leaving versionCode 27 installed. After the
+  download finished, APK and manifest checksums both passed; retrying
+  `adb install -r` succeeded. Package inspection confirms versionCode 28.
+- SHIELD Android TV / Android 11 startup succeeds. Device catalog has Disney+
+  after Paramount+, popular page 1 contains 20 items and next page appends to
+  40 without duplicates. Both categories load real data. Left/Right returns
+  Paramount+ ↔ Disney+; Down/Up returns the selected category ↔ Disney+.
+- Device movie and TV card metadata now contains only the year. The TV page
+  was left on Disney+ new series after checking both movie and TV cards.
+- Evidence lives under sibling `flick-tv-validation/20261203-preview26/`:
+  `install.log`, `device-disney.json`, `device-movie-meta.json`, `disney-new.png`.
+  No APK was compiled locally.

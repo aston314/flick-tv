@@ -18,16 +18,16 @@
   };
   var namers = {}, keys = [];
   var evidenceWords = {
-    'zh': ['识别','未标明','暂无台词','疑似 SDH'],
-    'zh-Hant': ['識別','未標明','暫無台詞','疑似 SDH'],
-    'en': ['detected','Unlabelled','No dialogue yet','Possible SDH'],
-    'ja': ['推定','未指定','台詞なし','SDH の可能性'],
-    'ko': ['감지됨','미지정','아직 대사 없음','SDH 추정'],
-    'fr': ['détecté','Non renseigné','Aucun dialogue','SDH possible'],
-    'de': ['erkannt','Ohne Sprachangabe','Noch kein Dialog','Möglicherweise SDH'],
-    'es': ['detectado','Sin identificar','Sin diálogo todavía','Posible SDH'],
-    'pt': ['identificado','Não identificado','Sem diálogo ainda','Possível SDH'],
-    'ru': ['определено','Без метки','Пока нет реплик','Возможно SDH']
+    'zh': ['识别','字幕轨道','字幕预览','等待字幕内容','疑似 SDH'],
+    'zh-Hant': ['識別','字幕軌道','字幕預覽','等待字幕內容','疑似 SDH'],
+    'en': ['detected','Subtitle track','Subtitle preview','Waiting for subtitle text','Possible SDH'],
+    'ja': ['推定','字幕トラック','字幕プレビュー','字幕内容を読み込み中','SDH の可能性'],
+    'ko': ['감지됨','자막 트랙','자막 미리보기','자막 내용을 읽는 중','SDH 추정'],
+    'fr': ['détecté','Piste de sous-titres','Aperçu des sous-titres','Lecture des sous-titres en cours','SDH possible'],
+    'de': ['erkannt','Untertitelspur','Untertitelvorschau','Untertitel werden gelesen','Möglicherweise SDH'],
+    'es': ['detectado','Pista de subtítulos','Vista previa','Leyendo subtítulos','Posible SDH'],
+    'pt': ['identificado','Faixa de legendas','Prévia da legenda','Lendo conteúdo da legenda','Possível SDH'],
+    'ru': ['определено','Дорожка субтитров','Предпросмотр субтитров','Читаем субтитры','Возможно SDH']
   };
   function evidenceDictionary(value) {
     var d = dictionary(value);
@@ -64,7 +64,7 @@
   }
   function sourceName(track, value) {
     var id = track.track_id == null ? track.id : track.track_id;
-    if (track.sample_state && !track.display_title && !track.title && (!track.lang_raw || /^(und|unknown)$/i.test(track.lang_raw))) return evidenceDictionary(value)[1] + ' #' + id;
+    if (track.sample_state && !track.display_title && !track.title && (!track.lang_raw || /^(und|unknown)$/i.test(track.lang_raw))) return evidenceDictionary(value)[1] + (id == null ? '' : ' ' + id);
     var candidates = [track.display_title,track.title,track.lang_raw,track.language];
     for (var i=0;i<candidates.length;i+=1) {
       var name = String(candidates[i] || '').trim();
@@ -85,11 +85,11 @@
       }
       text += separator + evidenceTag;
     }
-    if (track.duplicate_index > 0) text += ' #' + track.duplicate_index;
+    if (track.duplicate_index > 0 && !(track.sample_state && track.lang_bcp47 === 'und')) text += ' #' + track.duplicate_index;
     if (track.is_default) text += ' [' + lexicon[1] + ']';
     if (track.is_forced) text += ' [' + lexicon[2] + ']';
     if (track.is_sdh) text += ' [SDH]';
-    else if (track.sdh_suspected) text += ' [' + evidenceDictionary(value)[3] + ']';
+    else if (track.sdh_suspected) text += ' [' + evidenceDictionary(value)[4] + ']';
     if (track.codec_name) text += ' [' + track.codec_name + ']';
     return text;
   }
@@ -101,9 +101,11 @@
   }
   function preview(track, value) {
     var text = String(track.sample_line || '').replace(/\s+/g,' ').trim();
-    if (!text) return track.sample_state ? evidenceDictionary(value)[2] : '';
+    var lexicon = evidenceDictionary(value);
+    if (!text) return track.sample_state ? lexicon[3] : '';
     var runes = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
-    return runes.slice(0,25).join('') + (runes.length > 25 ? '…' : '');
+    var separator = locale(value).toLowerCase().indexOf('zh') === 0 ? '：' : ': ';
+    return lexicon[2] + separator + runes.slice(0,25).join('') + (runes.length > 25 ? '…' : '');
   }
   return {locale:locale,label:label,displayName:displayName,ordered:ordered,preview:preview};
 }));

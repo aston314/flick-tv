@@ -9,10 +9,10 @@ test('language labels follow interface locale while retaining flags and stable i
  assert.equal(Labels.label({...french,lang_bcp47:'und',lang_raw:'und'},'en'),'und [Forced] [PGS]');
  assert.equal(Labels.label({...french,lang_bcp47:'und',lang_raw:'und',display_title:'导演评论'},'zh-Hans'),'导演评论 [强制] [PGS]');
  assert.equal(Labels.label({id:12,lang_bcp47:'und',lang_raw:'',title:'',codec_name:'SRT'},'zh-Hans'),'字幕轨道 12 [SRT]');
- assert.equal(Labels.label({id:12,track_id:12,lang_bcp47:'und',lang_raw:'und',sample_state:'waiting',codec_name:'SRT'},'zh-Hans'),'未标明 #12 [SRT]');
+ assert.equal(Labels.label({id:12,track_id:12,lang_bcp47:'und',lang_raw:'und',sample_state:'waiting',duplicate_index:1,codec_name:'SRT'},'zh-Hans'),'字幕轨道 12 [SRT]');
  assert.equal(Labels.label({id:12,track_id:12,lang_bcp47:'en',lang_raw:'und',language_source:'content',sample_state:'identified',sample_line:'We should leave now.',codec_name:'SRT'},'zh-Hans'),'英语（识别） [SRT]');
- assert.equal(Labels.preview({sample_state:'waiting'},'zh-Hans'),'暂无台词');
- assert.equal(Labels.preview({sample_line:'This is a subtitle preview that is longer than twenty-five characters.'},'en'),'This is a subtitle previe…');
+ assert.equal(Labels.preview({sample_state:'waiting'},'zh-Hans'),'等待字幕内容');
+ assert.equal(Labels.preview({sample_line:'This is a subtitle preview that is longer than twenty-five characters.'},'en'),'Subtitle preview: This is a subtitle previe…');
  assert.equal(Labels.label({...french,lang_bcp47:'zh-Hans',duplicate_index:2,display_title:'特效双语',codec_name:'ASS',is_forced:false},'zh-Hant'),'簡體中文 · 特效双语 #2 [ASS]');
  const ordered=Labels.ordered([french,{...french,id:9,track_id:9,sort_priority:0}]);assert.deepEqual(ordered.map(t=>t.id),[9,7]);assert.equal(french.id,7);
 });

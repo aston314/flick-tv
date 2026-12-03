@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	product "tv.flick.local"
 )
@@ -14,7 +15,8 @@ import (
 func TestPersonCreditsAreChineseDeduplicatedPagedAndCached(t *testing.T) {
 	p := tmdbPerson{ID: 10297, Name: "马修·麦康纳", Biography: "人物介绍", Profile: "/portrait.jpg"}
 	for i := 1; i <= 30; i++ {
-		p.Credits.Cast = append(p.Credits.Cast, tmdbPersonCredit{tmdbTitle: tmdbTitle{ID: i, Title: "电影" + strconv.Itoa(i), Release: "2020-01-01", Popularity: float64(i)}, MediaType: "movie", Character: "角色"})
+		date := time.Date(2020, time.January, i, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+		p.Credits.Cast = append(p.Credits.Cast, tmdbPersonCredit{tmdbTitle: tmdbTitle{ID: i, Title: "电影" + strconv.Itoa(i), Release: date, Popularity: float64(31 - i)}, MediaType: "movie", Character: "角色"})
 	}
 	p.Credits.Cast = append(p.Credits.Cast,
 		tmdbPersonCredit{tmdbTitle: tmdbTitle{ID: 30, Title: "重复角色"}, MediaType: "movie"},
@@ -65,9 +67,52 @@ func TestPersonCreditsAreChineseDeduplicatedPagedAndCached(t *testing.T) {
 		if list.Items[0].Kind != test.kind {
 			t.Fatal("movie and TV identities mixed")
 		}
+		if test.kind == "movie" {
+			for i, item := range list.Items {
+				if item.TMDBID != test.first-i {
+					t.Fatalf("date order changed across page %d at item %d: %d", test.page, i, item.TMDBID)
+				}
+			}
+		}
 	}
 	if calls != 1 {
 		t.Fatal("profile and pages should reuse one cached combined-credits response", calls)
+	}
+}
+
+func TestPersonWorksNewestFirstWithUnknownDatesLast(t *testing.T) {
+	for _, kind := range []string{"movie", "tv"} {
+		t.Run(kind, func(t *testing.T) {
+			person := tmdbPerson{}
+			for _, item := range []struct {
+				id   int
+				date string
+			}{
+				{9, ""}, {3, "1999-03-31"}, {7, "not-a-date"},
+				{5, "2030-01-01"}, {4, "2025-06-01"}, {2, "2025-06-01"}, {8, "2025-02-30"},
+			} {
+				title := tmdbTitle{ID: item.id, Title: "作品", Name: "作品", Popularity: 1000}
+				if kind == "movie" {
+					title.Release, title.AirDate = item.date, "2099-01-01"
+				} else {
+					title.AirDate, title.Release = item.date, "2099-01-01"
+				}
+				if item.id == 5 {
+					title.Popularity = 0
+				}
+				person.Credits.Cast = append(person.Credits.Cast, tmdbPersonCredit{tmdbTitle: title, MediaType: kind})
+			}
+			works := personWorks(person, kind)
+			want := []int{5, 2, 4, 3, 7, 8, 9}
+			if len(works) != len(want) {
+				t.Fatalf("unexpected number of works: %d", len(works))
+			}
+			for i, id := range want {
+				if works[i].TMDBID != id {
+					t.Fatalf("item %d = %d, want %d", i, works[i].TMDBID, id)
+				}
+			}
+		})
 	}
 }
 

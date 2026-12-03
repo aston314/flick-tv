@@ -82,8 +82,8 @@ def main():
   <background android:drawable="@drawable/ic_launcher_background" />
   <foreground android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>''')
-    write("drawable-v26/ic_launcher_background.xml", f'''<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="{STAR.attrib['fill']}" />
+    write("drawable-v26/ic_launcher_background.xml", '''<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="#00000000" />
 </shape>''')
     # Preserve the complete shared mark inside the adaptive icon safe area.
     # The launcher may mask the surrounding background; it must not redraw
@@ -107,12 +107,12 @@ def main():
 </vector>''')
     # Android TV displays the banner rather than the square launcher icon.
     # Use the bundled font so regeneration is identical on macOS and Linux.
-    banner = Image.new("RGBA", (1280, 720), "#10162a")
+    banner = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
     banner.alpha_composite(source.resize((256, 256), Image.Resampling.LANCZOS), (120, 232))
     font = ImageFont.truetype(str(ROOT / "ui/vendor/libass/NotoSansCJKsc-Regular.otf"), 124)
     name = json.loads((ROOT / "app.json").read_text())["displayName"]
     ImageDraw.Draw(banner).text((432, 360), name, font=font, fill="#f5f7ff", anchor="lm", stroke_width=1)
-    save(banner.convert("RGB").resize((640, 360), Image.Resampling.LANCZOS), "drawable-xhdpi/tv_banner.png")
+    save(banner.resize((640, 360), Image.Resampling.LANCZOS), "drawable-xhdpi/tv_banner.png")
 
 
 if __name__ == "__main__":

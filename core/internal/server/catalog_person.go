@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type tmdbPersonCredit struct {
@@ -31,8 +32,8 @@ type tmdbPerson struct {
 
 type personWork struct {
 	catalogTitle
-	Character  string `json:"character,omitempty"`
-	popularity float64
+	Character string `json:"character,omitempty"`
+	dateOrder string
 }
 
 // TMDB combined credits are not paginated. Deduplicate and page the cached
@@ -51,14 +52,18 @@ func personWorks(person tmdbPerson, kind string) []personWork {
 			continue
 		}
 		seen[credit.ID] = len(works)
-		works = append(works, personWork{catalogTitle: normalizeTitle(credit.tmdbTitle, kind), Character: credit.Character, popularity: credit.Popularity})
-	}
-	sort.Slice(works, func(i, j int) bool {
-		if works[i].popularity != works[j].popularity {
-			return works[i].popularity > works[j].popularity
+		title := normalizeTitle(credit.tmdbTitle, kind)
+		dateOrder := title.Date
+		if _, err := time.Parse("2006-01-02", dateOrder); err != nil {
+			dateOrder = ""
 		}
-		if works[i].Date != works[j].Date {
-			return works[i].Date > works[j].Date
+		works = append(works, personWork{catalogTitle: title, Character: credit.Character, dateOrder: dateOrder})
+	}
+	// Sort the full filmography before paging. Unknown dates follow dated works;
+	// a stable ID tie-breaker keeps equal-date works on the same page.
+	sort.Slice(works, func(i, j int) bool {
+		if works[i].dateOrder != works[j].dateOrder {
+			return works[i].dateOrder > works[j].dateOrder
 		}
 		return works[i].TMDBID < works[j].TMDBID
 	})

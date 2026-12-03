@@ -25,4 +25,21 @@ highlights, masks and shadows are controlled by the host launcher.
 - Generated launcher PNG, startup PNG and TV banner have RGBA alpha 0 outside
   their content; the adaptive background specifies `#00000000`.
 
-GitHub Actions and installation on 117 pending. No APK is built locally.
+## GitHub package
+
+- Main commit: `3d3a1b1991aacfa28281a1d6e1e3526a1b11dd0f`.
+- Tag: `v0.1.3-preview.24`; versionCode 26; existing preview117 package/signing
+  identity retained.
+- [GitHub Actions 47086870072](https://github.com/aston314/flick-tv/actions/runs/47086870072)
+  passed all three jobs, including full race tests, TorrServer contracts,
+  Android resource compilation, native builds and APK/signature checks.
+- Downloaded release APK: 48,367,169 bytes; SHA256
+  `49d7a08be52603833aee0a591219e30135d83a3c8b06de2b52ae87c6ccb91f8b`.
+  Both APK and update manifest match the published checksum file. Inspecting
+  the packaged PNGs confirms startup and banner RGBA transparency survived
+  Android packaging.
+
+117 was playing a movie before installation, so installation and device UI
+acceptance await the user's update timing. No playback was stopped. No APK is
+built locally. Evidence/artifacts are under the sibling
+`flick-tv-validation/20261203-preview24/` folder.

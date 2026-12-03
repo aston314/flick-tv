@@ -36,4 +36,8 @@ their shared mark and existing appearance.
   Regenerating brand assets preserves all unchanged PNG assets. Android vector
   gradient compilation and launcher rendering require the GitHub APK/device.
 
-GitHub build and 117 verification pending. No APK is compiled locally.
+GitHub Actions 47084099371 passed and the exact SHA256-verified preview.23 APK
+(versionCode 25) was installed on 117. Launcher inspection exposed an opaque
+adaptive background; preview.24 removes it and preserves banner alpha too.
+The layout/source-loading device checks carry forward into preview.24
+acceptance. No APK is compiled locally.

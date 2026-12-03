@@ -10,8 +10,8 @@
   Catalog.prototype.saveFrame = function () {
     if (this.frames.length >= 10) { if (this.options.toast) this.options.toast('请先返回上一页，再继续浏览'); return false; }
     var season = this.root.querySelector('.catalog-seasons [aria-pressed="true"]');
-    var frame = {kind:this.kind,view:this.view,detail:this.detail,person:this.person,scroll:this.root.scrollTop,focus:this.options.currentFocus(),castFocus:this.castFocus,lastEpisodeFocus:this.lastEpisodeFocus,detailActionFocus:this.detailActionFocus,selectedEpisode:this.selectedEpisode,reloadSeason:this.seasonLoading,season:season && Number(season.getAttribute('data-season'))};
-    frame.scrolls = Array.prototype.map.call(this.root.querySelectorAll('.catalog-cast-row, .catalog-seasons'),function (node) { return {node:node,left:node.scrollLeft}; });
+    var frame = {kind:this.kind,view:this.view,detail:this.detail,person:this.person,scroll:this.root.scrollTop,focus:this.options.currentFocus(),castFocus:this.castFocus,lastEpisodeFocus:this.lastEpisodeFocus,detailActionFocus:this.detailActionFocus,selectedEpisode:this.selectedEpisode,reloadSeason:this.seasonLoading,season:season && Number(season.getAttribute('data-season')),recommendations:this.recommendations,recommendationFocus:this.recommendationFocus};
+    frame.scrolls = Array.prototype.map.call(this.root.querySelectorAll('.catalog-cast-row, .catalog-seasons, .recommendation-row'),function (node) { return {node:node,left:node.scrollLeft}; });
     frame.nodes = document.createDocumentFragment();
     while (this.root.firstChild) frame.nodes.appendChild(this.root.firstChild);
     this.frames.push(frame); return true;
@@ -22,9 +22,11 @@
     var frame = this.frames.pop();
     this.kind = frame.kind; this.view = frame.view; this.detail = frame.detail; this.person = frame.person;
     this.castFocus = frame.castFocus; this.lastEpisodeFocus = frame.lastEpisodeFocus; this.detailActionFocus = frame.detailActionFocus; this.selectedEpisode = frame.selectedEpisode;
+    this.recommendations = frame.recommendations; this.recommendationFocus = frame.recommendationFocus;
     this.root.innerHTML = ''; this.root.appendChild(frame.nodes); this.detailMode(true);
     if (this.person) { this.personFooter(); if (!this.person.loaded) this.loadPersonCredits(false); }
     else if (frame.reloadSeason && frame.season != null) this.loadSeason(frame.season);
+    if (!this.person && this.recommendations && this.paintRecommendations) { this.paintRecommendations(); if (!this.recommendations.loaded && !this.recommendations.error) this.loadRecommendations(false); }
     frame.scrolls.forEach(function (value) { value.node.scrollLeft = value.left; });
     this.root.scrollTop = frame.scroll;
     if (!this.options.focus(frame.focus)) this.options.focus(this.person ? 'person-kind-' + this.person.kind : this.detailActionFocus || 'catalog-back');

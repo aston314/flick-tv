@@ -310,6 +310,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "请选择电影或剧集")
 		return
 	}
+	if len(parts) == 3 && parts[2] == "recommendations" {
+		s.catalogRecommendations(w, r, kind, parts[1])
+		return
+	}
 	if len(parts) != 1 && len(parts) != 2 && !(len(parts) == 4 && kind == "tv" && parts[2] == "season") {
 		catalogError(w, 404, "未知媒体库请求")
 		return

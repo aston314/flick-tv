@@ -118,6 +118,13 @@
     var region = this.root.querySelector('.catalog-detail-state');
     if (region) { region.setAttribute('tabindex','-1'); region.focus(); }
   };
+  Catalog.prototype.detailLoadingMarkup = function (label) {
+    return '<div class="catalog-detail-state catalog-detail-loading" role="status" aria-live="polite"><div class="loading-spinner" aria-hidden="true"></div><p>' + this.e(label) + '</p></div>';
+  };
+  Catalog.prototype.finishDetailLoading = function () {
+    var page = this.root.querySelector('.detail-loading-page');
+    if (page && page.classList) page.classList.remove('detail-loading-page');
+  };
   Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.finishSearchEditing(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.detailMode(false); };
   Catalog.prototype.remember = function () {
     if (this.active && !this.detail && !this.person && !(this.frames || []).length && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
@@ -293,10 +300,11 @@
     var previous = (this.frames || [])[((this.frames || []).length || 1) - 1];
     var backLabel = previous ? (previous.person ? '返回演员' : '返回影片') : '返回片库';
     this.root.scrollTop = 0;
-    this.root.innerHTML = '<section class="catalog-detail' + (this.androidHost() ? ' android-detail' : '') + '"><div class="catalog-detail-toolbar"' + (this.androidHost() ? ' hidden' : '') + '>' + this.button('catalog-back',sourceFilterMarkup('back',backLabel,this.e.bind(this))) + '</div><div class="catalog-detail-body"><div class="catalog-detail-state"><div class="catalog-message" role="status"><span class="catalog-inline-spinner"></span>正在加载影片详情…</div></div></div></section>';
+    this.root.innerHTML = '<section class="catalog-detail detail-loading-page' + (this.androidHost() ? ' android-detail' : '') + '"><div class="catalog-detail-toolbar"' + (this.androidHost() ? ' hidden' : '') + '>' + this.button('catalog-back',sourceFilterMarkup('back',backLabel,this.e.bind(this))) + '</div><div class="catalog-detail-body">' + this.detailLoadingMarkup('正在加载影片详情…') + '</div></section>';
     this.root.querySelector('[data-focus="catalog-back"]').onclick = function () { self.back(); }; this.focusDetailLoading('catalog-back');
     this.pending.push(this.options.request('/api/catalog/' + this.kind + '/' + id, 'GET', null, function (error, result) {
       if (!self.active || generation !== self.generation || !self.detail) return;
+      self.finishDetailLoading();
       if (error) { self.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>详情暂时无法加载</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-detail-retry','重试') + '</div></div>'; self.root.querySelector('[data-focus="catalog-detail-retry"]').onclick = function () { self.loadDetail(id); }; self.options.focus('catalog-detail-retry'); return; }
       self.detail = result; self.renderDetail();
     }));

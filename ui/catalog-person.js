@@ -49,10 +49,11 @@
     this.cancelPersonRequests();
     var self=this,p=this.person,generation=this.generation,revision=this.personRevision;
     this.root.scrollTop=0;
-    this.root.innerHTML='<section class="person-page'+(this.androidHost()?' android-detail':'')+'"><div class="catalog-detail-toolbar"'+(this.androidHost()?' hidden':'')+'>' + this.button('person-back',sourceFilterMarkup('back','返回影片',this.e.bind(this))) + '</div><div class="person-body"><div class="catalog-detail-state"><div class="catalog-message" role="status"><span class="catalog-inline-spinner"></span>正在加载演员资料…</div></div></div></section>';
+    this.root.innerHTML='<section class="person-page detail-loading-page'+(this.androidHost()?' android-detail':'')+'"><div class="catalog-detail-toolbar"'+(this.androidHost()?' hidden':'')+'>' + this.button('person-back',sourceFilterMarkup('back','返回影片',this.e.bind(this))) + '</div><div class="person-body">'+this.detailLoadingMarkup('正在加载演员资料…')+'</div></section>';
     this.root.querySelector('[data-focus="person-back"]').onclick=function(){self.back();};this.focusDetailLoading('person-back');
     this.personRequest=this.options.request('/api/catalog/person/'+p.id,'GET',null,function(error,data){
       if(!self.active || self.person!==p || self.generation!==generation || revision!==self.personRevision)return;
+      self.finishDetailLoading();
       self.personRequest=null;
       if(error){
         self.root.querySelector('.person-body').innerHTML='<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>演员资料暂时无法加载</strong><p>'+self.e(error.message)+'</p>'+self.button('person-retry','重试')+'</div></div>';

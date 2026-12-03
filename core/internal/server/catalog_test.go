@@ -306,3 +306,28 @@ func TestCatalogFixtureIsDeterministicEvenWithAConfiguredCredential(t *testing.T
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestCatalogCastPortraitsAreNormalizedAndBounded(t *testing.T) {
+	title := tmdbTitle{}
+	title.Credits.Cast = []catalogPerson{
+		{Name: "演员", Character: "角色", ProfilePath: "/portrait.jpg"},
+		{Name: "无头像"},
+		{Name: "非法地址", ProfilePath: "//outside.invalid/avatar.jpg?remote=true"},
+	}
+	got := normalizeTitle(title, "movie")
+	if got.Cast[0].ProfileURL != "https://image.tmdb.org/t/p/w185/portrait.jpg" || got.Cast[0].Character != "角色" {
+		t.Fatalf("lost portrait or role: %+v", got.Cast[0])
+	}
+	if got.Cast[1].ProfileURL != "" || got.Cast[2].ProfileURL != "" {
+		t.Fatal("missing/invalid portraits must use the UI fallback")
+	}
+	if title.Credits.Cast[0].ProfileURL != "" {
+		t.Fatal("normalization mutated upstream credits")
+	}
+	for range 20 {
+		title.Credits.Cast = append(title.Credits.Cast, catalogPerson{Name: "演员"})
+	}
+	if len(normalizeTitle(title, "tv").Cast) != 12 {
+		t.Fatal("cast row must remain bounded")
+	}
+}

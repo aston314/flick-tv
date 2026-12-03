@@ -125,6 +125,7 @@ type catalogPerson struct {
 	Name        string `json:"name"`
 	Character   string `json:"character"`
 	ProfilePath string `json:"profile_path"`
+	ProfileURL  string `json:"profileUrl,omitempty"`
 }
 type catalogEpisode struct {
 	ID       int    `json:"id"`
@@ -222,6 +223,10 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	cast := t.Credits.Cast
 	if len(cast) > 12 {
 		cast = cast[:12]
+	}
+	cast = append([]catalogPerson(nil), cast...)
+	for i := range cast {
+		cast[i].ProfileURL = tmdbImage(cast[i].ProfilePath, "w185")
 	}
 	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast}
 }

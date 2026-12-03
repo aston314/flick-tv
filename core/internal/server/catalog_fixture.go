@@ -41,6 +41,26 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 					writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": episodes, "fixture": true})
 					return
 				}
+				if id == 157336 {
+					title.Backdrop = "https://image.tmdb.org/t/p/w1280/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
+					title.Cast = []catalogPerson{
+						{Name: "马修·麦康纳", Character: "Cooper", ProfilePath: "/lCySuYjhXix3FzQdS4oceDDrXKI.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/lCySuYjhXix3FzQdS4oceDDrXKI.jpg"},
+						{Name: "安妮·海瑟薇", Character: "Brand", ProfilePath: "/s6tflSD20MGz04ZR2R1lZvhmC4Y.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/s6tflSD20MGz04ZR2R1lZvhmC4Y.jpg"},
+						{Name: "迈克尔·凯恩", Character: "Professor Brand", ProfilePath: "/bVZRMlpjTAO2pJK6v90buFgVbSW.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/bVZRMlpjTAO2pJK6v90buFgVbSW.jpg"},
+						{Name: "杰西卡·查斯坦", Character: "Murph", ProfilePath: "/lodMzLKSdrPcBry6TdoDsMN3Vge.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/lodMzLKSdrPcBry6TdoDsMN3Vge.jpg"},
+						{Name: "演员头像缺失示例", Character: "预览角色"},
+					}
+				}
+				if id == 1396 {
+					title.Backdrop = "https://image.tmdb.org/t/p/w1280/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg"
+					title.Cast = []catalogPerson{
+						{Name: "布莱恩·克兰斯顿", Character: "Walter White", ProfilePath: "/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg"},
+						{Name: "亚伦·保尔", Character: "Jesse Pinkman", ProfilePath: "/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg"},
+						{Name: "安娜·冈", Character: "Skyler White", ProfilePath: "/adppyeu1a4REN3khtgmXusrapFi.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/adppyeu1a4REN3khtgmXusrapFi.jpg"},
+						{Name: "RJ·米特", Character: "Walter White Jr.", ProfilePath: "/sNPA92ZrssYhlaB1UA2pWcLD9db.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/sNPA92ZrssYhlaB1UA2pWcLD9db.jpg"},
+						{Name: "演员头像缺失示例", Character: "预览角色"},
+					}
+				}
 				if kind == "tv" {
 					title.Seasons = []catalogSeason{{ID: 1, Number: 1, Name: "第 1 季", EpisodeCount: 7}, {ID: 2, Number: 2, Name: "第 2 季", EpisodeCount: 13}}
 				}

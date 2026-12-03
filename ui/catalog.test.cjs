@@ -65,77 +65,79 @@ test('TV filter vertical movement follows the selected provider and category',()
  assert.equal(focused[focused.length-1],'catalog-provider-hbo');
 });
 
-test('TV detail episode grid returns to the sidebar from the first column',()=>{
- const {c,focused}=harness();
- function makeButton(id){return {getAttribute:name=>name==='data-focus'?id:null};}
- const episodes={classList:{contains:name=>name==='catalog-episode-grid'},children:[makeButton('catalog-episode-1'),makeButton('catalog-episode-2'),makeButton('catalog-episode-3')]};
- episodes.children.forEach(button=>{button.parentNode=episodes;});
- c.active=true;c.detail={kind:'tv'};c.root={contains:()=>true,querySelector:()=>null};
- c.options.sidebar=()=>{focused.push('sidebar');};
- c.move(episodes.children[2],'left');
- assert.deepEqual(focused,['sidebar']);
-});
-
-test('TV detail season row returns to the sidebar from the first season',()=>{
- const {c,focused}=harness();
- function makeButton(id){return {getAttribute:name=>name==='data-focus'?id:null};}
- const seasons={classList:{contains:name=>name==='catalog-seasons'},children:[makeButton('catalog-season-1'),makeButton('catalog-season-2')]};
- seasons.children.forEach(button=>{button.parentNode=seasons;});
- c.active=true;c.detail={kind:'tv'};c.root={contains:()=>true,querySelector:()=>null};
- c.options.sidebar=()=>{focused.push('sidebar');};
- c.move(seasons.children[0],'left');
- assert.deepEqual(focused,['sidebar']);
-});
-
-function detailFocusHarness({cast=true,seasons=true,episodes=true}={}) {
+function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false,tv=true}={}) {
  const h=harness(),{c,focused}=h;
  const node=id=>({getAttribute:name=>name==='data-focus'?id:null});
- const actions={find:node('catalog-find'),online:node('catalog-online'),back:node('catalog-back'),cast:cast?node('catalog-cast'):null};
- const seasonGroup={classList:{contains:name=>name==='catalog-seasons'},children:seasons?[node('catalog-season-1')]:[]};
- const episodeGroup={classList:{contains:name=>name==='catalog-episode-grid'},children:episodes?[node('catalog-episode-1')]:[]};
- seasonGroup.children.forEach(n=>{n.parentNode=seasonGroup;});episodeGroup.children.forEach(n=>{n.parentNode=episodeGroup;});
- c.detail={kind:'tv'};c.root={contains:()=>true,querySelector(selector){
-  if(selector==='[data-focus="catalog-cast"]')return actions.cast;
+ const actions={find:node('catalog-find'),online:tv?null:node('catalog-online'),watch:tv?node('catalog-watch'):null,back:node('catalog-back'),overview:overview?node('catalog-overview-toggle'):null};
+ const group=(name,nodes)=>{const g={classList:{contains:value=>value===name},children:nodes};nodes.forEach(n=>{n.parentNode=g;});return g;};
+ const people=group('catalog-cast-row',cast?[node('catalog-cast-0'),node('catalog-cast-1')]:[]);
+ const seasonGroup=group('catalog-seasons',seasons?[node('catalog-season-1'),node('catalog-season-2')]:[]);
+ const episodeGroup=group('catalog-episode-grid',episodes?[1,2,3].map(n=>node('catalog-episode-'+n)):[]);
+ const all=[...Object.values(actions).filter(Boolean),...people.children,...seasonGroup.children,...episodeGroup.children];
+ c.detail={kind:tv?'tv':'movie'};c.root={contains:()=>true,querySelector(selector){
+  if(selector==='.catalog-cast-row .focusable')return people.children[0]||null;
   if(selector==='.catalog-seasons [aria-pressed="true"]'||selector==='.catalog-seasons .focusable')return seasonGroup.children[0]||null;
   if(selector==='.catalog-episode-grid .focusable')return episodeGroup.children[0]||null;
-  if(selector==='[data-focus="catalog-find"]')return actions.find;
-  return null;
+  const match=selector.match(/^\[data-focus="([^"]+)"\]$/);return match?all.find(n=>n.getAttribute('data-focus')===match[1])||null:null;
+ },querySelectorAll(selector){
+  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
  }};
- c.options.sidebar=()=>focused.push('sidebar');
+ c.options.sidebar=()=>{throw new Error('Full-screen detail must never focus the hidden sidebar');};
  c.options.focus=id=>{focused.push(id);return true;};
- return {...h,actions,season:seasonGroup.children[0],episode:episodeGroup.children[0]};
+ return {...h,actions,people:people.children,seasons:seasonGroup.children,episodes:episodeGroup.children};
 }
 
-test('detail actions reach the cast reading region and Up restores the originating action',()=>{
- const {c,focused,actions}=detailFocusHarness({seasons:false,episodes:false});c.detail.kind='movie';
- c.move(actions.find,'right');assert.equal(focused.at(-1),'catalog-online');
- c.move(actions.online,'down');assert.equal(focused.at(-1),'catalog-cast');
- c.move(actions.cast,'up');assert.equal(focused.at(-1),'catalog-online');
- c.move(actions.find,'down');c.move(actions.cast,'up');assert.equal(focused.at(-1),'catalog-find');
- c.move(actions.cast,'left');assert.equal(focused.at(-1),'sidebar');
- c.move(actions.find,'up');assert.equal(focused.at(-1),'catalog-back');
- c.move(actions.back,'down');assert.equal(focused.at(-1),'catalog-find');
- const count=focused.length;c.move(actions.cast,'down');assert.equal(focused.length,count);
+test('full-screen movie actions connect to each actor and stay bounded at side edges',()=>{
+ const {c,focused,actions,people}=detailFocusHarness({tv:false,seasons:false,episodes:false});
+ c.move(actions.online,'right');assert.equal(focused.at(-1),'catalog-find');
+ c.move(actions.find,'left');assert.equal(focused.at(-1),'catalog-online');
+ c.move(actions.online,'down');assert.equal(focused.at(-1),'catalog-cast-0');
+ c.move(people[0],'right');assert.equal(focused.at(-1),'catalog-cast-1');
+ c.move(people[1],'up');assert.equal(focused.at(-1),'catalog-online');
+ c.move(actions.find,'down');assert.equal(focused.at(-1),'catalog-cast-1');
+ const count=focused.length;c.move(people[1],'right');c.move(people[0],'left');c.move(people[1],'down');assert.equal(focused.length,count);
+ c.move(actions.online,'up');assert.equal(focused.at(-1),'catalog-back');
+ c.move(actions.back,'down');assert.equal(focused.at(-1),'catalog-online');
 });
 
-test('TV detail routes connect actions, cast, seasons and episodes in both directions',()=>{
- const {c,focused,actions,season,episode}=detailFocusHarness();
- c.move(actions.find,'down');assert.equal(focused.at(-1),'catalog-cast');
- c.move(actions.cast,'down');assert.equal(focused.at(-1),'catalog-season-1');
- c.move(season,'down');assert.equal(focused.at(-1),'catalog-episode-1');
- c.move(episode,'up');assert.equal(focused.at(-1),'catalog-season-1');
- c.move(season,'up');assert.equal(focused.at(-1),'catalog-cast');
- c.move(actions.cast,'up');assert.equal(focused.at(-1),'catalog-find');
+test('TV detail puts episodes before cast and restores the last episode after browsing actors',()=>{
+ const {c,focused,actions,seasons,episodes,people}=detailFocusHarness();
+ c.move(actions.watch,'down');assert.equal(focused.at(-1),'catalog-season-1');
+ c.move(seasons[0],'down');assert.equal(focused.at(-1),'catalog-episode-1');
+ c.move(episodes[0],'right');assert.equal(focused.at(-1),'catalog-episode-2');
+ c.move(episodes[2],'down');assert.equal(focused.at(-1),'catalog-cast-0');
+ c.move(people[0],'up');assert.equal(focused.at(-1),'catalog-episode-3');
+ c.move(episodes[0],'up');assert.equal(focused.at(-1),'catalog-season-1');
+ c.move(seasons[0],'up');assert.equal(focused.at(-1),'catalog-watch');
+ const count=focused.length;c.move(episodes[2],'left');c.move(seasons[0],'left');c.move(seasons[1],'right');assert.equal(focused.length,count);
 });
 
-test('detail navigation skips absent cast and season sections',()=>{
- let h=detailFocusHarness({cast:false});
+test('detail graph includes expandable overview and skips missing sections',()=>{
+ let h=detailFocusHarness({cast:false,overview:true});
+ h.c.move(h.actions.find,'up');assert.equal(h.focused.at(-1),'catalog-overview-toggle');
+ h.c.move(h.actions.overview,'down');assert.equal(h.focused.at(-1),'catalog-find');
  h.c.move(h.actions.find,'down');assert.equal(h.focused.at(-1),'catalog-season-1');
- h.c.move(h.season,'up');assert.equal(h.focused.at(-1),'catalog-find');
+ h.c.move(h.seasons[0],'up');assert.equal(h.focused.at(-1),'catalog-find');
+ h.c.move(h.actions.overview,'up');assert.equal(h.focused.at(-1),'catalog-back');
  h=detailFocusHarness({seasons:false});
- h.c.move(h.actions.cast,'down');assert.equal(h.focused.at(-1),'catalog-episode-1');
- h.c.move(h.episode,'up');assert.equal(h.focused.at(-1),'catalog-cast');
+ h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-episode-1');
+ h.c.move(h.episodes[0],'up');assert.equal(h.focused.at(-1),'catalog-watch');
+ h=detailFocusHarness({seasons:false,episodes:false});
+ h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-cast-0');
+ h.c.move(h.people[0],'up');assert.equal(h.focused.at(-1),'catalog-watch');
 });
+
+test('detail chrome resets on Back and unmount while list state is preserved',()=>{
+ const {c,root,prefs,focused,requests}=harness(),changes=[];
+ root.querySelector=()=>({});c.options.detailChanged=enabled=>changes.push(enabled);
+ c.renderList=()=>{};prefs.focus='catalog-movie-42';c.view.focus=prefs.focus;root.scrollTop=480;
+ c.open(42);assert.deepEqual(changes,[true]);
+ assert.equal(requests[0].path,'/api/catalog/movie/42');
+ assert.equal(c.back(),true);assert.deepEqual(changes,[true,false]);assert.equal(root.scrollTop,480);assert.equal(focused.at(-1),'catalog-movie-42');
+ requests[0].done(null,{tmdbId:42});assert.equal(c.detail,null,'stale detail cannot reopen full-screen chrome');
+ c.unmount();assert.equal(changes.at(-1),false);
+});
+
 (function () {
  'use strict';
  const c=Object.create(Catalog.prototype);

@@ -56,3 +56,9 @@ now align the visible silhouette bounding-box centre to the avatar centre.
 
 Screenshots and local evidence: sibling
 `flick-tv-validation/20261204-download-sidebar/`.
+
+[GitHub Actions 47327795914](https://github.com/aston314/flick-tv/actions/runs/47327795914)
+passed all three jobs for `ef26a16`: Go/WebView checks, pinned TorrServer
+contracts and Android compilation/package inspection. The following search
+circle-only CSS change was checked in the browser (52×52, 50% radius, input
+focus preserved). No APK from this run was installed or published as an update.

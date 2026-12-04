@@ -162,7 +162,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			catalogError(w, 405, "GET required")
 			return
 		}
-		writeJSON(w, 200, map[string]interface{}{"providers": onlineProviders})
+		providers := onlineProviders
+		if r.URL.Query().Get("group") == "regional" {
+			providers = regionalOnlineProviders
+		}
+		writeJSON(w, 200, map[string]interface{}{"providers": providers})
 	case strings.HasPrefix(r.URL.Path, "/api/player/online/manifest/"):
 		s.online.serveManifest(w, r)
 	case r.URL.Path == "/api/player/online":

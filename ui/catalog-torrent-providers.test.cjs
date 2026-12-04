@@ -33,3 +33,10 @@ test('descriptor cancellation and custom-provider discovery do not duplicate cus
  calls[0].done(null,{providers:[{id:'yts',name:'YTS'}]});assert.equal(calls.length,1);
  c.startMovieSources({kind:'movie',tmdbId:2});calls[1].done(null,{providers:[{id:'custom',name:'Custom'}]});assert.equal(calls.length,3);assert.equal(calls[2].path,'/api/catalog/sources?provider=custom');
 });
+
+test('regional online candidate rows resolve a selected version instead of starting playback',()=>{
+ const c=Object.create(Catalog.prototype),selected=[];
+ Object.assign(c,{active:true,detail:{kind:'tv'},sourceSuspended:false,onlineIdentity:{kind:'tv',tmdbId:93405,season:2,episode:1},fetchOnlineProvider:(site,id)=>selected.push([site.id,id]),options:{playOnline:()=>assert.fail('candidate is not a media URL')}});
+ c.selectOnlineSource({id:'ffzy',items:[{candidateId:'42'}]},0);assert.deepEqual(selected,[['ffzy','42']]);
+ c.sourceSuspended=true;c.selectOnlineSource({id:'ffzy',items:[{candidateId:'42'}]},0);assert.equal(selected.length,1);
+});

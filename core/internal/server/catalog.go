@@ -204,6 +204,7 @@ type catalogTitle struct {
 	Genres               []string           `json:"genres"`
 	OriginalLanguage     string             `json:"originalLanguage,omitempty"`
 	OriginalLanguageName string             `json:"originalLanguageName,omitempty"`
+	TorrentSearchAllowed bool               `json:"torrentSearchAllowed"`
 	CountryCodes         []string           `json:"countryCodes,omitempty"`
 	Countries            []string           `json:"countries,omitempty"`
 	Seasons              []catalogSeason    `json:"seasons,omitempty"`
@@ -272,7 +273,28 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	if tag, err := language.Parse(t.OriginalLanguage); err == nil && tag != language.Und {
 		langName = display.SimplifiedChinese.Tags().Name(tag)
 	}
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: englishTorrentCatalog(t.OriginalLanguage, uniqueCodes)}
+}
+
+// Product entry policy, adapted from isEztvEnglishTv in the supplied web_5 (2).js.
+// A known original language overrides co-production countries.
+func englishTorrentCatalog(original string, countries []string) bool {
+	raw := strings.TrimSpace(original)
+	if raw != "" && !strings.EqualFold(raw, "und") {
+		tag, err := language.Parse(raw)
+		if err != nil {
+			return false
+		}
+		base, _ := tag.Base()
+		return base.String() == "en"
+	}
+	for _, country := range countries {
+		switch strings.ToUpper(country) {
+		case "US", "GB", "UK", "CA", "AU", "NZ", "IE":
+			return true
+		}
+	}
+	return false
 }
 func catalogError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})

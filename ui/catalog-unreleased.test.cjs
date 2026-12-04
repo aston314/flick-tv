@@ -26,6 +26,20 @@ test('planned movies without a date say date pending and released movies keep bo
  h=harness({kind:'movie',title:'已上映',date:'2000-01-01',status:'Released'});h.c.renderDetail();
  assert.match(h.body.innerHTML,/data-focus="catalog-online"/);assert.match(h.body.innerHTML,/data-focus="catalog-find"/);assert.doesNotMatch(h.body.innerHTML,/尚未上映/);
 });
+
+test('non-English movie details keep online playback and never dispatch a torrent search',()=>{
+ const {c,body,focused}=harness({kind:'movie',title:'千与千寻',torrentSearchAllowed:false,status:'Released'});c.renderDetail();
+ assert.match(body.innerHTML,/data-focus="catalog-online"/);assert.doesNotMatch(body.innerHTML,/data-focus="catalog-find"/);assert.equal(focused.at(-1),'catalog-online');
+ c.cancelOnline=()=>assert.fail('non-English title must not start torrent preparation');c.findSources();
+});
+
+test('non-English TV episode clicks preserve season and episode while going directly online',()=>{
+ const played=[],content={innerHTML:'',querySelectorAll:()=>[button]},button={getAttribute:k=>({'data-episode':'3','data-episode-name':'剧集三'})[k]||null};let request;
+ const c=Object.create(Catalog.prototype);
+ Object.assign(c,{active:true,generation:1,seasonGeneration:0,sourceGeneration:0,pending:[],detail:{kind:'tv',tmdbId:93405,torrentSearchAllowed:false},root:{querySelector:()=>content,querySelectorAll:()=>[]},cancelOnline(){},closeSources(){},imageFallbacks(){},options:{escape:String,request(p,m,b,done){request={done};return request;}},playOnline:(identity)=>played.push(identity),findSources:()=>assert.fail('must not search torrent indexes')});
+ c.loadSeason(2);request.done(null,{episodes:[{episode_number:3,name:'剧集三',air_date:'2020-01-01'}]});button.onclick();
+ assert.deepEqual(played,[{kind:'tv',tmdbId:93405,season:2,episode:3}]);
+});
 test('unreleased notice connects Down to cast and Up back from cast without hidden play buttons',()=>{
  const notice={getAttribute:()=> 'catalog-release-notice'},actor={getAttribute:()=> 'catalog-cast-0'};
  const row={classList:{contains:c=>c==='catalog-cast-row'},children:[actor]};actor.parentNode=row;

@@ -40,26 +40,29 @@ type onlineService struct {
 	sdkBase   string
 	client    *http.Client
 	manifests *onlineManifestStore
+	regional  map[string]regionalOnlineProvider
 }
 
 func newOnlineService() onlineService {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ForceAttemptHTTP2 = true
 	transport.ResponseHeaderTimeout = 25 * time.Second
-	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
+	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), regional: regionalProviderConfig(), client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 type onlinePlayback struct {
-	ID        string            `json:"id"`
-	Name      string            `json:"name"`
-	Language  string            `json:"language"`
-	LangCode  string            `json:"lang_bcp47,omitempty"`
-	Quality   string            `json:"quality,omitempty"`
-	MaxHeight int               `json:"maxHeight,omitempty"`
-	Source    string            `json:"source"`
-	Headers   map[string]string `json:"headers"`
-	Format    string            `json:"format"`
-	Player    string            `json:"player"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Language    string            `json:"language"`
+	LangCode    string            `json:"lang_bcp47,omitempty"`
+	Quality     string            `json:"quality,omitempty"`
+	MaxHeight   int               `json:"maxHeight,omitempty"`
+	Source      string            `json:"source"`
+	Headers     map[string]string `json:"headers"`
+	Format      string            `json:"format"`
+	Player      string            `json:"player"`
+	CandidateID string            `json:"candidateId,omitempty"`
+	Description string            `json:"description,omitempty"`
 }
 
 type onlineSources struct {
@@ -173,6 +176,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		sourceIdentity
 		Provider string `json:"provider"`
+		VodID    string `json:"vodId"`
 	}
 	identity := &input.sourceIdentity
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
@@ -191,8 +195,13 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 	if provider == "" {
 		provider = "vidrock"
 	}
-	if provider != "vidrock" && provider != "hexa" {
+	_, regional := s.online.regional[provider]
+	if provider != "vidrock" && provider != "hexa" && !regional {
 		catalogError(w, 400, "不支持的播放网站")
+		return
+	}
+	if regional {
+		s.resolveRegionalOnline(w, r, provider, *identity, input.VodID)
 		return
 	}
 	if s.fixture {

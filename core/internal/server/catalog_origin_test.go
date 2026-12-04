@@ -27,15 +27,37 @@ func TestCatalogDetailsExposeOriginalLanguageAndCountriesAfterLocalizedGenres(t 
 			t.Fatal(w.Body.String())
 		}
 		if got.Kind == "tv" {
+			if !got.TorrentSearchAllowed {
+				t.Fatal("English TV lost torrent entry")
+			}
 			if got.OriginalLanguage != "en" || got.OriginalLanguageName != "英语" || len(got.Countries) != 2 || got.Countries[0] != "美国" || got.Countries[1] != "英国" {
 				t.Fatalf("%+v", got)
 			}
 		} else if got.OriginalLanguageName != "日语" || len(got.Countries) != 1 || got.Countries[0] != "日本" {
 			t.Fatalf("%+v", got)
 		}
+		if got.Kind == "movie" && got.TorrentSearchAllowed {
+			t.Fatal("Japanese film exposed torrent entry")
+		}
 	}
 	empty := normalizeTitle(tmdbTitle{}, "movie")
 	if empty.OriginalLanguageName != "" || len(empty.Countries) != 0 {
 		t.Fatalf("missing metadata invented: %+v", empty)
+	}
+}
+
+func TestEnglishTorrentEntryPolicyPrioritizesLanguageOverCountries(t *testing.T) {
+	for _, tt := range []struct {
+		language  string
+		countries []string
+		want      bool
+	}{
+		{"en", []string{"JP"}, true}, {"EN-US", nil, true}, {"eng", nil, true},
+		{"zh", []string{"US"}, false}, {"ko", []string{"US", "KR"}, false}, {"ja", []string{"JP"}, false}, {"fr", []string{"CA"}, false},
+		{"", []string{"GB"}, true}, {"und", []string{"AU"}, true}, {"UND", []string{"CA"}, true}, {"", []string{"JP"}, false}, {"", nil, false},
+	} {
+		if got := englishTorrentCatalog(tt.language, tt.countries); got != tt.want {
+			t.Fatalf("%q %v: %v", tt.language, tt.countries, got)
+		}
 	}
 }

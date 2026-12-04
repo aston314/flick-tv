@@ -26,6 +26,9 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 		{TMDBID: 19885, Kind: "tv", Title: "神探夏洛克", OriginalTitle: "Sherlock", Year: "2010", Score: 8.5, Genres: []string{"犯罪", "悬疑"}},
 		{TMDBID: 94997, Kind: "tv", Title: "龙之家族", OriginalTitle: "House of the Dragon", Year: "2022", Score: 8.3, Genres: []string{"奇幻"}},
 	}
+	if kind == "tv" && id == 93405 {
+		shows = append(shows, catalogTitle{TMDBID: 93405, Kind: "tv", Title: "鱿鱼游戏", OriginalTitle: "오징어 게임", Year: "2021", Overview: "用于验证非英语剧集直接选集在线播放。"})
+	}
 	all := movies
 	if kind == "tv" {
 		all = shows
@@ -43,6 +46,12 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 					title.CountryCodes = []string{"JP"}
 					title.Countries = []string{"日本"}
 				}
+				if id == 93405 {
+					title.OriginalLanguage = "ko"
+					title.OriginalLanguageName = "韩语"
+					title.CountryCodes = []string{"KR"}
+					title.Countries = []string{"韩国"}
+				}
 				if season >= 0 {
 					episodes := []catalogEpisode{}
 					for i := 1; i <= 7; i++ {
@@ -51,6 +60,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 					writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": episodes, "fixture": true})
 					return
 				}
+				title.TorrentSearchAllowed = englishTorrentCatalog(title.OriginalLanguage, title.CountryCodes)
 				if id == 157336 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
 					title.Cast = []catalogPerson{

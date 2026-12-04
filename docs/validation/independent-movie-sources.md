@@ -48,3 +48,7 @@ Local evidence is in sibling
 `flick-tv-validation/20261204-independent-movie-sources/` and
 `flick-tv-validation/20261204-torrentio-timeout/`. Installed-device acceptance of
 the new picker remains separate from browser/controller and build checks.
+
+CI run 47332804236 passed Go/WebView and pinned TorrServer jobs. Android Java
+setup failed while downloading Maven dependencies with HTTP 429 from Maven
+Central; this run did not produce an APK. It was not a Java compiler failure.

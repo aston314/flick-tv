@@ -94,18 +94,22 @@
     }
     return focusNav(state.page) || focusNav('library');
   }
+  var preferenceStore = new window.FlickPreferences.Store({
+    request: request, get: function () { return state.preferences; }, update: updateSettingsFeedback,
+    confirm: function (response) { state.keyConfigured = response.keyConfigured; }
+  });
   var player = new window.FlickPlayer(document.getElementById('player-layer'), {
     request: request, focus: focusPlayerTarget, escape: escape, toast: toast,
     prepare: preparePlayback,
     preferences: function () { return state.preferences; }, currentFocus: function () { return state.focused; },
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
-    save: saveHistory, persistPreferences: function () { request('/api/settings', 'PUT', state.preferences, function (error) { if (error) toast('设置保存失败：' + error.message); }); },
+    save: saveHistory, persistPreferences: function () { preferenceStore.save(); },
     closed: function () {
       if (state.page === 'library') renderLibrary();
       if (catalog) catalog.resumeSources();
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
     },
-    settings: function () { navigate('settings'); focus('setting-key'); }
+    settings: function () { navigate('settings'); focus('setting-languages'); }
   });
   var catalog = new window.FlickCatalog(content, {
     sourceLayer: document.getElementById('catalog-source-layer'),
@@ -702,34 +706,46 @@
   }
   function renderSettings() {
     var p = state.preferences, choices = {};
-    function select(id, values, current) {
-      choices[id] = values;
+    function select(id, field, label, values, current) {
+      choices[id] = { field: field, label: label, values: values };
       var selected = values.filter(function (v) { return String(v[0]) === String(current); })[0] || values[0];
-      return '<button type="button" id="' + id + '" data-focus="' + id + '" class="settings-choice focusable" aria-haspopup="dialog" value="' + escape(selected[0]) + '"><span class="settings-choice-content"><span class="settings-choice-label">' + escape(selected[1]) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button>';
+      return '<button type="button" id="' + id + '" data-focus="' + id + '" data-setting-field="' + field + '" class="settings-choice focusable" aria-haspopup="dialog" aria-label="' + escape(label + '，' + selected[1]) + '" value="' + escape(selected[0]) + '"><span class="settings-choice-content"><span class="settings-choice-title">' + label + '</span><span class="settings-choice-value"><span class="settings-choice-label">' + escape(selected[1]) + '</span><span class="settings-choice-feedback" data-setting-feedback aria-hidden="true"></span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button>';
     }
-    function toggle(id, label, checked) { return '<label class="settings-row"><span>' + label + '</span><input type="checkbox" id="' + id + '" class="focusable" data-focus="' + id + '"' + (checked ? ' checked' : '') + '></label>'; }
-    content.innerHTML = '<div class="settings-grid"><section class="settings-card"><h2>播放</h2><label class="settings-row"><span>快进 / 快退</span>' + select('setting-step', [[5, '5 秒'], [10, '10 秒'], [15, '15 秒'], [30, '30 秒']], p.seekStep) + '</label>' + toggle('setting-resume', '记住播放位置', p.resume) + toggle('setting-next', '自动播放下一集', p.autoNext) + toggle('setting-hide', '自动隐藏控制栏', p.autohide) + '</section><section class="settings-card"><h2>在线字幕</h2><label class="settings-row"><span>默认下载语言</span>' + select('setting-languages',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + '</label><label class="settings-row"><span>字幕字号</span>' + select('setting-size', [[20, '小'], [28, '标准'], [36, '大'], [44, '特大']], p.subtitleSize) + '</label>' + '</section></div><div class="settings-save">' + button('settings-save', '保存设置', 'save-settings') + '<span role="status" id="settings-status"></span></div>';
+    var sizes = [[20, '小'], [28, '标准'], [36, '大'], [44, '特大']];
+    if (!sizes.some(function (entry) { return entry[0] === p.subtitleSize; })) {
+      sizes.push([p.subtitleSize, '自定义 · ' + p.subtitleSize]);
+      sizes.sort(function (a, b) { return a[0] - b[0]; });
+    }
+    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section></div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Object.keys(choices).forEach(function (id) {
-      var choice = document.getElementById(id);
-      var label = choice.parentNode.querySelector('span').textContent;
-      choice.setAttribute('aria-label', label + '，' + choice.querySelector('.settings-choice-label').textContent);
-      choice.onclick = function () { openSettingChoices(choice, label, choices[id]); };
+      var choice = document.getElementById(id), definition = choices[id];
+      choice.onclick = function () { openSettingChoices(choice, definition.label, definition.values, definition.field); };
     });
-    content.querySelector('[data-action="save-settings"]').onclick = function () {
-      var saveButton = this, status = document.getElementById('settings-status');
-      if (saveButton.disabled) return;
-      var prefs = { seekStep: Number(document.getElementById('setting-step').value), resume: document.getElementById('setting-resume').checked, autoNext: document.getElementById('setting-next').checked, autohide: document.getElementById('setting-hide').checked, subtitleLanguages: document.getElementById('setting-languages').value.trim(), subtitleSize: Number(document.getElementById('setting-size').value), subtitleDelay: p.subtitleDelay || 0, subtitleOrder: p.subtitleOrder || 'original-first' };
-      saveButton.disabled = true; saveButton.textContent = '正在保存…'; status.textContent = '';
-      request('/api/settings', 'PUT', prefs, function (error, response) {
-        saveButton.disabled = false; saveButton.textContent = '保存设置';
-        if (!error) { state.preferences = response.preferences; state.keyConfigured = response.keyConfigured; }
-        if (!content.contains(saveButton)) return;
-        if (error) { status.textContent = '保存失败，请重试'; toast('保存失败：' + error.message); focus('settings-save'); return; }
-        renderSettings(); focus('settings-save'); toast('设置已保存');
-      });
+    content.querySelector('[data-action="retry-settings"]').onclick = function () {
+      focus(state.lastSettingFocus || 'setting-languages', content);
+      preferenceStore.retry();
     };
+    updateSettingsFeedback();
   }
-  function openSettingChoices(choice, label, values) {
+  function updateSettingsFeedback() {
+    if (!preferenceStore) return;
+    if (state.page !== 'settings') {
+      if (preferenceStore.error) toast('设置尚未保存，可在设置页重试');
+      return;
+    }
+    var status = content.querySelector('#settings-status');
+    if (!status) return;
+    Array.prototype.forEach.call(content.querySelectorAll('[data-setting-field]'), function (node) {
+      var field = node.getAttribute('data-setting-field'), phase = preferenceStore.status(field);
+      var text = { saving:'正在保存…',error:'尚未保存',saved:'已保存',idle:'' }[phase];
+      node.querySelector('[data-setting-feedback]').textContent = text;
+      node.setAttribute('data-save-state', phase);
+      node.setAttribute('aria-label', node.querySelector('.settings-choice-title').textContent + '，' + node.querySelector('.settings-choice-label').textContent + (text ? '，' + text : ''));
+    });
+    content.querySelector('.settings-persistence-error').hidden = !preferenceStore.error;
+    status.textContent = preferenceStore.error ? '设置尚未保存，请重试' : preferenceStore.saving ? '正在保存设置' : Object.keys(preferenceStore.touched).length ? '设置已保存' : '';
+  }
+  function openSettingChoices(choice, label, values, field) {
     state.dialogReturnFocus = choice.getAttribute('data-focus'); state.dialog = true;
     dialog.hidden = false;
     dialog.innerHTML = '<section class="dialog-card settings-options-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-options-title"><header class="settings-options-header"><h2 id="settings-options-title">' + escape(label) + '</h2>' + button('settings-options-close', '取消', 'cancel') + '</header><div class="settings-options">' + values.map(function (value, index) {
@@ -738,10 +754,16 @@
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
     Array.prototype.forEach.call(dialog.querySelectorAll('[data-setting-value]'), function (node, index) {
       node.onclick = function () {
+        var changed = choice.value !== String(values[index][0]);
         choice.value = String(values[index][0]);
         choice.querySelector('.settings-choice-label').textContent = values[index][1];
         choice.setAttribute('aria-label', label + '，' + values[index][1]);
         closeDialog();
+        if (changed) {
+          state.preferences[field] = values[index][0];
+          state.lastSettingFocus = choice.getAttribute('data-focus');
+          preferenceStore.save();
+        }
       };
     });
     var selected = dialog.querySelector('[aria-pressed="true"]') || dialog.querySelector('[data-setting-value]');
@@ -897,6 +919,17 @@
     else focus('files-play', dialog);
     return true;
   }
+  function moveSettings(current, direction) {
+    if (state.page !== 'settings' || !content.contains(current)) return false;
+    var rows = focusables(content), index = focusIndex(rows,current);
+    if (direction === 'left') focusNav('settings');
+    else if (direction === 'up' || direction === 'down') {
+      var next = window.FlickFocusModel.adjacent(index,rows.length,direction);
+      if (next >= 0) focusNode(rows[next]);
+      else if (direction === 'up' && index === 0) focusNav('settings');
+    }
+    return true;
+  }
   function moveDialog(current, direction) {
     var options = dialog.querySelector('.settings-options');
     if (options) {
@@ -926,6 +959,7 @@
     }
     if (catalog.active && catalog.move(current, direction)) return true;
     if (ancestor(current, 'nav-list', document.getElementById('app'))) return moveNav(current, direction);
+    if (moveSettings(current, direction)) return true;
     if (ancestor(current, 'library-switch', content)) return moveLibraryTab(current, direction);
     if (ancestor(current, 'library-management', content)) return moveLibraryManagement(current, direction);
     if (ancestor(current, 'transfer-management', content)) return moveTransferManagement(current, direction);
@@ -1032,6 +1066,7 @@
     request('/api/settings', 'GET', null, function (error, settings) {
       if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
       state.preferences = settings.preferences; state.keyConfigured = settings.keyConfigured;
+      preferenceStore.load(state.preferences);
       request('/api/capabilities', 'GET', null, function (error, caps) {
         if (error) { window.FlickStartup.fail('服务尚未就绪，请重试'); return; }
         state.capabilities = caps;

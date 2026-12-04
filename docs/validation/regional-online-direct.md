@@ -45,7 +45,8 @@ media URL or an unknown-quality line does not establish playback success.
 
 Browser checks use the same Go detail/provider fixtures, with controlled
 per-site replies so loading/failure/version selection are repeatable. Fifteen
-assertions pass at desktop 1920×817 and mobile-context 960×540:
+assertions pass at 1280×720, 1920×1080, desktop 1920×817 and mobile-context
+960×540:
 
 - Japanese movie has only the online action and regional registry; English
   movie retains both actions and the existing Vidrock/Hexa registry.
@@ -60,6 +61,10 @@ assertions pass at desktop 1920×817 and mobile-context 960×540:
 Go regression tests cover language/co-production policy, direct adapter routing,
 spinoff/season/type rejection, numeric/string metadata, ambiguous version choices,
 correct-episode-only manifest inspection, year mismatch and missing episodes.
-The standard frontend, Go race/vet and Python checks are recorded with the
-implementation commit/CI run. Local evidence is in the sibling directory
+All 251 frontend tests, Go race/vet and three Python checks pass for
+implementation commit `7ef01af`.
+[GitHub CI 47337418549](https://github.com/aston314/flick-tv/actions/runs/47337418549)
+passed Go/WebView, pinned TorrServer tests and Android APK build/content/identity
+checks. This was a branch build, without a release or installation to 117.
+Local evidence is in the sibling directory
 `flick-tv-validation/20261204-regional-online/`.

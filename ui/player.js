@@ -237,7 +237,7 @@
         if (this.cachedSubtitleTrack != null) this.acceptNativeSubtitleFallback(cue, [cue]);
         else if (!this.externalSubtitleActive && this.overlay && (this.nativeSubtitleSelection == null || Number(cue.trackId) === Number(this.nativeSubtitleSelection))) {
           this.overlay.setLiveText(cue.text || '', cue.secondary || '', cue.start, cue.end);
-          if (this.translator && this.translator.document && this.translator.document === 'embedded:' + cue.trackId && cue.text && cue.end > cue.start) this.translator.append([cue]);
+          if (this.translator && this.translator.document && this.translator.document === 'embedded:' + cue.trackId && cue.text && cue.end > cue.start) this.translator.append([cue], !!this.item.torrentId);
         }
       } catch (_) {}
       return;
@@ -247,7 +247,7 @@
         var buffer = JSON.parse(detail || '{}');
         if (this.cachedSubtitleTrack != null) this.acceptNativeSubtitleFallback(buffer, buffer.cues || []);
         else if (!this.externalSubtitleActive && this.translator && this.translator.document === 'embedded:' + buffer.trackId) {
-          this.translator.append(buffer.cues || []); this.translator.tick(this.model.position - this.overlay.delay);
+          this.translator.append(buffer.cues || [], !!this.item.torrentId); this.translator.tick(this.model.position - this.overlay.delay);
         }
       } catch (_) {}
       return;
@@ -923,6 +923,7 @@
     if (this.translator) {
       if (!off && !selected.image) this.translator.reset('embedded:' + id, [], selected.lang_bcp47 || selected.language || 'auto', true);
       else this.translator.reset('',[]);
+      this.translator.preferCached = !!(this.item && this.item.torrentId) && this.passiveState !== 'ready' && this.passiveState !== 'unsupported-container';
     }
     if (off) {
       this.command('subtitle', {id:-1,image:false}); this.subtitleName = '';
@@ -1023,6 +1024,7 @@
       self.mergeSubtitleTracks();
       self.autoSubtitleMetadataReady = true;
       self.autoSelectPreferredSubtitle();
+      if (self.cachedSubtitleTrack == null) self.translator.preferCached = result.state !== 'ready' && result.state !== 'unsupported-container';
       if (selected != null && self.cachedSubtitleTrack === selected && !result.unchanged) {
         var cues = result.cues || [];
         var track = self.passiveTracks.filter(function (track) { return track.id === selected; })[0];

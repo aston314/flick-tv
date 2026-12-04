@@ -49,6 +49,7 @@ type cluster struct {
 	group                      *blockGroup
 	current                    *element
 	updated                    time.Time
+	rescan                     bool
 }
 
 type blockGroup struct {
@@ -76,12 +77,37 @@ type Extractor struct {
 	cues                map[string]Cue
 	Status              string
 	Unsupported         bool
+	selected            uint64
+	selectionSet        bool
 	probes              map[uint64]*subtitlemeta.LanguageProbe
 	tagged              map[uint64]trackTags
 }
 
 func New() *Extractor {
 	return &Extractor{scale: 1e6, all: map[uint64]Track{}, metaRefs: map[uint64]int64{}, clusters: map[int64]*cluster{}, candidates: map[int64]time.Time{}, cues: map[string]Cue{}, Status: "waiting-header"}
+}
+
+// SelectTrack reserves the bounded cue timeline for the track being played.
+// Other tracks still pass through language sampling, without storing thousands
+// of unused captions or repeatedly evicting the selected track's ahead cues.
+// Zero is inventory-only. Standalone Scan callers retain the all-track mode.
+func (x *Extractor) SelectTrack(track uint64) bool {
+	if x.selectionSet && x.selected == track {
+		return false
+	}
+	x.selected, x.selectionSet = track, true
+	for _, c := range x.clusters {
+		c.rescan = true
+	}
+	for id, cue := range x.cues {
+		if cue.Track != track {
+			delete(x.cues, id)
+		}
+	}
+	// A changed selection can re-extract its own text from verified cache only.
+	x.discoveryCoverage = nil
+	x.Revision++
+	return true
 }
 
 func (x *Extractor) info(b []byte) error {
@@ -407,7 +433,10 @@ func (x *Extractor) block(data []byte, duration int64, timestamp uint64, offset 
 }
 
 func (x *Extractor) addCluster(at int64, e element) bool {
-	if _, ok := x.clusters[at]; ok {
+	if current, ok := x.clusters[at]; ok {
+		if current.rescan {
+			*current = cluster{start: at, pos: e.data, end: e.end, unknown: e.unknown, updated: x.fragments.now()}
+		}
 		return true
 	}
 	if len(x.clusters) < 128 {
@@ -459,6 +488,12 @@ func (x *Extractor) readBlock(s *snapshotReader, e element) ([]byte, bool, error
 	}
 	if t.kind != 17 || !t.Supported {
 		return nil, true, nil
+	}
+	if x.selectionSet && id != x.selected {
+		probe := x.probes[id]
+		if t.Language != "und" || (probe != nil && !probe.Evidence.CanRefine()) {
+			return nil, true, nil
+		}
 	}
 	if e.end-e.data > 128<<10 {
 		return nil, true, nil
@@ -590,6 +625,10 @@ func (x *Extractor) parseCluster(s *snapshotReader, c *cluster) (bool, error) {
 		}
 		if c.timeSet && c.blockSet {
 			for _, cue := range c.readyCues {
+				if x.selectionSet && cue.Track != x.selected {
+					x.observeLanguage(cue)
+					continue
+				}
 				if _, exists := x.cues[cue.ID]; !exists {
 					x.Revision++
 					x.observeLanguage(cue)

@@ -5,7 +5,7 @@ import "bytes"
 var clusterID = []byte{0x1f, 0x43, 0xb6, 0x75}
 
 func (x *Extractor) candidate(s *snapshotReader, at int64, prefix []byte) bool {
-	if _, exists := x.clusters[at]; exists {
+	if current, exists := x.clusters[at]; exists && !current.rescan {
 		return true
 	}
 	if _, exists := x.candidates[at]; !exists {

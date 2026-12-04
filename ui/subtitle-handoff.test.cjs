@@ -7,6 +7,7 @@ const cached={id:3,uid:'111',language:'en-US',lang_bcp47:'en-US',title:'American
 const cues=Array.from({length:6},(_,i)=>({start:10+i*5,end:14+i*5,text:'We should leave this place together before the others come back. '+i}));
 
 function setup() {
+ let now=1000;
  const calls=[],commands=[],primary={textContent:''},secondary={textContent:''},canvas={hidden:true,style:{}},text={style:{}};
  const overlay=new Subs.Overlay({querySelector:s=>s==='canvas'?canvas:s==='.subtitle-text'?text:s.includes('primary')?primary:secondary,classList:{toggle(){}},style:{}});
  const p=Object.assign(Object.create(Player.prototype),{
@@ -18,11 +19,12 @@ function setup() {
   command:(...args)=>commands.push(args),refreshQualityMenu(){}
  });
  p.translator=new Controller({
+  now:()=>now,
   request:p.options.request,update:(cues,mode)=>overlay.setTranslations(cues,mode),
   original:(cues,track)=>{if(p.cachedSubtitleTrack===track.id){overlay.setEmbedded(cues,track);overlay.update(p.model.position);}}
  });
  p.translator.configure('bilingual','zh');
- return {p,calls,commands,primary,secondary};
+ return {p,calls,commands,primary,secondary,advance(ms=1200){now+=ms;p.translator.tick(p.model.position);}};
 }
 function tracks(s) {
  s.p.event('tracks',JSON.stringify([native]));
@@ -73,7 +75,7 @@ test('automatic native-first playback hands off to TorrServer, checks one row an
 test('same-track handoff retains completed translations while cached timing replaces MPV timing',()=>{
  const s=setup();tracks(s);s.p.overlay.update(s.p.model.position);
  s.p.event('subtitle-cue',JSON.stringify({trackId:1,...cues[0]}));
- s.p.translator.tick(12);
+ s.advance();
  const first=s.calls.find(c=>c.path==='/api/subtitles/translate');
  first.done(null,{cues:first.body.cues.map(c=>({id:c.id,text:'现在一起离开。'}))});
  assert.equal(s.secondary.textContent,'现在一起离开。');
@@ -114,4 +116,32 @@ test('native callbacks remain gap-only when cached originals already cover the s
  s.p.event('subtitle-cue',JSON.stringify({trackId:1,token:'stale',...cues[0]}));
  assert.equal(s.p.translator.cues.length,0);
  assert.equal(s.primary.textContent,'');
+});
+
+test('native first cue stays visible while TorrServer takes over translation with an ahead batch',()=>{
+ const s=setup();tracks(s);
+ s.p.overlay.update(12);
+ s.p.event('subtitle-cue',JSON.stringify({trackId:1,...cues[0]}));
+ s.p.event('subtitle-buffer',JSON.stringify({trackId:1,cues:[cues[0]]}));
+ assert.equal(s.primary.textContent,cues[0].text);
+ assert.equal(s.calls.filter(c=>c.path==='/api/subtitles/translate').length,0);
+ s.advance(1000);
+ assert.equal(s.calls.filter(c=>c.path==='/api/subtitles/translate').length,0);
+ passive(s);
+ s.calls.find(c=>c.path==='/api/subtitles/translation-cache').done(null,{tracks:[cached],cues:[]});
+ passive(s,{cues});
+ const requests=s.calls.filter(c=>c.path==='/api/subtitles/translate');
+ assert.equal(requests.length,1);assert.equal(requests[0].body.cues.length,6);
+ assert.ok(requests[0].body.cues.every(c=>!c.fallback));
+ assert.equal(s.primary.textContent,cues[0].text);
+});
+
+test('unsupported containers release native translation from the cache handoff wait',()=>{
+ const s=setup();tracks(s);
+ s.p.event('subtitle-buffer',JSON.stringify({trackId:1,cues}));
+ assert.equal(s.calls.filter(c=>c.path==='/api/subtitles/translate').length,0);
+ passive(s,{state:'unsupported-container',tracks:[]});
+ s.p.translator.tick(12);
+ const requests=s.calls.filter(c=>c.path==='/api/subtitles/translate');
+ assert.equal(requests.length,1);assert.equal(requests[0].body.cues.length,6);
 });

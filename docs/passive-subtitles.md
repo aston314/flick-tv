@@ -53,7 +53,13 @@ function using only the two cache endpoints, with redirects disabled.
 Tracks include canonical language codes and locale-aware names/flags; see
 [track metadata](subtitle-track-metadata.md). An optional `locale` selects their
 display language without changing parser state or cue revision. Track zero
-requests metadata without sending the full cue store. Supplying the previous
+requests inventory and language samples without retaining every track's full
+cue timeline. A nonzero track reserves the 3,000-cue / 4 MiB text budget for the
+selected subtitle. Other unknown-language tracks continue bounded sampling;
+known or confidently identified unselected text payloads are skipped. A track
+switch re-extracts its timeline from verified cache, including the available
+prefix of an unfinished Cluster, and bypasses the normal scan throttle once.
+Supplying the previous
 `documentId` and `revision` omits unchanged cues. Changing tracks must reset the
 revision. The product adds a unique playback `owner` to every GET and DELETE.
 `DELETE` with that owner releases the parser even if the first GET has not

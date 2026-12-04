@@ -158,7 +158,8 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		p.last = time.Time{}
 		p.languageHints = loadLanguageHints(s.stateDir, key)
 	}
-	if time.Since(p.last) >= 750*time.Millisecond {
+	selectionChanged := p.extractor.SelectTrack(track)
+	if selectionChanged || time.Since(p.last) >= 750*time.Millisecond {
 		p.extractor.Scan(snapshot.Size, snapshot.Ranges, func(off, n int64) ([]byte, error) {
 			values := url.Values{"hash": {hash}, "id": {strconv.Itoa(index)}, "session": {snapshot.Session}, "offset": {strconv.FormatInt(off, 10)}, "len": {strconv.FormatInt(n, 10)}}
 			b, code, err := get("/cache/read?"+values.Encode(), n)

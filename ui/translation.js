@@ -19,7 +19,9 @@
     this.generation = 0; this.pending = null; this.position = 0; this.failures = 0; this.retryAt = 0; this.message = ''; this.blocked = false;
     this.inspector = new language.Inspector('auto'); this.skipped = {}; this.sameLanguage = false; this.aliases = {};
     this.cache = null; this.restorePending = null; this.restoreNeeded = false; this.restoredAt = null;
+    this.preferCached = false; this.fallbackSeen = {};
   }
+  Controller.prototype.now = function () { return this.options.now ? this.options.now() : Date.now(); };
   Controller.prototype.cancel = function () {
     this.generation += 1;
     var pending = this.pending; this.pending = null;
@@ -36,6 +38,8 @@
     this.cancel(); this.document = documentId || ''; this.cues = normalized(cues || []); this.source = sourceLanguage || 'auto'; this.rolling = !!rolling;
     this.results = {}; this.aliases = {}; this.retryAt = 0; this.failures = 0; this.blocked = false; this.message = '';
     this.cache = cache || null; this.restoreNeeded = !!cache; this.restoredAt = null;
+    this.preferCached = !!cache; this.fallbackSeen = {};
+    var seen=this.fallbackSeen, now=this.now();this.cues.forEach(function(c) {if(c.fallback)seen[c.id]=now;});
     this.inspector = new language.Inspector(this.source); this.inspect();
     this.publish();
     if (this.cache) this.restore();
@@ -102,6 +106,9 @@
       this.cues.sort(function(a,b) { return Math.abs(a.start-self.position)-Math.abs(b.start-self.position); });
       this.cues = this.cues.slice(0,3000).sort(function(a,b) { return a.start-b.start; });
     }
+    var seen={}, now=this.now();this.cues.forEach(function(c) {
+      if(c.fallback)seen[c.id]=Object.prototype.hasOwnProperty.call(self.fallbackSeen,c.id)?self.fallbackSeen[c.id]:now;
+    });this.fallbackSeen=seen;
     var keep = {}; this.cues.forEach(function(c) { if (self.results[c.id]) keep[c.id] = self.results[c.id]; }); this.results = keep;
     if(this.pending && !this.pending.cues.some(function(c) {
       var id = self.aliases[c.id] || c.id;
@@ -165,10 +172,15 @@
     if(this.cache && this.restoreNeeded) this.restore();
     if(this.restorePending) return;
     if(this.mode==='off' || !this.document || this.pending || this.blocked || Date.now()<this.retryAt) return;
-    var size=0, batch=[];
+    var size=0, batch=[], now=this.now();
     for(var i=0;i<this.cues.length;i+=1) {
       var c=this.cues[i];
       if(c.end<=this.position || c.start>this.position+60 || this.results[c.id] || this.skipped[c.id]) continue;
+      // Display native originals immediately, but give the next cache poll a
+      // bounded chance to replace them before issuing a one-line request.
+      // Ahead translation belongs to the container timeline; native text only
+      // translates imminent gaps after that grace period.
+      if(c.fallback && this.preferCached && (now-this.fallbackSeen[c.id]<1200 || c.start>this.position+5)) continue;
       // One oversized/malformed cue must not prevent the rest from translating.
       if(c.text.length>2200 || c.text.indexOf('[cue_')!==-1) continue;
       if(batch.length && (batch.length>=8 || size+c.text.length>1200)) break;
@@ -201,6 +213,6 @@
       self.publish();
     });
   };
-  Controller.prototype.close = function () { this.cancel();this.document='';this.cues=[];this.results={};this.skipped={};this.cache=null;this.restoreNeeded=false;this.restoredAt=null;this.sameLanguage=false;this.inspector=new language.Inspector('auto'); };
+  Controller.prototype.close = function () { this.cancel();this.document='';this.cues=[];this.results={};this.skipped={};this.cache=null;this.restoreNeeded=false;this.restoredAt=null;this.preferCached=false;this.fallbackSeen={};this.sameLanguage=false;this.inspector=new language.Inspector('auto'); };
   return {Controller:Controller,targets:targets,normalized:normalized};
 }));

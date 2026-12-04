@@ -85,3 +85,8 @@ Property contracts: [MPV property list](https://mpv.io/manual/master/#property-l
 The `sub-lines` capability is optional; timed live cues still provide originals
 when the installed player does not expose it. If neither acquisition path has
 received the subtitle bytes, this change cannot invent the missing dialogue.
+
+The later [cache-first translation update](subtitle-cache-translation-priority.md)
+adds bounded request priority as well as display priority, and reserves passive
+cue retention for the selected track while maintaining language probes for the
+other tracks.

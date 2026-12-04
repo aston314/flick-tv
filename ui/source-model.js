@@ -63,5 +63,17 @@
     groups.forEach(function (row) { row.items.sort(function (a,b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) || (b.seeders || 0) - (a.seeders || 0) : (b.seeders || 0) - (a.seeders || 0) || rank(b.quality) - rank(a.quality); }); });
     return groups;
   }
-  return { rank: rank, options: options, matches: matches, group: group, hash:hash, playback:playback };
+  function merge(lists) {
+    var byHash={},result=[];
+    lists.forEach(function(items){(items||[]).forEach(function(item){
+      var key=hash(item);if(!key)return;
+      var current=byHash[key];
+      if(!current){current={};Object.keys(item).forEach(function(k){current[k]=item[k];});current.hash=key;current.providers=[];byHash[key]=current;result.push(current);}
+      (item.providers||[item.provider]).forEach(function(p){if(p&&current.providers.indexOf(p)<0)current.providers.push(p);});
+      current.seeders=Math.max(Number(current.seeders)||0,Number(item.seeders)||0);
+      ['filename','codec','release','size','audio','bitDepth','magnet'].forEach(function(k){if(!current[k]&&item[k])current[k]=item[k];});
+    });});
+    return result;
+  }
+  return { rank: rank, options: options, matches: matches, group: group, hash:hash, playback:playback, merge:merge };
 }));

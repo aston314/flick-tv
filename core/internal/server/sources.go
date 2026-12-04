@@ -5,8 +5,10 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -33,10 +35,12 @@ type sourceCacheEntry struct {
 	bytes  int
 }
 type providerStatus struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Count   int    `json:"count"`
-	Message string `json:"message,omitempty"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Count     int    `json:"count"`
+	Message   string `json:"message,omitempty"`
+	Code      string `json:"code,omitempty"`
+	ElapsedMS int64  `json:"elapsedMs,omitempty"`
 }
 type sourceResult struct {
 	IMDBID    string           `json:"imdbId"`
@@ -58,14 +62,28 @@ func (s *sourceService) get(ctx context.Context, target string, value interface{
 	req.Header.Set("User-Agent", "FlickTV/0.1")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("连接失败或超时")
+		if errors.Is(err, context.Canceled) {
+			return &sourceFetchError{Code: "cancelled", Message: "搜索已取消"}
+		}
+		var ne net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源"}
+		}
+		return &sourceFetchError{Code: "connection", Message: "连接失败，请重试此来源"}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("服务返回 HTTP %d", resp.StatusCode)
+		return &sourceFetchError{Code: "http", Message: fmt.Sprintf("服务返回 HTTP %d", resp.StatusCode)}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024+1))
-	if err != nil || len(data) > 4*1024*1024 {
+	if err != nil {
+		var ne net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源"}
+		}
+		return &sourceFetchError{Code: "incomplete", Message: "响应中断，请重试此来源"}
+	}
+	if len(data) > 4*1024*1024 {
 		return fmt.Errorf("响应不完整或过大")
 	}
 	if json.Unmarshal(data, value) != nil {
@@ -501,28 +519,7 @@ func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceRes
 	}
 	// Empty failures are retried, and partial results are never cached as complete.
 	if !result.Partial {
-		b, _ := json.Marshal(result)
-		if len(b) > 10*1024*1024 {
-			return result
-		}
-		s.mu.Lock()
-		bytes := 0
-		for k, entry := range s.cache {
-			if time.Now().After(entry.until) {
-				delete(s.cache, k)
-			} else {
-				bytes += entry.bytes
-			}
-		}
-		for len(s.cache) >= 32 || bytes+len(b) > 10*1024*1024 {
-			for k, entry := range s.cache {
-				delete(s.cache, k)
-				bytes -= entry.bytes
-				break
-			}
-		}
-		s.cache[key] = sourceCacheEntry{result: result, until: time.Now().Add(5 * time.Minute), bytes: len(b)}
-		s.mu.Unlock()
+		s.cacheResult(key, result)
 	}
 	return result
 }
@@ -552,7 +549,12 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	result := s.sources.search(ctx, identity.Kind, imdb)
+	var result sourceResult
+	if provider := r.URL.Query().Get("provider"); provider != "" {
+		result = s.sources.movieProvider(ctx, provider, imdb)
+	} else {
+		result = s.sources.search(ctx, identity.Kind, imdb)
+	}
 	if identity.Kind == "tv" && len(result.Items) > 0 {
 		result = s.validateSeriesSources(ctx, token, identity.TMDBID, result)
 	}

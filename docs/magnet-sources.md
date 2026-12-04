@@ -51,6 +51,30 @@ an explicit TV focus route; Back dismisses the options before returning from
 the detail. Loading and provider failures are visible, and one failed movie
 provider does not erase the successful provider's results.
 
+The current movie picker discovers its configured providers from
+`GET /api/catalog/source-providers`, then requests
+`POST /api/catalog/sources?provider=yts` and `?provider=torrentio` independently.
+The first completed provider is immediately selectable while the other retains
+its own loading indicator. Each failed provider has a separate Retry action,
+which leaves the successful provider's data and requests untouched. The custom
+`FLICK_MAGNET_SEARCH_URL` configuration instead exposes one `custom` provider,
+so it is not fetched twice. Existing combined JSON clients and EZTV keep their
+original route semantics.
+
+Successful individual provider results share the existing bounded five-minute
+source cache; errors are never stored as successful empty responses. Provider
+status includes a sanitized error code and elapsed milliseconds. Timeout,
+connection failure, interrupted response and HTTP errors remain distinct; no
+provider body, URL or TMDB credential is exposed in diagnostics.
+
+Late providers merge duplicate hashes, source badges and reported seed counts.
+Already displayed entries keep their relative order within their quality group;
+updated seed counts do not shuffle the selected resource. Hash-based focus IDs
+survive new quality groups. Filters and open option panels are retained, and the
+selected resource remains at its visible vertical position while results grow.
+Closing/replacing the picker, leaving the detail or switching to online sources
+cancels both requests and rejects old callbacks. Searching only reads metadata.
+
 Clicking a card passes the magnet into the existing video-selection dialog
 while keeping the detail page and result list. Cancelling restores the clicked
 resource's focus. After video selection, the existing fullscreen player and

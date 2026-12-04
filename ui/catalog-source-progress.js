@@ -39,7 +39,7 @@
         else {
           self.sourceProgress = merged; self.sourceProgressError = false; self.paintSourceProgress();
           var current = typeof document !== 'undefined' && document.activeElement;
-          if (!self.sourceSuspended && current && /^catalog-source-\d+$/.test(current.getAttribute('data-focus') || '')) self.options.focus(current.getAttribute('data-focus'));
+          if (!self.sourceSuspended && current && /^catalog-source-(?:\d+|[a-f0-9]{40})$/.test(current.getAttribute('data-focus') || '')) self.options.focus(current.getAttribute('data-focus'));
         }
       });
       self.sourceProgressRequest = request; self.pending.push(request);

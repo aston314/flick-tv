@@ -401,6 +401,7 @@
   Catalog.prototype.findSources = function (browseAll) {
     if (movieUpcoming(this.detail)) return;
     this.cancelOnline();
+    if(this.cancelMovieSources)this.cancelMovieSources();
     var self = this, t = this.detail, generation = this.generation, sourceGeneration = ++this.sourceGeneration;
     if (!t || !t.tmdbId) return;
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
@@ -416,6 +417,7 @@
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     sources.innerHTML = '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">正在匹配影片信息，查找可播放的种子…</p></div>';
     this.options.focus('catalog-source-close');
+    if(t.kind==='movie'&&this.startMovieSources){this.startMovieSources(identity);return;}
     this.sourceRequest = this.options.request('/api/catalog/sources','POST',identity,function (error,result) {
       if (!self.active || !self.sourceOpen || generation !== self.generation || sourceGeneration !== self.sourceGeneration) return;
       self.sourceRequest = null; sources.setAttribute('aria-busy','false');
@@ -451,6 +453,7 @@
   };
   Catalog.prototype.closeSources = function (restoreFocus) {
     if (!this.sourceOpen) return false;
+    if(this.cancelMovieSources)this.cancelMovieSources();
     this.cancelOnline();
     this.sourceOpen = false; this.sourceSuspended = false; this.sourceScroll = 0; this.sourceGeneration += 1; this.sourceFilterField = '';
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
@@ -473,6 +476,7 @@
     var key = [identity.kind,identity.tmdbId,identity.season,identity.episode].join(':');
     if (this.sourceOpen && this.sourceMode === 'online' && this.onlineKey === key) return;
     this.cancelOnline();
+    if(this.cancelMovieSources)this.cancelMovieSources();
     var self = this, t = this.detail;
     if (!this.sourceOpen) this.sourceReturn = button ? button.getAttribute('data-focus') : this.options.currentFocus();
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
@@ -595,7 +599,7 @@
       '<span class="source-progress-status menu-note" data-source-progress-status role="status"></span>' +
       '<div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
-      ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) +
+      '<div class="source-warnings">' + ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) + '</div>' +
       '<div class="source-filterbar' + (tv ? ' source-filterbar-tv' : '') + '">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
     sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll); };
     sources.querySelector('[data-focus="source-reset"]').onclick = function () { Object.keys(f).forEach(function (key) { f[key] = key === 'order' ? 'asc' : 'all'; }); self.updateSources(); };
@@ -622,6 +626,13 @@
     var self = this, sources = this.sourceLayer.querySelector('.catalog-sources'), data = this.sourceData, t = this.detail, f = this.sourceFilters;
     if (!sources || !data || !t) return;
     var groups = window.FlickSourceModel.group(data.items || [],t.kind,f), visible = 0;
+    if(this.movieSources){
+      var state=this.movieSources;
+      groups.forEach(function(group){
+        group.items.forEach(function(item){var key=window.FlickSourceModel.hash(item);if(!Object.prototype.hasOwnProperty.call(state.order,key))state.order[key]=state.nextOrder++;});
+        group.items.sort(function(a,b){return state.order[window.FlickSourceModel.hash(a)]-state.order[window.FlickSourceModel.hash(b)];});
+      });
+    }
     groups.forEach(function (group) { visible += group.items.length; });
     sources.querySelector('.source-summary').textContent = visible + ' 个结果 / 共 ' + (data.items || []).length + ' 个种子';
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) {
@@ -637,9 +648,9 @@
         var i = self.visibleSources.length; self.visibleSources.push(item);
         var meta = [item.size, '做种 ' + (item.seeders || 0), '连接 ' + (item.peers || 0), item.audio ? item.audio + ' 声道' : '', item.bitDepth ? item.bitDepth + ' bit' : ''].filter(function (v) { return !!v; }).join(' · ');
         var tags = [item.pack ? '合集' : '',item.quality,item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });
-        return '<button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + '" data-focus="catalog-source-' + i + '" data-source="' + i + '"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta">' + self.e(meta) + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></button>';
+        return '<button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + '" data-focus="catalog-source-' + (self.movieSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta">' + self.e(meta) + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></button>';
       }).join('') + '</div></section>';
-    }).join('') || '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>';
+    }).join('') || (data.loading ? '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">有结果后即可选择播放</p></div>' : '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>');
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
       var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
       self.options.playMagnet(selected.magnet,this.getAttribute('data-focus'),{

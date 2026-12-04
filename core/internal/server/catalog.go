@@ -544,6 +544,11 @@ func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	endpoint := strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL"))
+	provider := r.URL.Query().Get("provider")
+	if provider != "" && (identity.Kind != "movie" || (endpoint == "" && provider != "yts" && provider != "torrentio") || (endpoint != "" && provider != "custom")) {
+		catalogError(w, 400, "无效的种子来源")
+		return
+	}
 	if endpoint == "" {
 		s.nativeSources(w, r, identity)
 		return

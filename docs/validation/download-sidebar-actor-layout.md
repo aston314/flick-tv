@@ -47,6 +47,12 @@ now align the visible silhouette bounding-box centre to the avatar centre.
   offset is (0, 0) relative to the 108px avatar, including the no-image actor.
   Screenshot visually inspected. The installed 117 screen was inspected only;
   no remote keys, track changes or playback interruption were issued.
+- A fixture playback-history record verifies both all-media TMDB portrait groups
+  and recently-watched portraits use six columns in icon mode; local landscape
+  items keep four. Movie/TV lists also render six columns.
+- The top-right movie/TV search toggle now has a circular border (52×52 logical
+  pixels, radius 50%). Opening it still focuses `catalog-query`; the expanded
+  input keeps its existing geometry.
 
 Screenshots and local evidence: sibling
 `flick-tv-validation/20261204-download-sidebar/`.

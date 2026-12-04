@@ -52,3 +52,8 @@ preservation without a new resolve.
 These checks do not establish real provider playback or Android remote behavior.
 Browser scripts/evidence are in sibling
 `flick-tv-validation/20261204-single-source-picker/`.
+
+Implementation commit `fe8cf33` passed
+[GitHub CI 47345956878](https://github.com/aston314/flick-tv/actions/runs/47345956878):
+Go/WebView, pinned TorrServer and Android APK build/content/identity checks.
+This was a branch build, without a new preview release or installation to 117.

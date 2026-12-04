@@ -79,6 +79,7 @@
     try { node.focus({ preventScroll: true }); } catch (_) { node.focus(); }
     reveal(node);
     if (catalog && catalog.active) catalog.onFocus(node);
+    if (browsing && state.page === 'library' && state.libraryMode !== 'continue') browsing.reveal(node.getAttribute('data-id'));
     return true;
   }
   function focus(id, root) {
@@ -106,7 +107,7 @@
       if (document.activeElement && document.activeElement.classList.contains('focusable')) reveal(document.activeElement);
     });
   }
-  var browsing = new window.FlickBrowseHistory.Controller({request:request,error:toast,update:function () {
+  var browsing = new window.FlickBrowseHistory.Controller({request:request,enrich:true,error:toast,update:function () {
     if (state.page !== 'library' || catalog.active || player.item || state.dialog || state.libraryManage || state.libraryMode === 'continue') return;
     var oldFocus = state.focused, scroll = content.scrollTop;
     renderLibrary(); content.scrollTop = scroll;
@@ -123,6 +124,7 @@
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { preferenceStore.save(); },
     closed: function () {
+      browsing.load(true);
       if (state.page === 'library' && !catalog.active) renderLibrary();
       if (catalog) catalog.resumeSources();
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
@@ -133,7 +135,6 @@
     sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
-    viewed: function (title) { browsing.visit(title); },
     searchChanged: function (visible, expanded, kind) {
       var toggle = document.querySelector('[data-focus="catalog-search-toggle"]');
       toggle.hidden = !visible; toggle.setAttribute('aria-expanded',String(expanded));
@@ -222,6 +223,8 @@
       savingHistory = false; if (error) toast('播放进度保存失败'); drainHistory();
       if (!error && !savingHistory && catalog) {
         if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
+        browsing.loaded = false;
+        if (!player.item && state.page === 'library') browsing.load(true);
         if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.refreshSourceProgress) catalog.refreshSourceProgress();
       }
     });
@@ -246,7 +249,7 @@
       var last = item.latest;
       note = window.FlickMediaPresentation.episodeLabel(last) || item.members.length + ' 个播放记录';
     }
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" src="' + escape(item.posterUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" src="' + escape(item.posterUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
   function renderLibrary() {
     var presentation = window.FlickMediaPresentation;
@@ -255,15 +258,15 @@
     var tabs = '<div class="library-switch" role="tablist" aria-label="片库内容">' +
       '<button class="library-tab focusable' + (isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + isContinue + '" data-library-mode="continue" data-focus="library-continue">继续观看' +
       (state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length ? '<span class="library-tab-count">' + state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length + '</span>' : '') +
-      '</button><button class="library-tab focusable' + (isBrowsing ? ' is-selected' : '') + '" role="tab" aria-selected="' + isBrowsing + '" data-library-mode="browsing" data-focus="library-browsing">最近浏览</button><button class="library-tab focusable' + (state.libraryMode === 'all' ? ' is-selected' : '') + '" role="tab" aria-selected="' + (state.libraryMode === 'all') + '" data-library-mode="all" data-focus="library-all">全部媒体</button></div>';
-    var notice = isBrowsing && browsing.error ? '<div class="library-notice" role="status">浏览记录暂时无法加载' + button('library-browsing-retry','重试','retry-browsing') + '</div>' : isBrowsing && browsing.loading && !items.length ? '<div class="library-notice" role="status"><span class="catalog-inline-spinner"></span>正在加载浏览记录…</div>' : '';
+      '</button><button class="library-tab focusable' + (isBrowsing ? ' is-selected' : '') + '" role="tab" aria-selected="' + isBrowsing + '" data-library-mode="browsing" data-focus="library-browsing">最近观看</button><button class="library-tab focusable' + (state.libraryMode === 'all' ? ' is-selected' : '') + '" role="tab" aria-selected="' + (state.libraryMode === 'all') + '" data-library-mode="all" data-focus="library-all">全部媒体</button></div>';
+    var notice = isBrowsing && browsing.error ? '<div class="library-notice" role="status">最近观看记录暂时无法加载' + button('library-browsing-retry','重试','retry-browsing') + '</div>' : isBrowsing && browsing.loading && !items.length ? '<div class="library-notice" role="status"><span class="catalog-inline-spinner"></span>正在加载最近观看记录…</div>' : '';
     var selectedCount = items.filter(function (item) { return !!state.librarySelection[item.id]; }).length;
     var management = '<div class="library-management' + (state.libraryManage ? ' is-active' : '') + '" role="group" aria-label="管理片库">' +
       '<button class="library-manage-button focusable" data-focus="library-manage" data-library-action="manage">' + (state.libraryManage ? '完成' : '管理') + '</button>' +
       (state.libraryManage ? '<button class="library-manage-button focusable" data-focus="library-select-all" data-library-action="select-all">' + (items.length && selectedCount === items.length ? '取消全选' : '全选') + '</button><span class="library-selection-count" data-library-selected-count role="status" aria-live="polite">已选 ' + selectedCount + ' 项</span><button class="library-manage-button is-danger focusable" data-focus="library-delete-selected" data-library-action="delete-selected"' + (selectedCount ? '' : ' disabled') + '>删除所选</button><button class="library-manage-button is-danger focusable" data-focus="library-delete-all" data-library-action="delete-all"' + (items.length ? '' : ' disabled') + '>全部删除</button>' : '') +
       '</div>';
     if (!items.length) {
-      content.innerHTML = tabs + management + notice + ((isBrowsing && (browsing.loading || browsing.error)) ? '' : '<div class="empty-state"><h2>' + (isContinue ? '还没有继续观看的影片。' : isBrowsing ? '还没有浏览过的影片。' : '片库还是空的。') + '</h2><p>' + (isContinue ? '开始播放后会自动保存进度，之后可以从这里接着看。' : isBrowsing ? '打开电影或剧集详情后，会在这里留下海报，方便再次找到。' : '从电影、电视剧详情页选择资源，或添加磁力链接。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + (isBrowsing ? '' : button('empty-magnet', '添加磁力链接', 'magnet')) + '</div></div>');
+      content.innerHTML = tabs + management + notice + ((isBrowsing && (browsing.loading || browsing.error)) ? '' : '<div class="empty-state"><h2>' + (isContinue ? '还没有继续观看的影片。' : isBrowsing ? '还没有观看过的影片。' : '片库还是空的。') + '</h2><p>' + (isContinue ? '开始播放后会自动保存进度，之后可以从这里接着看。' : isBrowsing ? '实际开始播放后，会在这里留下海报，方便回到影片详情。' : '从电影、电视剧详情页选择资源，或添加磁力链接。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + (isBrowsing ? '' : button('empty-magnet', '添加磁力链接', 'magnet')) + '</div></div>');
       bindLibraryTabs();
       bindLibraryManagement();
       var browseAction = content.querySelector('[data-action="browse"]'), magnetAction = content.querySelector('[data-action="magnet"]');
@@ -371,7 +374,7 @@
     var selected = removeAll ? items : items.filter(function (item) { return !!state.librarySelection[item.id]; });
     if (!selected.length) { toast('请先选择要删除的内容'); return; }
     state.libraryDeletePending = { items: selected.slice(), mode:state.libraryMode, focusId: state.focused, removeAll: removeAll, libraryIndex: items.indexOf(selected[0]) };
-    var label = state.libraryMode === 'continue' ? '观看记录' : state.libraryMode === 'browsing' ? '最近浏览' : '片库内容';
+    var label = state.libraryMode === 'continue' ? '观看记录' : state.libraryMode === 'browsing' ? '最近观看' : '片库内容';
     dialog.hidden = false;
     state.dialog = true;
     dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="library-delete-title"><h2 id="library-delete-title">' + (removeAll ? '全部删除' : '删除所选') + '？</h2><p>将从' + label + '中删除 ' + selected.length + ' 项。此操作无法撤销。</p><div class="dialog-actions">' + button('library-delete-cancel', '取消', 'cancel') + '<button class="player-button focusable is-danger" data-focus="library-delete-confirm" data-library-delete-confirm>确认删除</button></div></section>';
@@ -441,7 +444,7 @@
           var targetIndex = Math.min(Math.max(operation.libraryIndex, 0), next.length - 1);
           focus('card-' + next[targetIndex].id, content) || focus('library-' + state.libraryMode, content);
         } else focus('library-' + state.libraryMode, content);
-        toast(loadError ? '已删除，片库刷新失败' : '已删除 ' + operation.items.length + (collection === 'browsing' ? ' 条浏览记录' : collection === 'history' ? ' 条观看记录' : ' 项片库内容'));
+        toast(loadError ? '已删除，片库刷新失败' : '已删除 ' + operation.items.length + (collection === 'browsing' ? ' 条最近观看记录' : collection === 'history' ? ' 条观看记录' : ' 项片库内容'));
       });
     };
     if (collection === 'browsing') browsing.remove(ids,completeRemoval);

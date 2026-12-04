@@ -467,7 +467,7 @@
     if (!this.item || !this.model.firstFrame || !(this.model.duration > 0)) return;
     this.historyAt = Date.now();
     var title = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(this.item) : this.item.title;
-    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: !!completed || this.model.phase === 'ended', subtitleContext: this.item.subtitleContext });
+    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: !!completed || this.model.phase === 'ended', started:true, subtitleContext: this.item.subtitleContext });
   };
   Player.prototype.setFullscreen = function (value) {
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);

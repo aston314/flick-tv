@@ -77,6 +77,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.library(w, r)
 	case r.URL.Path == "/api/library/browsed":
 		s.browsed(w, r)
+	case r.URL.Path == "/api/library/watched":
+		s.watched(w, r)
 	case r.URL.Path == "/api/phone-input" || strings.HasPrefix(r.URL.Path, "/api/phone-input/"):
 		s.phoneInputAPI(w, r)
 	case r.URL.Path == "/api/library/remove":

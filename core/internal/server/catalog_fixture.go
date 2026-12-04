@@ -33,6 +33,16 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 	if id > 0 {
 		for _, title := range all {
 			if title.TMDBID == id {
+				title.OriginalLanguage = "en"
+				title.OriginalLanguageName = "英语"
+				title.CountryCodes = []string{"US"}
+				title.Countries = []string{"美国"}
+				if id == 129 {
+					title.OriginalLanguage = "ja"
+					title.OriginalLanguageName = "日语"
+					title.CountryCodes = []string{"JP"}
+					title.Countries = []string{"日本"}
+				}
 				if season >= 0 {
 					episodes := []catalogEpisode{}
 					for i := 1; i <= 7; i++ {
@@ -64,6 +74,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 				if kind == "tv" {
 					title.Seasons = []catalogSeason{{ID: 1, Number: 1, Name: "第 1 季", EpisodeCount: 7}, {ID: 2, Number: 2, Name: "第 2 季", EpisodeCount: 13}}
 				}
+				s.updateWatchedMetadata(title)
 				writeJSON(w, 200, title)
 				return
 			}

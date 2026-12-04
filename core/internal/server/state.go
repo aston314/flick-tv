@@ -34,17 +34,20 @@ type HistoryEntry struct {
 	Position        float64           `json:"position"`
 	Duration        float64           `json:"duration"`
 	Completed       bool              `json:"completed"`
+	Started         bool              `json:"started,omitempty"`
 	UpdatedAt       int64             `json:"updatedAt"`
 }
 
 type diskState struct {
-	Settings    Preferences                 `json:"settings"`
-	SubtitleKey string                      `json:"subtitleKey"`
-	TMDBToken   string                      `json:"tmdbToken,omitempty"`
-	History     map[string]HistoryEntry     `json:"history"`
-	HiddenMedia map[string]bool             `json:"hiddenMedia,omitempty"`
-	Browsing    map[string]BrowseEntry      `json:"browsing,omitempty"`
-	MediaTitles map[string]subtitleIdentity `json:"mediaTitles,omitempty"`
+	Settings      Preferences                 `json:"settings"`
+	SubtitleKey   string                      `json:"subtitleKey"`
+	TMDBToken     string                      `json:"tmdbToken,omitempty"`
+	History       map[string]HistoryEntry     `json:"history"`
+	HiddenMedia   map[string]bool             `json:"hiddenMedia,omitempty"`
+	Browsing      map[string]BrowseEntry      `json:"browsing,omitempty"`
+	MediaTitles   map[string]subtitleIdentity `json:"mediaTitles,omitempty"`
+	Watched       map[string]BrowseEntry      `json:"watched,omitempty"`
+	WatchedSchema int                         `json:"watchedSchema,omitempty"`
 }
 
 func defaultState() diskState {
@@ -95,6 +98,15 @@ func (s *Server) OpenState(dir string) error {
 		s.state.Settings.SidebarMode = "expanded"
 	}
 	s.stateDir = dir
+	if s.state.Watched == nil {
+		s.state.Watched = make(map[string]BrowseEntry)
+	}
+	if s.state.WatchedSchema < 1 {
+		s.migrateWatched()
+		if err := s.saveStateLocked(); err != nil {
+			return fmt.Errorf("migrate watched history: %w", err)
+		}
+	}
 	pruneLanguageHints(dir)
 	removeTranslationTemps(dir)
 	s.translation.journal.mu.Lock()
@@ -119,7 +131,7 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	var in libraryRemoveRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media" && in.Collection != "browsing") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 {
+	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media" && in.Collection != "browsing" && in.Collection != "watched") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 {
 		http.Error(w, "invalid library removal", http.StatusBadRequest)
 		return
 	}
@@ -135,6 +147,14 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.removeBrowsing(w, in.IDs)
+		return
+	}
+	if in.Collection == "watched" {
+		if len(in.TorrentIDs) != 0 {
+			http.Error(w, "watched removal cannot release media", http.StatusBadRequest)
+			return
+		}
+		s.removeWatched(w, in.IDs)
 		return
 	}
 	if in.Collection == "media" && s.transfer != "" {
@@ -265,6 +285,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		old, exists := s.state.History[entry.ID]
 		oldIdentity, hadIdentity := s.state.MediaTitles[entry.ID]
+		oldWatched := s.state.Watched
 		if entry.SubtitleContext != nil && entry.SubtitleContext.TMDBID > 0 {
 			if s.state.MediaTitles == nil {
 				s.state.MediaTitles = make(map[string]subtitleIdentity)
@@ -272,7 +293,11 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 			s.state.MediaTitles[entry.ID] = *entry.SubtitleContext
 		}
 		s.state.History[entry.ID] = entry
+		if entry.Started || entry.Position > 0 || entry.Completed {
+			s.recordWatched(entry)
+		}
 		if err := s.saveStateLocked(); err != nil {
+			s.state.Watched = oldWatched
 			if exists {
 				s.state.History[entry.ID] = old
 			} else {

@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 // Catalog data is metadata only. No TMDB request starts a media transfer.
@@ -147,25 +150,30 @@ type catalogSeason struct {
 	Poster       string `json:"poster_path"`
 }
 type tmdbTitle struct {
-	ID            int                `json:"id"`
-	Title         string             `json:"title"`
-	Name          string             `json:"name"`
-	OriginalTitle string             `json:"original_title"`
-	OriginalName  string             `json:"original_name"`
-	Overview      string             `json:"overview"`
-	Poster        string             `json:"poster_path"`
-	Backdrop      string             `json:"backdrop_path"`
-	Release       string             `json:"release_date"`
-	AirDate       string             `json:"first_air_date"`
-	Score         float64            `json:"vote_average"`
-	Popularity    float64            `json:"popularity"`
-	Adult         bool               `json:"adult"`
-	Runtime       int                `json:"runtime"`
-	Status        string             `json:"status"`
-	Tagline       string             `json:"tagline"`
-	IMDB          string             `json:"imdb_id"`
-	Collection    *catalogCollection `json:"belongs_to_collection"`
-	Genres        []struct {
+	ID                  int      `json:"id"`
+	Title               string   `json:"title"`
+	Name                string   `json:"name"`
+	OriginalTitle       string   `json:"original_title"`
+	OriginalName        string   `json:"original_name"`
+	OriginalLanguage    string   `json:"original_language"`
+	OriginCountries     []string `json:"origin_country"`
+	ProductionCountries []struct {
+		Code string `json:"iso_3166_1"`
+	} `json:"production_countries"`
+	Overview   string             `json:"overview"`
+	Poster     string             `json:"poster_path"`
+	Backdrop   string             `json:"backdrop_path"`
+	Release    string             `json:"release_date"`
+	AirDate    string             `json:"first_air_date"`
+	Score      float64            `json:"vote_average"`
+	Popularity float64            `json:"popularity"`
+	Adult      bool               `json:"adult"`
+	Runtime    int                `json:"runtime"`
+	Status     string             `json:"status"`
+	Tagline    string             `json:"tagline"`
+	IMDB       string             `json:"imdb_id"`
+	Collection *catalogCollection `json:"belongs_to_collection"`
+	Genres     []struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
 	} `json:"genres"`
@@ -179,24 +187,28 @@ type tmdbTitle struct {
 	} `json:"external_ids"`
 }
 type catalogTitle struct {
-	TMDBID        int                `json:"tmdbId"`
-	Kind          string             `json:"kind"`
-	Title         string             `json:"title"`
-	OriginalTitle string             `json:"originalTitle"`
-	Overview      string             `json:"overview"`
-	Poster        string             `json:"posterUrl"`
-	Backdrop      string             `json:"backdropUrl"`
-	Date          string             `json:"date"`
-	Year          string             `json:"year"`
-	Score         float64            `json:"score"`
-	Runtime       int                `json:"runtime"`
-	Status        string             `json:"status"`
-	Tagline       string             `json:"tagline"`
-	IMDB          string             `json:"imdbId"`
-	Genres        []string           `json:"genres"`
-	Seasons       []catalogSeason    `json:"seasons,omitempty"`
-	Cast          []catalogPerson    `json:"cast,omitempty"`
-	Collection    *catalogCollection `json:"collection,omitempty"`
+	TMDBID               int                `json:"tmdbId"`
+	Kind                 string             `json:"kind"`
+	Title                string             `json:"title"`
+	OriginalTitle        string             `json:"originalTitle"`
+	Overview             string             `json:"overview"`
+	Poster               string             `json:"posterUrl"`
+	Backdrop             string             `json:"backdropUrl"`
+	Date                 string             `json:"date"`
+	Year                 string             `json:"year"`
+	Score                float64            `json:"score"`
+	Runtime              int                `json:"runtime"`
+	Status               string             `json:"status"`
+	Tagline              string             `json:"tagline"`
+	IMDB                 string             `json:"imdbId"`
+	Genres               []string           `json:"genres"`
+	OriginalLanguage     string             `json:"originalLanguage,omitempty"`
+	OriginalLanguageName string             `json:"originalLanguageName,omitempty"`
+	CountryCodes         []string           `json:"countryCodes,omitempty"`
+	Countries            []string           `json:"countries,omitempty"`
+	Seasons              []catalogSeason    `json:"seasons,omitempty"`
+	Cast                 []catalogPerson    `json:"cast,omitempty"`
+	Collection           *catalogCollection `json:"collection,omitempty"`
 }
 
 func tmdbImage(path, size string) string {
@@ -238,7 +250,29 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 		copy := *t.Collection
 		collection = &copy
 	}
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection}
+	codes := t.OriginCountries
+	if len(codes) == 0 {
+		for _, country := range t.ProductionCountries {
+			codes = append(codes, country.Code)
+		}
+	}
+	countries, uniqueCodes := []string{}, []string{}
+	seen := map[string]bool{}
+	for _, code := range codes {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		region, err := language.ParseRegion(code)
+		if err != nil || code == "ZZ" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		uniqueCodes = append(uniqueCodes, code)
+		countries = append(countries, display.SimplifiedChinese.Regions().Name(region))
+	}
+	langName := ""
+	if tag, err := language.Parse(t.OriginalLanguage); err == nil && tag != language.Und {
+		langName = display.SimplifiedChinese.Tags().Name(tag)
+	}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries}
 }
 func catalogError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
@@ -414,7 +448,9 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": title.Episodes, "fixture": false})
 			return
 		}
-		writeJSON(w, 200, normalizeTitle(title, kind))
+		normalized := normalizeTitle(title, kind)
+		s.updateWatchedMetadata(normalized)
+		writeJSON(w, 200, normalized)
 		return
 	}
 	params.Set("page", strconv.Itoa(page))

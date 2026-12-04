@@ -96,3 +96,10 @@ test('live embedded subtitle text is rendered and can be cleared', () => {
   assert.equal(element.primary.textContent, 'external');
   assert.equal(element.secondary.textContent, '');
 });
+
+test('history only confirms playback after a real first frame and includes its TMDB identity',()=>{
+ const saved=[],player=Object.create(Player.prototype);
+ Object.assign(player,{item:{id:'resource:0',title:'影片',subtitleContext:{kind:'movie',tmdbId:42,score:8.4}},model:M.create(),options:{save:entry=>saved.push(entry)}});
+ M.reduce(player.model,'duration',100);M.reduce(player.model,'time',15);player.save();assert.equal(saved.length,0);
+ M.reduce(player.model,'first-frame');player.save();assert.equal(saved.length,1);assert.equal(saved[0].started,true);assert.equal(saved[0].subtitleContext.score,8.4);
+});

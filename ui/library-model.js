@@ -33,7 +33,7 @@
       item.title = snapshot.title || context.displayTitle || context.title || last.title;
       item.posterUrl = snapshot.posterUrl || context.posterUrl || last.posterUrl || '';
       item.year = snapshot.year || context.year || last.year || '';
-      item.score = snapshot.score || 0; item.latest = last;
+      item.score = snapshot.score || context.score || 0; item.latest = last;
       item.updatedAt = Number(last.updatedAt || 0);
     });
     result.sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || String(a.id).localeCompare(String(b.id)); });

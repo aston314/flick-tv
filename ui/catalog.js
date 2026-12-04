@@ -334,12 +334,11 @@
       self.finishDetailLoading();
       if (error) { self.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>详情暂时无法加载</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-detail-retry','重试') + '</div></div>'; self.root.querySelector('[data-focus="catalog-detail-retry"]').onclick = function () { self.loadDetail(id); }; self.options.focus('catalog-detail-retry'); return; }
       self.detail = result; self.renderDetail();
-      if (self.options.viewed) self.options.viewed(result);
     }));
   };
   Catalog.prototype.renderDetail = function () {
     var self = this, t = this.detail, e = this.e.bind(this), b = this.button.bind(this), tv = t.kind === 'tv', hasSeasons = tv && (t.seasons || []).length > 0;
-    var meta = [t.year, Number(t.score) > 0 ? '评分 ' + Number(t.score).toFixed(1) : '', t.runtime ? t.runtime + ' 分钟' : '', (t.genres || []).join(' / ')].filter(function (v) { return !!v; }).join(' · ');
+    var meta = [t.year, Number(t.score) > 0 ? '评分 ' + Number(t.score).toFixed(1) : '', t.runtime ? t.runtime + ' 分钟' : '', (t.genres || []).join(' / '), (t.countries || []).join(' / '), t.originalLanguageName || ''].filter(function (v) { return !!v; }).join(' · ');
     var overview = t.overview || '暂无剧情简介。', expandable = overview.length > 100;
     var cast = t.cast && t.cast.length ? '<section class="catalog-cast" aria-labelledby="catalog-cast-title"><h3 id="catalog-cast-title">主要演员</h3><div class="catalog-cast-row">' + t.cast.map(function (person, index) {
       var tag = Number(person.id) > 0 ? 'button' : 'div';
@@ -471,7 +470,7 @@
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     this.sourceRequest = null; this.onlineKey = key; this.onlineIdentity = identity; this.onlineSelectionFocus = '';
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceMode = 'online';
-    this.onlineContext = {kind:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
+    this.onlineContext = {kind:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,score:t.score,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
     this.sourceLayer.hidden = false;
     this.sourceLayer.innerHTML = '<section class="catalog-source-dialog online-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · 第 ' + identity.season + ' 季 · 第 ' + identity.episode + ' 集' : '') + '</h2></div><span class="source-header-actions">' + this.button('catalog-source-torrents',sourceFilterMarkup('magnet','种子资源',this.e.bind(this))) + this.button('catalog-source-close','关闭','aria-label="关闭播放网站"') + '</span></header><div class="catalog-sources"><div class="source-heading online-source-heading"><span class="source-summary" role="status">正在加载播放网站…</span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新获取',this.e.bind(this))) + '</div><div class="online-provider-grid"></div></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
@@ -637,7 +636,7 @@
       var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
       self.options.playMagnet(selected.magnet,this.getAttribute('data-focus'),{
         kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,
-        title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,
+        title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,score:t.score,
         season:selected.season || (self.selectedEpisode || {}).season || 0,
         episode:selected.episode || (self.selectedEpisode || {}).episode || 0,
         episodeName:(self.selectedEpisode || {}).episodeName || ''

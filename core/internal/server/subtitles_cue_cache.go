@@ -59,7 +59,7 @@ type cueJournal struct {
 	lastPrune time.Time
 }
 
-func (t *translationService) translateCachedCues(ctx context.Context, stateDir string, q translationRequest) (translationResponse, error) {
+func (t *translationService) translateCachedUpdates(ctx context.Context, stateDir string, q translationRequest, emit func(translationCue) error) (translationResponse, error) {
 	source := *q.Cache
 	doc := t.journal.load(stateDir, source, q.Target)
 	result := translationResponse{Cues: make([]translationCue, len(q.Cues)), Cached: true}
@@ -68,6 +68,11 @@ func (t *translationService) translateCachedCues(ctx context.Context, stateDir s
 	for i, c := range q.Cues {
 		if saved, ok := doc.Entries[savedCueKey(c)]; ok {
 			result.Cues[i] = translationCue{ID: c.ID, Text: saved.Translated}
+			if emit != nil {
+				if err := emit(result.Cues[i]); err != nil {
+					return result, err
+				}
+			}
 		} else {
 			missing = append(missing, c)
 			indices = append(indices, i)
@@ -78,22 +83,31 @@ func (t *translationService) translateCachedCues(ctx context.Context, stateDir s
 		result.Persistent = stateDir != ""
 		return result, nil
 	}
-	if time.Now().Before(t.cooldown) {
-		return translationResponse{}, &translationError{429, "rate_limited", int(time.Until(t.cooldown).Seconds()) + 1}
-	}
 	if err := t.identity(stateDir); err != nil {
-		return translationResponse{}, err
+		return result, err
 	}
-	translated, err := t.batch(ctx, missing, q.Source, q.Target, 0)
-	// Persist a successfully mapped prefix even if a later split fails.
-	if len(translated) > 0 && len(translated) <= len(missing) {
-		result.Persistent = t.journal.save(stateDir, source, q.Target, missing[:len(translated)], translated, q.Position)
+	originals := map[string]translationCue{}
+	for _, c := range missing {
+		originals[c.ID] = c
 	}
+	delivered := func(c translationCue) error {
+		if emit != nil {
+			if err := emit(c); err != nil {
+				return err
+			}
+		}
+		// Each closed cue is independently valid, including a prefix before EOF.
+		if t.journal.save(stateDir, source, q.Target, []translationCue{originals[c.ID]}, []translationCue{c}, q.Position) {
+			result.Persistent = true
+		}
+		return nil
+	}
+	translated, err := t.scheduled(ctx, q, missing, delivered)
 	if err != nil {
-		return translationResponse{}, err
+		return result, err
 	}
 	if !sameTranslationIDs(missing, translated) {
-		return translationResponse{}, &translationError{502, "mapping", 0}
+		return result, &translationError{502, "mapping", 0}
 	}
 	for i, c := range translated {
 		result.Cues[indices[i]] = c

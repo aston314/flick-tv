@@ -67,7 +67,24 @@ markers `[cue_1]` etc. are mapped back only when every ID appears
 once, in order, with nonempty text. A mapping failure can split the batch twice,
 at most seven requests total; HTTP/auth/rate/content errors cannot fan out.
 
-There is one active request per player and one upstream request per core.
+The streaming player and core each reserve one urgent request and one background
+request. Cues within 15 playback seconds use urgent batches of up to three cues
+and normally 600 UTF-16 units; cached cues 15–60 seconds ahead use up to eight
+cues / normally 1,200 units. There is no minimum batch size. Native supplements
+trigger a coalesced immediate cache scan and a 200 ms decision window (the
+250 ms player tick may deliver the decision on its next tick). Originals are
+already visible while this happens. JSON-only legacy controller integrations
+retain their bounded single-request scheduler.
+
+Local cache reads do not acquire provider slots. Shared authentication uses a
+mutex with a second token check; a stale 401 cannot invalidate a token another
+lane refreshed. Both lanes obey one monotonic cooldown after 429. Stable cue
+keys join existing in-flight work; queued background cues can be promoted before
+their provider request starts. A job is cancelled when its last consumer leaves.
+The core bounds pending state to 192 distinct cues and 64 subscribers, with
+65-second job contexts. Native-to-container timing corrections also reuse
+in-flight results through the frontend's existing cue aliases.
+
 Seek cancels irrelevant batches and prioritizes the new window. Subtitle/target
 changes and player close abort and invalidate pending responses. Failures use
 bounded backoff and pause after three failures; the menu offers retry. HTTP 429
@@ -76,8 +93,20 @@ and Retry-After are propagated, with a shared service cooldown.
 The core performs `/api/login/anon` with a persistent private random UUID,
 holds tokens only in memory, refreshes before a declared expiry, and reauthorizes
 once on 401/403 using the same UUID. Neither tokens nor upstream error bodies
-are returned to WebView. SSE must end with stop/DONE; partial and filtered
-answers cannot enter the cache. Torrent text uses the stable per-cue journal in
+are returned to WebView. The HY input remains line-prefixed `[cue_N]` text. Only line-start, in-order,
+in-range markers delimit captions; newlines inside a caption remain legal.
+The next valid marker closes the previous cue. The final cue requires a normal
+stop/DONE, never bare EOF. Each closed cue is published and persisted separately;
+confirmed prefixes survive a later interrupted/failed suffix, while an unclosed
+tail is discarded. No provider error body or unfinished token text reaches UI.
+
+The local `/api/subtitles/translate` route accepts `Accept: application/x-ndjson`
+for bounded `start`, `cue`, `done` and `error` events. Its classic JSON response
+remains available. The shared Web UI uses XHR progress/ready-state callbacks and
+an incremental response cursor, avoiding a Fetch/ReadableStream dependency.
+Every event is checked against the current batch/generation before applying its
+stable ID to the original timestamp. Completed cues are visible before onload;
+stream failure never marks undelivered cues successful. Torrent text uses the stable per-cue journal in
 `subtitles/cue-cache`: successful original/translated cues, timestamps and ASS
 styles survive new playback sessions and different batch groupings. Only cache
 misses reach HY. A validated successful prefix from split batches is saved even
@@ -116,3 +145,13 @@ Original ASS styling remains in WebView/libass. Timed translations use the DOM
 overlay and the same subtitle delay; bilingual layout reserves space below
 ASS. All translated text uses textContent. The native player continues to own
 video/audio, with the existing bitmap-subtitle exception.
+
+
+First-phase evidence, limits and live HY timings are recorded in
+[the streaming scheduler validation](validation/subtitle-streaming-phase1.md).
+TorrServer piece push and eviction handover are separate later phases; this
+change only adds rate-limited immediate cache-only scans. The player retains
+small session counters for fallback while scanning, no matching primary after
+a completed scan, unconfirmed scan state, replacement by primary, lane batch
+counts and the last 32 first-cue times. These do not prove why media bytes were
+missing and contain no dialogue, tokens or media URLs.

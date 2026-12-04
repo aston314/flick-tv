@@ -99,7 +99,7 @@
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.videoTracks = []; this.qualitySelection = -1; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.videoResolution = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
-    this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.subtitleChosen = false; this.autoSubtitleSelection = null; this.autoSubtitleMetadataReady = false; this.trackLocale = this.uiLocale();
+    this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.passiveUrgentAt=0;this.passiveUrgentQueued=false;this.subtitleChosen = false; this.autoSubtitleSelection = null; this.autoSubtitleMetadataReady = false; this.trackLocale = this.uiLocale();
     this.subtitleOwner = Date.now().toString(36) + '-' + this.session + '-' + Math.random().toString(36).slice(2);
     this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
@@ -128,6 +128,8 @@
     this.overlay.setOrder(this.prefs().subtitleOrder);
     this.translator = new window.FlickTranslation.Controller({
       request: this.options.request,
+      stream: window.FlickTranslationStream && window.FlickTranslationStream.request,
+      rescan: function(){self.pollEmbedded(true,true);},
       update: function (cues, mode) { if (self.overlay) self.overlay.setTranslations(cues, mode); },
       original: function(cues,track) { if(self.overlay && self.cachedSubtitleTrack===track.id){self.overlay.setEmbedded(cues,track);self.overlay.update(self.model.position);} },
       status: function () { self.updateTranslationStatus(); }
@@ -957,7 +959,9 @@
     this.subtitleName = this.trackLabel(selected);
     this.translator.position=Math.max(0,this.model.position-this.overlay.delay);
     var stable='torrent:' + this.item.torrentId + ':' + this.item.index + ':' + id;
-    this.translator.reset(stable, previousCues, selected.lang_bcp47 || selected.language || 'auto', true, {hash:this.item.torrentId,fileId:this.item.index,track:selected});
+    var cacheSource={hash:this.item.torrentId,fileId:this.item.index,track:selected};
+    if(sameTrack&&this.translator.options&&this.translator.options.stream)this.translator.adoptCachedSource(stable,previousCues,selected.lang_bcp47||selected.language||'auto',cacheSource);
+    else this.translator.reset(stable, previousCues, selected.lang_bcp47 || selected.language || 'auto', true, cacheSource);
     // Keep already-visible text/results during a same-track adapter handoff.
     // They remain gap fillers and cached cues replace their rounded timing.
     if (previousCues.length) {
@@ -1008,14 +1012,20 @@
     this.overlay.setEmbedded(this.translator.cues,track);this.overlay.update(at);
     this.translator.tick(at-this.overlay.delay);
   };
-  Player.prototype.pollEmbedded = function (force) {
+  Player.prototype.pollEmbedded = function (force, urgent) {
+    if(urgent&&this.passiveRequest){this.passiveUrgentQueued=true;return;}
+    if(urgent&&Date.now()-(this.passiveUrgentAt||0)<250)return;
+    if(urgent)this.passiveUrgentAt=Date.now();
     if (!this.item || !this.item.torrentId || !this.options.request || this.passiveRequest || (!force && Date.now() - (this.passivePollAt || 0) < 1000)) return;
     var self = this, session = this.session, item = this.item, selected = this.cachedSubtitleTrack;
     this.passivePollAt = Date.now();
+    if(this.translator)this.translator.scanStatus={inFlight:true};
     var pending = { abort: function () {} }; this.passiveRequest = pending;
-    var xhr = this.options.request('/api/subtitles/embedded?hash=' + encodeURIComponent(item.torrentId) + '&id=' + item.index + '&track=' + (selected || 0) + '&position=' + (Number(this.model.position) || 0) + '&locale=' + encodeURIComponent(this.uiLocale()) + '&owner=' + encodeURIComponent(this.subtitleOwner || '') + '&documentId=' + encodeURIComponent(this.passiveDocument || '') + '&revision=' + this.passiveRevision, 'GET', null, function (error, result) {
+    var xhr = this.options.request('/api/subtitles/embedded?hash=' + encodeURIComponent(item.torrentId) + '&id=' + item.index + '&track=' + (selected || 0) + '&position=' + (Number(this.model.position) || 0) + '&locale=' + encodeURIComponent(this.uiLocale()) + '&owner=' + encodeURIComponent(this.subtitleOwner || '') + (urgent ? '&urgent=1' : '') + '&documentId=' + encodeURIComponent(this.passiveDocument || '') + '&revision=' + this.passiveRevision, 'GET', null, function (error, result) {
       if (self.session !== session || self.item !== item || self.passiveRequest !== pending) return;
       self.passiveRequest = null;
+      if(self.translator)self.translator.scanStatus={inFlight:false,state:result&&result.state,scan:result&&result.scan};
+      if(self.passiveUrgentQueued){self.passiveUrgentQueued=false;window.setTimeout(function(){if(self.session===session&&self.item===item)self.pollEmbedded(true,true);},0);}
       if (error || !result || !result.documentId) return;
       var before = JSON.stringify(self.passiveTracks || []);
       self.passiveTracks = (result.tracks || []).filter(function (track) { return track.supported; });

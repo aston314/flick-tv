@@ -22,6 +22,8 @@ type passiveSubtitleService struct {
 	key, session    string
 	extractor       *passivesubs.Extractor
 	last            time.Time
+	lastUrgent      time.Time
+	scanSequence    uint64
 	client          *http.Client
 	owner           string
 	retired         map[string]time.Time
@@ -159,7 +161,13 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 		p.languageHints = loadLanguageHints(s.stateDir, key)
 	}
 	selectionChanged := p.extractor.SelectTrack(track)
-	if selectionChanged || time.Since(p.last) >= 750*time.Millisecond {
+	urgent := q.Get("urgent") == "1" && time.Since(p.lastUrgent) >= 200*time.Millisecond
+	if urgent {
+		p.lastUrgent = time.Now()
+	}
+	performed := selectionChanged || urgent || time.Since(p.last) >= 750*time.Millisecond
+	if performed {
+		p.scanSequence++
 		p.extractor.Scan(snapshot.Size, snapshot.Ranges, func(off, n int64) ([]byte, error) {
 			values := url.Values{"hash": {hash}, "id": {strconv.Itoa(index)}, "session": {snapshot.Session}, "offset": {strconv.FormatInt(off, 10)}, "len": {strconv.FormatInt(n, 10)}}
 			b, code, err := get("/cache/read?"+values.Encode(), n)
@@ -186,5 +194,5 @@ func (s *Server) passiveSubtitles(w http.ResponseWriter, r *http.Request) {
 	if track != 0 && !unchanged {
 		cues = x.Cues(track)
 	}
-	writeJSON(w, 200, map[string]any{"state": x.Status, "documentId": document, "revision": x.Revision, "unchanged": unchanged, "tracks": tracks, "cues": cues, "pending": x.PendingStats()})
+	writeJSON(w, 200, map[string]any{"state": x.Status, "documentId": document, "revision": x.Revision, "unchanged": unchanged, "tracks": tracks, "cues": cues, "pending": x.PendingStats(), "scan": map[string]any{"sequence": p.scanSequence, "performed": performed}})
 }

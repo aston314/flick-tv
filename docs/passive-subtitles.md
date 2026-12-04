@@ -68,7 +68,11 @@ from touching a newer playback of the same hash/file/cache generation. Legacy
 owner-less calls can use matching `documentId` only when no product owner exists.
 
 The shared service is polled by the playback UI once per second. It owns one
-active parser and scans no more often than every 750 ms. Requests have a
+active parser and normally scans no more often than every 750 ms. A native
+subtitle gap can request `urgent=1`, bypassing that throttle at most once per
+200 ms; frontend requests coalesce behind one active scan. `scan.sequence` and
+`scan.performed` report what actually ran, without inferring missing bytes from
+the playback timestamp. Requests have a
 three-second context bound. There is no background torrent reader or media file.
 Closing the player aborts polling and releases subtitle state.
 Successfully translated cues can be restored from the independent

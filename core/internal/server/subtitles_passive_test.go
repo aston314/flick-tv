@@ -308,3 +308,49 @@ func TestPassiveCacheHTTPRedirectAndPartialResponseAreRejected(t *testing.T) {
 		})
 	}
 }
+
+func TestUrgentPassiveScanBypassesThrottleButCoalescesRepeatedWakeups(t *testing.T) {
+	b, err := os.ReadFile("../passivesubs/testdata/text-tracks.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cache/ranges" {
+			writeJSON(w, 200, map[string]any{"session": "wake-test", "file_size": len(b), "ranges": []passivesubs.Range{{Start: 0, End: int64(len(b))}}})
+			return
+		}
+		off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		n, _ := strconv.Atoi(r.URL.Query().Get("len"))
+		w.Write(b[off : off+n])
+	}))
+	defer cache.Close()
+	s := New(product.Load(), "wake", false, cache.URL)
+	base := "/api/subtitles/embedded?hash=" + strings.Repeat("a", 40) + "&id=0&track=2&owner=wake"
+	call := func(extra string) struct {
+		Scan struct {
+			Sequence  uint64
+			Performed bool
+		}
+	} {
+		t.Helper()
+		r := httptest.NewRecorder()
+		s.ServeHTTP(r, httptest.NewRequest("GET", base+extra, nil))
+		var result struct {
+			Scan struct {
+				Sequence  uint64
+				Performed bool
+			}
+		}
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil {
+			t.Fatal(r.Code, r.Body.String())
+		}
+		return result
+	}
+	first := call("")
+	regular := call("")
+	urgent := call("&urgent=1")
+	again := call("&urgent=1")
+	if !first.Scan.Performed || regular.Scan.Performed || !urgent.Scan.Performed || again.Scan.Performed || urgent.Scan.Sequence != first.Scan.Sequence+1 || again.Scan.Sequence != urgent.Scan.Sequence {
+		t.Fatal(first, regular, urgent, again)
+	}
+}

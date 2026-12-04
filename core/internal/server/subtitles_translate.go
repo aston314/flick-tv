@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -39,6 +41,7 @@ type translationRequest struct {
 	Cues       []translationCue     `json:"cues"`
 	Cache      *subtitleCacheSource `json:"cache,omitempty"`
 	Position   float64              `json:"position,omitempty"`
+	Priority   string               `json:"priority,omitempty"`
 }
 type translationResponse struct {
 	Cues       []translationCue `json:"cues"`
@@ -54,16 +57,22 @@ type translationError struct {
 func (e *translationError) Error() string { return e.code }
 
 type translationService struct {
-	gate                chan struct{} // one request, including auth and cache, at a time
+	urgentSem, bgSem    chan struct{}
+	authMu              sync.Mutex
+	flightsMu           sync.Mutex
+	flights             map[string]*translationFlight
+	subscribers         int
+	cooldownUntil       atomic.Int64
+	identityReady       atomic.Bool
 	client              *http.Client
 	base                string
 	device, user, token string
-	expires, cooldown   time.Time
+	expires             time.Time
 	journal             cueJournal
 }
 
 func newTranslationService() *translationService {
-	return &translationService{gate: make(chan struct{}, 1), client: &http.Client{Timeout: 30 * time.Second}, base: "https://translate.hunyuan.tencent.com"}
+	return &translationService{urgentSem: make(chan struct{}, 1), bgSem: make(chan struct{}, 1), flights: map[string]*translationFlight{}, client: &http.Client{Timeout: 30 * time.Second}, base: "https://translate.hunyuan.tencent.com"}
 }
 
 func translationLanguage(value string, source bool) (string, bool) {
@@ -90,6 +99,9 @@ func translationLanguage(value string, source bool) (string, bool) {
 }
 
 func validateTranslation(q *translationRequest) error {
+	if q.Priority != "" && q.Priority != "urgent" && q.Priority != "background" {
+		return errors.New("invalid priority")
+	}
 	var ok bool
 	q.Source, ok = translationLanguage(q.Source, true)
 	if !ok {
@@ -142,37 +154,51 @@ func (s *Server) translateSubtitles(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 65*time.Second)
 	defer cancel()
+	if strings.Contains(r.Header.Get("Accept"), "application/x-ndjson") {
+		s.streamTranslation(w, r, ctx, dir, q)
+		return
+	}
 	result, err := s.translation.translate(ctx, dir, q)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
 		}
-		status, code, wait := http.StatusBadGateway, "unavailable", 0
-		var failure *translationError
-		if errors.As(err, &failure) {
-			status, code, wait = failure.status, failure.code, failure.wait
-		}
-		messages := map[string]string{"rate_limited": "翻译服务繁忙，稍后自动重试", "mapping": "译文条目不完整，请重试", "filtered": "翻译服务无法处理这组字幕", "unavailable": "暂时无法连接翻译服务", "auth": "翻译服务登录失败，请重试", "incomplete": "翻译连接中断，请重试"}
+		status, code, wait, message := translationFailure(err)
 		if wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(wait))
 		}
-		writeJSON(w, status, map[string]interface{}{"error": messages[code], "code": code, "retryAfter": wait})
+		writeJSON(w, status, map[string]interface{}{"error": message, "code": code, "retryAfter": wait})
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
+func translationFailure(err error) (status int, code string, wait int, message string) {
+	status, code = http.StatusBadGateway, "unavailable"
+	var failure *translationError
+	if errors.As(err, &failure) {
+		status, code, wait = failure.status, failure.code, failure.wait
+	}
+	messages := map[string]string{"rate_limited": "翻译服务繁忙，稍后自动重试", "mapping": "译文条目不完整，请重试", "filtered": "翻译服务无法处理这组字幕", "unavailable": "暂时无法连接翻译服务", "auth": "翻译服务登录失败，请重试", "incomplete": "翻译连接中断，请重试", "busy": "翻译任务较多，请稍后重试"}
+	return status, code, wait, messages[code]
+}
+
 func (t *translationService) translate(ctx context.Context, stateDir string, q translationRequest) (translationResponse, error) {
-	select {
-	case t.gate <- struct{}{}:
-		defer func() { <-t.gate }()
-	case <-ctx.Done():
-		return translationResponse{}, ctx.Err()
+	return t.translateUpdates(ctx, stateDir, q, nil)
+}
+
+// Cache/journal reads never wait behind a provider request. The only global
+// serialization left is short state protection and single-flight auth refresh.
+func (t *translationService) translateUpdates(ctx context.Context, stateDir string, q translationRequest, emit func(translationCue) error) (translationResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return translationResponse{}, err
 	}
 	if q.Cache != nil {
-		return t.translateCachedCues(ctx, stateDir, q)
+		return t.translateCachedUpdates(ctx, stateDir, q, emit)
 	}
-	encoded, _ := json.Marshal(q)
+	cacheQ := q
+	cacheQ.Priority = "" // scheduling policy is not translation identity
+	encoded, _ := json.Marshal(cacheQ)
 	key := fmt.Sprintf("%x", sha256.Sum256(append([]byte("hy-cues-v1:"), encoded...)))
 	dir := ""
 	if stateDir != "" {
@@ -187,26 +213,39 @@ func (t *translationService) translate(ctx context.Context, stateDir string, q t
 			if json.Unmarshal(data, &cached) == nil && sameTranslationIDs(q.Cues, cached.Cues) {
 				cached.Cached = true
 				touchTranslation(path)
+				for _, c := range cached.Cues {
+					if emit != nil {
+						if err := emit(c); err != nil {
+							return cached, err
+						}
+					}
+				}
 				return cached, nil
 			}
 		}
 	}
-	if time.Now().Before(t.cooldown) {
-		return translationResponse{}, &translationError{429, "rate_limited", int(time.Until(t.cooldown).Seconds()) + 1}
-	}
 	if err := t.identity(stateDir); err != nil {
 		return translationResponse{}, err
 	}
-	cues, err := t.batch(ctx, q.Cues, q.Source, q.Target, 0)
+	cues, err := t.scheduled(ctx, q, q.Cues, emit)
 	if err != nil {
-		return translationResponse{}, err
+		return translationResponse{Cues: cues}, err
 	}
 	result := translationResponse{Cues: cues}
 	if dir != "" && os.MkdirAll(dir, 0700) == nil {
-		data, _ := json.Marshal(result)
-		path := filepath.Join(dir, key+".json")
-		if os.WriteFile(path+".tmp", data, 0600) == nil {
-			_ = os.Rename(path+".tmp", path)
+		// Concurrent requests for the same exact batch use unique temporary files.
+		if f, e := os.CreateTemp(dir, ".batch-*.tmp"); e == nil {
+			data, _ := json.Marshal(result)
+			name := f.Name()
+			e = f.Chmod(0600)
+			if e == nil {
+				_, e = f.Write(data)
+			}
+			closeErr := f.Close()
+			if e == nil && closeErr == nil {
+				_ = os.Rename(name, filepath.Join(dir, key+".json"))
+			}
+			_ = os.Remove(name)
 		}
 		pruneTranslations(dir)
 		t.journal.mu.Lock()
@@ -229,13 +268,20 @@ func sameTranslationIDs(a, b []translationCue) bool {
 }
 
 func (t *translationService) identity(dir string) error {
+	if t.identityReady.Load() {
+		return nil
+	}
+	t.authMu.Lock()
+	defer t.authMu.Unlock()
 	if t.device != "" {
+		t.identityReady.Store(true)
 		return nil
 	}
 	path := filepath.Join(dir, "subtitles", "hy-device")
 	if dir != "" {
 		if data, err := os.ReadFile(path); err == nil && uuidPattern.Match(data) {
 			t.device = string(data)
+			t.identityReady.Store(true)
 			return nil
 		}
 	}
@@ -254,6 +300,7 @@ func (t *translationService) identity(dir string) error {
 			return err
 		}
 	}
+	t.identityReady.Store(true)
 	return nil
 }
 
@@ -271,8 +318,10 @@ func (t *translationService) post(ctx context.Context, path string, payload inte
 	r.Header.Set("X-Source", "pc_plugin")
 	r.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	if auth {
+		t.authMu.Lock()
 		r.Header.Set("X-ID", t.user)
 		r.Header.Set("X-Token", t.token)
+		t.authMu.Unlock()
 	}
 	return t.client.Do(r)
 }
@@ -291,13 +340,26 @@ func (t *translationService) httpError(r *http.Response) error {
 		if wait > 3600 {
 			wait = 3600
 		}
-		t.cooldown = time.Now().Add(time.Duration(wait) * time.Second)
+		until := time.Now().Add(time.Duration(wait) * time.Second).UnixNano()
+		for previous := t.cooldownUntil.Load(); previous < until; previous = t.cooldownUntil.Load() {
+			if t.cooldownUntil.CompareAndSwap(previous, until) {
+				break
+			}
+		}
 		return &translationError{429, "rate_limited", wait}
 	}
 	return &translationError{502, "unavailable", 0}
 }
 
 func (t *translationService) authorize(ctx context.Context) error {
+	t.authMu.Lock()
+	defer t.authMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := t.checkCooldown(); err != nil {
+		return err
+	}
 	if t.token != "" && (t.expires.IsZero() || time.Now().Before(t.expires.Add(-time.Minute))) {
 		return nil
 	}
@@ -335,58 +397,55 @@ func (t *translationService) authorize(ctx context.Context) error {
 	return nil
 }
 
-var cueMarker = regexp.MustCompile(`\[cue_(\d+)\]`)
+var cueMarker = regexp.MustCompile(`(?m)^[\t ]*\[cue_(\d+)\][\t ]*`)
 
 func mapTranslation(text string, cues []translationCue) ([]translationCue, error) {
-	positions := cueMarker.FindAllStringSubmatchIndex(text, -1)
-	if len(positions) != len(cues) || len(positions) == 0 || strings.TrimSpace(text[:positions[0][0]]) != "" {
-		return nil, &translationError{502, "mapping", 0}
+	parser := cueStream{cues: cues}
+	if err := parser.feed(text); err != nil {
+		return nil, err
 	}
-	result := make([]translationCue, len(cues))
-	for i, p := range positions {
-		id, _ := strconv.Atoi(text[p[2]:p[3]])
-		end := len(text)
-		if i+1 < len(positions) {
-			end = positions[i+1][0]
-		}
-		value := strings.TrimSpace(text[p[1]:end])
-		if id != i+1 || value == "" {
-			return nil, &translationError{502, "mapping", 0}
-		}
-		result[i] = translationCue{ID: cues[i].ID, Text: value}
+	if err := parser.finish(); err != nil {
+		return nil, err
 	}
-	return result, nil
+	return parser.complete, nil
 }
 
-func (t *translationService) batch(ctx context.Context, cues []translationCue, source, target string, depth int) ([]translationCue, error) {
+func (t *translationService) batchStream(ctx context.Context, cues []translationCue, source, target string, depth int, emit func(translationCue) error) ([]translationCue, error) {
 	var lines []string
-	for i, cue := range cues {
-		lines = append(lines, fmt.Sprintf("[cue_%d] %s", i+1, strings.Join(strings.Fields(cue.Text), " ")))
+	for i, c := range cues {
+		lines = append(lines, fmt.Sprintf("[cue_%d] %s", i+1, strings.Join(strings.Fields(c.Text), " ")))
 	}
-	text, err := t.segment(ctx, strings.Join(lines, "\n"), source, target)
-	if err != nil {
-		return nil, err
-	}
-	result, err := mapTranslation(text, cues)
+	parser := cueStream{cues: cues, emit: emit}
+	_, err := t.segmentStream(ctx, strings.Join(lines, "\n"), source, target, parser.feed)
 	if err == nil {
-		return result, nil
+		err = parser.finish()
 	}
-	if len(cues) <= 1 || depth >= 2 {
-		return nil, err
+	if err == nil {
+		return parser.complete, nil
 	}
-	// Only a mapping error can fan out, to at most seven total requests.
-	mid := len(cues) / 2
-	a, err := t.batch(ctx, cues[:mid], source, target, depth+1)
-	if err != nil {
-		return a, err
+	var failure *translationError
+	missing := cues[len(parser.complete):]
+	if !errors.As(err, &failure) || failure.code != "mapping" || len(missing) <= 1 || depth >= 2 {
+		return parser.complete, err
 	}
-	b, err := t.batch(ctx, cues[mid:], source, target, depth+1)
-	return append(a, b...), err
+	// Confirmed prefixes are never requested again. Only malformed mapping can
+	// split the remaining suffix, at most seven provider requests per batch.
+	mid := len(missing) / 2
+	a, e := t.batchStream(ctx, missing[:mid], source, target, depth+1, emit)
+	result := append(parser.complete, a...)
+	if e != nil {
+		return result, e
+	}
+	b, e := t.batchStream(ctx, missing[mid:], source, target, depth+1, emit)
+	return append(result, b...), e
 }
 
-func (t *translationService) segment(ctx context.Context, text, source, target string) (string, error) {
+func (t *translationService) segmentStream(ctx context.Context, text, source, target string, delta func(string) error) (string, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := t.authorize(ctx); err != nil {
+			return "", err
+		}
+		if err := t.checkCooldown(); err != nil {
 			return "", err
 		}
 		r, err := t.post(ctx, "/api/v1/translate", map[string]string{"source_text": text, "source_language": source, "target_language": target, "scene": "web_selection", "style": "daily_spoken"}, true)
@@ -395,7 +454,12 @@ func (t *translationService) segment(ctx context.Context, text, source, target s
 		}
 		if (r.StatusCode == 401 || r.StatusCode == 403) && attempt == 0 {
 			r.Body.Close()
-			t.token = ""
+			t.authMu.Lock()
+			// A late 401 must not invalidate the newer token another lane refreshed.
+			if t.token == r.Request.Header.Get("X-Token") {
+				t.token = ""
+			}
+			t.authMu.Unlock()
 			continue
 		}
 		if r.StatusCode != 200 {
@@ -403,14 +467,17 @@ func (t *translationService) segment(ctx context.Context, text, source, target s
 			r.Body.Close()
 			return "", err
 		}
-		result, err := readHYTranslation(r.Body, r.Header.Get("Content-Type"))
+		text, err := readHYTranslationDelta(r.Body, r.Header.Get("Content-Type"), delta)
 		r.Body.Close()
-		return result, err
+		return text, err
 	}
 	return "", &translationError{502, "auth", 0}
 }
 
 func readHYTranslation(body io.Reader, contentType string) (string, error) {
+	return readHYTranslationDelta(body, contentType, nil)
+}
+func readHYTranslationDelta(body io.Reader, contentType string, delta func(string) error) (string, error) {
 	reader := io.LimitReader(body, 128<<10)
 	if strings.Contains(contentType, "application/json") {
 		var data struct {
@@ -426,6 +493,11 @@ func readHYTranslation(body io.Reader, contentType string) (string, error) {
 		}
 		if strings.TrimSpace(data.Text) == "" {
 			return "", &translationError{502, "incomplete", 0}
+		}
+		if delta != nil {
+			if err := delta(data.Text); err != nil {
+				return "", err
+			}
 		}
 		return data.Text, nil
 	}
@@ -466,6 +538,11 @@ func readHYTranslation(body io.Reader, contentType string) (string, error) {
 				return &translationError{502, "incomplete", 0}
 			}
 			result.WriteString(c.Delta.Content)
+			if delta != nil && c.Delta.Content != "" {
+				if err := delta(c.Delta.Content); err != nil {
+					return err
+				}
+			}
 			if c.Finish == "stop" {
 				done = true
 			}

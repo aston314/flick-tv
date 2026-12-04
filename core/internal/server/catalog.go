@@ -301,6 +301,10 @@ func providerCatalog(provider, category string, now time.Time) (string, url.Valu
 }
 
 func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/catalog/source-progress" {
+		s.sourceProgress(w, r)
+		return
+	}
 	if r.URL.Path == "/api/catalog/sources" {
 		s.catalogSources(w, r)
 		return

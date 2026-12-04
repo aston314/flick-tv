@@ -593,8 +593,8 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-warning { margin: 0 0 14px; color: var(--gold); font-size: 13px; line-height: 1.6; }
 .source-filterbar { display: flex; flex-wrap: wrap; padding: 6px; margin: -6px -6px 10px; }
 .source-filterbar .catalog-button { max-width: 100%; min-height: 48px; margin: 0 14px 14px 0; padding: 10px 16px; white-space: nowrap; }
-.source-filterbar-tv { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; margin-bottom: 24px; }
-.source-filterbar-tv .catalog-button { min-width: 0; width: 100%; margin: 0; }
+.source-filterbar-tv { display: grid; grid-template-columns: repeat(4,max-content); justify-content: start; gap: 14px; margin-bottom: 24px; }
+.source-filterbar-tv .catalog-button { min-width: 0; width: auto; max-width: 240px; margin: 0; }
 .source-filter-icon { display: inline-flex; flex: 0 0 auto; width: var(--control-icon-size); height: var(--control-icon-size); margin-right: var(--control-gap); color: var(--muted); }
 .source-filter-icon svg { display: block; width: 100%; height: 100%; }
 .source-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -613,5 +613,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-card-meta { display: block; margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .source-card-tags { display: flex; flex-wrap: wrap; margin-top: 11px; }
 .source-card-tags > span { padding: 3px 6px; margin: 0 6px 4px 0; border: 1px solid rgba(185,199,255,.13); border-radius: 5px; background: rgba(185,199,255,.06); color: #c9d2e9; font-size: 11px; line-height: 1.2; }
+.source-card-progress { display: block; margin-top: 12px; }
+.source-card-progress-label { display: block; color: var(--cyan); font-size: 14px; line-height: 1.5; }
+.source-card-progress .progress-track { display: block; height: 4px; margin-top: 7px; }
+.source-progress-status { display: block; }
+.source-progress-status:empty { display: none; }
 .source-filter-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 .source-filter-options .catalog-button { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; }

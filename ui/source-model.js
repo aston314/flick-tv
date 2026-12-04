@@ -5,6 +5,39 @@
 }(typeof window === 'object' ? window : this, function () {
   'use strict';
   function rank(value) { var m = String(value || '').match(/(\d{3,4})/); return /4k/i.test(value) ? 2160 : m ? Number(m[1]) : 0; }
+  function hash(item) {
+    var value = String(item.hash || '').trim();
+    if (!value) {
+      var match = /[?&]xt=([^&]+)/i.exec(String(item.magnet || ''));
+      if (!match) return '';
+      try { value = decodeURIComponent(match[1]); } catch (_) { return ''; }
+      if (!/^urn:btih:/i.test(value)) return '';
+      value = value.slice(9);
+    }
+    if (/^[a-f0-9]{40}$/i.test(value)) return value.toLowerCase();
+    if (!/^[a-z2-7]{32}$/i.test(value)) return '';
+    var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', bits = 0, buffer = 0, result = '';
+    value.toUpperCase().split('').forEach(function (letter) {
+      buffer = (buffer << 5) | alphabet.indexOf(letter); bits += 5;
+      if (bits >= 8) { bits -= 8; var byte = (buffer >> bits) & 255; result += (byte < 16 ? '0' : '') + byte.toString(16); }
+    });
+    return result;
+  }
+  function playback(item, entries, kind, selected) {
+    var rows = entries[hash(item)] || [], season = item.season != null ? Number(item.season) : selected && selected.season != null ? Number(selected.season) : null;
+    var episode = Number(item.episode || (selected || {}).episode || 0);
+    if (kind === 'tv' && episode > 0) {
+      rows = rows.filter(function (row) { return Number(row.episode) === episode && (season == null || Number(row.season) === season); });
+    } else if (kind === 'tv' && season != null) {
+      rows = rows.filter(function (row) { return Number(row.season) === season; });
+    }
+    if (!rows.length) return null;
+    var row = rows.slice().sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(b.progress || 0) - Number(a.progress || 0); })[0];
+    var percent = row.completed ? 100 : Math.max(0, Math.min(100, Number(row.progress || 0) * 100));
+    var label = row.completed ? '已看完' : '已观看 ' + Math.round(percent) + '% · ' + Math.max(1, Math.floor(Number(row.position) / 60)) + ' 分钟';
+    if (kind === 'tv' && !episode && row.episode > 0) label = '第 ' + row.episode + ' 集 · ' + label;
+    return {percent:percent,label:label};
+  }
   function options(items, field) {
     var seen = {}, result = [];
     items.forEach(function (item) { var values = field === 'provider' ? item.providers || [item.provider] : [item[field]]; values.forEach(function (value) { if (value != null && value !== '' && !seen[value]) { seen[value] = true; result.push(String(value)); } }); });
@@ -30,5 +63,5 @@
     groups.forEach(function (row) { row.items.sort(function (a,b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) || (b.seeders || 0) - (a.seeders || 0) : (b.seeders || 0) - (a.seeders || 0) || rank(b.quality) - rank(a.quality); }); });
     return groups;
   }
-  return { rank: rank, options: options, matches: matches, group: group };
+  return { rank: rank, options: options, matches: matches, group: group, hash:hash, playback:playback };
 }));

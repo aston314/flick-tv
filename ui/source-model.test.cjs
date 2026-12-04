@@ -13,3 +13,23 @@ test('merged provider badges remain filterable and quality options are ordered',
  const rows=[{quality:'720p',provider:'YTS',providers:['YTS','1337x']},{quality:'2160p',provider:'1337x'}];
  assert.equal(S.group(rows,'movie',{provider:'1337x'}).length,2);assert.deepEqual(S.options(rows,'quality'),['2160p','720p']);
 });
+test('source identity accepts canonical, uppercase, encoded and base32 magnets',()=>{
+ const hex='08ada5a7a6183aae1e09d831df6748d566095a10';
+ assert.equal(S.hash({hash:hex.toUpperCase()}),hex);
+ assert.equal(S.hash({magnet:'magnet:?xt=urn%3Abtih%3A'+hex}),hex);
+ assert.equal(S.hash({hash:'BCW2LJ5GDA5K4HQJ3AY56Z2I2VTASWQQ'}),hex);
+ assert.equal(S.hash({magnet:'magnet:?xt=not-a-hash'}),'');
+});
+test('progress stays with exact resource and episode, while season packs identify the latest watched episode',()=>{
+ const a='a'.repeat(40),b='b'.repeat(40),entries={};
+ entries[a]=[{season:2,episode:4,progress:.9,position:2700,updatedAt:1},{season:2,episode:5,progress:.4,position:1200,updatedAt:2}];
+ const item={hash:a,season:2,episode:5};
+ assert.deepEqual(S.playback(item,entries,'tv'),{percent:40,label:'已观看 40% · 20 分钟'});
+ assert.equal(S.playback({...item,hash:b},entries,'tv'),null);
+ assert.equal(S.playback({...item,episode:6},entries,'tv'),null);
+ assert.match(S.playback({hash:a,season:2,pack:true},entries,'tv').label,/第 5 集/);
+ assert.equal(S.playback({hash:a,season:2,pack:true},entries,'tv',{season:2,episode:4}).percent,90);
+ assert.equal(S.playback({hash:a,episode:4},entries,'tv',{season:0,episode:4}),null);
+ entries[b]=[{completed:true,progress:.93,position:2800,updatedAt:1}];
+ assert.deepEqual(S.playback({hash:b},entries,'movie'),{percent:100,label:'已看完'});
+});

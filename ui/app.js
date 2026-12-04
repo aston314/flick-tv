@@ -218,7 +218,13 @@
   function drainHistory() {
     if (savingHistory || !historyQueue.length) return;
     savingHistory = true;
-    request('/api/history', 'PUT', historyQueue.shift(), function (error) { savingHistory = false; if (error) toast('播放进度保存失败'); drainHistory(); if(!error&&!savingHistory&&catalog&&catalog.refreshEpisodeProgress)catalog.refreshEpisodeProgress(); });
+    request('/api/history', 'PUT', historyQueue.shift(), function (error) {
+      savingHistory = false; if (error) toast('播放进度保存失败'); drainHistory();
+      if (!error && !savingHistory && catalog) {
+        if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
+        if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.refreshSourceProgress) catalog.refreshSourceProgress();
+      }
+    });
   }
   function button(id, text, action) { return '<button class="player-button focusable" data-focus="' + id + '" data-action="' + action + '">' + text + '</button>'; }
   function card(item) {

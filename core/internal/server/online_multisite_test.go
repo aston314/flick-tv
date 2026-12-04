@@ -174,3 +174,48 @@ func TestEveryWebsiteFilters360ThroughPlaybackEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestOriginalProvidersUseOneSelectedLineAndIndependentSavedSource(t *testing.T) {
+	server := New(product.Load(), "test", true, "")
+	if err := server.OpenState(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if res := send(t, server, "PUT", "/api/player/online/preference", `{"provider":"hexa","group":"online"}`); res.Code != 200 {
+		t.Fatal(res.Body.String())
+	}
+	if res := send(t, server, "PUT", "/api/player/online/preference", `{"provider":"yzzy","group":"regional"}`); res.Code != 200 {
+		t.Fatal(res.Body.String())
+	}
+	for _, item := range []struct{ path, selected string }{{"/api/player/online/providers", "hexa"}, {"/api/player/online/providers?group=regional", "yzzy"}} {
+		if res := send(t, server, "GET", item.path, ""); !strings.Contains(res.Body.String(), `"selectedProvider":"`+item.selected+`"`) {
+			t.Fatal(res.Body.String())
+		}
+	}
+	if res := send(t, server, "PUT", "/api/player/online/preference", `{"provider":"hexa","group":"regional"}`); res.Code != 400 {
+		t.Fatal("cross-group preference accepted")
+	}
+	s := newOnlineService()
+	var manifests []string
+	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body := `{"ok":true,"streams":[{"url":"https://media.example/first.m3u8","type":"hls","label":"Hexa - alpha"},{"url":"https://media.example/second.m3u8","type":"hls","label":"Hexa - delta"}]}`
+		if r.URL.Host == "media.example" {
+			manifests = append(manifests, r.URL.Path)
+			body = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nv.m3u8\n"
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	result, err := s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "movie", TMDBID: 603})
+	if err != nil || len(result.Items) != 1 || len(result.Lines) != 2 || result.Items[0].Name != "alpha" || len(manifests) != 1 || manifests[0] != "/first.m3u8" {
+		t.Fatal(result, manifests, err)
+	}
+	result, err = s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "movie", TMDBID: 603}, result.Lines[1].ID)
+	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "delta" || len(manifests) != 2 || manifests[1] != "/second.m3u8" {
+		t.Fatal(result, manifests, err)
+	}
+	if _, err = s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "movie", TMDBID: 603}, "missing"); err == nil {
+		t.Fatal("unknown line fell back")
+	}
+	if len(manifests) != 2 {
+		t.Fatal("probed another line instead")
+	}
+}

@@ -39,15 +39,17 @@ type HistoryEntry struct {
 }
 
 type diskState struct {
-	Settings      Preferences                 `json:"settings"`
-	SubtitleKey   string                      `json:"subtitleKey"`
-	TMDBToken     string                      `json:"tmdbToken,omitempty"`
-	History       map[string]HistoryEntry     `json:"history"`
-	HiddenMedia   map[string]bool             `json:"hiddenMedia,omitempty"`
-	Browsing      map[string]BrowseEntry      `json:"browsing,omitempty"`
-	MediaTitles   map[string]subtitleIdentity `json:"mediaTitles,omitempty"`
-	Watched       map[string]BrowseEntry      `json:"watched,omitempty"`
-	WatchedSchema int                         `json:"watchedSchema,omitempty"`
+	RegionalOnlineProvider string                      `json:"regionalOnlineProvider,omitempty"`
+	OnlineProvider         string                      `json:"onlineProvider,omitempty"`
+	Settings               Preferences                 `json:"settings"`
+	SubtitleKey            string                      `json:"subtitleKey"`
+	TMDBToken              string                      `json:"tmdbToken,omitempty"`
+	History                map[string]HistoryEntry     `json:"history"`
+	HiddenMedia            map[string]bool             `json:"hiddenMedia,omitempty"`
+	Browsing               map[string]BrowseEntry      `json:"browsing,omitempty"`
+	MediaTitles            map[string]subtitleIdentity `json:"mediaTitles,omitempty"`
+	Watched                map[string]BrowseEntry      `json:"watched,omitempty"`
+	WatchedSchema          int                         `json:"watchedSchema,omitempty"`
 }
 
 func defaultState() diskState {

@@ -68,7 +68,7 @@ func TestRegionalDirectSearchDetailAndSelectedEpisodeKeepOnlyPlayableURLs(t *tes
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	season, episode := 2, 2
-	result, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "tv", Title: "鱿鱼游戏"}, sourceIdentity{Kind: "tv", Season: &season, Episode: &episode}, "")
+	result, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "tv", Title: "鱿鱼游戏"}, sourceIdentity{Kind: "tv", Season: &season, Episode: &episode}, "", "")
 	if err != nil || len(result.Items) != 1 || result.Items[0].LangCode != "ko" || !strings.HasPrefix(result.Items[0].Source, "/api/player/online/manifest/") {
 		t.Fatal(result, err)
 	}
@@ -92,7 +92,7 @@ func TestRegionalAmbiguityReturnsUserChoicesWithoutFetchingArbitraryFirstMatch(t
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"list":[{"vod_id":1,"vod_name":"活着","type_name":"剧情片","vod_year":1994},{"vod_id":2,"vod_name":"活着","type_name":"剧情片","vod_year":"2020"}]}`))}, nil
 	})
-	result, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "movie", Title: "活着"}, sourceIdentity{Kind: "movie"}, "")
+	result, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "movie", Title: "活着"}, sourceIdentity{Kind: "movie"}, "", "")
 	if err != nil || len(result.Items) != 2 || result.Items[0].CandidateID != "1" || result.Items[0].Source != "" || calls != 1 {
 		t.Fatal(result, err, calls)
 	}
@@ -104,12 +104,74 @@ func TestRegionalMovieYearAndMissingEpisodeCannotSilentlyPlaySomethingElse(t *te
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"list":[{"vod_id":1,"vod_name":"活着","type_name":"剧情片","vod_year":"2020","vod_play_url":"正片$https://cdn.example/movie.mp4"}]}`))}, nil
 	})
-	if _, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "movie", Title: "活着", Year: "1994"}, sourceIdentity{Kind: "movie"}, "1"); err == nil {
+	if _, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "movie", Title: "活着", Year: "1994"}, sourceIdentity{Kind: "movie"}, "1", ""); err == nil {
 		t.Fatal("wrong remake accepted")
 	}
 	season, episode := 1, 2
 	result := regionalPlayback(regionalVod{From: "m3u8", Play: "第01集$https://cdn.example/one.m3u8"}, onlineSources{}, sourceIdentity{Kind: "tv", Season: &season, Episode: &episode})
 	if len(result.Items) != 0 {
 		t.Fatal("missing episode fell back to array index", fmt.Sprint(result))
+	}
+}
+
+func TestRegionalPreferencePersistsAndRejectsUnknownSources(t *testing.T) {
+	s := New(product.Load(), "test", true, "")
+	dir := t.TempDir()
+	if err := s.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	r := send(t, s, "GET", "/api/player/online/providers?group=regional", "")
+	if !strings.Contains(r.Body.String(), `"selectedProvider":"ffzy"`) {
+		t.Fatal(r.Body.String())
+	}
+	r = send(t, s, "PUT", "/api/player/online/preference", `{"group":"regional","provider":"yzzy"}`)
+	if r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	restarted := New(product.Load(), "test", true, "")
+	if err := restarted.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	r = send(t, restarted, "GET", "/api/player/online/providers?group=regional", "")
+	if !strings.Contains(r.Body.String(), `"selectedProvider":"yzzy"`) {
+		t.Fatal(r.Body.String())
+	}
+	if r = send(t, restarted, "PUT", "/api/player/online/preference", `{"group":"regional","provider":"https://other.invalid"}`); r.Code != 400 {
+		t.Fatal(r.Code)
+	}
+	if restarted.state.RegionalOnlineProvider != "yzzy" {
+		t.Fatal("invalid update overwrote selection")
+	}
+	if r = send(t, restarted, "POST", "/api/player/online", `{"kind":"movie","tmdbId":129,"provider":"yzzy","lineId":"../../../"}`); r.Code != 400 {
+		t.Fatal(r.Code)
+	}
+}
+
+func TestRegionalOnlySelectedLineIsInspectedAndReturned(t *testing.T) {
+	s := newOnlineService()
+	s.regional = map[string]regionalOnlineProvider{"test": {"测试", "https://api.example/vod"}}
+	var media []string
+	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body := `{"list":[{"vod_id":1,"vod_name":"活着","type_name":"剧情片","vod_year":"1994","vod_play_from":"share$$$first$$$second","vod_play_url":"正片$https://cdn.example/share/1$$$正片$https://cdn.example/one.m3u8$$$正片$https://cdn.example/two.m3u8"}]}`
+		if r.URL.Host == "cdn.example" {
+			media = append(media, r.URL.Path)
+			body = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nvariant.m3u8\n"
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	title := catalogTitle{Kind: "movie", Title: "活着", Year: "1994"}
+	result, err := s.resolveRegional(context.Background(), "test", title, sourceIdentity{Kind: "movie"}, "1", "")
+	if err != nil || len(result.Items) != 1 || len(result.Lines) != 2 || result.LineID != "1" || len(media) != 1 || media[0] != "/one.m3u8" {
+		t.Fatal(result, media, err)
+	}
+	result, err = s.resolveRegional(context.Background(), "test", title, sourceIdentity{Kind: "movie"}, "1", "2")
+	if err != nil || result.LineID != "2" || len(result.Items) != 1 || len(media) != 2 || media[1] != "/two.m3u8" {
+		t.Fatal(result, media, err)
+	}
+	if _, err = s.resolveRegional(context.Background(), "test", title, sourceIdentity{Kind: "movie"}, "1", "9"); err == nil {
+		t.Fatal("unavailable line silently fell back")
+	}
+	if len(media) != 2 {
+		t.Fatal("invalid line inspected another line")
 	}
 }

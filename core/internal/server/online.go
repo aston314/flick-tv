@@ -63,12 +63,23 @@ type onlinePlayback struct {
 	Player      string            `json:"player"`
 	CandidateID string            `json:"candidateId,omitempty"`
 	Description string            `json:"description,omitempty"`
+	LineID      string            `json:"lineId,omitempty"`
+	LineName    string            `json:"lineName,omitempty"`
+}
+
+type onlineLineChoice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type onlineSources struct {
-	Provider   string           `json:"provider"`
-	ProviderID string           `json:"providerId"`
-	Items      []onlinePlayback `json:"items"`
+	Provider    string             `json:"provider"`
+	ProviderID  string             `json:"providerId"`
+	Items       []onlinePlayback   `json:"items"`
+	CandidateID string             `json:"candidateId,omitempty"`
+	LineID      string             `json:"lineId,omitempty"`
+	Lines       []onlineLineChoice `json:"lines,omitempty"`
+	Candidates  []onlinePlayback   `json:"candidates,omitempty"`
 }
 
 type vidrockSource struct {
@@ -145,7 +156,7 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 }
 
 // All provider adapters share metadata inspection and the playback quality policy.
-func (s *onlineService) resolveProvider(ctx context.Context, provider string, identity sourceIdentity) (onlineSources, error) {
+func (s *onlineService) resolveProvider(ctx context.Context, provider string, identity sourceIdentity, requestedLine ...string) (onlineSources, error) {
 	var result onlineSources
 	var err error
 	switch provider {
@@ -159,6 +170,14 @@ func (s *onlineService) resolveProvider(ctx context.Context, provider string, id
 	if err != nil {
 		return result, err
 	}
+	lineID := ""
+	if len(requestedLine) > 0 {
+		lineID = requestedLine[0]
+	}
+	result, err = selectOnlinePlaybackLine(result, lineID)
+	if err != nil {
+		return result, err
+	}
 	s.inspectQualities(ctx, result.Items)
 	for i := range result.Items {
 		if result.Items[i].Format == "hls" {
@@ -166,6 +185,26 @@ func (s *onlineService) resolveProvider(ctx context.Context, provider string, id
 		}
 	}
 	return result, nil
+}
+
+func selectOnlinePlaybackLine(result onlineSources, requested string) (onlineSources, error) {
+	all := result.Items
+	result.Items = nil
+	for i := range all {
+		all[i].LineID, all[i].LineName = all[i].ID, all[i].Name
+		result.Lines = append(result.Lines, onlineLineChoice{ID: all[i].ID, Name: all[i].Name})
+	}
+	if requested == "" && len(all) > 0 {
+		requested = all[0].ID
+	}
+	for _, item := range all {
+		if item.ID == requested {
+			result.Items = []onlinePlayback{item}
+			result.LineID = requested
+			return result, nil
+		}
+	}
+	return result, errors.New("该线路暂不可用，请选择其他线路")
 }
 
 func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +216,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		sourceIdentity
 		Provider string `json:"provider"`
 		VodID    string `json:"vodId"`
+		LineID   string `json:"lineId"`
 	}
 	identity := &input.sourceIdentity
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
@@ -201,7 +241,11 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if regional {
-		s.resolveRegionalOnline(w, r, provider, *identity, input.VodID)
+		s.resolveRegionalOnline(w, r, provider, *identity, input.VodID, input.LineID)
+		return
+	}
+	if len(input.LineID) > 80 || strings.ContainsAny(input.LineID, "/\\\r\n") {
+		catalogError(w, 400, "无效的播放线路")
 		return
 	}
 	if s.fixture {
@@ -215,10 +259,15 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		for _, line := range lines {
 			result.Items = append(result.Items, onlinePlayback{ID: line, Name: line, Language: "English", LangCode: "en", Quality: "最高 1080p", MaxHeight: 1080, Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"})
 		}
+		result, err := selectOnlinePlaybackLine(result, input.LineID)
+		if err != nil {
+			catalogError(w, 400, err.Error())
+			return
+		}
 		writeJSON(w, 200, result)
 		return
 	}
-	result, err := s.online.resolveProvider(r.Context(), provider, *identity)
+	result, err := s.online.resolveProvider(r.Context(), provider, *identity, input.LineID)
 	if err != nil {
 		catalogError(w, 502, err.Error())
 		return

@@ -67,6 +67,42 @@ var regionalSeason = regexp.MustCompile(`(?i)第\s*([零〇一二三四五六七
 var regionalEpisode = regexp.MustCompile(`(?i)第\s*([零〇一二三四五六七八九十百两0-9]+)\s*集|\bEP?\s*0*(\d+)\b|^0*(\d+)$`)
 var regionalSeries = regexp.MustCompile(`更新至|已完结|全\s*\d+\s*集`)
 var regionalID = regexp.MustCompile(`^[1-9]\d{0,15}$`)
+var regionalLineID = regexp.MustCompile(`^(0|[1-9]\d?)$`)
+
+func (s *Server) onlinePreference(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		catalogError(w, 405, "PUT required")
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		Group    string `json:"group"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil {
+		catalogError(w, 400, "无效的视频源")
+		return
+	}
+	_, regional := s.online.regional[body.Provider]
+	if (body.Group != "" && body.Group != "online" && body.Group != "regional") || (body.Group == "regional" && !regional) || (body.Group != "regional" && body.Provider != "vidrock" && body.Provider != "hexa") {
+		catalogError(w, 400, "无效的视频源")
+		return
+	}
+	s.mu.Lock()
+	previous := s.state
+	if body.Group == "regional" {
+		s.state.RegionalOnlineProvider = body.Provider
+	} else {
+		s.state.OnlineProvider = body.Provider
+	}
+	if err := s.saveStateLocked(); err != nil {
+		s.state = previous
+		s.mu.Unlock()
+		catalogError(w, 500, "视频源未能保存，请重试")
+		return
+	}
+	s.mu.Unlock()
+	writeJSON(w, 200, map[string]string{"selectedProvider": body.Provider})
+}
 
 func regionalClean(text string) string {
 	return strings.Join(strings.Fields(html.UnescapeString(regionalHTML.ReplaceAllString(text, ""))), " ")
@@ -199,6 +235,9 @@ func regionalPlayback(v regionalVod, result onlineSources, identity sourceIdenti
 	names, groups := strings.Split(v.From, "$$$"), strings.Split(v.Play, "$$$")
 	seen := map[string]bool{}
 	for line, group := range groups {
+		if line >= 12 {
+			break
+		}
 		name := "线路 " + strconv.Itoa(line+1)
 		if line < len(names) && regionalClean(names[line]) != "" {
 			name = regionalClean(names[line])
@@ -229,10 +268,9 @@ func regionalPlayback(v regionalVod, result onlineSources, identity sourceIdenti
 				continue
 			}
 			seen[media] = true
-			result.Items = append(result.Items, onlinePlayback{ID: fmt.Sprintf("%d-%d", line, index), Name: name + " · " + label, Language: regionalClean(v.Language), LangCode: regionalLanguage(v.Language), Source: media, Headers: map[string]string{"User-Agent": onlineUserAgent}, Format: format, Player: "media3"})
-			if len(result.Items) >= 12 {
-				return result
-			}
+			result.Items = append(result.Items, onlinePlayback{ID: fmt.Sprintf("%d-%d", line, index), Name: label, LineID: strconv.Itoa(line), LineName: name, Language: regionalClean(v.Language), LangCode: regionalLanguage(v.Language), Source: media, Headers: map[string]string{"User-Agent": onlineUserAgent}, Format: format, Player: "media3"})
+			// A selected episode/movie gets one direct playback entry per line.
+			break
 		}
 	}
 	return result
@@ -245,7 +283,7 @@ func regionalLanguage(raw string) string {
 	}
 	return ""
 }
-func (s *onlineService) resolveRegional(ctx context.Context, provider string, t catalogTitle, identity sourceIdentity, vodID string) (onlineSources, error) {
+func (s *onlineService) resolveRegional(ctx context.Context, provider string, t catalogTitle, identity sourceIdentity, vodID, lineID string) (onlineSources, error) {
 	p, ok := s.regional[provider]
 	if !ok {
 		return onlineSources{}, errors.New("不支持的播放来源")
@@ -266,6 +304,7 @@ func (s *onlineService) resolveRegional(ctx context.Context, provider string, t 
 		if len(matches) == 0 {
 			return result, errors.New("没有找到匹配的片名 / 季，可尝试其他来源")
 		}
+		result.Candidates = regionalChoices(matches, onlineSources{}).Items
 		ambiguous := len(matches) > 1
 		if identity.Kind == "tv" && identity.Season != nil && *identity.Season > 1 && regionalIndex(regionalSeason, matches[0].Name) == 0 {
 			ambiguous = true
@@ -299,6 +338,27 @@ func (s *onlineService) resolveRegional(ctx context.Context, provider string, t 
 	if len(result.Items) == 0 {
 		return result, errors.New("该版本暂无所选集的直连播放链接，请尝试其他版本")
 	}
+	result.CandidateID = vodID
+	all := result.Items
+	for _, item := range all {
+		result.Lines = append(result.Lines, onlineLineChoice{ID: item.LineID, Name: item.LineName})
+	}
+	if lineID == "" {
+		lineID = all[0].LineID
+	}
+	result.Items = nil
+	for _, item := range all {
+		if item.LineID == lineID {
+			result.Items = []onlinePlayback{item}
+			break
+		}
+	}
+	if len(result.Items) == 0 {
+		return result, errors.New("该线路暂无所选集，请切换其他线路")
+	}
+	result.LineID = lineID
+
+	// Inspect only the selected line. Other sites/lines remain idle until chosen.
 	s.inspectQualities(ctx, result.Items)
 	for i := range result.Items {
 		if result.Items[i].Format == "hls" {
@@ -318,13 +378,17 @@ func uniqueStrings(values []string) []string {
 	}
 	return result
 }
-func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, provider string, identity sourceIdentity, vodID string) {
+func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, provider string, identity sourceIdentity, vodID, lineID string) {
 	if vodID != "" && !regionalID.MatchString(vodID) {
 		catalogError(w, 400, "无效的片名版本")
 		return
 	}
+	if lineID != "" && !regionalLineID.MatchString(lineID) {
+		catalogError(w, 400, "无效的播放线路")
+		return
+	}
 	if s.fixture {
-		writeJSON(w, 200, onlineSources{Provider: s.online.regional[provider].Name, ProviderID: provider, Items: []onlinePlayback{{ID: "fixture", Name: "预览线路", Language: "中文字幕", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"}}})
+		writeJSON(w, 200, onlineSources{Provider: s.online.regional[provider].Name, ProviderID: provider, CandidateID: "1", LineID: "0", Lines: []onlineLineChoice{{ID: "0", Name: "预览线路"}}, Items: []onlinePlayback{{ID: "fixture", Name: "正片", LineID: "0", LineName: "预览线路", Language: "中文字幕", Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"}}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -340,7 +404,7 @@ func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, p
 		catalogError(w, status, err.Error())
 		return
 	}
-	result, err := s.online.resolveRegional(ctx, provider, normalizeTitle(raw, identity.Kind), identity, vodID)
+	result, err := s.online.resolveRegional(ctx, provider, normalizeTitle(raw, identity.Kind), identity, vodID, lineID)
 	if err != nil {
 		catalogError(w, 502, err.Error())
 		return

@@ -155,14 +155,23 @@ from the user-supplied `web_5 (2).js`, with its external proxy prefix removed:
 
 Go requests these fixed origins directly using `ac=search&wd=...`, then
 `ac=detail&ids=...`. No external proxy prefix or proxy fallback is configured.
-Non-English TV episode selection goes directly to the website picker with the
-requested season and episode. All five sites load independently and can retry
-independently. Matching checks localized/original titles, media type, explicit
+Non-English TV episode selection goes directly to the picker with the requested
+season and episode. It requests only the saved website (first use: 非凡).
+The toolbar separates 选片, 视频源 and, when available, 线路. Opening these
+lists does not probe alternatives; selecting a website persists its ID in Go
+state and starts only that website. Selecting a line inspects only its manifest.
+The main panel shows one playback entry. Retry retains the chosen version and
+line; Back closes a choice list before closing the picker. The five-site
+parallel layout shipped in preview.36 has been replaced by this flow.
+Matching checks localized/original titles, media type, explicit
 season markers and movie year. Bilingual Korean season markers are supported.
 Ambiguous names/seasons return version choices instead of playing the first
 search result. After selecting a version, the user can return to its choices.
 Episode labels must identify the requested episode; array-position fallback is
-deliberately excluded.
+deliberately excluded. This regional interaction follows the supplied script's
+single-source model. English Vidrock/Hexa now follows the same single-source
+picker, with a separate saved website preference and Vidrock Nova as its initial
+default.
 
 Only direct HTTPS `.m3u8`/`.mp4` media URLs are accepted; share/player pages are
 excluded. Playback uses the existing Media3 adapter. HLS retains the shared
@@ -183,10 +192,12 @@ limits, and unknown quality is not proof of playability. No native playback or
 
 The user requested replacing Brelix with a different website, Vidrock.
 `GET /api/player/online/providers` returns the explicit product registry:
-Vidrock (recommended, Nova only) and Hexa. The UI sends one independent
-`POST /api/player/online` per site, with the same movie/episode identity plus
-`provider: "vidrock" | "hexa"`. Omitting provider retains the Vidrock default.
-The response is `{provider, providerId, items}`.
+Vidrock (recommended, Nova only) and Hexa. The registry also returns
+`selectedProvider`. The UI sends `POST /api/player/online` only for the selected
+site, with the movie/episode identity plus `provider: "vidrock" | "hexa"` and
+an optional `lineId`. Omitting provider retains the Vidrock default.
+The response includes `{provider, providerId, items, lines, lineId}`; `items`
+contains only the selected line. Other line metadata stays in `lines`.
 Each item contains its stable line name/id, provider language label, URL,
 format, required headers and player adapter. Vidrock only decodes/probes Nova;
 all other Vidrock lines are excluded. Hexa returns its independently available
@@ -194,11 +205,13 @@ streams, inspects HLS metadata to correct mislabeled MP4, and derives audio
 language labels from explicit audio renditions when available. There is no
 automatic selection of an English audio track.
 
-The picker opens immediately, creates stable website columns, and lets each
-site change from loading to selectable results or retry. A late result does not
-steal focus. Selecting a line starts playback; returning retains all results,
-scroll and the selected line. Closing or changing the film/episode cancels all
-pending requests. The 77-entry remote SDK catalog is not exposed as the UI list.
+The picker opens immediately with the saved website (Vidrock on first use).
+Users open 视频源 to switch to Hexa; multiple lines are exposed through 线路.
+Opening either menu does not probe alternatives. Only the selected line's
+manifest is inspected. The playback card starts media; returning retains the
+result, headers and focus. Closing or changing the film/episode cancels pending
+requests. A failed source stays retryable without automatically requesting
+another site. The 77-entry remote SDK catalog is not exposed as the UI list.
 
 Every website's HLS uses an opaque local manifest lease through the shared
 provider-resolution path. When a higher resolution exists,

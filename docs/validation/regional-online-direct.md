@@ -3,6 +3,10 @@
 Date: 2026-12-04. Code after preview.35; no new APK installed or remote commands
 sent to 117 during these changes. Android packaging runs in GitHub CI only.
 
+This records the initial preview.36 five-site picker. Its parallel presentation
+is superseded by [the single-source picker](regional-online-single-source.md);
+the direct host source observations below remain historical evidence.
+
 ## Contract
 
 - TMDB original language controls the movie and series detail entry policy.

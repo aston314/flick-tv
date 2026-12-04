@@ -2,6 +2,9 @@
 
 Date: 2026-12-04. Source audit only; no buffer behavior changed.
 
+The issue below is addressed by the subsequent implementation documented in
+`resume-aware-prebuffer.md`. This file preserves the original audit evidence.
+
 The current frontend preparation request sends file index and request ID, not
 saved time or a byte offset. The adapter delegates to cancellable TorrServer
 `PreloadContext(fileID, target)`, retaining the upstream file-head/file-tail

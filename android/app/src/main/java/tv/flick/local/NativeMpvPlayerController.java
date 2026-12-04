@@ -71,8 +71,6 @@ final class NativeMpvPlayerController {
                 fileLoaded = true;
                 subtitleText = "";
                 secondarySubtitleText = "";
-                if (startAt > 0) MPVLib.command(new String[]{"seek", Double.toString(startAt), "absolute+exact"});
-                startAt = 0;
                 publishMetadata();
                 Double duration = MPVLib.getPropertyDouble("duration");
                 if (duration != null) emit("duration", duration.toString());
@@ -189,6 +187,10 @@ final class NativeMpvPlayerController {
     private void loadPending() {
         if (!initialized || surface == null || pendingUrl == null) return;
         String url = pendingUrl; pendingUrl = null;
+        // Give the demuxer its resume time before opening. Seeking only after
+        // FILE_LOADED first pulled opening video frames despite target prebuffer.
+        MPVLib.setPropertyString("start", startAt > 0 ? Double.toString(startAt) : "none");
+        startAt = 0;
         emit("preparing", ""); MPVLib.command(new String[]{"loadfile", url, "replace"});
     }
     void toggle() { main.post(() -> { if (initialized && active) MPVLib.command(new String[]{"cycle", "pause"}); }); }

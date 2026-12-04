@@ -676,6 +676,8 @@
   }
   function preparePlayback(item, queue, ready, returnTarget) {
     if (state.capabilities.fixture && !state.capabilities.torrentSidecar) { ready(); return; }
+    var resumeAt = state.preferences.resume ? window.FlickPlayerModel.resume(Number(item.position)||0,Number(item.duration)||0,item.completed) : 0;
+    var resumeTime = Math.floor(resumeAt/60) + ':' + (Math.floor(resumeAt%60)<10?'0':'') + Math.floor(resumeAt%60);
     state.preparing = item; state.preparingDirect = false; state.dialog = true; state.busy = true; state.dialogReturnFocus = returnTarget || state.focused;
     var art = item.posterUrl || (item.subtitleContext || {}).posterUrl;
     dialog.hidden = false;
@@ -696,8 +698,8 @@
       ring.classList.toggle('is-failed', failed);
       ring.querySelector('.prepare-ring-fill').style.strokeDashoffset = 326.73 * (1 - progress / 100);
       dialog.querySelector('[data-prepare-percent]').textContent = failed ? '!' : progress ? Math.floor(progress) + '%' : '···';
-      dialog.querySelector('[data-prepare-heading]').textContent = failed ? '暂时无法开始播放' : state.preparingDirect ? '正在打开播放器' : progress ? '正在准备精彩画面' : '正在连接播放资源';
-      dialog.querySelector('[data-prepare-caption]').textContent = failed ? '可以重新准备，或返回选择其他资源' : '缓冲完成后自动播放，也可以选择立即播放';
+      dialog.querySelector('[data-prepare-heading]').textContent = failed ? '暂时无法开始播放' : state.preparingDirect ? '正在打开播放器' : resumeAt>0 ? (status.stage==='locating' ? '正在定位上次观看位置' : '正在准备继续观看') : progress ? '正在准备精彩画面' : '正在连接播放资源';
+      dialog.querySelector('[data-prepare-caption]').textContent = failed ? '可以重新准备，或返回选择其他资源' : resumeAt>0 ? '从 ' + resumeTime + ' 继续 · ' + (status.stage==='locating' ? '正在定位播放位置' : '准备好后自动播放，也可立即播放') : '缓冲完成后自动播放，也可以选择立即播放';
       dialog.querySelector('[data-prepare-bytes]').textContent = bytes(status.bufferedBytes || 0) + (status.targetBytes ? ' / ' + bytes(status.targetBytes) : '');
       dialog.querySelector('[data-prepare-speed]').textContent = bytes(status.downloadBytesPerSecond || 0) + '/s';
       dialog.querySelector('[data-prepare-peers]').textContent = (status.peers || 0) + ' 个';
@@ -712,7 +714,7 @@
     }, function () {
       if (state.preparing !== item) return;
       state.preparing = null; closeDialog(returnTarget); catalog.suspendSources(); ready();
-    });
+    }, resumeAt);
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden && state.preparing && window.FlickTVApp) closeDialog(); });
   window.addEventListener('pagehide', function () { if (state.preparing) preparation.cancel(); });

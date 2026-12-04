@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"server/torr"
@@ -25,5 +27,16 @@ func TestPreparationStateDoesNotSynthesizeProgress(t *testing.T) {
 	p.finish(context.Canceled)
 	if got = p.status(s); got["phase"] != "cancelled" {
 		t.Fatalf("cancellation must not auto-start playback: %+v", got)
+	}
+}
+
+func TestInvalidResumeTimeRejectedBeforeActivatingTorrent(t *testing.T) {
+	e := &engine{}
+	for _, body := range []string{`{"requestId":"bad","position":-1}`, `{"requestId":"bad","position":1e100}`, `{"requestId":"bad","position":"600"}`} {
+		w := httptest.NewRecorder()
+		e.prepare(w, httptest.NewRequest("POST", "/v1/torrents/unused/prepare", strings.NewReader(body)))
+		if w.Code != 400 || e.session != nil {
+			t.Fatalf("accepted invalid time: %s %d", body, w.Code)
+		}
 	}
 }

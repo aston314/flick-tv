@@ -11,7 +11,7 @@
   Controller.prototype.remove = function (task) {
     this.options.request(task.url + '?request_id=' + encodeURIComponent(task.id), 'DELETE', null, function () {});
   };
-  Controller.prototype.start = function (item, update, ready) {
+  Controller.prototype.start = function (item, update, ready, position) {
     this.cancel();
     var self = this, task = { id: 'prepare-' + Date.now().toString(36) + '-' + (++serial), index: item.index, epoch: 0, url: '/api/torrent/' + encodeURIComponent(item.torrentId) + '/prepare' };
     this.active = task;
@@ -40,7 +40,7 @@
     // Keep the POST response alive on cancellation. If cancellation reached
     // the server first, its eventual acknowledgement triggers another DELETE.
     task.response = response;
-    this.options.request(task.url, 'POST', { index: item.index, requestId: task.id }, function (error, status) { response(error, status, 0); });
+    this.options.request(task.url, 'POST', { index: item.index, requestId: task.id, position:Math.max(0,Number(position)||0) }, function (error, status) { response(error, status, 0); });
   };
   Controller.prototype.playNow = function () {
     var task = this.active;

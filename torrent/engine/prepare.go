@@ -6,25 +6,31 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"server/settings"
+	"tv.flick.local/torrentengine/seekindex"
 )
 
 type preparation struct {
-	mu       sync.Mutex
-	id       string
-	index    int
-	phase    string
-	error    string
-	target   int64
-	direct   bool
-	cancel   context.CancelFunc
-	ctx      context.Context
-	buffered int64
+	mu           sync.Mutex
+	id           string
+	index        int
+	phase        string
+	error        string
+	target       int64
+	direct       bool
+	cancel       context.CancelFunc
+	ctx          context.Context
+	buffered     int64
+	position     float64
+	bufferStart  int64
+	bufferMethod string
+	stage        string
 }
 
 func (p *preparation) finish(err error) {
@@ -67,7 +73,7 @@ func (p *preparation) status(s *session) map[string]any {
 	}
 	// Completion is the preload task's state, independent of its last progress
 	// sample. Never synthesize bytes or make the UI wait for a full-looking bar.
-	return map[string]any{"requestId": p.id, "index": p.index, "phase": p.phase, "direct": p.direct, "progress": progress, "bufferedBytes": filled, "targetBytes": p.target, "downloadBytesPerSecond": int64(stat.DownloadSpeed), "peers": stat.ActivePeers, "error": p.error}
+	return map[string]any{"requestId": p.id, "index": p.index, "phase": p.phase, "direct": p.direct, "progress": progress, "bufferedBytes": filled, "targetBytes": p.target, "downloadBytesPerSecond": int64(stat.DownloadSpeed), "peers": stat.ActivePeers, "error": p.error, "resumePosition": p.position, "bufferStart": p.bufferStart, "bufferMethod": p.bufferMethod, "stage": p.stage}
 }
 
 // prepare starts the upstream prebuffer independently of the HTTP request.
@@ -97,11 +103,12 @@ func (e *engine) prepare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Index     int    `json:"index"`
-		RequestID string `json:"requestId"`
-		Action    string `json:"action"`
+		Index     int     `json:"index"`
+		RequestID string  `json:"requestId"`
+		Action    string  `json:"action"`
+		Position  float64 `json:"position"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || len(body.RequestID) < 1 || len(body.RequestID) > 96 {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || len(body.RequestID) < 1 || len(body.RequestID) > 96 || body.Position < 0 || math.IsInf(body.Position, 0) || math.IsNaN(body.Position) || body.Position > 366*24*3600 {
 		http.Error(w, "invalid preparation request", 400)
 		return
 	}
@@ -134,7 +141,10 @@ func (e *engine) prepare(w http.ResponseWriter, r *http.Request) {
 		target = settings.BTsets.CacheSize / 2
 	}
 	target = min(target, v.Files[body.Index].Length)
-	job := &preparation{id: body.RequestID, index: body.Index, phase: "preparing", target: target}
+	job := &preparation{id: body.RequestID, index: body.Index, phase: "preparing", target: target, position: body.Position, bufferMethod: "start", stage: "buffering"}
+	if body.Position > 0 {
+		job.stage = "locating"
+	}
 	// TorrServer has no fixed total prebuffer deadline. Slow but progressing
 	// sources must remain available until the user plays now or cancels.
 	ctx, cancel := context.WithCancel(s.ctx)
@@ -157,14 +167,37 @@ func (e *engine) prepare(w http.ResponseWriter, r *http.Request) {
 	s.readers.Add(1)
 	go func() {
 		defer cancel()
-		// This is TorrServer's actual file-head/file-tail preload, not a timer
-		// or a separate downloader. The added context makes Back cancel reads.
-		err := s.tor.PreloadContext(ctx, fileID, target, func(done, total int64) {
+		progress := func(done, total int64) {
 			job.mu.Lock()
 			job.buffered = max(job.buffered, done)
 			job.target = total
 			job.mu.Unlock()
-		})
+		}
+		var err error
+		if body.Position > 0 {
+			var point seekindex.Point
+			point, err = resumePoint(ctx, s, body.Index, body.Position)
+			if err == nil {
+				// Keep a small overlap for interleaved audio and demuxer seeks to
+				// immediately preceding packets around the indexed video keyframe.
+				point.Offset = max(int64(0), point.Offset-(1<<20))
+				job.mu.Lock()
+				job.bufferStart = point.Offset
+				job.bufferMethod = point.Format
+				job.stage = "buffering"
+				job.mu.Unlock()
+				err = preloadFrom(ctx, s, body.Index, point.Offset, target, progress)
+			} else if ctx.Err() == nil {
+				// Missing or malformed indexes retain the proven upstream path.
+				// Never guess byte offsets from a variable-bitrate file's duration.
+				job.mu.Lock()
+				job.stage = "buffering"
+				job.mu.Unlock()
+				err = s.tor.PreloadContext(ctx, fileID, target, progress)
+			}
+		} else {
+			err = s.tor.PreloadContext(ctx, fileID, target, progress)
+		}
 		job.finish(err)
 		job.mu.Lock()
 		failed := job.phase != "ready"

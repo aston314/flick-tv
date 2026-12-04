@@ -57,6 +57,19 @@ Playback policy:
   does not lower the actual preload target or introduce an early-start heuristic.
   “Play now” cancels only the preload readers, keeps the cache and hands the same
   session to the player immediately; it never fabricates 100% progress.
+- Resume preparation receives the same saved time/policy as the player. The
+  app adapter reads MKV SeekHead/Info/Tracks/Cues or ordinary MP4 moov sample
+  tables to locate a preceding video random-access point. It then warms the
+  existing cache from that region with a 1 MiB overlap, instead of filling the
+  opening video again. Index discovery and prebuffer readers run sequentially
+  and close before the player starts; no HTTP extractor or background scan is
+  created. Metadata reads are bounded to 16 MiB and 128 element/box headers.
+  There is no time/file-size ratio estimate. Unsupported/missing indexes,
+  fragmented MP4 and oversized indexes use the established head/tail fallback;
+  Play now and cancellation work during index discovery too. All logic is in
+  the adapter; the pinned upstream cache/scheduler and source snapshot remain
+  unchanged. libmpv receives its start time before loadfile so demuxing can seek
+  directly, while HTML applies its initial seek on loadedmetadata.
 - Preparing has no fixed total timeout, matching upstream. Slow sources keep
   buffering until completion, explicit cancellation or direct play. A short HTTP
   control-request timeout is separate from the background preparation lifetime.

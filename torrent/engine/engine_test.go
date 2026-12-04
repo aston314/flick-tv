@@ -96,6 +96,7 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 		}
 	}
 	_ = f.Close()
+	writeSeekFixture(t, file)
 	info := metainfo.Info{PieceLength: 1 << 20}
 	if err = info.BuildFromFilePath(file); err != nil {
 		t.Fatal(err)
@@ -425,6 +426,84 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	}
 	directSession.tor.Torrent.AddClientPeer(seed)
 	readRange(0, 1<<20)
+	e.releaseAll()
+	// Resume must prepare the indexed region, not 32 MiB at the file start.
+	response = call("POST", prepareURL, `{"index":0,"requestId":"resume-index","position":120}`)
+	if response.Code != 202 {
+		t.Fatal(response.Body.String())
+	}
+	e.mu.Lock()
+	resumeSession := e.session
+	resumeSession.tor.Torrent.AddClientPeer(seed)
+	e.mu.Unlock()
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		rec := call("GET", prepareURL+"?request_id=resume-index", "")
+		var result struct {
+			Phase    string `json:"phase"`
+			Method   string `json:"bufferMethod"`
+			Start    int64  `json:"bufferStart"`
+			Buffered int64  `json:"bufferedBytes"`
+			Target   int64  `json:"targetBytes"`
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.Phase == "failed" {
+			t.Fatal(rec.Body.String())
+		}
+		if result.Phase == "ready" {
+			if result.Method != "mkv" || result.Start != 127<<20 || result.Buffered != 32<<20 || result.Target != 32<<20 {
+				t.Fatalf("wrong resume region: %+v", result)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("resume preload did not finish")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	resumeState := resumeSession.tor.GetCache().GetState()
+	if resumeState.Pieces[128].Size == 0 || resumeState.Pieces[16].Size != 0 || resumeSession.tor.GetCache().Readers() != 0 {
+		t.Fatal("resume filled the beginning or retained an extra reader")
+	}
+	readRange(128<<20, 1<<20)
+	t.Log("indexed resume buffered 127-159 MiB, skipped opening video and handed off without a second reader")
+	e.releaseAll()
+	response = call("POST", prepareURL, `{"index":0,"requestId":"resume-cancel","position":120}`)
+	if response.Code != 202 {
+		t.Fatal(response.Body.String())
+	}
+	beforeCancel = time.Now()
+	response = call("DELETE", prepareURL+"?request_id=resume-cancel", "")
+	if response.Code != 200 || time.Since(beforeCancel) > 2*time.Second || e.session != nil {
+		t.Fatal("resume index read could not be cancelled")
+	}
+	response = call("POST", prepareURL, `{"index":0,"requestId":"resume-direct","position":120}`)
+	if response.Code != 202 {
+		t.Fatal(response.Body.String())
+	}
+	e.mu.Lock()
+	resumeDirect := e.session
+	resumeCache := resumeDirect.tor.GetCache()
+	e.mu.Unlock()
+	response = call("POST", prepareURL, `{"index":0,"requestId":"resume-direct","action":"play"}`)
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		resumeDirect.preparation.mu.Lock()
+		phase := resumeDirect.preparation.phase
+		resumeDirect.preparation.mu.Unlock()
+		if phase == "ready" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("play now did not interrupt resume index read")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if e.session != resumeDirect || resumeDirect.tor.GetCache() != resumeCache {
+		t.Fatal("resume play now replaced its cache")
+	}
 	e.releaseAll()
 	// A fast LAN swarm completing every piece immediately hid our previous
 	// divergence from TorrServer. On a slow swarm, preload must advance from

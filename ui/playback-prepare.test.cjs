@@ -57,3 +57,9 @@ test('play now before the initial acknowledgement is queued safely',()=>{
   assert.equal(h.requests.at(-1).body.action,'play');
   h.requests.at(-1).done(null,{requestId:post.body.requestId,phase:'ready',direct:true,progress:0});assert.equal(h.opened,1);
 });
+test('resume preparation sends an explicit time rather than estimating a file percentage',()=>{
+ const h=harness();h.controller.start({torrentId:'hash',index:2,position:600,duration:1200},()=>{},()=>{},600);
+ const post=h.requests[0];assert.equal(post.body.position,600);assert.equal(post.body.index,2);assert.equal(post.body.offset,undefined);
+ h.controller.cancel();
+ const next=h.start();assert.equal(next.body.position,0,'start-over and completed items can prepare from the beginning');h.controller.cancel();
+});

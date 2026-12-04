@@ -59,22 +59,42 @@ the order changes. Translated-only and pending-original fallback stay at the
 normal caption position without an unused bilingual gap.
 
 `ui/translation.js` schedules up to eight cues per request and normally at most
-1,200 UTF-16 units, within a 60-second playback window. A single longer cue can
+1,200 UTF-16 units. A single longer cue can
 use up to 2,200 units. The Go endpoint enforces 12 cues and 2,400 Unicode code
 points as hard request limits. IDs and plain text reach HY; torrent cue times
-and ASS packets are sent only to the local Go journal for persistence. Wire
+and ASS packets are sent only to the local Go journal for persistence. Single-cue requests use plain text and bind a normally completed answer to their
+known local ID; an optional valid `[cue_1]` reply is also accepted. Multi-cue wire
 markers `[cue_1]` etc. are mapped back only when every ID appears
 once, in order, with nonempty text. A mapping failure can split the batch twice,
 at most seven requests total; HTTP/auth/rate/content errors cannot fan out.
 
 The streaming player and core each reserve one urgent request and one background
 request. Cues within 15 playback seconds use urgent batches of up to three cues
-and normally 600 UTF-16 units; cached cues 15–60 seconds ahead use up to eight
+and normally 600 UTF-16 units; embedded cached cues 15–60 seconds ahead use up to eight
 cues / normally 1,200 units. There is no minimum batch size. Native supplements
 trigger a coalesced immediate cache scan and a 200 ms decision window (the
 250 ms player tick may deliver the decision on its next tick). Originals are
 already visible while this happens. JSON-only legacy controller integrations
 retain their bounded single-request scheduler.
+
+Complete downloaded documents instead use a frozen refill target. Starting at
+the first untranslated cue, each refill selects at most 48 missing cues within
+300 seconds of that cue. It translates them in bounded batches, then waits until
+the first remaining untranslated cue is within 90 playback seconds before
+refilling. Dense dialogue may need successive refill groups to establish that
+margin. A long silent interval is anchored to the next actual cue, so its first
+dialogue is prepared without waiting for the old 60-second edge. A group tail,
+large text or isolated retry can still require a smaller batch; zero single-cue
+requests is not a protocol guarantee. This policy consumes the already downloaded
+subtitle text, never extra torrent pieces. Embedded rolling timelines keep the
+60-second available-data policy.
+
+Scheduling excludes confirmed results and active requests. Actual readiness
+only counts confirmed results: in-flight work remains an untranslated hole.
+Seek resets the refill target and cancels irrelevant requests. Same-language
+future cues remain offline, including mixed-language documents. Video is never
+paused to wait for translation; originals stay visible. Late results retain
+their original timestamps and cannot be shifted onto later dialogue.
 
 Local cache reads do not acquire provider slots. Shared authentication uses a
 mutex with a second token check; a stale 401 cannot invalidate a token another
@@ -86,8 +106,20 @@ The core bounds pending state to 192 distinct cues and 64 subscribers, with
 in-flight results through the frontend's existing cue aliases.
 
 Seek cancels irrelevant batches and prioritizes the new window. Subtitle/target
-changes and player close abort and invalidate pending responses. Failures use
-bounded backoff and pause after three failures; the menu offers retry. HTTP 429
+changes and player close abort and invalidate pending responses. Transient
+failures use exponential backoff capped at 60 seconds and then retry
+without permanently pausing after three attempts. Retry-After may extend that
+wait. A `mapping` / provider `incomplete` failure defers only the unfinished cues
+of that batch; later cues can continue filling the reserve, and in-flight cues
+are not dispatched again. A deferred cue entering the urgent window may expedite
+once; repeated ticks cannot force repeated immediate retries. The per-cue failure
+count survives other batches succeeding. Transport, authentication and 429
+continue to use shared backoff. A retained 429 deadline survives another lane's
+error, manual retry and subtitle/target changes. Explicit
+provider filtering and invalid local batches require user action. The panel
+shows the retry countdown, while a quiet subtitle interval says waiting for the
+next cue. A small in-memory error history retains sanitized status/code/time.
+HTTP 429
 and Retry-After are propagated, with a shared service cooldown.
 
 The core performs `/api/login/anon` with a persistent private random UUID,
@@ -153,5 +185,12 @@ TorrServer piece push and eviction handover are separate later phases; this
 change only adds rate-limited immediate cache-only scans. The player retains
 small session counters for fallback while scanning, no matching primary after
 a completed scan, unconfirmed scan state, replacement by primary, lane batch
-counts and the last 32 first-cue times. These do not prove why media bytes were
+counts and the last 32 first-cue times. It also records translation deliveries
+before cue start / during cue / after cue end, the last 64 playback-relative
+`leadMs` samples, and background single-cue batches. These are delivery
+measurements, not proof of actual caption rendering or a full-film on-time rate.
+These do not prove why media bytes were
 missing and contain no dialogue, tokens or media URLs.
+
+Downloaded-subtitle pause diagnosis and automatic recovery are recorded in
+[117 recovery evidence](validation/downloaded-subtitle-recovery-117.md).

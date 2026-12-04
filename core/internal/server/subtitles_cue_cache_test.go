@@ -46,6 +46,9 @@ func successfulCueTranslator(t *testing.T) (*translationService, *[]string) {
 		requests = append(requests, body["source_text"])
 		markers := cueMarker.FindAllString(body["source_text"], -1)
 		lines := []string{}
+		if len(markers) == 0 {
+			lines = append(lines, "已翻译")
+		}
 		for _, m := range markers {
 			lines = append(lines, m+" 已翻译")
 		}

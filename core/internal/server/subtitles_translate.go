@@ -411,6 +411,33 @@ func mapTranslation(text string, cues []translationCue) ([]translationCue, error
 }
 
 func (t *translationService) batchStream(ctx context.Context, cues []translationCue, source, target string, depth int, emit func(translationCue) error) ([]translationCue, error) {
+	if len(cues) == 1 {
+		// One input has one unambiguous destination. Do not ask the translation
+		// provider to preserve a synthetic marker merely to recover that same ID.
+		text, err := t.segmentStream(ctx, strings.Join(strings.Fields(cues[0].Text), " "), source, target, nil)
+		if err != nil {
+			return nil, err
+		}
+		text = strings.TrimSpace(text)
+		// Accept a correctly marked reply from compatible providers as well.
+		if cueMarker.MatchString(text) {
+			mapped, err := mapTranslation(text, cues)
+			if err != nil {
+				return nil, err
+			}
+			text = mapped[0].Text
+		}
+		if text == "" || len(text) > 64<<10 || strings.Contains(text, "[cue_") {
+			return nil, &translationError{502, "mapping", 0}
+		}
+		cue := translationCue{ID: cues[0].ID, Text: text}
+		if emit != nil {
+			if err := emit(cue); err != nil {
+				return nil, err
+			}
+		}
+		return []translationCue{cue}, nil
+	}
 	var lines []string
 	for i, c := range cues {
 		lines = append(lines, fmt.Sprintf("[cue_%d] %s", i+1, strings.Join(strings.Fields(c.Text), " ")))

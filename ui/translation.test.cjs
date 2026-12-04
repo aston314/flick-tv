@@ -46,11 +46,11 @@ test('changing track, target, disabling and closing cancel requests and cannot l
 test('malformed mappings never publish partial results; 429 respects backoff without a retry storm',()=>{
   const {controller,calls,updates}=setup(cues);
   calls[0].done(null,{cues:[{id:'wrong',text:'wrong'}]});assert.equal(updates.at(-1).cues.length,0);
-  controller.tick(0);assert.equal(calls.length,1);
-  controller.retry();assert.equal(calls.length,2);
+  controller.tick(0);assert.equal(calls.length,2,'imminent failed cues receive one expedited retry');
   calls[1].done(Object.assign(new Error('busy'),{status:429,retryAfter:120}));
   assert.ok(controller.retryAt>Date.now()+119000);assert.match(controller.status(),/服务繁忙/);
   controller.tick(0);assert.equal(calls.length,2);
+  controller.retry();assert.equal(calls.length,2,'manual retry cannot bypass shared rate limits');
 });
 
 test('rolling embedded cues deduplicate by time/text and remain bounded; bitmap sources issue no request',()=>{
@@ -88,9 +88,11 @@ test('unknown downloaded scripts use bounded natural-order samples, not playback
     assert.equal(calls.length,0);assert.equal(controller.inspector.dominant,'zh');
   }
   const lines=timed(chinese).concat(timed(english,100));
-  const {controller,calls}=setup(lines,false,'auto');assert.equal(calls.length,0);
+  const {controller,calls}=setup(lines,false,'auto');assert.equal(calls.length,1);
+  assert.equal(controller.sameLanguage,true,'current Chinese window stays original while future English prefetches');
   controller.seek(100);assert.equal(calls.length,1);assert.deepEqual(calls[0].body.cues.map(c=>c.text),english);
-  controller.seek(0);assert.equal(calls[0].aborted,true);assert.equal(calls.length,1);
+  controller.seek(0);assert.equal(calls[0].aborted,true);assert.equal(calls.length,2);
+  assert.deepEqual(calls[1].body.cues.map(c=>c.text),english,'returning to a Chinese scene may prefetch later foreign dialogue');
 });
 
 test('Japanese Han/kana and short unknown cues never silently become Chinese',()=>{

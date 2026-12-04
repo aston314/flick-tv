@@ -16,10 +16,13 @@
   function hash(text) { var h = 2166136261; for (var i=0;i<text.length;i+=1) h = ((h ^ text.charCodeAt(i)) * 16777619) >>> 0; return h.toString(16); }
   function Controller(options) {
     this.options = options; this.mode = 'off'; this.target = 'zh'; this.source = 'auto'; this.cues = []; this.results = {}; this.document = '';
-    this.generation = 0; this.pending = null; this.position = 0; this.failures = 0; this.retryAt = 0; this.message = ''; this.blocked = false;
+    this.generation = 0; this.pending = null; this.position = 0; this.failures = 0; this.retryAt = 0; this.message = ''; this.blocked = false; this.lastError=null;this.errorHistory=[];
     this.inspector = new language.Inspector('auto'); this.skipped = {}; this.sameLanguage = false; this.aliases = {};
     this.cache = null; this.restorePending = null; this.restoreNeeded = false; this.restoredAt = null;
     this.preferCached = false; this.fallbackSeen = {};
+    this.reserve = null;
+    this.cueRetries = {};
+    this.rateLimitUntil = 0;
     this.background=null;this.handoffs={};this.scanStatus=null;this.stats={urgentBatches:0,backgroundBatches:0,supplements:0,scanRequested:0,scanPendingAtFallback:0,noPrimaryAfterScan:0,scanUnconfirmed:0,replacedByPrimary:0,graceExpired:0,firstCueMs:[]};
   }
   Controller.prototype.now = function () { return this.options.now ? this.options.now() : Date.now(); };
@@ -32,6 +35,7 @@
   };
   Controller.prototype.cancel = function () {
     this.generation += 1;
+    this.reserve = null;
     this.cancelLane('pending');this.cancelLane('background');
     var restore = this.restorePending; this.restorePending = null;
     if (restore && restore.xhr && restore.xhr.abort) restore.xhr.abort();
@@ -39,7 +43,8 @@
   };
   Controller.prototype.reset = function (documentId, cues, sourceLanguage, rolling, cache) {
     this.cancel(); this.document = documentId || ''; this.cues = normalized(cues || []); this.source = sourceLanguage || 'auto'; this.rolling = !!rolling;
-    this.results = {}; this.aliases = {}; this.retryAt = 0; this.failures = 0; this.blocked = false; this.message = '';
+    this.results = {}; this.aliases = {}; this.retryAt = this.rateLimitUntil; this.failures = 0; this.blocked = false; this.message = '';this.lastError=null;this.errorHistory=[];
+    this.cueRetries = {};
     this.cache = cache || null; this.restoreNeeded = !!cache; this.restoredAt = null;
     this.preferCached = !!cache; this.fallbackSeen = {};this.handoffs={};this.scanStatus=null;
     var seen=this.fallbackSeen, now=this.now();this.cues.forEach(function(c) {if(c.fallback)seen[c.id]=now;});
@@ -94,6 +99,8 @@
       if (!best) return;
       matched[best.id] = true;
       if (self.results[previous.id] && !self.results[best.id]) self.results[best.id] = self.results[previous.id];
+      if(self.cueRetries[previous.id])self.cueRetries[best.id]=self.cueRetries[previous.id];
+      delete self.cueRetries[previous.id];
       delete self.results[previous.id];
       if (self.activeRequests().some(function(p) {return p.cues.some(function(c){return c.id===previous.id;});})) self.aliases[previous.id] = best.id;
       if(self.handoffs[previous.id])self.stats.replacedByPrimary++;
@@ -121,6 +128,7 @@
       if(c.fallback)seen[c.id]=Object.prototype.hasOwnProperty.call(self.fallbackSeen,c.id)?self.fallbackSeen[c.id]:now;
     });this.fallbackSeen=seen;
     var keep = {}; this.cues.forEach(function(c) { if (self.results[c.id]) keep[c.id] = self.results[c.id]; }); this.results = keep;
+    var retries={};this.cues.forEach(function(c){if(self.cueRetries[c.id])retries[c.id]=self.cueRetries[c.id];});this.cueRetries=retries;
     var handoffs={};this.cues.forEach(function(c){if(c.fallback&&self.handoffs[c.id])handoffs[c.id]=self.handoffs[c.id];});this.handoffs=handoffs;
     ['pending','background'].forEach(function(lane){var pending=self[lane];if(pending&&!pending.cues.some(function(c){
       var id=self.aliases[c.id]||c.id;return self.cues.some(function(current){return current.id===id;});
@@ -131,8 +139,9 @@
     if (this.mode === mode && this.target === target) return;
     this.cancel();
     if (target !== this.target) this.results = {};
+    this.cueRetries = {};
     if (target !== this.target && this.cache) {this.restoreNeeded=true;this.restoredAt=null;}
-    this.mode = mode; this.target = target; this.retryAt=0; this.failures=0; this.blocked=false; this.message=''; this.inspect(); this.publish(); this.tick(this.position);
+    this.mode = mode; this.target = target; this.retryAt=this.rateLimitUntil; this.failures=0; this.blocked=false; this.message='';this.lastError=null; this.inspect(); this.publish(); this.tick(this.position);
   };
   Controller.prototype.inspect = function () {
     if(this.mode==='off') {this.skipped={};this.sameLanguage=false;return;}
@@ -150,6 +159,65 @@
     this.sameLanguage=total>0 && skipped===total;
     ['pending','background'].forEach(function(lane){var p=self[lane];if(p&&p.cues.every(function(c){return self.skipped[self.aliases[c.id]||c.id];}))self.cancelLane(lane);});
   };
+  Controller.prototype.needsTranslation = function(c){
+    if(!Object.prototype.hasOwnProperty.call(this.skipped,c.id))this.skipped[c.id]=this.inspector.same(c,this.target);
+    return !this.skipped[c.id]&&c.text.length<=2200&&c.text.indexOf('[cue_')===-1;
+  };
+  Controller.prototype.canSchedule = function(c){
+    var retry=this.cueRetries[c.id];
+    return !retry||this.now()>=retry.at||(c.start<=this.position+15&&!retry.expedited);
+  };
+  Controller.prototype.markDispatched = function(batch){
+    var self=this;batch.forEach(function(c){var r=self.cueRetries[c.id];if(r&&self.now()<r.at)r.expedited=true;});
+  };
+  Controller.prototype.nextRetry = function(){
+    if(this.retryAt>this.now())return this.retryAt;
+    var self=this,at=0;this.cues.forEach(function(c){var r=self.cueRetries[c.id];if(c.end>self.position&&!self.results[c.id]&&r&&r.at>self.now()&&(!at||r.at<at))at=r.at;});
+    return at;
+  };
+  // A complete downloaded document can build a reserve without reading any
+  // more media. Freeze each refill target, then wait for a low watermark;
+  // a sliding time edge otherwise turns every newly arriving cue into an API call.
+  Controller.prototype.schedulingCues = function(){
+    var self=this,future=this.cues.filter(function(c){return c.end>self.position;});
+    if(this.rolling)return future.filter(function(c){return c.start<=self.position+60;});
+    var eligible=future.filter(function(c){return !c.fallback&&self.needsTranslation(c);});
+    var missing=eligible.filter(function(c){return !self.results[c.id];});
+    var reserve=this.reserve,remaining=[],complete=true;
+    if(reserve){
+      remaining=eligible.filter(function(c){return reserve.ids[c.id];});
+      complete=remaining.every(function(c){return !!self.results[c.id];});
+      if(complete)reserve.filling=false;
+    }
+    // Judge contiguous readiness by the first hole, never the furthest saved
+    // translation. Select missing cues for refill, rather than re-counting 48
+    // already-ready dense cues and adding only one new cue at the moving edge.
+    var hole=missing[0];
+    if(!reserve||(!reserve.filling&&hole&&hole.start<=this.position+90)){
+      reserve={ids:{},filling:true};this.reserve=reserve;
+      for(var i=0;hole&&i<missing.length&&i<48;i+=1){
+        var c=missing[i];
+        // Anchor the time bound to the next actual dialogue, so a long quiet
+        // scene does not postpone preparing its next eight-cue batch.
+        if(c.start>hole.start+300)break;
+        reserve.ids[c.id]=true;
+      }
+    }
+    return future.filter(function(c){return reserve.ids[c.id]||c.start<=self.position+15;});
+  };
+  Controller.prototype.receiveTranslation = function(id,text){
+    var cue=null;for(var i=0;i<this.cues.length;i+=1)if(this.cues[i].id===id){cue=this.cues[i];break;}
+    if(!cue||this.skipped[id])return;
+    if(!this.results[id]){
+      var key=this.position<=cue.start?'readyBeforeStart':(this.position<cue.end?'readyDuringCue':'readyAfterEnd');
+      this.stats[key]=(this.stats[key]||0)+1;
+      if(!this.stats.leadMs)this.stats.leadMs=[];
+      this.stats.leadMs.push(Math.round((cue.start-this.position)*1000));
+      if(this.stats.leadMs.length>64)this.stats.leadMs.shift();
+    }
+    this.results[id]=text;
+    delete this.cueRetries[id];
+  };
   Controller.prototype.publish = function () {
     var self=this;
     this.options.update(this.cues.filter(function(c) { return !!self.results[c.id] && !self.skipped[c.id]; }).map(function(c) { var result={start:c.start,end:c.end,text:self.results[c.id]};if(c.fallback)result.fallback=true;return result; }),this.sameLanguage ? 'off' : this.mode);
@@ -166,29 +234,69 @@
     }
     var self=this, ready=0, total=0;
     this.cues.forEach(function(c) { if(c.end>self.position && c.start<=self.position+60 && !self.skipped[c.id]) { total+=1; if(self.results[c.id]) ready+=1; } });
-    return (this.message || (this.activeRequests().length ? '正在分组翻译' : '译文已就绪')) + ' · 前方 ' + ready + '/' + total + ' 条';
+    if(this.blocked)return this.message + ' · 前方 ' + ready + '/' + total + ' 条';
+    var wait=Math.ceil((this.nextRetry()-this.now())/1000);
+    if(wait>0)return (this.rateLimitUntil>this.now()?'服务繁忙':'翻译暂时未完成') + '，' + wait + ' 秒后自动重试 · 前方 ' + ready + '/' + total + ' 条';
+    if(!total)return '等待下一句字幕';
+    return (this.activeRequests().length ? '正在分组翻译' : '译文已就绪') + ' · 前方 ' + ready + '/' + total + ' 条';
   };
   Controller.prototype.seek = function (seconds) {
     this.position = Math.max(0, Number(seconds)||0);
+    this.reserve = null;
     if(this.restorePending&&this.restorePending.xhr&&this.restorePending.xhr.abort)this.restorePending.xhr.abort();this.restorePending=null;
     if (this.cache) this.restoreNeeded=true;
     this.cancelObsolete(seconds);
     this.inspectWindow(); this.publish(); this.tick(seconds);
   };
-  Controller.prototype.retry = function () { this.retryAt=0;this.failures=0;this.blocked=false;this.message='';if(this.cache)this.restoreNeeded=true;this.tick(this.position); };
+  Controller.prototype.retry = function () {
+    var rateLimited=this.lastError&&(this.lastError.status===429||this.lastError.code==='rate_limited');
+    this.retryAt=Math.max(this.rateLimitUntil||0,rateLimited?this.retryAt:0);
+    this.cueRetries={};
+    this.failures=0;this.blocked=false;this.message='';if(this.cache)this.restoreNeeded=true;this.publish();this.tick(this.position);
+  };
+  Controller.prototype.translationFailed = function(error,batch){
+    this.failures=Math.min(10,this.failures+1);
+    var at=this.now(),retryAfter=Math.max(0,Number(error.retryAfter)||0);
+    this.lastError={at:at,status:Number(error.status)||0,code:error.code||'transport',retryAfter:retryAfter};
+    this.errorHistory.push(this.lastError);if(this.errorHistory.length>8)this.errorHistory.shift();
+    // A malformed/interrupted answer belongs to its unfinished cues. It must
+    // not stall unrelated prefetch. Transport/auth/429 retain shared backoff.
+    var self=this,limited=error.status===429||error.code==='rate_limited';
+    var scoped=!limited&&batch&&batch.length&&(error.code==='mapping'||error.code==='incomplete');
+    if(scoped){
+      batch.forEach(function(c){var id=self.aliases[c.id]||c.id;if(self.results[id])return;
+        var old=self.cueRetries[id],count=Math.min(10,(old?old.failures:0)+1);
+        self.cueRetries[id]={failures:count,at:at+Math.max(retryAfter,Math.min(60,Math.pow(2,count)*2))*1000,expedited:!!(old&&old.expedited)};
+      });
+    }else this.retryAt=Math.max(this.retryAt,at+Math.max(retryAfter,Math.min(60,Math.pow(2,this.failures)*2))*1000);
+    if(limited)this.rateLimitUntil=Math.max(this.rateLimitUntil||0,this.retryAt);
+    // Transient failures open a bounded retry window, never a permanent latch.
+    // Provider rejection and invalid local parameters remain explicit actions.
+    if(error.code==='filtered'||error.code==='invalid_batch'){
+      this.blocked=true;this.message=error.code==='filtered'?'这组字幕暂时无法翻译，请重试或切换字幕':'字幕数据异常，请重新载入字幕';
+    }else if(!this.blocked)this.message='';
+  };
+  Controller.prototype.translationSucceeded = function(){
+    // Another lane's success cannot erase a shared server cooldown/rejection.
+    if(this.blocked||this.now()<this.retryAt)return;
+    var self=this;if(this.cues.some(function(c){return c.end>self.position&&!self.results[c.id]&&self.cueRetries[c.id];}))return;
+    this.failures=0;this.retryAt=0;this.message='';
+    if(this.lastError)this.lastError.resolvedAt=this.now();
+  };
   Controller.prototype.tick = function (seconds) {
     if(this.options.stream){this.tickPriority(seconds);return;}
     var self=this, previous=this.position; this.position=Math.max(0,Number(seconds)||0);
+    if(Math.abs(this.position-previous)>10)this.reserve=null;
     if(Math.abs(this.position-previous)>10 && this.pending && !this.pending.cues.some(function(c) {return c.end>self.position && c.start<=self.position+60;})) this.cancel();
     var wasSame=this.sameLanguage; this.inspectWindow(); if(wasSame!==this.sameLanguage) this.publish();
     if(this.cache && this.restoredAt!=null && Math.abs(this.position-this.restoredAt)>60) this.restoreNeeded=true;
     if(this.cache && this.restoreNeeded) this.restore();
     if(this.restorePending) return;
-    if(this.mode==='off' || !this.document || this.pending || this.blocked || Date.now()<this.retryAt) return;
-    var size=0, batch=[], now=this.now();
-    for(var i=0;i<this.cues.length;i+=1) {
-      var c=this.cues[i];
-      if(c.end<=this.position || c.start>this.position+60 || this.results[c.id] || this.skipped[c.id]) continue;
+    if(this.mode==='off' || !this.document || this.pending || this.blocked || this.now()<this.retryAt) return;
+    var size=0, batch=[], now=this.now(),candidates=this.schedulingCues();
+    for(var i=0;i<candidates.length;i+=1) {
+      var c=candidates[i];
+      if(this.results[c.id] || !this.needsTranslation(c) || !this.canSchedule(c)) continue;
       // Display native originals immediately, but give the next cache poll a
       // bounded chance to replace them before issuing a one-line request.
       // Ahead translation belongs to the container timeline; native text only
@@ -200,6 +308,7 @@
       batch.push(c);size+=c.text.length;
     }
     if(!batch.length) return;
+    this.markDispatched(batch);
     var generation=this.generation, pending={cues:batch,xhr:null};this.pending=pending;this.message='';this.publish();
     var source=this.source;
     if(batch.some(function(c) {var detected=self.inspector.detect(c.text).language;return detected && detected!==language.family(source);}) || language.family(source)===language.family(this.target)) source='auto';
@@ -208,20 +317,16 @@
     pending.xhr=this.options.request('/api/subtitles/translate','POST',payload,function(error,data) {
       if(generation!==self.generation || self.pending!==pending) return;
       self.pending=null;
-      if(!error && (!data || !Array.isArray(data.cues) || data.cues.length!==batch.length || !data.cues.every(function(c,i) {return c.id===batch[i].id && typeof c.text==='string' && c.text.trim();}))) error=new Error('译文条目不完整');
+      if(!error && (!data || !Array.isArray(data.cues) || data.cues.length!==batch.length || !data.cues.every(function(c,i) {return c.id===batch[i].id && typeof c.text==='string' && c.text.trim();}))) {error=new Error('译文条目不完整');error.code='mapping';}
       if(error) {
+        self.translationFailed(error,pending.cues);
         pending.cues.forEach(function(c){delete self.aliases[c.id];});
-        self.failures+=1;
-        self.retryAt=Date.now()+Math.max(Number(error.retryAfter)||0,Math.min(60,Math.pow(2,self.failures)*2))*1000;
-        self.blocked=error.code==='filtered' || self.failures>=3;
-        self.message=self.blocked?'翻译暂停，请重试':error.status===429?'服务繁忙，等待重试':'翻译失败，稍后重试';
       } else {
-        var retained={};self.cues.forEach(function(c){retained[c.id]=true;});
         data.cues.forEach(function(c){
           var id=self.aliases[c.id]||c.id;
-          if(retained[id]&&!self.skipped[id]) self.results[id]=c.text;
+          self.receiveTranslation(id,c.text);
           delete self.aliases[c.id];
-        });self.failures=0;self.retryAt=0;self.message='';
+        });self.translationSucceeded();
       }
       self.publish();
     });
@@ -231,15 +336,15 @@
   };
   Controller.prototype.tickPriority = function (seconds) {
     var self=this,previous=this.position;this.position=Math.max(0,Number(seconds)||0);
-    if(Math.abs(this.position-previous)>10)this.cancelObsolete(this.position);
+    if(Math.abs(this.position-previous)>10){this.reserve=null;this.cancelObsolete(this.position);}
     var wasSame=this.sameLanguage;this.inspectWindow();if(wasSame!==this.sameLanguage)this.publish();
     if(this.cache&&this.restoredAt!=null&&Math.abs(this.position-this.restoredAt)>60)this.restoreNeeded=true;
     if(this.cache&&this.restoreNeeded)this.restore();
     if(this.mode==='off'||!this.document||this.blocked||this.now()<this.retryAt)return;
     var busy={};this.activeRequests().forEach(function(p){p.cues.forEach(function(c){busy[self.aliases[c.id]||c.id]=true;});});
     var urgent=[],background=[],urgentSize=0,bgSize=0,now=this.now();
-    this.cues.forEach(function(c){
-      if(c.end<=self.position||c.start>self.position+60||self.results[c.id]||self.skipped[c.id]||busy[c.id]||c.text.length>2200||c.text.indexOf('[cue_')!==-1)return;
+    this.schedulingCues().forEach(function(c){
+      if(self.results[c.id]||busy[c.id]||!self.needsTranslation(c)||!self.canSchedule(c))return;
       if(c.fallback&&self.preferCached){
         if(c.start>self.position+15)return;
         var h=self.handoffs[c.id];
@@ -262,8 +367,10 @@
     if(background.length)this.sendPriority('background','background',background);
   };
   Controller.prototype.sendPriority = function(lane,priority,batch){
+    this.markDispatched(batch);
     var self=this,generation=this.generation,pending={cues:batch,xhr:null,at:this.now(),received:{},invalid:false};this[lane]=pending;this.message='';
     if(priority==='urgent')this.stats.urgentBatches++;else this.stats.backgroundBatches++;
+    if(priority==='background'&&batch.length===1)this.stats.backgroundSingles=(this.stats.backgroundSingles||0)+1;
     this.publish();
     var source=this.source;
     if(batch.some(function(c){var detected=self.inspector.detect(c.text).language;return detected&&detected!==language.family(source);})||language.family(source)===language.family(this.target))source='auto';
@@ -276,22 +383,21 @@
       pending.received[c.id]=true;
       if(!pending.first){pending.first=true;self.stats.firstCueMs.push(self.now()-pending.at);if(self.stats.firstCueMs.length>32)self.stats.firstCueMs.shift();}
       var id=self.aliases[c.id]||c.id;
-      if(self.cues.some(function(retained){return retained.id===id;})&&!self.skipped[id])self.results[id]=c.text;
+      self.receiveTranslation(id,c.text);
       self.publish();
     }
     pending.xhr=this.options.stream('/api/subtitles/translate',payload,accept,function(error,data){
       if(!current())return;
       if(!error&&data&&Array.isArray(data.cues))data.cues.forEach(function(c){if(!pending.received[c.id])accept(c);});
       self[lane]=null;
-      if(!error&&(pending.invalid||!batch.every(function(c){return pending.received[c.id];})))error=new Error('译文条目不完整');
-      batch.forEach(function(c){delete self.aliases[c.id];});
+      if(!error&&(pending.invalid||!batch.every(function(c){return pending.received[c.id];}))){error=new Error('译文条目不完整');error.code='mapping';}
       if(error){
-        self.failures++;self.retryAt=Math.max(self.retryAt,self.now()+Math.max(Number(error.retryAfter)||0,Math.min(60,Math.pow(2,self.failures)*2))*1000);
-        self.blocked=error.code==='filtered'||self.failures>=3;self.message=self.blocked?'翻译暂停，请重试':error.status===429?'服务繁忙，等待重试':'翻译失败，稍后重试';
-      }else if(self.now()>=self.retryAt){self.failures=0;self.message='';}
+        self.translationFailed(error,batch);
+      }else self.translationSucceeded();
+      batch.forEach(function(c){delete self.aliases[c.id];});
       self.publish();
     });
   };
-  Controller.prototype.close = function () { this.cancel();this.document='';this.cues=[];this.results={};this.skipped={};this.cache=null;this.restoreNeeded=false;this.restoredAt=null;this.preferCached=false;this.fallbackSeen={};this.handoffs={};this.scanStatus=null;this.sameLanguage=false;this.inspector=new language.Inspector('auto'); };
+  Controller.prototype.close = function () { this.cancel();this.document='';this.cues=[];this.results={};this.skipped={};this.cache=null;this.restoreNeeded=false;this.restoredAt=null;this.preferCached=false;this.fallbackSeen={};this.handoffs={};this.cueRetries={};this.scanStatus=null;this.lastError=null;this.errorHistory=[];this.sameLanguage=false;this.inspector=new language.Inspector('auto'); };
   return {Controller:Controller,targets:targets,normalized:normalized};
 }));

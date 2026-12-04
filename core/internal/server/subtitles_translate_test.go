@@ -259,3 +259,57 @@ func TestTranslationCacheBoundedAndExpired(t *testing.T) {
 		t.Fatal(size)
 	}
 }
+
+func TestSingleSubtitleUsesPlainProviderInputAndStableLocalID(t *testing.T) {
+	for _, reply := range []string{"我们一起走吧。", "[cue_1] 我们一起走吧。"} {
+		t.Run(reply, func(t *testing.T) {
+			q := translationSample()
+			q.Cues = q.Cues[:1]
+			service := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "anon") {
+					fmt.Fprint(w, `{"userId":"u","token":"t"}`)
+					return
+				}
+				var body map[string]string
+				json.NewDecoder(r.Body).Decode(&body)
+				if body["source_text"] != q.Cues[0].Text {
+					t.Error("single cue still depends on a synthetic marker", body["source_text"])
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]string{"translated_text": reply})
+			})
+			result, err := service.translate(context.Background(), "", q)
+			if err != nil || len(result.Cues) != 1 || result.Cues[0].ID != q.Cues[0].ID || result.Cues[0].Text != "我们一起走吧。" {
+				t.Fatal(result, err)
+			}
+		})
+	}
+}
+func TestSingleSubtitleStreamNeedsNormalCompletion(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		t.Run(fmt.Sprint(complete), func(t *testing.T) {
+			service := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "anon") {
+					fmt.Fprint(w, `{"userId":"u","token":"t"}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				frame(w, "未闭合")
+				if complete {
+					fmt.Fprint(w, "data: [DONE]\n\n")
+				}
+			})
+			q := translationSample()
+			q.Cues = q.Cues[:1]
+			var delivered []translationCue
+			_, err := service.translateUpdates(context.Background(), "", q, func(c translationCue) error { delivered = append(delivered, c); return nil })
+			if complete {
+				if err != nil || len(delivered) != 1 {
+					t.Fatal(delivered, err)
+				}
+			} else if err == nil || len(delivered) != 0 {
+				t.Fatal("unfinished single subtitle was delivered", delivered, err)
+			}
+		})
+	}
+}

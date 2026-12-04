@@ -410,6 +410,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-notice { color: var(--muted); font-size: 14px; line-height: 1.6; }
 .catalog-preview-label { display: block; margin-bottom: 16px; color: var(--muted); font-size: 12px; }
 .catalog-grid { grid-template-columns: repeat(5,minmax(0,1fr)); padding: 5px 5px 20px; margin: 0 -5px; gap: 18px; }
+.catalog-grid[data-focus-columns="6"] { grid-template-columns: repeat(6,minmax(0,1fr)); }
 .catalog-card { padding: 0; text-align: left; overflow: visible; border: 0; border-radius: 0; background: transparent; }
 .catalog-card.focusable:focus, .catalog-card.focusable.is-focused { transform: none; border-color: transparent; background: transparent; box-shadow: none; }
 .catalog-poster { position: relative; height: 0; padding-bottom: 150%; margin-bottom: 8px; overflow: hidden; border-radius: 13px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
@@ -502,8 +503,8 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-person:last-child { margin-right: 0; }
 .catalog-person-photo { position: relative; display: block; flex: 0 0 108px; width: 108px; height: 108px; margin: 0 auto; border-radius: 50%; background: var(--panel-2); }
 .catalog-person-photo img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; border-radius: 50%; }
-.catalog-person-placeholder { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; color: var(--subtle); background: linear-gradient(145deg,#242d4b,#151d36); }
-.catalog-person-placeholder svg { display: block; width: 60px; height: 60px; margin: 30px auto 0; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.catalog-person-placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; color: var(--subtle); background: linear-gradient(145deg,#242d4b,#151d36); }
+.catalog-person-placeholder svg { display: block; flex: 0 0 60px; width: 60px; height: 60px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .catalog-person-name { display: block; margin-top: 16px; color: var(--text); font-size: 16px; line-height: 1.45; overflow-wrap: break-word; }
 .catalog-person-role { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
 .catalog-person:focus, .catalog-person.is-focused { outline: 0; box-shadow: none; background: rgba(113,217,233,.05); }

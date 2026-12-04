@@ -8,8 +8,10 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,6 +46,8 @@ type publicSubtitleService struct {
 	search, download string
 	client           *http.Client
 	mu               sync.Mutex
+	downloads        map[uint64]chan struct{}
+	slots            chan struct{}
 }
 
 func newPublicSubtitleService() publicSubtitleService {
@@ -151,28 +155,66 @@ func matchesSubtitleIdentity(row publicSubtitle, identity subtitleIdentity) bool
 	return identity.Episode == 0 || episode == 0 || episode == identity.Episode
 }
 func (p *publicSubtitleService) get(ctx context.Context, target string) ([]byte, error) {
+	return p.fetch(ctx, target, p.client)
+}
+func (p *publicSubtitleService) fetch(ctx context.Context, target string, client *http.Client) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Flick-TV/0.1")
 	req.Header.Set("Accept", "application/json, text/plain, */*")
-	resp, err := p.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("无法连接字幕服务，请稍后重试")
+		return nil, subtitleNetworkError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("字幕服务返回 HTTP %d，请稍后重试", resp.StatusCode)
+		return nil, &subtitleFetchError{Code: "upstream_http", Status: resp.StatusCode, RetryAfter: subtitleRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSubtitleBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, subtitleNetworkError(err)
 	}
 	if len(data) > maxSubtitleBytes {
 		return nil, fmt.Errorf("字幕文件过大")
 	}
 	return data, nil
+}
+
+type subtitleFetchError struct {
+	Code               string
+	Status, RetryAfter int
+	Cause              error
+}
+
+func (e *subtitleFetchError) Error() string {
+	switch e.Code {
+	case "timeout":
+		return "字幕下载超时，请重试"
+	case "network":
+		return "字幕服务连接中断，请重试"
+	default:
+		return fmt.Sprintf("字幕服务返回 HTTP %d，请稍后重试", e.Status)
+	}
+}
+func (e *subtitleFetchError) Unwrap() error { return e.Cause }
+func subtitleNetworkError(err error) error {
+	code := "network"
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		code = "timeout"
+	}
+	return &subtitleFetchError{Code: code, Cause: err}
+}
+func subtitleRetryAfter(value string) int {
+	if seconds, err := strconv.Atoi(value); err == nil && seconds > 0 {
+		return seconds
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return max(0, int(time.Until(at).Seconds()+1))
+	}
+	return 0
 }
 func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, body map[string]interface{}) {
 	var payload struct {
@@ -275,9 +317,18 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		catalogError(w, 400, "字幕文件编号无效")
 		return
 	}
-	// Serialise writes and keep decoded text in a separate bounded disk cache.
-	s.publicSubs.mu.Lock()
-	defer s.publicSubs.mu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	started, attempts, cached := time.Now(), 0, false
+	var downloadErr error
+	defer func() { logSubtitleDownload(started, attempts, cached, downloadErr) }()
+	unlock, err := s.publicSubs.lockDownload(ctx, payload.FileID)
+	if err != nil {
+		downloadErr = subtitleNetworkError(err)
+		subtitleDownloadError(w, downloadErr, attempts)
+		return
+	}
+	defer unlock()
 	cacheDir := filepath.Join(s.stateDir, "subtitles", "public-cache")
 	cachePath := filepath.Join(cacheDir, strconv.FormatUint(payload.FileID, 10)+".json")
 	if s.stateDir != "" {
@@ -285,14 +336,17 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 			if raw, err := os.ReadFile(cachePath); err == nil {
 				var value map[string]interface{}
 				if json.Unmarshal(raw, &value) == nil {
+					cached = true
 					value["cached"] = true
+					value["language"] = payload.Language
+					value["downloadAttempts"] = 0
 					writeJSON(w, 200, value)
 					return
 				}
 			}
 		}
 	}
-	data, err := s.publicSubs.get(r.Context(), s.publicSubs.download+strconv.FormatUint(payload.FileID, 10)+".srt")
+	data, attempts, err := s.publicSubs.fetchDownload(ctx, payload.FileID)
 	if err == nil && bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
 		var gz *gzip.Reader
 		gz, err = gzip.NewReader(bytes.NewReader(data))
@@ -302,11 +356,13 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	if err != nil {
-		catalogError(w, 502, err.Error())
+		downloadErr = err
+		subtitleDownloadError(w, err, attempts)
 		return
 	}
 	if len(data) > maxSubtitleBytes || !utf8.Valid(data) {
-		catalogError(w, 502, "字幕文件编码无效，请选择其他版本")
+		downloadErr = fmt.Errorf("字幕文件编码无效，请选择其他版本")
+		subtitleDownloadError(w, downloadErr, attempts)
 		return
 	}
 	text := strings.TrimPrefix(string(data), "\ufeff")
@@ -317,10 +373,11 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		ext = "vtt"
 	}
 	if !strings.Contains(text, "-->") && ext != "ass" {
-		catalogError(w, 502, "下载结果不是有效的文本字幕，请选择其他版本")
+		downloadErr = fmt.Errorf("下载结果不是有效的文本字幕，请选择其他版本")
+		subtitleDownloadError(w, downloadErr, attempts)
 		return
 	}
-	value := map[string]interface{}{"text": text, "extension": ext, "language": payload.Language, "fileName": strconv.FormatUint(payload.FileID, 10) + "." + ext, "cached": false}
+	value := map[string]interface{}{"text": text, "extension": ext, "language": payload.Language, "fileName": strconv.FormatUint(payload.FileID, 10) + "." + ext, "cached": false, "downloadAttempts": attempts}
 	if s.stateDir != "" {
 		if os.MkdirAll(cacheDir, 0700) == nil {
 			raw, _ := json.Marshal(value)

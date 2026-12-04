@@ -30,6 +30,24 @@ the page. The provider returns UTF-8 text. Gzip files are expanded with an
 are cached separately from Torrent pieces, with a 32 MiB disk budget and a
 30-day reuse period.
 
+Downloads have a 45-second total request budget, with at most two upstream
+attempts of 20 seconds each. A transient connection failure, timeout, 408,
+429 with a short declared delay, or 5xx may retry once after a bounded wait.
+Long Retry-After values are returned to the client; permanent 403/404 and invalid
+subtitle text are not repeatedly downloaded. Search keeps its existing timeout.
+Only the same file shares a cancellable lock; different files may use two bounded
+network slots. Valid same-file cache results are reused after a concurrent download.
+The UI prevents duplicate clicks while keeping the selected row focused, and
+aborts downloads on closing/changing the menu or playback session.
+
+Failures carry distinct `subtitle_timeout`, `subtitle_network`,
+`subtitle_upstream_http` or `subtitle_invalid_subtitle` codes, attempt counts and
+upstream status/Retry-After where applicable. Cache reads report zero network
+attempts. Sanitized attempt/result logs record category, upstream status, timing
+and cache use, without subtitle text, URLs, cookies or upstream response bodies.
+This makes a subsequent first-failure/second-success incident diagnosable; no
+specific historic timeout is inferred solely from a second click succeeding.
+
 The subtitle icon opens local selection, embedded text/PGS tracks, visibility,
 delay and size. The download icon opens a named language list, then immediately
 searches that language. With an IMDb ID the download panel has no keyword

@@ -487,6 +487,7 @@
   };
   Player.prototype.close = function (switching, nextItem) {
     var previous = this.item;
+    this.cancelSubtitleDownload();
     this.clearScrub(); this.seekPending = null; this.seekFeedback = null;
     this.save(); this.session += 1; this.menuGeneration += 1;
     if (this.passiveRequest && this.passiveRequest.abort) this.passiveRequest.abort(); this.passiveRequest = null;
@@ -515,6 +516,7 @@
     return '<div class="menu-heading"><strong>' + title + '</strong>' + (this.android ? '' : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body">' + body + '</div>';
   };
   Player.prototype.showMenu = function (name, refreshing) {
+    this.cancelSubtitleDownload();
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
     if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || ({ subtitles: 'player-subtitles', 'subtitle-download': 'player-subtitle-download', 'subtitle-language': 'player-subtitle-download', 'subtitle-translation': 'player-subtitle-translation', quality: 'player-quality' }[name] || 'player-more');
     this.menu = name; this.menuGeneration += 1;
@@ -724,10 +726,12 @@
   };
   Player.prototype.closeMenu = function () {
     if (!this.item) return;
+    this.cancelSubtitleDownload();
     this.menu = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
     this.options.persistPreferences(); this.options.focus(this.menuReturnFocus || 'player-toggle'); this.menuReturnFocus = ''; this.showControls();
   };
   Player.prototype.searchSubtitles = function () {
+    this.cancelSubtitleDownload();
     var self = this, session = this.session, generation = ++this.menuGeneration;
     var panel = this.root.querySelector('.player-menu'), results = panel.querySelector('.subtitle-results');
     if (!results) return;
@@ -750,14 +754,18 @@
     });
   };
   Player.prototype.downloadSubtitle = function (choice, button) {
+    if(this.subtitleDownloadRequest)return;
     var self = this, session = this.session, generation = ++this.menuGeneration;
-    Array.prototype.forEach.call(this.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = true; });
+    var pending={xhr:null};this.subtitleDownloadRequest=pending;
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = item!==button; });
+    button.setAttribute('aria-busy','true');
     button.querySelector('span').textContent = '正在下载字幕…';
-    this.options.request('/api/subtitles/download', 'POST', {
+    pending.xhr=this.options.request('/api/subtitles/download', 'POST', {
       fileId: choice.fileId, fileName: choice.fileName, language: choice.language, release: choice.release,
       downloads: choice.downloads, hashMatch: choice.hashMatch, hearingImpaired: choice.hearingImpaired, videoStem: this.item.title
     }, function (error, result) {
-      if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitle-download') return;
+      if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitle-download' || self.subtitleDownloadRequest!==pending) return;
+      self.subtitleDownloadRequest=null;button.removeAttribute('aria-busy');
       Array.prototype.forEach.call(self.root.querySelectorAll('[data-choice]'), function (item) { item.disabled = false; });
       if (error) { button.querySelector('span').textContent = '下载失败，点击重试：' + error.message; return; }
       var release = choice.release || choice.fileName;
@@ -766,6 +774,10 @@
       self.downloadedSubtitles = self.downloadedSubtitles.filter(function (item) { return item.id !== sub.id; }).slice(-9).concat([sub]);
       self.closeMenu(); self.render(); self.options.toast(result.cached ? '已加载缓存字幕' : '字幕已载入');
     });
+  };
+  Player.prototype.cancelSubtitleDownload = function(){
+    var pending=this.subtitleDownloadRequest;this.subtitleDownloadRequest=null;
+    if(pending&&pending.xhr&&pending.xhr.abort)pending.xhr.abort();
   };
   Player.prototype.mergeSubtitleTracks = function () {
     var self = this, nativeTracks = this.nativeSubtitleTracks || [];

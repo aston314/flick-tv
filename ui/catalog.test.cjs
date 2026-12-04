@@ -13,6 +13,18 @@ function harness() {
  return {c,requests,focused,root,prefs,note};
 }
 function response(page,ids,hasMore=true){return {page,items:ids.map(tmdbId=>({kind:'movie',tmdbId})),total:60,hasMore};}
+test('poster focus follows five or six rendered columns including sidebar boundaries and pagination',()=>{
+ for(const columns of [5,6]){
+  const {c,focused}=harness();c.root.contains=()=>true;let sidebar=0,loads=0;c.options.sidebar=()=>sidebar++;c.load=()=>loads++;c.view.hasMore=true;
+  const grid={classList:{contains:name=>name==='catalog-grid'},getAttribute:()=>String(columns)};
+  const cards=Array.from({length:columns*2},(_,i)=>({parentNode:grid,getAttribute:()=> 'poster-'+i}));grid.children=cards;
+  c.move(cards[0],'down');assert.equal(focused.at(-1),'poster-'+columns);
+  c.move(cards[columns],'up');assert.equal(focused.at(-1),'poster-0');
+  c.move(cards[columns],'left');assert.equal(sidebar,1);
+  c.move(cards[columns-1],'right');assert.equal(sidebar,1);assert.equal(focused.at(-1),'poster-0');
+  c.move(cards[columns*2-1],'down');assert.equal(loads,1);assert.equal(c.pendingDown.index,columns*3-1);
+ }
+});
 test('returning focus to hero actions reveals poster while long expanded overviews keep their controls visible',()=>{
  const {c,root}=harness();c.detail={kind:'movie'};
  root.clientHeight=720;root.getBoundingClientRect=()=>({top:0,height:1080});root.scrollTop=300;

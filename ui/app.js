@@ -101,12 +101,14 @@
     root.setAttribute('data-sidebar-mode', icons ? 'icons' : 'expanded');
     root.classList.toggle('sidebar-icons', icons);
     root.style.setProperty('--sidebar-width', icons ? '104px' : '224px');
+    Array.prototype.forEach.call(content.querySelectorAll('.catalog-browser > .catalog-grid, .library-grid.catalog-grid'),function(grid){grid.setAttribute('data-focus-columns',String(posterColumns()));});
     Array.prototype.forEach.call(document.querySelectorAll('.nav-item'),function (node) { node.setAttribute('aria-label',node.querySelector('.nav-item-content > span:last-child').textContent); });
     if (player) player.resize();
     (window.requestAnimationFrame || window.setTimeout)(function () {
       if (document.activeElement && document.activeElement.classList.contains('focusable')) reveal(document.activeElement);
     });
   }
+  function posterColumns() { return document.documentElement.getAttribute('data-sidebar-mode') === 'icons' ? 6 : 5; }
   var browsing = new window.FlickBrowseHistory.Controller({request:request,enrich:true,error:toast,update:function () {
     if (state.page !== 'library' || catalog.active || player.item || state.dialog || state.libraryManage || state.libraryMode === 'continue') return;
     var oldFocus = state.focused, scroll = content.scrollTop;
@@ -132,6 +134,7 @@
     settings: function () { navigate('settings'); focus('setting-languages'); }
   });
   var catalog = new window.FlickCatalog(content, {
+    columns: posterColumns,
     sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
@@ -286,7 +289,7 @@
           Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
       });
       var titleGrid = isBrowsing || (!isContinue && key === 'titles');
-      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? 5 : 4) + '">' + rows.map(card).join('') + '</div>';
+      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : 4) + '">' + rows.map(card).join('') + '</div>';
     }).join('');
     bindLibraryTabs();
     bindLibraryManagement();

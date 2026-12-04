@@ -7,6 +7,18 @@ global.document = {};
 require('./player.js');
 const Player = window.FlickPlayer;
 
+test('subtitle download keeps focus, suppresses duplicate clicks, cancels on leaving and ignores late results',()=>{
+ const calls=[],label={textContent:''},attrs={},button={disabled:false,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelector:()=>label},other={disabled:false};let applied=0;
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},root:{querySelectorAll:()=>[button,other]},options:{request:(p,m,b,done)=>{const r={done,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},useDownloadedSubtitle(){applied++;return true;}});
+ player.downloadSubtitle({fileId:42},button);player.downloadSubtitle({fileId:42},button);
+ assert.equal(calls.length,1);assert.equal(button.disabled,false);assert.equal(other.disabled,true);assert.equal(attrs['aria-busy'],'true');
+ calls[0].done(new Error('字幕下载超时，请重试'));
+ assert.equal(other.disabled,false);assert.equal(player.subtitleDownloadRequest,null);assert.match(label.textContent,/超时/);
+ player.downloadSubtitle({fileId:42},button);assert.equal(calls.length,2);
+ player.cancelSubtitleDownload();assert.equal(calls[1].aborted,true);
+ calls[1].done(null,{text:'late',extension:'srt'});assert.equal(applied,0);
+});
+
 test('torrent opens prepare first and creates no native or HTML playback until ready',()=>{
  let ready,presented=0,closed=0;
  const player=Object.assign(Object.create(Player.prototype),{item:null,options:{currentFocus:()=> 'card-film',prepare:(item,queue,done)=>{ready=done;}},close(){closed++;},present(item,queue,focus){presented++;assert.equal(focus,'card-film');}});

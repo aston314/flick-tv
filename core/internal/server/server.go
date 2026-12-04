@@ -75,6 +75,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.asset(w, r, strings.TrimPrefix(r.URL.Path, "/ui/"))
 	case r.URL.Path == "/api/library":
 		s.library(w, r)
+	case r.URL.Path == "/api/library/browsed":
+		s.browsed(w, r)
 	case r.URL.Path == "/api/phone-input" || strings.HasPrefix(r.URL.Path, "/api/phone-input/"):
 		s.phoneInputAPI(w, r)
 	case r.URL.Path == "/api/library/remove":
@@ -221,11 +223,33 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 		items = append(payload.Items, items...)
 	}
 	s.mu.RLock()
+	known := make(map[string]bool, len(items))
+	for _, item := range items {
+		id, _ := item["id"].(string)
+		known[id] = true
+	}
+	for id, history := range s.state.History {
+		if known[id] || s.state.HiddenMedia[id] || history.SubtitleContext == nil || history.SubtitleContext.TMDBID <= 0 {
+			continue
+		}
+		items = append(items, map[string]interface{}{"id": id, "title": history.Title, "subtitleContext": history.SubtitleContext, "catalogOnly": true})
+		known[id] = true
+	}
+	for id, identity := range s.state.MediaTitles {
+		// Online sources are resolved again through details. Torrent titles only
+		// remain in All Media while their task or playback history still exists.
+		if strings.HasPrefix(id, "online-") && !known[id] && !s.state.HiddenMedia[id] {
+			items = append(items, map[string]interface{}{"id": id, "title": identity.DisplayTitle, "subtitleContext": identity, "catalogOnly": true})
+		}
+	}
 	visibleItems := items[:0]
 	for _, item := range items {
 		id, _ := item["id"].(string)
 		if s.state.HiddenMedia[id] {
 			continue
+		}
+		if identity, ok := s.state.MediaTitles[id]; ok {
+			item["subtitleContext"] = identity
 		}
 		if id, ok := item["id"].(string); ok && s.stateDir != "" {
 			if info, err := os.Stat(s.posterPath(id)); err == nil {
@@ -238,6 +262,7 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 				item["subtitleContext"] = h.SubtitleContext
 			}
 			item["position"], item["duration"], item["completed"] = h.Position, h.Duration, h.Completed
+			item["updatedAt"] = h.UpdatedAt
 			if h.Duration > 0 {
 				item["progress"] = h.Position / h.Duration
 			}

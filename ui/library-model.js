@@ -1,0 +1,54 @@
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.FlickLibraryModel = api;
+}(typeof window === 'object' ? window : this, function () {
+  'use strict';
+  function identity(item) {
+    var context = item.subtitleContext || item;
+    var kind = context.kind || context.mediaType, id = Number(context.tmdbId);
+    var legacy = /^online-(movie|tv)-\d+/.exec(item.id || '');
+    if (!kind && legacy) kind = legacy[1];
+    return (kind === 'movie' || kind === 'tv') && id > 0 && Math.floor(id) === id ? { kind:kind,tmdbId:id,key:'tmdb-' + kind + '-' + id } : null;
+  }
+  function all(items, browsed) {
+    var result = [], groups = {}, snapshots = {};
+    (browsed || []).forEach(function (item) { snapshots[item.id] = item; });
+    items.forEach(function (item) {
+      var id = identity(item);
+      if (!id) { result.push(item); return; }
+      if (!groups[id.key]) {
+        groups[id.key] = { id:id.key,kind:id.kind,tmdbId:id.tmdbId,catalogEntry:true,members:[],memberIds:[] };
+        result.push(groups[id.key]);
+      }
+      var group = groups[id.key]; group.members.push(item); group.memberIds.push(item.id);
+    });
+    result.forEach(function (item) {
+      if (!item.catalogEntry) return;
+      item.members.sort(function (a,b) {
+        var aa = a.subtitleContext || {}, bb = b.subtitleContext || {};
+        return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(bb.season || 0) - Number(aa.season || 0) || Number(bb.episode || 0) - Number(aa.episode || 0) || String(a.id).localeCompare(String(b.id));
+      });
+      var last = item.members[0], context = last.subtitleContext || {}, snapshot = snapshots[item.id] || {};
+      item.title = snapshot.title || context.displayTitle || context.title || last.title;
+      item.posterUrl = snapshot.posterUrl || context.posterUrl || last.posterUrl || '';
+      item.year = snapshot.year || context.year || last.year || '';
+      item.score = snapshot.score || 0; item.latest = last;
+      item.updatedAt = Number(last.updatedAt || 0);
+    });
+    result.sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || String(a.id).localeCompare(String(b.id)); });
+    return result;
+  }
+  function mediaIDs(items) {
+    var ids = [];
+    items.forEach(function (item) { (item.memberIds || [item.id]).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
+    return ids;
+  }
+  function order(items, ids) {
+    if (!ids) return items;
+    var positions = {}; ids.forEach(function (id,i) { positions[id] = i; });
+    return items.map(function (item,i) { return {item:item,index:positions[item.id] == null ? ids.length + i : positions[item.id]}; })
+      .sort(function (a,b) { return a.index - b.index; }).map(function (entry) { return entry.item; });
+  }
+  return { identity:identity,all:all,mediaIDs:mediaIDs,order:order };
+}));

@@ -16,6 +16,7 @@ import (
 )
 
 type Preferences struct {
+	SidebarMode       string  `json:"sidebarMode"`
 	SeekStep          int     `json:"seekStep"`
 	AutoNext          bool    `json:"autoNext"`
 	Resume            bool    `json:"resume"`
@@ -37,16 +38,18 @@ type HistoryEntry struct {
 }
 
 type diskState struct {
-	Settings    Preferences             `json:"settings"`
-	SubtitleKey string                  `json:"subtitleKey"`
-	TMDBToken   string                  `json:"tmdbToken,omitempty"`
-	History     map[string]HistoryEntry `json:"history"`
-	HiddenMedia map[string]bool         `json:"hiddenMedia,omitempty"`
+	Settings    Preferences                 `json:"settings"`
+	SubtitleKey string                      `json:"subtitleKey"`
+	TMDBToken   string                      `json:"tmdbToken,omitempty"`
+	History     map[string]HistoryEntry     `json:"history"`
+	HiddenMedia map[string]bool             `json:"hiddenMedia,omitempty"`
+	Browsing    map[string]BrowseEntry      `json:"browsing,omitempty"`
+	MediaTitles map[string]subtitleIdentity `json:"mediaTitles,omitempty"`
 }
 
 func defaultState() diskState {
 	return diskState{
-		Settings:    Preferences{SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first"},
+		Settings:    Preferences{SidebarMode: "expanded", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first"},
 		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry), HiddenMedia: make(map[string]bool),
 	}
 }
@@ -75,6 +78,22 @@ func (s *Server) OpenState(dir string) error {
 	if s.state.HiddenMedia == nil {
 		s.state.HiddenMedia = make(map[string]bool)
 	}
+	if s.state.Browsing == nil {
+		s.state.Browsing = make(map[string]BrowseEntry)
+	}
+	if s.state.MediaTitles == nil {
+		s.state.MediaTitles = make(map[string]subtitleIdentity)
+	}
+	for id, entry := range s.state.History {
+		if entry.SubtitleContext != nil && entry.SubtitleContext.TMDBID > 0 {
+			if _, exists := s.state.MediaTitles[id]; !exists {
+				s.state.MediaTitles[id] = *entry.SubtitleContext
+			}
+		}
+	}
+	if s.state.Settings.SidebarMode != "icons" && s.state.Settings.SidebarMode != "expanded" {
+		s.state.Settings.SidebarMode = "expanded"
+	}
 	s.stateDir = dir
 	pruneLanguageHints(dir)
 	removeTranslationTemps(dir)
@@ -100,7 +119,7 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	var in libraryRemoveRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 {
+	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media" && in.Collection != "browsing") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 {
 		http.Error(w, "invalid library removal", http.StatusBadRequest)
 		return
 	}
@@ -109,6 +128,14 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid library entry", http.StatusBadRequest)
 			return
 		}
+	}
+	if in.Collection == "browsing" {
+		if len(in.TorrentIDs) != 0 {
+			http.Error(w, "browsing removal cannot release media", http.StatusBadRequest)
+			return
+		}
+		s.removeBrowsing(w, in.IDs)
+		return
 	}
 	if in.Collection == "media" && s.transfer != "" {
 		for _, torrentID := range in.TorrentIDs {
@@ -197,8 +224,15 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid subtitle order", http.StatusBadRequest)
 			return
 		}
+		if p.SidebarMode != "" && p.SidebarMode != "icons" && p.SidebarMode != "expanded" {
+			http.Error(w, "invalid sidebar mode", http.StatusBadRequest)
+			return
+		}
 		s.mu.Lock()
 		previous := s.state
+		if p.SidebarMode == "" {
+			p.SidebarMode = s.state.Settings.SidebarMode
+		}
 		s.state.Settings = p
 		if body.APIKey != nil {
 			s.state.SubtitleKey = *body.APIKey
@@ -230,12 +264,24 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		entry.UpdatedAt = time.Now().Unix()
 		s.mu.Lock()
 		old, exists := s.state.History[entry.ID]
+		oldIdentity, hadIdentity := s.state.MediaTitles[entry.ID]
+		if entry.SubtitleContext != nil && entry.SubtitleContext.TMDBID > 0 {
+			if s.state.MediaTitles == nil {
+				s.state.MediaTitles = make(map[string]subtitleIdentity)
+			}
+			s.state.MediaTitles[entry.ID] = *entry.SubtitleContext
+		}
 		s.state.History[entry.ID] = entry
 		if err := s.saveStateLocked(); err != nil {
 			if exists {
 				s.state.History[entry.ID] = old
 			} else {
 				delete(s.state.History, entry.ID)
+			}
+			if hadIdentity {
+				s.state.MediaTitles[entry.ID] = oldIdentity
+			} else {
+				delete(s.state.MediaTitles, entry.ID)
 			}
 			s.mu.Unlock()
 			http.Error(w, "could not save playback progress", 500)

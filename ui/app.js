@@ -94,6 +94,24 @@
     }
     return focusNav(state.page) || focusNav('library');
   }
+  function applySidebarMode(mode) {
+    var icons = mode === 'icons', root = document.documentElement;
+    if (root.getAttribute('data-sidebar-mode') === (icons ? 'icons' : 'expanded')) return;
+    root.setAttribute('data-sidebar-mode', icons ? 'icons' : 'expanded');
+    root.classList.toggle('sidebar-icons', icons);
+    root.style.setProperty('--sidebar-width', icons ? '104px' : '224px');
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-item'),function (node) { node.setAttribute('aria-label',node.querySelector('.nav-item-content > span:last-child').textContent); });
+    if (player) player.resize();
+    (window.requestAnimationFrame || window.setTimeout)(function () {
+      if (document.activeElement && document.activeElement.classList.contains('focusable')) reveal(document.activeElement);
+    });
+  }
+  var browsing = new window.FlickBrowseHistory.Controller({request:request,error:toast,update:function () {
+    if (state.page !== 'library' || catalog.active || player.item || state.dialog || state.libraryManage || state.libraryMode === 'continue') return;
+    var oldFocus = state.focused, scroll = content.scrollTop;
+    renderLibrary(); content.scrollTop = scroll;
+    if (!focus(oldFocus,content) && oldFocus.indexOf('card-') === 0) focus('library-browsing',content);
+  }});
   var preferenceStore = new window.FlickPreferences.Store({
     request: request, get: function () { return state.preferences; }, update: updateSettingsFeedback,
     confirm: function (response) { state.keyConfigured = response.keyConfigured; }
@@ -105,7 +123,7 @@
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { preferenceStore.save(); },
     closed: function () {
-      if (state.page === 'library') renderLibrary();
+      if (state.page === 'library' && !catalog.active) renderLibrary();
       if (catalog) catalog.resumeSources();
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
     },
@@ -115,6 +133,7 @@
     sourceLayer: document.getElementById('catalog-source-layer'),
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },
+    viewed: function (title) { browsing.visit(title); },
     searchChanged: function (visible, expanded, kind) {
       var toggle = document.querySelector('[data-focus="catalog-search-toggle"]');
       toggle.hidden = !visible; toggle.setAttribute('aria-expanded',String(expanded));
@@ -203,6 +222,7 @@
   }
   function button(id, text, action) { return '<button class="player-button focusable" data-focus="' + id + '" data-action="' + action + '">' + text + '</button>'; }
   function card(item) {
+    if (state.libraryMode === 'browsing' || item.catalogEntry) return titleCard(item);
     var presentation = window.FlickMediaPresentation;
     var title = presentation.title(item), posterUrl = presentation.poster(item);
     var episode = presentation.episodeLabel(item);
@@ -212,42 +232,61 @@
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
     return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div><div class="card-meta">' + escape(meta) + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
+  function titleCard(item) {
+    var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
+    var meta = [item.year || '年份待定', item.kind === 'tv' ? '剧集' : '电影'].join(' · ');
+    var note = '';
+    if (!isBrowse && item.members) {
+      var last = item.latest;
+      note = window.FlickMediaPresentation.episodeLabel(last) || item.members.length + ' 个播放记录';
+    }
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" src="' + escape(item.posterUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+  }
   function renderLibrary() {
     var presentation = window.FlickMediaPresentation;
-    var isContinue = state.libraryMode === 'continue';
-    var items = state.library.filter(function (item) { return !isContinue || (item.position > 0 && !item.completed); });
+    var isContinue = state.libraryMode === 'continue', isBrowsing = state.libraryMode === 'browsing';
+    var items = visibleLibraryItems();
     var tabs = '<div class="library-switch" role="tablist" aria-label="片库内容">' +
       '<button class="library-tab focusable' + (isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + isContinue + '" data-library-mode="continue" data-focus="library-continue">继续观看' +
       (state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length ? '<span class="library-tab-count">' + state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length + '</span>' : '') +
-      '</button><button class="library-tab focusable' + (!isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + !isContinue + '" data-library-mode="all" data-focus="library-all">全部媒体</button></div>';
+      '</button><button class="library-tab focusable' + (isBrowsing ? ' is-selected' : '') + '" role="tab" aria-selected="' + isBrowsing + '" data-library-mode="browsing" data-focus="library-browsing">最近浏览</button><button class="library-tab focusable' + (state.libraryMode === 'all' ? ' is-selected' : '') + '" role="tab" aria-selected="' + (state.libraryMode === 'all') + '" data-library-mode="all" data-focus="library-all">全部媒体</button></div>';
+    var notice = isBrowsing && browsing.error ? '<div class="library-notice" role="status">浏览记录暂时无法加载' + button('library-browsing-retry','重试','retry-browsing') + '</div>' : isBrowsing && browsing.loading && !items.length ? '<div class="library-notice" role="status"><span class="catalog-inline-spinner"></span>正在加载浏览记录…</div>' : '';
     var selectedCount = items.filter(function (item) { return !!state.librarySelection[item.id]; }).length;
     var management = '<div class="library-management' + (state.libraryManage ? ' is-active' : '') + '" role="group" aria-label="管理片库">' +
       '<button class="library-manage-button focusable" data-focus="library-manage" data-library-action="manage">' + (state.libraryManage ? '完成' : '管理') + '</button>' +
       (state.libraryManage ? '<button class="library-manage-button focusable" data-focus="library-select-all" data-library-action="select-all">' + (items.length && selectedCount === items.length ? '取消全选' : '全选') + '</button><span class="library-selection-count" data-library-selected-count role="status" aria-live="polite">已选 ' + selectedCount + ' 项</span><button class="library-manage-button is-danger focusable" data-focus="library-delete-selected" data-library-action="delete-selected"' + (selectedCount ? '' : ' disabled') + '>删除所选</button><button class="library-manage-button is-danger focusable" data-focus="library-delete-all" data-library-action="delete-all"' + (items.length ? '' : ' disabled') + '>全部删除</button>' : '') +
       '</div>';
     if (!items.length) {
-      content.innerHTML = tabs + management + '<div class="empty-state"><h2>' + (isContinue ? '还没有继续观看的影片。' : '片库还是空的。') + '</h2><p>' + (isContinue ? '开始播放后会自动保存进度，之后可以从这里接着看。' : '从电影、电视剧详情页选择资源，或添加磁力链接。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + button('empty-magnet', '添加磁力链接', 'magnet') + '</div></div>';
+      content.innerHTML = tabs + management + notice + ((isBrowsing && (browsing.loading || browsing.error)) ? '' : '<div class="empty-state"><h2>' + (isContinue ? '还没有继续观看的影片。' : isBrowsing ? '还没有浏览过的影片。' : '片库还是空的。') + '</h2><p>' + (isContinue ? '开始播放后会自动保存进度，之后可以从这里接着看。' : isBrowsing ? '打开电影或剧集详情后，会在这里留下海报，方便再次找到。' : '从电影、电视剧详情页选择资源，或添加磁力链接。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + (isBrowsing ? '' : button('empty-magnet', '添加磁力链接', 'magnet')) + '</div></div>');
       bindLibraryTabs();
       bindLibraryManagement();
-      content.querySelector('[data-action="browse"]').onclick = function () { navigate('movies'); };
-      content.querySelector('[data-action="magnet"]').onclick = function () { navigate('transfers'); focus('torrent-input'); };
+      var browseAction = content.querySelector('[data-action="browse"]'), magnetAction = content.querySelector('[data-action="magnet"]');
+      if (browseAction) browseAction.onclick = function () { navigate('movies'); };
+      if (magnetAction) magnetAction.onclick = function () { navigate('transfers'); focus('torrent-input'); };
+      bindBrowsingRetry();
       return;
     }
     var groups = {}, keys = [];
-    items.forEach(function (item) { var key = presentation.groupKey(item); if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
-    content.innerHTML = tabs + management + keys.map(function (key) {
+    items.forEach(function (item) { var key = isContinue ? presentation.groupKey(item) : isBrowsing ? '' : item.catalogEntry ? 'titles' : 'local'; if (!groups[key]) { groups[key] = []; keys.push(key); } groups[key].push(item); });
+    if (!isContinue && !isBrowsing) keys.sort(function (a,b) { return a === b ? 0 : a === 'titles' ? -1 : 1; });
+    content.innerHTML = tabs + management + notice + keys.map(function (key) {
       var rows = groups[key];
-      rows.sort(function (a, b) {
+      if (isContinue) rows.sort(function (a, b) {
         var aContext = a.subtitleContext || {}, bContext = b.subtitleContext || {};
         return Number(aContext.season || a.season || 0) - Number(bContext.season || b.season || 0) ||
           Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
       });
-      return '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : isContinue ? '最近播放' : '电影与短片') + '</h2><span>' + rows.length + ' 个视频</span></div><div class="card-grid library-grid" data-focus-columns="4">' + rows.map(card).join('') + '</div>';
+      var titleGrid = isBrowsing || (!isContinue && key === 'titles');
+      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? 5 : 4) + '">' + rows.map(card).join('') + '</div>';
     }).join('');
-    Array.prototype.forEach.call(content.querySelectorAll('[data-id]'), function (node) { node.onclick = function () { openItem(this.getAttribute('data-id')); }; });
     bindLibraryTabs();
     bindLibraryManagement();
+    bindBrowsingRetry();
     content.scrollTop = state.libraryScroll[state.libraryMode] || 0;
+  }
+  function bindBrowsingRetry() {
+    var retry = content.querySelector('[data-action="retry-browsing"]');
+    if (retry) retry.onclick = function () { focus('library-browsing',content); browsing.load(true); };
   }
   function bindLibraryTabs() {
     Array.prototype.forEach.call(content.querySelectorAll('[data-library-mode]'), function (tab) {
@@ -256,8 +295,10 @@
         state.libraryMode = this.getAttribute('data-library-mode');
         state.libraryScroll[state.libraryMode] = 0;
         state.librarySelection = {};
+        state.libraryReturnOrder = null;
         renderLibrary();
         focus('library-' + state.libraryMode, content);
+        if (state.libraryMode === 'browsing') browsing.load();
       };
     });
   }
@@ -288,7 +329,7 @@
           state.librarySelection[id] = !state.librarySelection[id];
           updateLibrarySelectionUI();
           focus('card-' + id, content);
-        } else openItem(id);
+        } else openLibraryItem(id);
       };
     });
   }
@@ -314,16 +355,17 @@
     if (deleteSelected) deleteSelected.disabled = selectedCount === 0;
   }
   function visibleLibraryItems() {
-    return state.library.filter(function (item) {
+    var items = state.libraryMode === 'browsing' ? browsing.items : state.libraryMode === 'all' ? window.FlickLibraryModel.all(state.library,browsing.items) : state.library.filter(function (item) {
       return state.libraryMode !== 'continue' || (item.position > 0 && !item.completed);
-    });
+    }).sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || String(a.id).localeCompare(String(b.id)); });
+    return window.FlickLibraryModel.order(items,state.libraryReturnOrder);
   }
   function requestLibraryRemoval(removeAll) {
     var items = visibleLibraryItems();
     var selected = removeAll ? items : items.filter(function (item) { return !!state.librarySelection[item.id]; });
     if (!selected.length) { toast('请先选择要删除的内容'); return; }
-    state.libraryDeletePending = { items: selected.slice(), focusId: state.focused, removeAll: removeAll, libraryIndex: items.indexOf(selected[0]) };
-    var label = state.libraryMode === 'continue' ? '观看记录' : '片库内容';
+    state.libraryDeletePending = { items: selected.slice(), mode:state.libraryMode, focusId: state.focused, removeAll: removeAll, libraryIndex: items.indexOf(selected[0]) };
+    var label = state.libraryMode === 'continue' ? '观看记录' : state.libraryMode === 'browsing' ? '最近浏览' : '片库内容';
     dialog.hidden = false;
     state.dialog = true;
     dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="library-delete-title"><h2 id="library-delete-title">' + (removeAll ? '全部删除' : '删除所选') + '？</h2><p>将从' + label + '中删除 ' + selected.length + ' 项。此操作无法撤销。</p><div class="dialog-actions">' + button('library-delete-cancel', '取消', 'cancel') + '<button class="player-button focusable is-danger" data-focus="library-delete-confirm" data-library-delete-confirm>确认删除</button></div></section>';
@@ -343,13 +385,13 @@
     var operation = state.libraryDeletePending;
     if (!operation || state.libraryDeleteBusy) return;
     state.libraryDeleteBusy = true;
-    var ids = operation.items.map(function (item) { return item.id; });
-    var collection = state.libraryMode === 'continue' ? 'history' : 'media';
+    var ids = window.FlickLibraryModel.mediaIDs(operation.items);
+    var collection = operation.mode === 'continue' ? 'history' : operation.mode === 'browsing' ? 'browsing' : 'media';
     var selectedMap = {};
     ids.forEach(function (id) { selectedMap[id] = true; });
     var torrentIds = [];
     if (collection === 'media') {
-      operation.items.forEach(function (item) {
+      state.library.filter(function (item) { return !!selectedMap[item.id]; }).forEach(function (item) {
         if (!item.torrentId || torrentIds.indexOf(item.torrentId) >= 0) return;
         var allTaskItems = state.library.filter(function (candidate) { return candidate.torrentId === item.torrentId; });
         if (allTaskItems.length && allTaskItems.every(function (candidate) { return !!selectedMap[candidate.id]; })) torrentIds.push(item.torrentId);
@@ -357,8 +399,9 @@
     }
     dialog.querySelector('[data-library-delete-confirm]').disabled = true;
     dialog.querySelector('[data-library-delete-confirm]').textContent = '正在删除…';
-    request('/api/library/remove', 'POST', { collection: collection, ids: ids, torrentIds: torrentIds }, function (error, result) {
+    var completeRemoval = function (error, result) {
       state.libraryDeleteBusy = false;
+      if (state.libraryDeletePending !== operation) { if (!error && collection !== 'browsing') loadLibrary(); return; }
       if (error) {
         toast('删除失败：' + error.message);
         closeLibraryDelete();
@@ -370,7 +413,8 @@
       dialog.innerHTML = '';
       state.librarySelection = {};
       state.libraryManage = false;
-      loadLibrary(function (loadError) {
+      var refresh = collection === 'browsing' ? function (done) { done(null); } : loadLibrary;
+      refresh(function (loadError) {
         if (loadError) {
           if (collection === 'history') {
             state.library.forEach(function (item) {
@@ -384,20 +428,37 @@
             state.library = state.library.filter(function (item) { return !removeMap[item.id]; });
           }
         }
+        if (state.page !== 'library' || catalog.active || player.item) return;
         renderLibrary();
         var next = visibleLibraryItems();
         if (next.length) {
           var targetIndex = Math.min(Math.max(operation.libraryIndex, 0), next.length - 1);
           focus('card-' + next[targetIndex].id, content) || focus('library-' + state.libraryMode, content);
         } else focus('library-' + state.libraryMode, content);
-        toast(loadError ? '已删除，片库刷新失败' : collection === 'history' ? '已删除 ' + (result && result.removed || ids.length) + ' 条观看记录' : '已从片库删除 ' + (result && result.removed || ids.length) + ' 项');
+        toast(loadError ? '已删除，片库刷新失败' : '已删除 ' + operation.items.length + (collection === 'browsing' ? ' 条浏览记录' : collection === 'history' ? ' 条观看记录' : ' 项片库内容'));
       });
-    });
+    };
+    if (collection === 'browsing') browsing.remove(ids,completeRemoval);
+    else request('/api/library/remove', 'POST', { collection: collection, ids: ids, torrentIds: torrentIds }, completeRemoval);
+  }
+  function openLibraryItem(id) {
+    var item = visibleLibraryItems().filter(function (entry) { return entry.id === id; })[0];
+    if (!item) return;
+    var identity = window.FlickLibraryModel.identity(item);
+    if (identity && (state.libraryMode === 'browsing' || item.catalogEntry || item.catalogOnly)) {
+      var previous = {focus:state.focused,scroll:content.scrollTop,order:visibleLibraryItems().map(function (entry) { return entry.id; })};
+      state.libraryScroll[state.libraryMode] = previous.scroll;
+      catalog.openExternal(identity.kind,identity.tmdbId,function () {
+        state.libraryReturnOrder = previous.order;
+        renderLibrary(); content.scrollTop = previous.scroll;
+        focus(previous.focus,content) || focus('library-' + state.libraryMode,content);
+      });
+    } else openItem(id);
   }
   function openItem(id) {
     var item = state.library.filter(function (v) { return v.id === id; })[0]; if (!item) return;
     var presentation = window.FlickMediaPresentation, key = presentation.groupKey(item);
-    var queue = key ? state.library.filter(function (v) { return presentation.groupKey(v) === key; }) : [item];
+    var queue = key ? state.library.filter(function (v) { return !v.catalogOnly && presentation.groupKey(v) === key; }) : [item];
     queue.sort(function (a, b) {
       var aContext = a.subtitleContext || {}, bContext = b.subtitleContext || {};
       return Number(aContext.season || a.season || 0) - Number(bContext.season || b.season || 0) ||
@@ -409,12 +470,14 @@
     if (state.phoneInput) closeDialog();
     if (player.item) player.close(true);
     catalog.unmount();
+    state.libraryReturnOrder = null;
     state.pageScroll[state.page] = content.scrollTop;
     if (state.page === 'library') state.libraryScroll[state.libraryMode] = content.scrollTop;
     state.page = page; state.focused = 'nav-' + page; renderPage();
     content.scrollTop = state.pageScroll[page] || 0;
     focusNav(page);
     if (page === 'transfers') refreshTransfers();
+    if (page === 'library') browsing.load();
   }
   function renderPage() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) {
@@ -716,7 +779,7 @@
       sizes.push([p.subtitleSize, '自定义 · ' + p.subtitleSize]);
       sizes.sort(function (a, b) { return a[0] - b[0]; });
     }
-    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section></div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
+    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section></div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Object.keys(choices).forEach(function (id) {
       var choice = document.getElementById(id), definition = choices[id];
       choice.onclick = function () { openSettingChoices(choice, definition.label, definition.values, definition.field); };
@@ -729,6 +792,8 @@
   }
   function updateSettingsFeedback() {
     if (!preferenceStore) return;
+    var sidebarFailed = preferenceStore.error && preferenceStore.status('sidebarMode') === 'error';
+    applySidebarMode(sidebarFailed ? preferenceStore.confirmed.sidebarMode : state.preferences.sidebarMode);
     if (state.page !== 'settings') {
       if (preferenceStore.error) toast('设置尚未保存，可在设置页重试');
       return;
@@ -743,6 +808,7 @@
       node.setAttribute('aria-label', node.querySelector('.settings-choice-title').textContent + '，' + node.querySelector('.settings-choice-label').textContent + (text ? '，' + text : ''));
     });
     content.querySelector('.settings-persistence-error').hidden = !preferenceStore.error;
+    content.querySelector('.settings-persistence-error > span').textContent = sidebarFailed ? '菜单显示尚未保存，暂时保留原来的样式。' : '设置已在本次使用中生效，但尚未保存。';
     status.textContent = preferenceStore.error ? '设置尚未保存，请重试' : preferenceStore.saving ? '正在保存设置' : Object.keys(preferenceStore.touched).length ? '设置已保存' : '';
   }
   function openSettingChoices(choice, label, values, field) {
@@ -814,7 +880,7 @@
     if (direction === 'up') { focusNav('library'); return true; }
     if (direction === 'down') {
       var manage = content.querySelector('[data-focus="library-manage"]');
-      var first = content.querySelector('.card-grid .focusable') || content.querySelector('.empty-actions .focusable');
+      var first = content.querySelector('.card-grid .focusable') || content.querySelector('.library-notice .focusable') || content.querySelector('.empty-actions .focusable');
       if (manage) focusNode(manage); else if (first) focusNode(first);
       return true;
     }
@@ -833,7 +899,7 @@
       return true;
     }
     if (direction === 'down') {
-      var first = content.querySelector('.card-grid .focusable') || content.querySelector('.empty-actions .focusable');
+      var first = content.querySelector('.card-grid .focusable') || content.querySelector('.library-notice .focusable') || content.querySelector('.empty-actions .focusable');
       if (first) focusNode(first);
       return true;
     }
@@ -853,8 +919,9 @@
     }
     var grids = cardGrids(), gridIndex = focusIndex(grids, grid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
     if (nextGrid) {
-      var column = index % columns;
-      if (nextGrid.children.length) focusNode(nextGrid.children[Math.min(column, nextGrid.children.length - 1)]);
+      var nextColumns = Number(nextGrid.getAttribute('data-focus-columns')) || 4;
+      var column = Math.min(index % columns,nextColumns - 1), start = direction === 'up' ? Math.floor((nextGrid.children.length - 1) / nextColumns) * nextColumns : 0;
+      if (nextGrid.children.length) focusNode(nextGrid.children[Math.min(start + column, nextGrid.children.length - 1)]);
     } else if (direction === 'up') {
       if (state.page === 'library' && gridIndex === 0) focus(state.libraryManage ? 'library-manage' : 'library-' + state.libraryMode, content);
       else focusNav(state.page);
@@ -1067,6 +1134,7 @@
       if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
       state.preferences = settings.preferences; state.keyConfigured = settings.keyConfigured;
       preferenceStore.load(state.preferences);
+      applySidebarMode(state.preferences.sidebarMode);
       request('/api/capabilities', 'GET', null, function (error, caps) {
         if (error) { window.FlickStartup.fail('服务尚未就绪，请重试'); return; }
         state.capabilities = caps;

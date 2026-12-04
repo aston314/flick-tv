@@ -131,7 +131,7 @@
     var page = this.root.querySelector('.detail-loading-page');
     if (page && page.classList) page.classList.remove('detail-loading-page');
   };
-  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.finishSearchEditing(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.detailMode(false); };
+  Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.finishSearchEditing(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.externalReturn = null; this.detailMode(false); };
   Catalog.prototype.remember = function () {
     if (this.active && !this.detail && !this.person && !(this.frames || []).length && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
   };
@@ -318,6 +318,10 @@
   Catalog.prototype.open = function (id) {
     this.remember(); this.cancel(); this.person = null; this.detail = { id: id }; this.castFocus = ''; this.lastEpisodeFocus = ''; this.recommendations = null; this.recommendationFocus = ''; this.collection = null; this.collectionFocus = ''; this.detailMode(true); this.loadDetail(id);
   };
+  Catalog.prototype.openExternal = function (kind,id,back) {
+    this.unmount(); this.kind = kind; this.active = true; this.view = {items:[],scroll:0,loaded:true};
+    this.externalReturn = back; this.open(id);
+  };
   Catalog.prototype.loadDetail = function (id) {
     var self = this, generation = this.generation;
     var previous = (this.frames || [])[((this.frames || []).length || 1) - 1];
@@ -330,6 +334,7 @@
       self.finishDetailLoading();
       if (error) { self.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>详情暂时无法加载</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-detail-retry','重试') + '</div></div>'; self.root.querySelector('[data-focus="catalog-detail-retry"]').onclick = function () { self.loadDetail(id); }; self.options.focus('catalog-detail-retry'); return; }
       self.detail = result; self.renderDetail();
+      if (self.options.viewed) self.options.viewed(result);
     }));
   };
   Catalog.prototype.renderDetail = function () {
@@ -464,7 +469,7 @@
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     this.sourceRequest = null; this.onlineKey = key; this.onlineIdentity = identity; this.onlineSelectionFocus = '';
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceMode = 'online';
-    this.onlineContext = {mediaType:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
+    this.onlineContext = {kind:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
     this.sourceLayer.hidden = false;
     this.sourceLayer.innerHTML = '<section class="catalog-source-dialog online-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · 第 ' + identity.season + ' 季 · 第 ' + identity.episode + ' 集' : '') + '</h2></div><span class="source-header-actions">' + this.button('catalog-source-torrents',sourceFilterMarkup('magnet','种子资源',this.e.bind(this))) + this.button('catalog-source-close','关闭','aria-label="关闭播放网站"') + '</span></header><div class="catalog-sources"><div class="source-heading online-source-heading"><span class="source-summary" role="status">正在加载播放网站…</span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新获取',this.e.bind(this))) + '</div><div class="online-provider-grid"></div></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
@@ -641,6 +646,9 @@
     if (this.closeSourceFilter()) return true;
     if (this.closeSources()) return true;
     if ((this.frames || []).length && this.restoreFrame) return this.restoreFrame();
+    if (this.externalReturn) {
+      var externalBack = this.externalReturn; this.unmount(); externalBack(); return true;
+    }
     this.cancel(); this.detail = null; this.person = null; this.detailMode(false); this.renderList(); this.root.scrollTop = this.view.scroll || 0;
     if (this.view.focus) this.options.focus(this.view.focus);
     return true;

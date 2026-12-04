@@ -29,6 +29,15 @@ test('one lazy request runs at a time and uses the next upstream page',()=>{
  assert.deepEqual(c.view.items.map(i=>i.tmdbId),[11,12,13]);
  assert.equal(c.view.page,2);
 });
+test('external title details return to their caller after nested layers are exhausted',()=>{
+ const {c}=harness();let returned=0,rendered=0;
+ c.unmount=function(){this.active=false;this.detail=null;this.person=null;this.externalReturn=null;};
+ c.open=function(id){this.detail={tmdbId:id};};
+ c.closeSourceFilter=()=>false;c.closeSources=()=>false;c.renderList=()=>rendered++;
+ c.openExternal('tv',1396,()=>returned++);assert.equal(c.active,true);assert.equal(c.kind,'tv');assert.equal(c.detail.tmdbId,1396);
+ assert.equal(c.back(),true);assert.equal(returned,1);assert.equal(rendered,0);assert.equal(c.active,false);
+ assert.equal(c.back(),false);assert.equal(returned,1);
+});
 test('new movie and TV views start with trending and keep it while appending pages',()=>{
  const {c,requests}=harness();c.renderList=function(){};
  c.mount('movie');assert.equal(c.view.category,'trending');assert.equal(requests[0].path,'/api/catalog/movie?category=trending&query=&page=1');

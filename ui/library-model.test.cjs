@@ -1,0 +1,16 @@
+const test=require('node:test'),assert=require('node:assert/strict'),M=require('./library-model');
+test('all media groups resources by kind and TMDB ID and retains every underlying member for deletion',()=>{
+ const first={id:'a:0',updatedAt:1,subtitleContext:{kind:'tv',tmdbId:42,displayTitle:'旧名',season:1,episode:1}};
+ const second={id:'b:0',updatedAt:2,subtitleContext:{kind:'tv',tmdbId:42,displayTitle:'旧名',season:1,episode:2}};
+ const movie={id:'c:0',subtitleContext:{kind:'movie',tmdbId:42,displayTitle:'同名电影'}};
+ const manual={id:'manual:0',title:'本地视频'};
+ const items=M.all([first,second,movie,manual],[{id:'tmdb-tv-42',title:'中文剧名',year:'2026',posterUrl:'poster'}]);
+ const tv=items.find(i=>i.kind==='tv');
+ assert.equal(items.length,3);assert.equal(items[0].title,'中文剧名');assert.equal(tv.latest.id,'b:0');assert.deepEqual(tv.memberIds,['a:0','b:0']);
+ assert.ok(items.some(i=>i.kind==='movie'));assert.ok(items.includes(manual));assert.deepEqual(M.mediaIDs(items).sort(),['a:0','b:0','c:0','manual:0']);assert.equal(first.title,undefined);
+});
+test('legacy online context still opens the right title and return order stays stable as visits arrive',()=>{
+ assert.equal(M.identity({id:'online-tv-42-s1-e2',subtitleContext:{tmdbId:42}}).kind,'tv');
+ assert.equal(M.identity({subtitleContext:{kind:'person',tmdbId:42}}),null);
+ assert.deepEqual(M.order([{id:'b'},{id:'c'},{id:'a'}],['a','b']).map(i=>i.id),['a','b','c']);
+});

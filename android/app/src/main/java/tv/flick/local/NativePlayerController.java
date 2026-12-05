@@ -39,6 +39,7 @@ final class NativePlayerController {
     }
     void command(String name, String value) { main.post(() -> { if (useMedia3) media3.command(name, value); else mpv.command(name, value); }); }
     void toggle() { main.post(() -> { if (useMedia3) media3.toggle(); else mpv.toggle(); }); }
+    boolean handlesVolumeKeys() { return useMedia3 && media3.isActive(); }
     void pause() { main.post(() -> { if (useMedia3) media3.pause(); else mpv.pause(); }); }
     void seekBy(double value) { main.post(() -> { if (useMedia3) media3.seekBy(value); else mpv.seekBy(value); }); }
     void seekPercent(double value) { main.post(() -> { if (useMedia3) media3.seekPercent(value); else mpv.seekPercent(value); }); }

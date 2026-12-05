@@ -54,6 +54,7 @@ public final class MainActivity extends Activity {
     private Runnable startupTimeout;
     private volatile boolean textEditing;
     private volatile boolean selectFocused;
+    private int capturedVolumeKey;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -332,8 +333,22 @@ public final class MainActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (startup != null && startup.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(event);
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                    (capturedVolumeKey == key || ((Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode())
+                            && nativePlayer != null && nativePlayer.handlesVolumeKeys()))) {
+                capturedVolumeKey = key;
+                if (web != null) web.evaluateJavascript("window.FlickTVKey&&window.FlickTVKey(" + key + ")", null);
+                return true;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP && capturedVolumeKey == key) {
+                capturedVolumeKey = 0;
+                return true;
+            }
+        }
         if (web != null && event.getAction() == KeyEvent.ACTION_DOWN) {
-            int code = event.getKeyCode();
+            int code = key;
             if (selectFocused && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
                     || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                     || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
@@ -389,6 +404,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        capturedVolumeKey = 0;
         if (web != null) web.evaluateJavascript("window.FlickPhoneInputCancel&&window.FlickPhoneInputCancel()", null);
         if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode()) {
             if (nativePlayer != null) nativePlayer.pause();

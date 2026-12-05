@@ -1129,6 +1129,10 @@
   };
   Player.prototype.key = function (code) {
     if (!this.item) return false;
+    if ((code === 24 || code === 25) && this.native && this.item.player === 'media3') {
+      this.adjustVolume(code === 24 ? 1 : -1);
+      return true;
+    }
     if ([85, 126, 127, 32].indexOf(code) >= 0) { if (code === 127) this.pause(); else this.toggle(); return true; }
     if (code === 89 || code === 90) { this.seek(this.seekPosition() + (code === 89 ? -1 : 1) * this.prefs().seekStep); return true; }
     if (this.hiddenControls && [19, 20, 21, 22, 23, 66].indexOf(code) >= 0) { this.showControls(); this.options.focus('player-toggle'); return true; }
@@ -1144,6 +1148,21 @@
       var change = document.createEvent('Event'); change.initEvent('input', true, true); active.dispatchEvent(change); return true;
     }
     return false;
+  };
+  Player.prototype.adjustVolume = function (direction) {
+    var next = Math.max(0, Math.min(100, Math.round(Number(this.model.volume) || 0) + (direction < 0 ? -10 : 10)));
+    if (direction > 0 && this.model.muted) {
+      this.model.muted = false;
+      this.runtime.muted = false;
+      this.command('mute', false);
+    }
+    this.model.volume = next;
+    this.runtime.volume = next;
+    this.command('volume', next);
+    this.render();
+    this.showControls();
+    if (this.options.toast) this.options.toast('音量 ' + next + '%');
+    return next;
   };
   Player.prototype.moveFocus = function (current, direction) {
     var self = this;

@@ -113,6 +113,21 @@ test('volume remote adjustments keep focus, clamp limits and synchronize native 
  } finally {global.document=prior;}
 });
 
+test('Media3 remote volume keys adjust player gain, report feedback and leave other playback paths alone',()=>{
+ const commands=[],messages=[];
+ const player=Object.assign(Object.create(Player.prototype),{
+  item:{id:'online-hexa',player:'media3'},native:true,menu:'',model:{volume:100,muted:false},runtime:{volume:100,muted:false},
+  root:{querySelector:()=>null},command:(...args)=>commands.push(args),render(){},showControls(){},options:{toast:message=>messages.push(message)}
+ });
+ assert.equal(player.key(25),true);assert.equal(player.model.volume,90);assert.equal(player.runtime.volume,90);assert.deepEqual(commands.at(-1),['volume',90]);
+ for(let i=0;i<30;i++)player.key(25);assert.equal(player.model.volume,0);
+ player.model.muted=true;player.runtime.muted=true;player.key(24);
+ assert.equal(player.model.volume,10);assert.equal(player.model.muted,false);assert.deepEqual(commands.slice(-2),[['mute',false],['volume',10]]);
+ assert.ok(messages.includes('音量 90%'));
+ player.item={id:'torrent',torrentId:'hash'};const before=commands.length;assert.equal(player.key(25),false);assert.equal(commands.length,before);
+ player.item={id:'html',player:'html'};assert.equal(player.key(24),false);
+});
+
 test('PGS selection requests native image rendering and can be turned off', () => {
   const commands = [];
   const player = Object.assign(Object.create(Player.prototype), {

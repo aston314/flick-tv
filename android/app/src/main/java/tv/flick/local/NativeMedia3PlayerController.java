@@ -197,6 +197,7 @@ final class NativeMedia3PlayerController {
         }catch(Exception error){emit("command-error","操作未完成，请重试");}
     }
     void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else player.play();}}
+    boolean isActive(){return player!=null;}
     void pause(){if(player!=null)player.pause();}
     void seekBy(double seconds){if(player!=null)seek(player.getCurrentPosition()/1000d+seconds);}
     void seekPercent(double percent){if(player!=null&&player.getDuration()>0)seek(player.getDuration()/1000d*Math.max(0,Math.min(100,percent))/100);}

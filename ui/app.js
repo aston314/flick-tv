@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  var Selection = window.FlickSelection;
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
@@ -242,7 +243,7 @@
     var meta = [episode || identity.year || item.meta || 'Torrent 视频', item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
     var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div><div class="card-meta">' + escape(meta) + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div><div class="card-meta">' + escape(meta) + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function titleCard(item) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
@@ -252,7 +253,7 @@
       var last = item.latest;
       note = window.FlickMediaPresentation.episodeLabel(last) || item.members.length + ' 个播放记录';
     }
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" src="' + escape(item.posterUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" src="' + escape(item.posterUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
   function renderLibrary() {
     var presentation = window.FlickMediaPresentation;
@@ -357,7 +358,7 @@
       }
       node.setAttribute('aria-label', node.getAttribute('aria-label').replace(/，已选择$/, '') + (state.libraryManage && selected ? '，已选择' : ''));
       var mark = node.querySelector('.library-selection-mark');
-      if (mark) { mark.classList.toggle('is-checked', selected); mark.textContent = selected ? '✓' : ''; }
+      if (mark) { mark.classList.toggle('is-checked', selected); mark.innerHTML = Selection.mark(selected); }
     });
     var count = content.querySelector('[data-library-selected-count]');
     if (count) count.textContent = '已选 ' + selectedCount + ' 项';
@@ -557,7 +558,7 @@
       row.setAttribute('aria-checked', state.transferManage ? String(selected) : 'false');
       row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + cacheLabel + (state.transferManage && selected ? '，已选择' : ''));
       row.classList.toggle('is-selected', state.transferManage && selected);
-      row.innerHTML = '<div class="transfer-icon">' + (state.transferManage ? '<span class="transfer-selection-mark' + (selected ? ' is-checked' : '') + '">' + (selected ? '✓' : '') + '</span>' : '▶') + '</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
+      row.innerHTML = '<div class="transfer-icon">' + (state.transferManage ? '<span class="transfer-selection-mark' + (selected ? ' is-checked' : '') + '">' + Selection.mark(selected) + '</span>' : '▶') + '</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
       if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
       delete existing[item.id];
     });
@@ -592,7 +593,7 @@
       row.setAttribute('aria-checked', String(selected));
       row.setAttribute('aria-label', row.getAttribute('aria-label').replace(/，已选择$/, '') + (selected ? '，已选择' : ''));
       var mark = row.querySelector('.transfer-selection-mark');
-      if (mark) { mark.classList.toggle('is-checked', selected); mark.textContent = selected ? '✓' : ''; }
+      if (mark) { mark.classList.toggle('is-checked', selected); mark.innerHTML = Selection.mark(selected); }
     });
     var countNode = content.querySelector('[data-transfer-selected-count]');
     if (countNode) countNode.textContent = '已选 ' + count + ' 项';
@@ -735,7 +736,7 @@
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
       if (videos.length !== 1) {
         dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>勾选想看的视频，可按顺序连续观看。</p><div class="file-choices">' + videos.map(function (file, index) {
-          return '<label class="file-choice"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (index === 0 ? 'checked' : '') + '><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
+          return '<label class="file-choice"><span class="file-selection-control"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (index === 0 ? 'checked' : '') + '>'+Selection.icon()+'</span><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
         }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
         dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
       } else {
@@ -829,7 +830,7 @@
     state.dialogReturnFocus = choice.getAttribute('data-focus'); state.dialog = true;
     dialog.hidden = false;
     dialog.innerHTML = '<section class="dialog-card settings-options-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-options-title"><header class="settings-options-header"><h2 id="settings-options-title">' + escape(label) + '</h2>' + button('settings-options-close', '取消', 'cancel') + '</header><div class="settings-options">' + values.map(function (value, index) {
-      return '<button type="button" class="player-button settings-option focusable" data-focus="settings-option-' + index + '" data-setting-value="' + escape(value[0]) + '" aria-pressed="' + (String(value[0]) === choice.value) + '">' + escape(value[1]) + '</button>';
+      return '<button type="button" class="player-button settings-option focusable" data-focus="settings-option-' + index + '" data-setting-value="' + escape(value[0]) + '" aria-pressed="' + (String(value[0]) === choice.value) + '">' + Selection.label(escape(value[1]),String(value[0]) === choice.value) + '</button>';
     }).join('') + '</div></section>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
     Array.prototype.forEach.call(dialog.querySelectorAll('[data-setting-value]'), function (node, index) {

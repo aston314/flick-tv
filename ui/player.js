@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var Model = window.FlickPlayerModel;
+  var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
   function androidHost() {
     var app = window.FlickTVApp;
     if (!app) return false;
@@ -80,7 +81,7 @@
   Player.prototype.button = function (id, text, action, extra) {
     var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', speed: 'speed', quality: 'quality', subtitles: 'subtitles', 'subtitle-download': 'subtitleDownload', 'subtitle-translation': 'subtitleTranslate', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
     var icon = icons[action];
-    var safe = String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    var safe = String(text).replace(/<[^>]*>/g, '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     var content = icon ? '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>' : text;
     return '<button type="button" class="player-button focusable' + (icon ? ' player-icon-button' : '') + '" data-focus="' + id + '" data-player-action="' + action + '" aria-label="' + safe + '" ' + (icon ? 'data-icon="' + icon + '"' : '') + ' ' + (extra || '') + '>' + content + '</button>';
   };
@@ -518,18 +519,21 @@
   Player.prototype.showMenu = function (name, refreshing) {
     this.cancelSubtitleDownload();
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
+    function choice(id, label, action, selected) {
+      return b(id, Selection.label(label,selected), action, 'aria-pressed="' + !!selected + '"');
+    }
     if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || ({ subtitles: 'player-subtitles', 'subtitle-download': 'player-subtitle-download', 'subtitle-language': 'player-subtitle-download', 'subtitle-translation': 'player-subtitle-translation', quality: 'player-quality' }[name] || 'player-more');
     this.menu = name; this.menuGeneration += 1;
     if (name === 'speed') {
       title = '播放速度';
-      body = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) { return b('speed-' + rate, rate + '×' + (self.model.speed === rate ? ' ✓' : ''), 'rate-' + rate); }).join('');
+      body = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) { return choice('speed-' + rate, rate + '×', 'rate-' + rate, self.model.speed === rate); }).join('');
     } else if (name === 'quality') {
       title = '清晰度';
       var qualities = (this.videoTracks || []).slice().sort(function (a,b) { return b.width * b.height - a.width * a.height || b.bitrate - a.bitrate; });
       body = '<p class="menu-note">当前画面：<span data-quality-current>' + e(this.videoResolution || '等待画面') + '</span></p>';
       if (this.native && qualities.length > 1) {
-        body += b('quality-auto','自动' + (this.qualitySelection < 0 ? ' ✓' : ''),'quality-auto','aria-pressed="' + (this.qualitySelection < 0) + '"');
-        body += qualities.map(function (track) { var selected = Number(self.qualitySelection) === Number(track.id); return b('quality-' + track.id,Model.qualityLabel(track) + ' · ' + e(Model.formatResolution(track.width,track.height)) + (selected ? ' ✓' : ''),'quality-' + track.id,'aria-pressed="' + selected + '"'); }).join('');
+        body += choice('quality-auto','自动','quality-auto',this.qualitySelection < 0);
+        body += qualities.map(function (track) { var selected = Number(self.qualitySelection) === Number(track.id); return choice('quality-' + track.id,Model.qualityLabel(track) + ' · ' + e(Model.formatResolution(track.width,track.height)),'quality-' + track.id,selected); }).join('');
         body += '<p class="menu-note">选择固定画质后，缓冲时也不会自动降低清晰度。</p>';
       } else body += '<p class="menu-note">' + (qualities.length === 1 || this.videoResolution ? '当前线路仅提供这一种画质，可返回资源列表更换线路。' : this.native ? '正在读取可用画质…' : '浏览器预览暂不支持切换画质。') + '</p>';
     } else if (name === 'more') {
@@ -544,7 +548,7 @@
       if (!this.native && this.video && this.video.audioTracks) {
         tracks = []; for (var i = 0; i < this.video.audioTracks.length; i += 1) { var track = this.video.audioTracks[i]; tracks.push({ id: i, title: track.label || track.language || '音轨 ' + (i + 1), selected: track.enabled }); }
       }
-      body += tracks.length ? tracks.map(function (track) { return b('audio-' + track.id, e(track.title || track.language || '音轨 ' + track.id) + (track.selected ? ' ✓' : ''), 'audio-' + track.id); }).join('') : '<p class="menu-note">当前播放器未提供可切换音轨。</p>';
+      body += tracks.length ? tracks.map(function (track) { return choice('audio-' + track.id, e(track.title || track.language || '音轨 ' + track.id), 'audio-' + track.id,track.selected); }).join('') : '<p class="menu-note">当前播放器未提供可切换音轨。</p>';
     } else if (name === 'chapters') {
       title = '章节';
       body = this.chapters.length ? this.chapters.map(function (chapter, i) { return b('chapter-' + i, formatTime(chapter.time) + ' · ' + e(chapter.title || '章节 ' + (i + 1)), 'chapter-' + i); }).join('') : '<p class="menu-note">此视频没有章节信息。</p>';
@@ -557,11 +561,11 @@
         var label = self.trackLabel(track);
         var action = (track.cached ? 'cached-subtitle-' : 'embedded-subtitle-') + track.id;
         var preview = window.FlickTrackLabels && window.FlickTrackLabels.preview ? window.FlickTrackLabels.preview(track,self.uiLocale()) : '';
-        return b(action, '<span class="subtitle-track-label">' + e(label) + (track.selected ? ' ✓' : '') + '</span>' + (preview ? '<span class="subtitle-track-preview" dir="auto">' + e(preview) + '</span>' : ''), action);
+        return choice(action, '<span class="subtitle-track-label">' + e(label) + '</span>' + (preview ? '<span class="subtitle-track-preview" dir="auto">' + e(preview) + '</span>' : ''), action,track.selected);
       }).join('') : '<div class="menu-divider"></div><p class="menu-note">' + (this.item.torrentId && this.passiveState !== 'unsupported-container' && this.passiveState !== 'ready' ? '等待缓存中的字幕轨道信息' : '没有可选择的内置字幕轨道') + '</p>';
       if (this.passiveState === 'unsupported-container') embeddedBody += '<p class="menu-note">此容器暂不支持缓存字幕抽取，可搜索在线字幕。</p>';
       if ((this.passiveUnsupported || []).length) embeddedBody += '<p class="menu-note">' + this.passiveUnsupported.map(function (track) { return e((track.title || track.language || track.codec) + '：' + track.reason); }).join('；') + '</p>';
-      var downloadedBody = (this.downloadedSubtitles || []).length ? '<p class="menu-note">已下载字幕</p>' + this.downloadedSubtitles.map(function (sub,i) { return b('downloaded-subtitle-' + i,e(sub.track ? self.trackLabel(sub.track) + ' · ' + sub.release : sub.name) + (self.externalSubtitleActive && self.activeDownloadId === sub.id ? ' ✓' : ''),'downloaded-subtitle-' + i); }).join('') : '<p class="menu-note">暂无已下载字幕，可从控制栏的下载图标查找。</p>';
+      var downloadedBody = (this.downloadedSubtitles || []).length ? '<p class="menu-note">已下载字幕</p>' + this.downloadedSubtitles.map(function (sub,i) { return choice('downloaded-subtitle-' + i,e(sub.track ? self.trackLabel(sub.track) + ' · ' + sub.release : sub.name),'downloaded-subtitle-' + i,self.externalSubtitleActive && self.activeDownloadId === sub.id); }).join('') : '<p class="menu-note">暂无已下载字幕，可从控制栏的下载图标查找。</p>';
       body = b('embedded-subtitle-off', '关闭字幕', 'embedded-subtitle-off') + downloadedBody + embeddedBody +
         '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle') +
         '<div class="subtitle-delay">' + b('subtitle-earlier', '提前 0.1 秒', 'subtitle-earlier') + b('subtitle-later', '延后 0.1 秒', 'subtitle-later') + '</div><p class="menu-note" data-subtitle-delay>字幕延迟 ' + this.overlay.delay.toFixed(1) + ' 秒</p>' +
@@ -573,17 +577,17 @@
       title = '字幕翻译';
       var translation = this.translator;
       body = '<p class="menu-note">开启后将发送字幕文本进行翻译。</p>' +
-        [['off','关闭'],['bilingual','双语字幕'],['translated','仅显示译文']].map(function (item) { return b('translation-mode-' + item[0],item[1] + (translation.mode === item[0] ? ' ✓' : ''),'translation-mode-' + item[0],'aria-pressed="' + (translation.mode === item[0]) + '"'); }).join('') +
+        [['off','关闭'],['bilingual','双语字幕'],['translated','仅显示译文']].map(function (item) { return choice('translation-mode-' + item[0],item[1],'translation-mode-' + item[0],translation.mode === item[0]); }).join('') +
         '<div class="menu-divider"></div>' + b('translation-language', '翻译为：' + e((window.FlickTranslation.targets.filter(function (item) { return item[0] === translation.target; })[0] || [0,'简体中文'])[1]) + ' ▾','translation-language') +
-        '<div class="menu-divider"></div><p class="menu-note">双语排列</p>' + [['original-first','原文在上 · 译文在下'],['translation-first','译文在上 · 原文在下']].map(function (item) { var selected = (self.prefs().subtitleOrder || 'original-first') === item[0]; return b('translation-order-' + item[0],item[1] + (selected ? ' ✓' : ''),'translation-order-' + item[0],'aria-pressed="' + selected + '"'); }).join('') +
+        '<div class="menu-divider"></div><p class="menu-note">双语排列</p>' + [['original-first','原文在上 · 译文在下'],['translation-first','译文在上 · 原文在下']].map(function (item) { var selected = (self.prefs().subtitleOrder || 'original-first') === item[0]; return choice('translation-order-' + item[0],item[1],'translation-order-' + item[0],selected); }).join('') +
         '<p class="menu-note" role="status" data-translation-status></p>' + b('translation-retry','重新尝试','translation-retry');
     } else if (name === 'translation-language') {
       title = '选择翻译语言';
-      body = window.FlickTranslation.targets.map(function (item) { return b('translation-target-' + item[0],e(item[1]) + (self.translator.target === item[0] ? ' ✓' : ''),'translation-target-' + item[0]); }).join('');
+      body = window.FlickTranslation.targets.map(function (item) { return choice('translation-target-' + item[0],e(item[1]),'translation-target-' + item[0],self.translator.target === item[0]); }).join('');
     } else if (name === 'subtitle-language') {
       title = '选择下载语言';
       var preferred = window.FlickSubtitles.language(this.downloadLanguage || this.prefs().subtitleLanguages).code;
-      body = window.FlickSubtitles.languages.map(function (item) { return b('subtitle-language-' + item[0],e(item[1]) + (item[0] === preferred ? ' ✓' : ''),'subtitle-language-' + item[0],'aria-pressed="' + (item[0] === preferred) + '"'); }).join('');
+      body = window.FlickSubtitles.languages.map(function (item) { return choice('subtitle-language-' + item[0],e(item[1]),'subtitle-language-' + item[0],item[0] === preferred); }).join('');
     } else if (name === 'subtitle-download') {
       title = '下载字幕';
       var identity = this.item.subtitleContext || {}, identified = /^tt\d{5,12}$/i.test(identity.imdbId || '');

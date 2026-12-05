@@ -25,10 +25,13 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioCapabilities;
 import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -101,7 +104,19 @@ final class NativeMedia3PlayerController {
                     .setTargetBufferBytes(32*1024*1024)
                     .setPrioritizeTimeOverSizeThresholdsForStreaming(false)
                     .setBackBuffer(5000,false).build();
-            ExoPlayer owner = new ExoPlayer.Builder(context)
+            DefaultRenderersFactory renderers = new DefaultRenderersFactory(context) {
+                @Override protected AudioSink buildAudioSink(Context rendererContext, boolean enableFloatOutput, boolean enablePlaybackParameters) {
+                    // Report PCM-only output capabilities so compressed tracks such as E-AC-3 are
+                    // decoded by MediaCodec instead of being sent to HDMI as passthrough. This
+                    // keeps ExoPlayer gain and the remote volume controls effective per source.
+                    return new DefaultAudioSink.Builder()
+                            .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                            .setEnableFloatOutput(enableFloatOutput)
+                            .setEnableAudioOutputPlaybackParameters(enablePlaybackParameters)
+                            .build();
+                }
+            };
+            ExoPlayer owner = new ExoPlayer.Builder(context,renderers)
                     .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
                     .setLoadControl(load).setAudioAttributes(AudioAttributes.DEFAULT,true)
                     .setHandleAudioBecomingNoisy(true).build();
@@ -219,6 +234,11 @@ final class NativeMedia3PlayerController {
                     int key=++id;if(type!=C.TRACK_TYPE_AUDIO&&type!=C.TRACK_TYPE_TEXT&&type!=C.TRACK_TYPE_VIDEO)continue;
                     if(!group.isTrackSupported(i))continue;
                     Format format=group.getTrackFormat(i);trackChoices.put(key,new TrackSelectionOverride(group.getMediaTrackGroup(),i));trackTypes.put(key,type);
+                    if(type==C.TRACK_TYPE_AUDIO){
+                        Log.i("FlickMedia3Audio", "source audio track selected="+group.isTrackSelected(i)
+                                +" mime="+format.sampleMimeType+" codecs="+format.codecs+" channels="+format.channelCount
+                                +" sampleRate="+format.sampleRate+" bitrate="+format.bitrate);
+                    }
                     result.put(new JSONObject().put("id",key).put("type",type==C.TRACK_TYPE_VIDEO?"video":type==C.TRACK_TYPE_AUDIO?"audio":"sub")
                             .put("title",format.label==null?"":format.label).put("language",format.language==null?"":format.language)
                             .put("width",format.width).put("height",format.height).put("bitrate",format.bitrate)

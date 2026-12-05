@@ -4,10 +4,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.graphics.PixelCopy;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -45,7 +49,9 @@ final class NativeMedia3PlayerController {
     private static final String PREFS = "media3_playback";
     private static final String PREF_VOLUME_PERCENT = "volume_percent";
     private final Context context;
+    private final FrameLayout surfaceFrame;
     private final TextureView texture;
+    private final SurfaceView videoSurface;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController.Listener listener;
     private final SharedPreferences preferences;
@@ -78,9 +84,23 @@ final class NativeMedia3PlayerController {
         preferences = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         volumePercent = clampPercent(preferences.getInt(PREF_VOLUME_PERCENT, 70));
         volume = volumePercent / 100f;
-        texture = new TextureView(context); texture.setOpaque(false); texture.setAlpha(0f); texture.setVisibility(View.INVISIBLE);
-        texture.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
-        root.addView(texture,0,new FrameLayout.LayoutParams(-1,-1));
+        surfaceFrame = new FrameLayout(context);
+        surfaceFrame.setClipChildren(true);
+        surfaceFrame.setVisibility(View.INVISIBLE);
+        if (Build.VERSION.SDK_INT >= 24) {
+            videoSurface = new SurfaceView(context);
+            videoSurface.setZOrderOnTop(false);
+            surfaceFrame.addView(videoSurface, new FrameLayout.LayoutParams(-1, -1));
+            texture = null;
+        } else {
+            videoSurface = null;
+            texture = new TextureView(context);
+            texture.setOpaque(false);
+            texture.setAlpha(0f);
+            surfaceFrame.addView(texture, new FrameLayout.LayoutParams(-1, -1));
+        }
+        surfaceFrame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
+        root.addView(surfaceFrame,0,new FrameLayout.LayoutParams(-1,-1));
     }
     void open(String url, String token, double position, JSONObject options) {
         close(); session=token; openedAt=SystemClock.elapsedRealtime(); firstFrame=false; size=VideoSize.UNKNOWN; qualityId=-1;
@@ -134,7 +154,7 @@ final class NativeMedia3PlayerController {
                 }
                 @Override public void onPlayWhenReadyChanged(boolean ready,int reason) { if(current()) emit(ready?"playing":"paused",""); }
                 @Override public void onRenderedFirstFrame() {
-                    if(current()&&!firstFrame){firstFrame=true;texture.setAlpha(1f);emit("first-frame","");log("first-frame",owner);}
+                    if(current()&&!firstFrame){firstFrame=true;if(texture!=null)texture.setAlpha(1f);emit("first-frame","");log("first-frame",owner);}
                 }
                 @Override public void onPlayerError(PlaybackException error) {
                     if(current()){emit("failed","在线视频播放失败（"+error.getErrorCodeName()+"）");log("error:"+error.getErrorCodeName(),owner);}
@@ -166,9 +186,12 @@ final class NativeMedia3PlayerController {
             });
             MediaItem.Builder item=new MediaItem.Builder().setUri(url);
             if("hls".equals(options.optString("format")))item.setMimeType(MimeTypes.APPLICATION_M3U8);
-            // Keep the surface attached for decoding, but conceal any frame
-            // retained by TextureView until this owner presents its first frame.
-            texture.setAlpha(0f); texture.setVisibility(View.VISIBLE); owner.setVideoTextureView(texture);
+            // SurfaceView lets Android carry HDR color metadata from the video
+            // decoder to the display compositor. TextureView flattens this
+            // path into the app window and can make PQ video look washed out.
+            surfaceFrame.setVisibility(View.VISIBLE);
+            if(videoSurface!=null)owner.setVideoSurfaceView(videoSurface);
+            else{texture.setAlpha(0f);owner.setVideoTextureView(texture);}
             applyPlayerVolume(owner);
             Log.i("FlickMedia3Audio", "pre-prepare volumePercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted);
             emit("volume",Integer.toString(volumePercent));
@@ -220,9 +243,16 @@ final class NativeMedia3PlayerController {
     }
     private void emit(String event,String detail) {listener.onPlaybackEvent(event,detail,session);}
     private void fitVideo() {
-        int w=texture.getWidth(),h=texture.getHeight();if(w<=0||h<=0||size.width<=0||size.height<=0)return;
+        int w=surfaceFrame.getWidth(),h=surfaceFrame.getHeight();if(w<=0||h<=0||size.width<=0||size.height<=0)return;
         float videoAspect=size.width*size.pixelWidthHeightRatio/size.height,viewAspect=w/(float)h;
-        Matrix matrix=new Matrix();matrix.setScale(videoAspect>viewAspect?1:videoAspect/viewAspect,videoAspect>viewAspect?viewAspect/videoAspect:1,w/2f,h/2f);texture.setTransform(matrix);
+        if(texture!=null){
+            Matrix matrix=new Matrix();matrix.setScale(videoAspect>viewAspect?1:videoAspect/viewAspect,videoAspect>viewAspect?viewAspect/videoAspect:1,w/2f,h/2f);texture.setTransform(matrix);
+            return;
+        }
+        int fitW=w,fitH=h;
+        if(videoAspect>viewAspect)fitH=Math.max(1,Math.round(w/videoAspect));
+        else fitW=Math.max(1,Math.round(h*videoAspect));
+        videoSurface.setLayoutParams(new FrameLayout.LayoutParams(fitW,fitH,Gravity.CENTER));
     }
     private void publishTracks() {
         if(player==null)return;
@@ -234,6 +264,15 @@ final class NativeMedia3PlayerController {
                     int key=++id;if(type!=C.TRACK_TYPE_AUDIO&&type!=C.TRACK_TYPE_TEXT&&type!=C.TRACK_TYPE_VIDEO)continue;
                     if(!group.isTrackSupported(i))continue;
                     Format format=group.getTrackFormat(i);trackChoices.put(key,new TrackSelectionOverride(group.getMediaTrackGroup(),i));trackTypes.put(key,type);
+                    if(type==C.TRACK_TYPE_VIDEO){
+                        androidx.media3.common.ColorInfo color=format.colorInfo;
+                        Log.i("FlickMedia3Video", "track selected="+group.isTrackSelected(i)
+                                +" mime="+format.sampleMimeType+" codecs="+format.codecs+" size="+format.width+"x"+format.height
+                                +" colorSpace="+(color==null?"unknown":color.colorSpace)
+                                +" colorRange="+(color==null?"unknown":color.colorRange)
+                                +" colorTransfer="+(color==null?"unknown":color.colorTransfer)
+                                +" hdrStaticInfo="+(color!=null&&color.hdrStaticInfo!=null));
+                    }
                     if(type==C.TRACK_TYPE_AUDIO){
                         Log.i("FlickMedia3Audio", "source audio track selected="+group.isTrackSelected(i)
                                 +" mime="+format.sampleMimeType+" codecs="+format.codecs+" channels="+format.channelCount
@@ -289,8 +328,20 @@ final class NativeMedia3PlayerController {
     void seekBy(double seconds){if(player!=null)seek(player.getCurrentPosition()/1000d+seconds);}
     void seekPercent(double percent){if(player!=null&&player.getDuration()>0)seek(player.getDuration()/1000d*Math.max(0,Math.min(100,percent))/100);}
     private void seek(double seconds){if(player!=null&&!Double.isNaN(seconds)&&!Double.isInfinite(seconds)){emit("seeking","");player.seekTo(Math.max(0,(long)(seconds*1000)));}}
-    void setBounds(float x,float y,float width,float height,int rw,int rh){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,Math.round(width*rw)),Math.max(1,Math.round(height*rh)));p.leftMargin=Math.round(x*rw);p.topMargin=Math.round(y*rh);texture.setLayoutParams(p);}
-    Bitmap capturePoster(String token){if(player==null||!firstFrame||!session.equals(token)||!texture.isAvailable())return null;return texture.getBitmap(400,Math.max(1,Math.round(400f*size.height/Math.max(1,size.width))));}
-    private void closePlayer(){texture.setAlpha(0f);main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoTextureView(texture);old.release();}texture.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
+    void setBounds(float x,float y,float width,float height,int rw,int rh){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,Math.round(width*rw)),Math.max(1,Math.round(height*rh)));p.leftMargin=Math.round(x*rw);p.topMargin=Math.round(y*rh);surfaceFrame.setLayoutParams(p);}
+    void capturePoster(String token,NativePlayerController.PosterCallback callback){
+        if(player==null||!firstFrame||!session.equals(token)){callback.onCaptured(null);return;}
+        if(texture!=null){callback.onCaptured(texture.isAvailable()?texture.getBitmap(400,Math.max(1,Math.round(400f*size.height/Math.max(1,size.width)))):null);return;}
+        if(Build.VERSION.SDK_INT<24){callback.onCaptured(null);return;}
+        int width=400,height=Math.max(1,Math.round(width*size.height/Math.max(1,size.width*size.pixelWidthHeightRatio)));
+        Bitmap frame=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+        try{
+            PixelCopy.request(videoSurface,frame,result->{
+                if(result==PixelCopy.SUCCESS&&player!=null&&session.equals(token))callback.onCaptured(frame);
+                else{frame.recycle();callback.onCaptured(null);}
+            },main);
+        }catch(RuntimeException error){frame.recycle();callback.onCaptured(null);}
+    }
+    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){if(videoSurface!=null)old.clearVideoSurfaceView(videoSurface);else old.clearVideoTextureView(texture);old.release();}if(texture!=null)texture.setAlpha(0f);surfaceFrame.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
     void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;audioTrackKnown=false;systemPassthrough=false;}
 }

@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 /** One active output; the existing bridge remains the mpv/TorrServer path. */
 final class NativePlayerController {
+    interface PosterCallback { void onCaptured(Bitmap bitmap); }
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController mpv;
     private final NativeMedia3PlayerController media3;
@@ -67,6 +68,9 @@ final class NativePlayerController {
         if (useMedia3) media3.setBounds(x,y,width,height,rootWidth,rootHeight);
         else mpv.setBounds(x,y,width,height,rootWidth,rootHeight);
     }
-    Bitmap capturePoster(String session) { return useMedia3 ? media3.capturePoster(session) : mpv.capturePoster(session); }
+    void capturePoster(String session, PosterCallback callback) {
+        if (useMedia3) media3.capturePoster(session, callback);
+        else callback.onCaptured(mpv.capturePoster(session));
+    }
     void destroy() { main.post(() -> { destroyed=true; media3.close(); mpv.destroy(); }); }
 }

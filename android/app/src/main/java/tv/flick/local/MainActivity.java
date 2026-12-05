@@ -241,30 +241,32 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void capturePoster(String id, String token) {
             main.post(() -> {
                 if (destroyed || nativePlayer == null || endpoint == null || id == null || id.length() > 256) return;
-                Bitmap frame = nativePlayer.capturePoster(token);
-                if (frame == null) return;
-                CoreEndpoint target = endpoint;
-                worker.execute(() -> {
-                    HttpURLConnection connection = null;
-                    try {
-                        ByteArrayOutputStream image = new ByteArrayOutputStream();
-                        frame.compress(Bitmap.CompressFormat.JPEG, 85, image);
-                        byte[] bytes = image.toByteArray();
-                        connection = (HttpURLConnection)new URL(target.url + "api/posters?id=" + URLEncoder.encode(id, "UTF-8")).openConnection();
-                        connection.setConnectTimeout(1500); connection.setReadTimeout(3000);
-                        connection.setRequestMethod("POST"); connection.setDoOutput(true);
-                        connection.setRequestProperty("Content-Type", "image/jpeg"); connection.setFixedLengthStreamingMode(bytes.length);
-                        try (java.io.OutputStream output = connection.getOutputStream()) { output.write(bytes); }
-                        if (connection.getResponseCode() == 200) {
-                            ByteArrayOutputStream response = new ByteArrayOutputStream();
-                            try (InputStream input = connection.getInputStream()) {
-                                byte[] buffer = new byte[1024]; int count;
-                                while ((count = input.read(buffer)) > 0 && response.size() < 8192) response.write(buffer, 0, count);
+                nativePlayer.capturePoster(token, frame -> {
+                    if (frame == null) return;
+                    if (destroyed || endpoint == null) { frame.recycle(); return; }
+                    CoreEndpoint target = endpoint;
+                    worker.execute(() -> {
+                        HttpURLConnection connection = null;
+                        try {
+                            ByteArrayOutputStream image = new ByteArrayOutputStream();
+                            frame.compress(Bitmap.CompressFormat.JPEG, 85, image);
+                            byte[] bytes = image.toByteArray();
+                            connection = (HttpURLConnection)new URL(target.url + "api/posters?id=" + URLEncoder.encode(id, "UTF-8")).openConnection();
+                            connection.setConnectTimeout(1500); connection.setReadTimeout(3000);
+                            connection.setRequestMethod("POST"); connection.setDoOutput(true);
+                            connection.setRequestProperty("Content-Type", "image/jpeg"); connection.setFixedLengthStreamingMode(bytes.length);
+                            try (java.io.OutputStream output = connection.getOutputStream()) { output.write(bytes); }
+                            if (connection.getResponseCode() == 200) {
+                                ByteArrayOutputStream response = new ByteArrayOutputStream();
+                                try (InputStream input = connection.getInputStream()) {
+                                    byte[] buffer = new byte[1024]; int count;
+                                    while ((count = input.read(buffer)) > 0 && response.size() < 8192) response.write(buffer, 0, count);
+                                }
+                                dispatchPlaybackEvent("poster", response.toString("UTF-8"), token);
                             }
-                            dispatchPlaybackEvent("poster", response.toString("UTF-8"), token);
-                        }
-                    } catch (Exception ignored) { /* Keep the existing poster and retry after another video frame. */ }
-                    finally { frame.recycle(); if (connection != null) connection.disconnect(); }
+                        } catch (Exception ignored) { /* Keep the existing poster and retry after another video frame. */ }
+                        finally { frame.recycle(); if (connection != null) connection.disconnect(); }
+                    });
                 });
             });
         }

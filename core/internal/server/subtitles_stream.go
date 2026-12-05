@@ -22,11 +22,19 @@ type cueStream struct {
 	markers         []streamMarker
 	complete        []translationCue
 	emit            func(translationCue) error
+	failureReason   string
+}
+
+func (p *cueStream) mappingFailure(reason string) error {
+	if p.failureReason == "" {
+		p.failureReason = reason
+	}
+	return &translationError{502, "mapping", 0}
 }
 
 func (p *cueStream) feed(delta string) error {
 	if p.buffer.Len()+len(delta) > 128<<10 {
-		return &translationError{502, "mapping", 0}
+		return p.mappingFailure("output_too_large")
 	}
 	p.buffer.WriteString(delta)
 	b := p.buffer.Bytes()
@@ -48,10 +56,10 @@ func (p *cueStream) feed(delta string) error {
 		}
 		number, _ := strconv.Atoi(string(marker[1]))
 		if len(p.markers) >= len(p.cues) || number != len(p.markers)+1 {
-			return &translationError{502, "mapping", 0}
+			return p.mappingFailure("invalid_marker_sequence")
 		}
 		if len(p.markers) == 0 && strings.TrimSpace(string(b[:p.lineStart])) != "" {
-			return &translationError{502, "mapping", 0}
+			return p.mappingFailure("unexpected_prefix")
 		}
 		if len(p.markers) > 0 {
 			if err := p.closeCue(p.lineStart); err != nil {
@@ -65,11 +73,11 @@ func (p *cueStream) feed(delta string) error {
 func (p *cueStream) closeCue(end int) error {
 	i := len(p.complete)
 	if i >= len(p.markers) {
-		return &translationError{502, "mapping", 0}
+		return p.mappingFailure("missing_marker")
 	}
 	text := strings.TrimSpace(string(p.buffer.Bytes()[p.markers[i].body:end]))
 	if text == "" {
-		return &translationError{502, "mapping", 0}
+		return p.mappingFailure("empty_translated_cue")
 	}
 	cue := translationCue{ID: p.cues[i].ID, Text: text}
 	if p.emit != nil {
@@ -82,7 +90,7 @@ func (p *cueStream) closeCue(end int) error {
 }
 func (p *cueStream) finish() error {
 	if len(p.markers) != len(p.cues) || len(p.cues) == 0 {
-		return &translationError{502, "mapping", 0}
+		return p.mappingFailure("missing_marker")
 	}
 	if len(p.complete) == len(p.cues) {
 		return nil

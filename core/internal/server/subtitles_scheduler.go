@@ -66,6 +66,42 @@ func (t *translationService) finishFlight(f *translationFlight, text string, err
 // Stable cue keys deduplicate both lanes. A queued background cue can move to
 // urgent; once its provider request starts, later consumers only subscribe.
 func (t *translationService) scheduled(ctx context.Context, q translationRequest, cues []translationCue, emit func(translationCue) error) ([]translationCue, error) {
+	work := make([]translationCue, 0, len(cues))
+	ready := make(map[string]translationCue, len(cues))
+	for _, cue := range cues {
+		if !passThroughSubtitle(cue) {
+			work = append(work, cue)
+			continue
+		}
+		result := translationCue{ID: cue.ID, Text: cue.Text}
+		ready[cue.ID] = result
+		if emit != nil {
+			if err := emit(result); err != nil {
+				return compactTranslations(mapTranslations(cues, ready)), err
+			}
+		}
+	}
+	if len(work) == 0 {
+		return mapTranslations(cues, ready), nil
+	}
+	translated, err := t.scheduledProvider(ctx, q, work, emit)
+	for _, cue := range translated {
+		ready[cue.ID] = cue
+	}
+	return mapTranslations(cues, ready), err
+}
+
+func mapTranslations(cues []translationCue, values map[string]translationCue) []translationCue {
+	result := make([]translationCue, 0, len(values))
+	for _, cue := range cues {
+		if translated, ok := values[cue.ID]; ok {
+			result = append(result, translated)
+		}
+	}
+	return result
+}
+
+func (t *translationService) scheduledProvider(ctx context.Context, q translationRequest, cues []translationCue, emit func(translationCue) error) ([]translationCue, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -289,6 +290,89 @@ func TestStreamEOFReportsFailureAndRetainsOnlyClosedPrefix(t *testing.T) {
 	_, err := readHYTranslationDelta(reader, "text/event-stream", p.feed)
 	if err == nil || len(output) != 1 || output[0].Text != "完整" {
 		t.Fatal(output, err)
+	}
+}
+
+func TestSSEStopFrameWithContentAndUnterminatedEOFConfirmsLastCue(t *testing.T) {
+	input := `data: {"choices":[{"delta":{"content":"[cue_1] 第一条\n[cue_2] 最后一条"},"finish_reason":"stop"}]}`
+	p := cueStream{cues: translationSample().Cues}
+	text, meta, err := readHYTranslationDetailed(strings.NewReader(input), "text/event-stream", p.feed)
+	if err != nil || meta.FinishReason != "stop" || meta.GotDoneMarker || text == "" {
+		t.Fatal("正常 stop 帧内容或无换行 EOF 丢失", text, meta, err)
+	}
+	if err := p.finish(); err != nil || len(p.complete) != 2 || p.complete[1].Text != "最后一条" {
+		t.Fatal("正常 stop 未确认最后一条", p.complete, err)
+	}
+}
+
+func TestSSELengthFinishRetainsOnlyConfirmedPrefix(t *testing.T) {
+	input := `data: {"choices":[{"delta":{"content":"[cue_1] 已闭合\n[cue_2] 未完成"},"finish_reason":"length"}]}`
+	p := cueStream{cues: translationSample().Cues}
+	text, meta, err := readHYTranslationDetailed(strings.NewReader(input), "text/event-stream", p.feed)
+	var failure *translationError
+	if !errors.As(err, &failure) || failure.code != "incomplete" || meta.FinishReason != "length" || meta.GotDoneMarker {
+		t.Fatal("length finish 被当成正常结束", text, meta, err)
+	}
+	if len(p.complete) != 1 || p.complete[0].Text != "已闭合" {
+		t.Fatal("确认前缀未保留，或未闭合末句被确认", p.complete)
+	}
+}
+
+func TestSSEContentFilterDoesNotConfirmTheFinalCue(t *testing.T) {
+	input := `data: {"choices":[{"delta":{"content":"[cue_1] 未完成"},"finish_reason":"content_filter"}]}`
+	p := cueStream{cues: translationSample().Cues[:1]}
+	_, meta, err := readHYTranslationDetailed(strings.NewReader(input), "text/event-stream", p.feed)
+	var failure *translationError
+	if !errors.As(err, &failure) || failure.code != "filtered" || meta.FinishReason != "content_filter" || meta.FailureReason != "finish_reason_content_filter" || len(p.complete) != 0 {
+		t.Fatal("过滤帧被错误地确认为完整字幕", meta, p.complete, err)
+	}
+}
+
+func TestMappingErrorCaptureReadsTheBoundedProviderTail(t *testing.T) {
+	input := "data: {\"choices\":[{\"delta\":{\"content\":\"[cue_2] 错号\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\" 后续原始输出\"}}]}\n\n" +
+		"data: [DONE]\n\n"
+	p := cueStream{cues: translationSample().Cues}
+	text, meta, err := readHYTranslationDetailed(strings.NewReader(input), "text/event-stream", p.feed)
+	var failure *translationError
+	if !errors.As(err, &failure) || failure.code != "mapping" || !meta.GotDoneMarker || !strings.Contains(text, "后续原始输出") {
+		t.Fatal("映射失败时未收齐有界诊断尾部", text, meta, err)
+	}
+}
+
+func TestSSEDoneMarkerAtUnterminatedEOFIsRecognized(t *testing.T) {
+	input := "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"}}]}\n\ndata: [DONE]"
+	text, meta, err := readHYTranslationDetailed(strings.NewReader(input), "text/event-stream", nil)
+	if err != nil || text != "完成" || !meta.GotDoneMarker {
+		t.Fatal("EOF 尾部无换行的 DONE 未识别", text, meta, err)
+	}
+}
+
+func TestPureSymbolSubtitlesBypassTheTranslationSchedulerAndKeepOriginalMarkup(t *testing.T) {
+	service := newTranslationService()
+	cues := []translationCue{
+		{ID: "music", Text: `{\an8}♪`},
+		{ID: "year", Text: `<i>1998</i>`},
+		{ID: "punctuation", Text: "... —"},
+	}
+	var emitted []translationCue
+	got, err := service.scheduled(context.Background(), translationRequest{DocumentID: "test", Source: "en", Target: "zh"}, cues, func(c translationCue) error {
+		emitted = append(emitted, c)
+		return nil
+	})
+	if err != nil || len(got) != len(cues) || len(emitted) != len(cues) {
+		t.Fatal(got, emitted, err)
+	}
+	for i := range cues {
+		if got[i] != cues[i] || emitted[i] != cues[i] {
+			t.Fatalf("passthrough altered cue %d: got=%+v emitted=%+v", i, got[i], emitted[i])
+		}
+	}
+	if len(service.flights) != 0 || service.subscribers != 0 {
+		t.Fatal("纯符号字幕占用了翻译调度器", len(service.flights), service.subscribers)
+	}
+	if passThroughSubtitle(translationCue{Text: "♪ Hello"}) || passThroughSubtitle(translationCue{Text: "[sighs]"}) {
+		t.Fatal("包含文字的字幕被错误地直通")
 	}
 }
 func TestSharedCooldownDoesNotShortenAcrossLanes(t *testing.T) {

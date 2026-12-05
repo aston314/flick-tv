@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -231,6 +233,10 @@ func (t *translationService) translateUpdates(ctx context.Context, stateDir stri
 	if err != nil {
 		return translationResponse{Cues: cues}, err
 	}
+	if !sameTranslationIDs(q.Cues, cues) {
+		logSubtitleMappingFailure(q.Cues, translationInput(q.Cues), hyResponseMeta{FailureReason: "scheduler_result_ids_mismatch"}, "", 0, "scheduler_result_ids_mismatch")
+		return translationResponse{Cues: cues}, &translationError{502, "mapping", 0}
+	}
 	result := translationResponse{Cues: cues}
 	if dir != "" && os.MkdirAll(dir, 0700) == nil {
 		// Concurrent requests for the same exact batch use unique temporary files.
@@ -398,6 +404,109 @@ func (t *translationService) authorize(ctx context.Context) error {
 }
 
 var cueMarker = regexp.MustCompile(`(?m)^[\t ]*\[cue_(\d+)\][\t ]*`)
+var assOverrideBlock = regexp.MustCompile(`\{\\[^}]*\}`)
+var htmlSubtitleTag = regexp.MustCompile(`(?i)</?[a-z][^>]*>`)
+
+type hyResponseMeta struct {
+	FinishReason  string
+	GotDoneMarker bool
+	FailureReason string
+}
+
+type subtitleMappingDiagnostic struct {
+	ErrorCode     string `json:"error_code"`
+	BatchSize     int    `json:"batch_size"`
+	CueIDs        []int  `json:"cue_ids"`
+	InputPreview  string `json:"input_preview,omitempty"`
+	InputChars    []int  `json:"input_chars"`
+	FinishReason  string `json:"finish_reason,omitempty"`
+	GotDoneMarker bool   `json:"got_done_marker"`
+	Confirmed     int    `json:"confirmed_count"`
+	Expected      int    `json:"expected_count"`
+	MissingIDs    []int  `json:"missing_ids"`
+	RawOutput     string `json:"raw_output,omitempty"`
+	Reason        string `json:"reason"`
+}
+
+func truncateUTF8(value string, limit int) string {
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	value = value[:limit]
+	for !utf8.ValidString(value) && len(value) > 0 {
+		value = value[:len(value)-1]
+	}
+	return value
+}
+
+func logSubtitleMappingFailure(cues []translationCue, input string, meta hyResponseMeta, raw string, missingFrom int, reason string) {
+	logSubtitleFailure("mapping", cues, input, meta, raw, missingFrom, reason)
+}
+
+func logSubtitleFailure(code string, cues []translationCue, input string, meta hyResponseMeta, raw string, missingFrom int, reason string) {
+	diagnostic := subtitleMappingDiagnostic{
+		ErrorCode:     code,
+		BatchSize:     len(cues),
+		InputPreview:  truncateUTF8(input, 160),
+		FinishReason:  meta.FinishReason,
+		GotDoneMarker: meta.GotDoneMarker,
+		Expected:      len(cues),
+		Reason:        reason,
+	}
+	diagnostic.RawOutput = truncateHeadTail(raw, 400, 1024)
+	if diagnostic.Reason == "" {
+		diagnostic.Reason = meta.FailureReason
+	}
+	if diagnostic.Reason == "" {
+		diagnostic.Reason = "invalid_mapping"
+	}
+	if missingFrom < 0 {
+		missingFrom = 0
+	}
+	if missingFrom > len(cues) {
+		missingFrom = len(cues)
+	}
+	for i, cue := range cues {
+		diagnostic.CueIDs = append(diagnostic.CueIDs, i+1)
+		diagnostic.InputChars = append(diagnostic.InputChars, utf8.RuneCountInString(cue.Text))
+		if i >= missingFrom {
+			diagnostic.MissingIDs = append(diagnostic.MissingIDs, i+1)
+		} else {
+			diagnostic.Confirmed++
+		}
+	}
+	encoded, err := json.Marshal(diagnostic)
+	if err != nil {
+		return
+	}
+	log.Printf("subtitle_translation_%s %s", code, encoded)
+}
+
+func translationInput(cues []translationCue) string {
+	if len(cues) == 1 {
+		return strings.Join(strings.Fields(cues[0].Text), " ")
+	}
+	lines := make([]string, 0, len(cues))
+	for i, cue := range cues {
+		lines = append(lines, fmt.Sprintf("[cue_%d] %s", i+1, strings.Join(strings.Fields(cue.Text), " ")))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func truncateHeadTail(value string, edge, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	if edge*2 >= limit {
+		edge = limit / 2
+	}
+	head := truncateUTF8(value, edge)
+	tail := value[len(value)-edge:]
+	for !utf8.ValidString(tail) && len(tail) > 0 {
+		tail = tail[1:]
+	}
+	return head + "\n...[truncated]...\n" + tail
+}
 
 func mapTranslation(text string, cues []translationCue) ([]translationCue, error) {
 	parser := cueStream{cues: cues}
@@ -410,12 +519,60 @@ func mapTranslation(text string, cues []translationCue) ([]translationCue, error
 	return parser.complete, nil
 }
 
+func passThroughSubtitle(c translationCue) bool {
+	plain := assOverrideBlock.ReplaceAllString(c.Text, "")
+	plain = htmlSubtitleTag.ReplaceAllString(plain, "")
+	for _, r := range plain {
+		if unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return true
+}
+
 func (t *translationService) batchStream(ctx context.Context, cues []translationCue, source, target string, depth int, emit func(translationCue) error) ([]translationCue, error) {
+	work := make([]translationCue, 0, len(cues))
+	translated := make(map[string]translationCue, len(cues))
+	for _, cue := range cues {
+		if !passThroughSubtitle(cue) {
+			work = append(work, cue)
+			continue
+		}
+		result := translationCue{ID: cue.ID, Text: cue.Text}
+		translated[cue.ID] = result
+		if emit != nil {
+			if err := emit(result); err != nil {
+				return []translationCue{result}, err
+			}
+		}
+	}
+	if len(work) > 0 {
+		results, err := t.batchStreamMapped(ctx, work, source, target, depth, emit)
+		for _, result := range results {
+			translated[result.ID] = result
+		}
+		ordered := make([]translationCue, 0, len(translated))
+		for _, cue := range cues {
+			if result, ok := translated[cue.ID]; ok {
+				ordered = append(ordered, result)
+			}
+		}
+		return ordered, err
+	}
+	return cues, nil
+}
+
+func (t *translationService) batchStreamMapped(ctx context.Context, cues []translationCue, source, target string, depth int, emit func(translationCue) error) ([]translationCue, error) {
 	if len(cues) == 1 {
 		// One input has one unambiguous destination. Do not ask the translation
 		// provider to preserve a synthetic marker merely to recover that same ID.
-		text, err := t.segmentStream(ctx, strings.Join(strings.Fields(cues[0].Text), " "), source, target, nil)
+		input := strings.Join(strings.Fields(cues[0].Text), " ")
+		text, meta, err := t.segmentStream(ctx, input, source, target, nil)
 		if err != nil {
+			var failure *translationError
+			if errors.As(err, &failure) && (failure.code == "mapping" || failure.code == "incomplete" || failure.code == "filtered") {
+				logSubtitleFailure(failure.code, cues, input, meta, text, 0, meta.FailureReason)
+			}
 			return nil, err
 		}
 		text = strings.TrimSpace(text)
@@ -423,11 +580,19 @@ func (t *translationService) batchStream(ctx context.Context, cues []translation
 		if cueMarker.MatchString(text) {
 			mapped, err := mapTranslation(text, cues)
 			if err != nil {
+				logSubtitleMappingFailure(cues, input, meta, text, 0, "single_invalid_marker")
 				return nil, err
 			}
 			text = mapped[0].Text
 		}
 		if text == "" || len(text) > 64<<10 || strings.Contains(text, "[cue_") {
+			reason := "single_empty_output"
+			if len(text) > 64<<10 {
+				reason = "single_output_too_large"
+			} else if strings.Contains(text, "[cue_") {
+				reason = "single_unmapped_marker"
+			}
+			logSubtitleMappingFailure(cues, input, meta, text, 0, reason)
 			return nil, &translationError{502, "mapping", 0}
 		}
 		cue := translationCue{ID: cues[0].ID, Text: text}
@@ -443,7 +608,8 @@ func (t *translationService) batchStream(ctx context.Context, cues []translation
 		lines = append(lines, fmt.Sprintf("[cue_%d] %s", i+1, strings.Join(strings.Fields(c.Text), " ")))
 	}
 	parser := cueStream{cues: cues, emit: emit}
-	_, err := t.segmentStream(ctx, strings.Join(lines, "\n"), source, target, parser.feed)
+	input := strings.Join(lines, "\n")
+	text, meta, err := t.segmentStream(ctx, input, source, target, parser.feed)
 	if err == nil {
 		err = parser.finish()
 	}
@@ -452,32 +618,40 @@ func (t *translationService) batchStream(ctx context.Context, cues []translation
 	}
 	var failure *translationError
 	missing := cues[len(parser.complete):]
+	if errors.As(err, &failure) && (failure.code == "mapping" || failure.code == "incomplete" || failure.code == "filtered") {
+		reason := parser.failureReason
+		if reason == "" {
+			reason = meta.FailureReason
+		}
+		logSubtitleFailure(failure.code, cues, input, meta, text, len(parser.complete), reason)
+	}
 	if !errors.As(err, &failure) || failure.code != "mapping" || len(missing) <= 1 || depth >= 2 {
 		return parser.complete, err
 	}
 	// Confirmed prefixes are never requested again. Only malformed mapping can
 	// split the remaining suffix, at most seven provider requests per batch.
 	mid := len(missing) / 2
-	a, e := t.batchStream(ctx, missing[:mid], source, target, depth+1, emit)
+	a, e := t.batchStreamMapped(ctx, missing[:mid], source, target, depth+1, emit)
 	result := append(parser.complete, a...)
 	if e != nil {
 		return result, e
 	}
-	b, e := t.batchStream(ctx, missing[mid:], source, target, depth+1, emit)
+	b, e := t.batchStreamMapped(ctx, missing[mid:], source, target, depth+1, emit)
 	return append(result, b...), e
 }
 
-func (t *translationService) segmentStream(ctx context.Context, text, source, target string, delta func(string) error) (string, error) {
+func (t *translationService) segmentStream(ctx context.Context, text, source, target string, delta func(string) error) (string, hyResponseMeta, error) {
+	meta := hyResponseMeta{}
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := t.authorize(ctx); err != nil {
-			return "", err
+			return "", meta, err
 		}
 		if err := t.checkCooldown(); err != nil {
-			return "", err
+			return "", meta, err
 		}
 		r, err := t.post(ctx, "/api/v1/translate", map[string]string{"source_text": text, "source_language": source, "target_language": target, "scene": "web_selection", "style": "daily_spoken"}, true)
 		if err != nil {
-			return "", err
+			return "", meta, err
 		}
 		if (r.StatusCode == 401 || r.StatusCode == 403) && attempt == 0 {
 			r.Body.Close()
@@ -492,19 +666,25 @@ func (t *translationService) segmentStream(ctx context.Context, text, source, ta
 		if r.StatusCode != 200 {
 			err = t.httpError(r)
 			r.Body.Close()
-			return "", err
+			return "", meta, err
 		}
-		text, err := readHYTranslationDelta(r.Body, r.Header.Get("Content-Type"), delta)
+		text, meta, err := readHYTranslationDetailed(r.Body, r.Header.Get("Content-Type"), delta)
 		r.Body.Close()
-		return text, err
+		return text, meta, err
 	}
-	return "", &translationError{502, "auth", 0}
+	return "", meta, &translationError{502, "auth", 0}
 }
 
 func readHYTranslation(body io.Reader, contentType string) (string, error) {
 	return readHYTranslationDelta(body, contentType, nil)
 }
 func readHYTranslationDelta(body io.Reader, contentType string, delta func(string) error) (string, error) {
+	text, _, err := readHYTranslationDetailed(body, contentType, delta)
+	return text, err
+}
+
+func readHYTranslationDetailed(body io.Reader, contentType string, delta func(string) error) (string, hyResponseMeta, error) {
+	meta := hyResponseMeta{}
 	reader := io.LimitReader(body, 128<<10)
 	if strings.Contains(contentType, "application/json") {
 		var data struct {
@@ -513,24 +693,28 @@ func readHYTranslationDelta(body io.Reader, contentType string, delta func(strin
 			Error       json.RawMessage `json:"error"`
 		}
 		if json.NewDecoder(reader).Decode(&data) != nil || (len(data.Error) > 0 && string(data.Error) != "null") {
-			return "", &translationError{502, "incomplete", 0}
+			meta.FailureReason = "invalid_json_or_provider_error"
+			return "", meta, &translationError{502, "incomplete", 0}
 		}
+		meta.FinishReason = "json_response"
 		if data.Text == "" {
 			data.Text = data.Translation
 		}
 		if strings.TrimSpace(data.Text) == "" {
-			return "", &translationError{502, "incomplete", 0}
+			meta.FailureReason = "empty_json_translation"
+			return "", meta, &translationError{502, "incomplete", 0}
 		}
 		if delta != nil {
 			if err := delta(data.Text); err != nil {
-				return "", err
+				return data.Text, meta, err
 			}
 		}
-		return data.Text, nil
+		return data.Text, meta, nil
 	}
 	var result strings.Builder
 	var lines []string
 	done := false
+	var deltaErr error
 	consume := func() error {
 		data := strings.Join(lines, "\n")
 		lines = nil
@@ -539,6 +723,7 @@ func readHYTranslationDelta(body io.Reader, contentType string, delta func(strin
 		}
 		if strings.TrimSpace(data) == "[DONE]" {
 			done = true
+			meta.GotDoneMarker = true
 			return nil
 		}
 		var frame struct {
@@ -551,24 +736,36 @@ func readHYTranslationDelta(body io.Reader, contentType string, delta func(strin
 			} `json:"choices"`
 		}
 		if json.Unmarshal([]byte(data), &frame) != nil {
+			meta.FailureReason = "invalid_sse_json"
 			return &translationError{502, "incomplete", 0}
 		}
 		if len(frame.Error) > 0 && string(frame.Error) != "null" {
+			meta.FailureReason = "provider_error_event"
 			return &translationError{502, "incomplete", 0}
 		}
 		if len(frame.Choices) > 0 {
 			c := frame.Choices[0]
+			if c.Finish != "" {
+				meta.FinishReason = c.Finish
+			}
+			result.WriteString(c.Delta.Content)
+			if delta != nil && c.Delta.Content != "" && deltaErr == nil {
+				if err := delta(c.Delta.Content); err != nil {
+					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+						return err
+					}
+					// A bad cue mapping should be diagnosed from the full bounded
+					// provider result, not just the first offending chunk.
+					deltaErr = err
+				}
+			}
 			if c.Finish == "content_filter" {
+				meta.FailureReason = "finish_reason_content_filter"
 				return &translationError{422, "filtered", 0}
 			}
 			if c.Finish != "" && c.Finish != "stop" {
+				meta.FailureReason = "finish_reason_" + c.Finish
 				return &translationError{502, "incomplete", 0}
-			}
-			result.WriteString(c.Delta.Content)
-			if delta != nil && c.Delta.Content != "" {
-				if err := delta(c.Delta.Content); err != nil {
-					return err
-				}
 			}
 			if c.Finish == "stop" {
 				done = true
@@ -582,7 +779,7 @@ func readHYTranslationDelta(body io.Reader, contentType string, delta func(strin
 		line := scanner.Text()
 		if line == "" {
 			if err := consume(); err != nil {
-				return "", err
+				return result.String(), meta, err
 			}
 			if done {
 				break
@@ -592,17 +789,26 @@ func readHYTranslationDelta(body io.Reader, contentType string, delta func(strin
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", err
+		meta.FailureReason = "sse_scanner_error"
+		return result.String(), meta, err
 	}
 	if len(lines) > 0 {
 		if err := consume(); err != nil {
-			return "", err
+			return result.String(), meta, err
 		}
 	}
 	if !done || strings.TrimSpace(result.String()) == "" {
-		return "", &translationError{502, "incomplete", 0}
+		if !done {
+			meta.FailureReason = "unexpected_eof"
+		} else {
+			meta.FailureReason = "empty_sse_translation"
+		}
+		return result.String(), meta, &translationError{502, "incomplete", 0}
 	}
-	return result.String(), nil
+	if deltaErr != nil {
+		return result.String(), meta, deltaErr
+	}
+	return result.String(), meta, nil
 }
 
 func pruneTranslations(dir string) {

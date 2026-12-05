@@ -18,11 +18,11 @@ test('disconnect retains closed cue delivery but never turns a partial tail or m
  const stopped=setup();stopped.append(line({type:'cue',cue:{id:'a',text:'完整'}}));stopped.xhr.onerror();assert.ok(stopped.done[0].e);
 });
 
-test('streamed 429 and ordinary HTTP 429 share retry metadata; abort rejects late callbacks',()=>{
+test('streamed 429 and ordinary HTTP 429 share retry metadata; abort is classified and rejects late cues',()=>{
  const s=setup();s.append(line({type:'error',status:429,code:'rate_limited',retryAfter:15,error:'服务繁忙'}));assert.equal(s.done[0].e.retryAfter,15);assert.equal(s.done[0].e.status,429);
  const h=setup();h.xhr.status=429;h.xhr.responseText=JSON.stringify({error:'busy',code:'rate_limited',retryAfter:30});h.xhr.onload();assert.equal(h.done[0].e.retryAfter,30);
- let delivered=0,finished=0;const x={status:200,responseText:'',readyState:3,open(){},setRequestHeader(){},send(){},abort(){}};
- const r=request('/',{},()=>delivered++,()=>finished++,()=>x);r.abort();x.responseText=line({type:'cue',cue:{id:'a',text:'late'}});x.onprogress();x.onload();assert.equal(delivered,0);assert.equal(finished,0);
+ let delivered=0,finished=[];const x={status:200,responseText:'',readyState:3,open(){},setRequestHeader(){},send(){},abort(){}};
+ const r=request('/',{},()=>delivered++,(e)=>finished.push(e),()=>x);r.abort();x.responseText=line({type:'cue',cue:{id:'a',text:'late'}});x.onprogress();x.onload();assert.equal(delivered,0);assert.equal(finished.length,1);assert.equal(finished[0].name,'AbortError');assert.equal(finished[0].code,'aborted');
 });
 
 test('duplicate IDs, malformed events and oversized responses fail once without injecting content',()=>{

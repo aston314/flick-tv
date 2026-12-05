@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +26,68 @@ func translationMock(t *testing.T, handler http.HandlerFunc) *translationService
 	service.base = upstream.URL
 	return service
 }
+
+func TestMappingFailureDiagnosticIsBoundedAndContainsOnlyTheNeededFields(t *testing.T) {
+	var output strings.Builder
+	previous := log.Writer()
+	previousFlags := log.Flags()
+	log.SetOutput(&output)
+	log.SetFlags(0)
+	defer func() { log.SetOutput(previous); log.SetFlags(previousFlags) }()
+	cues := []translationCue{{ID: "private-id-a", Text: "原文第一句"}, {ID: "private-id-b", Text: "原文第二句"}}
+	logSubtitleMappingFailure(cues, "[cue_1] 原文第一句\n[cue_2] 原文第二句", hyResponseMeta{FinishReason: "length", GotDoneMarker: false}, strings.Repeat("译", 3000), 1, "missing_marker")
+	line := output.String()
+	if !strings.HasPrefix(line, "subtitle_translation_mapping ") {
+		t.Fatal("missing structured mapping diagnostic", line)
+	}
+	var diagnostic subtitleMappingDiagnostic
+	if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "subtitle_translation_mapping "))), &diagnostic); err != nil {
+		t.Fatal("invalid structured diagnostic", err, line)
+	}
+	if diagnostic.BatchSize != 2 || diagnostic.Expected != 2 || diagnostic.Confirmed != 1 || diagnostic.FinishReason != "length" || diagnostic.GotDoneMarker || diagnostic.Reason != "missing_marker" || len(diagnostic.MissingIDs) != 1 || diagnostic.MissingIDs[0] != 2 {
+		t.Fatal("diagnostic omitted mapping state", diagnostic)
+	}
+	if len(diagnostic.RawOutput) > 1024 || !strings.Contains(diagnostic.RawOutput, "...[truncated]...") || !strings.Contains(diagnostic.InputPreview, "原文第一句") {
+		t.Fatal("diagnostic preview was not bounded or useful", len(diagnostic.RawOutput), diagnostic)
+	}
+	if strings.Contains(line, "private-id-a") || strings.Contains(line, "private-id-b") {
+		t.Fatal("diagnostic leaked frontend cue identities", line)
+	}
+}
+
+func TestPassThroughCuesAreExcludedFromProviderInputAndRemainInOrder(t *testing.T) {
+	var translatedInputs []string
+	service := translationMock(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "anon") {
+			fmt.Fprint(w, `{"userId":"u","token":"t"}`)
+			return
+		}
+		var request map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		translatedInputs = append(translatedInputs, request["source_text"])
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"translated_text":"你好"}`)
+	})
+	q := translationSample()
+	q.Cues = []translationCue{
+		{ID: "music", Text: `{\an8}♪`},
+		{ID: "dialogue", Text: "Hello."},
+		{ID: "year", Text: `<i>1998</i>`},
+	}
+	result, err := service.translate(context.Background(), "", q)
+	if err != nil || len(result.Cues) != 3 {
+		t.Fatal(result, err)
+	}
+	if len(translatedInputs) != 1 || translatedInputs[0] != "Hello." {
+		t.Fatal("symbol/number cues were sent upstream", translatedInputs)
+	}
+	if result.Cues[0].ID != "music" || result.Cues[0].Text != q.Cues[0].Text || result.Cues[1].Text != "你好" || result.Cues[2].ID != "year" || result.Cues[2].Text != q.Cues[2].Text {
+		t.Fatal("pass-through cues or original order were lost", result.Cues)
+	}
+}
+
 func translationSample() translationRequest {
 	return translationRequest{DocumentID: "film:en", Source: "eng", Target: "zh", Cues: []translationCue{{ID: "a", Text: "Hello there."}, {ID: "b", Text: "The door is open."}}}
 }

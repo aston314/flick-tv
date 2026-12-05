@@ -25,6 +25,21 @@ test('eight cues share one request with IDs and no timestamps; results retain ex
   controller.tick(2);assert.equal(calls.length,2);assert.equal(calls[1].body.cues[0].text,'Line 8');
 });
 
+test('a downloaded subtitle keeps JSON translations while scrubbing without dispatching or publishing',()=>{
+  const {controller,calls,updates}=setup(cues);
+  const request=calls[0],first=request.body.cues[0];
+  const before=updates.length;
+  controller.suspend();controller.tick(20);
+  assert.equal(calls.length,1);
+  assert.equal(request.aborted,false);
+  succeed(request);
+  assert.equal(controller.results[first.id],'译文 '+first.text);
+  assert.equal(updates.length,before);
+  controller.resume(20);
+  assert.ok(updates.at(-1).cues.some(c=>c.text==='译文 '+first.text));
+  assert.equal(controller.suspended,false);
+});
+
 test('seeking cancels irrelevant work and prioritizes the new position; stale results are ignored',()=>{
   const {controller,calls,updates}=setup(cues);
   controller.seek(80);assert.equal(calls[0].aborted,true);assert.equal(calls[1].body.cues[0].text,'Line 20');

@@ -346,50 +346,140 @@
       }
     }
   };
-  Player.prototype.clearScrub = function () {
-    this.scrub = null;
-    if (this.stopScrub) { this.stopScrub(); this.stopScrub = null; }
+  Player.prototype.startScrub = function (mode, pointerHeld) {
+    if (!(this.model.duration > 0)) return null;
+    if (this.scrub) return this.scrub;
+    var now=Date.now();
+    this.scrub={mode:mode||'pointer',position:this.seekPosition(),changed:false,startedAt:now,lastInputAt:now,pointerHeld:!!pointerHeld};
+    if(this.translator&&this.translator.suspend)this.translator.suspend();
+    this.armScrubWatchdog();
+    return this.scrub;
+  };
+  Player.prototype.armScrubWatchdog = function () {
+    var self=this,scrub=this.scrub;
+    if(!scrub)return;
+    if(scrub.watchdog)clearTimeout(scrub.watchdog);
+    scrub.watchdog=setTimeout(function(){
+      if(self.scrub!==scrub)return;
+      var idle=Date.now()-scrub.lastInputAt,age=Date.now()-scrub.startedAt;
+      // Remote seeks already have a short settle timer. A pointer drag without
+      // an observed release is ambiguous, so recover at the actual playhead.
+      if(age>=30000||(scrub.mode==='pointer'&&!scrub.pointerHeld&&idle>=1800)){
+        self.finishScrub(scrub.mode==='pointer');return;
+      }
+      self.armScrubWatchdog();
+    },1800);
+  };
+  Player.prototype.updateScrub = function (seconds, mode) {
+    var scrub=this.scrub||this.startScrub(mode||'remote',false);
+    if(!scrub)return;
+    scrub.position=Math.max(0,Math.min(this.model.duration,Number(seconds)||0));
+    scrub.changed=true;scrub.lastInputAt=Date.now();
+    if(mode==='remote')scrub.mode='remote';
+    this.showControls();this.paintTimeline();this.armScrubWatchdog();
+    if(scrub.mode==='remote'){
+      if(scrub.commitTimer)clearTimeout(scrub.commitTimer);
+      var self=this;
+      scrub.commitTimer=setTimeout(function(){if(self.scrub===scrub)self.finishScrub(false);},280);
+    }
+  };
+  Player.prototype.resumeScrubAt = function (seconds) {
+    var at=Math.max(0,Number(seconds)||0);
+    if(this.translator&&this.translator.resume)this.translator.resume(at-(this.overlay?this.overlay.delay:0));
+    this.passivePollAt=0;
+    this.pollEmbedded(true,true);
+  };
+  Player.prototype.clearScrub = function (resume) {
+    var scrub=this.scrub;
+    this.scrub=null;
+    if(scrub){
+      if(scrub.watchdog)clearTimeout(scrub.watchdog);
+      if(scrub.commitTimer)clearTimeout(scrub.commitTimer);
+    }
+    var stop=this.stopScrub;this.stopScrub=null;
+    if (stop) stop();
+    if(scrub&&resume!==false)this.resumeScrubAt(this.model.position);
+    return scrub;
+  };
+  Player.prototype.finishScrub = function (cancelled) {
+    var scrub=this.clearScrub(false);
+    if(!scrub)return;
+    if(scrub.changed&&!cancelled)this.seek(scrub.position);
+    else {this.resumeScrubAt(this.model.position);this.paintTimeline();}
+  };
+  Player.prototype.queueRemoteSeek = function (direction) {
+    if (!(this.model.duration > 0)) return false;
+    var target=this.scrub?this.scrub.position:this.seekPosition();
+    if(!this.startScrub('remote',false))return false;
+    this.updateScrub(target+(direction<0?-1:1)*this.prefs().seekStep,'remote');
+    return true;
   };
   Player.prototype.bindSeek = function () {
     var self = this, seek = this.root.querySelector('.player-seek');
-    function finish(cancelled) {
-      var scrub = self.scrub; self.clearScrub();
-      if (scrub && scrub.changed && !cancelled) self.seek(scrub.position);
-      else self.paintTimeline();
-    }
     function begin(event) {
       if (seek.disabled || event.isPrimary === false || (event.button != null && event.button !== 0)) return;
-      self.clearScrub(); self.scrub = { position: self.seekPosition(), changed: false }; self.showControls();
+      if(self.scrub)return;
+      self.startScrub('pointer',true);self.showControls();
       var pointer = event.type === 'pointerdown', touch = event.type === 'touchstart';
       var up = pointer ? 'pointerup' : touch ? 'touchend' : 'mouseup', cancel = pointer ? 'pointercancel' : 'touchcancel';
-      function released() { finish(false); }
-      function cancelled() { finish(true); }
+      function released() { self.finishScrub(false); }
+      function cancelled() { self.finishScrub(true); }
+      function moved(moveEvent) {
+        if(!self.scrub||self.scrub.mode!=='pointer')return;
+        if(pointer&&moveEvent.pointerId!==event.pointerId)return;
+        if(touch&&moveEvent.touches&&moveEvent.touches.length===0){self.scrub.pointerHeld=false;self.finishScrub(false);return;}
+        if(pointer||!touch){if(moveEvent.buttons!=null)self.scrub.pointerHeld=moveEvent.buttons!==0;}
+        else if(moveEvent.touches)self.scrub.pointerHeld=moveEvent.touches.length>0;
+        self.scrub.lastInputAt=Date.now();self.armScrubWatchdog();
+        if(!self.scrub.pointerHeld)self.finishScrub(false);
+      }
       document.addEventListener(up, released); document.addEventListener(cancel, cancelled);
+      if(pointer)document.addEventListener('pointermove',moved);
+      else document.addEventListener(touch?'touchmove':'mousemove',moved);
+      var lostCapture = null;
+      if(pointer&&seek.setPointerCapture&&event.pointerId!=null){
+        try{seek.setPointerCapture(event.pointerId);}catch(_){/* Document listeners remain the fallback. */}
+        lostCapture=cancelled;seek.addEventListener('lostpointercapture',lostCapture);
+      }
       window.addEventListener('blur', cancelled);
-      self.stopScrub = function () { document.removeEventListener(up, released); document.removeEventListener(cancel, cancelled); window.removeEventListener('blur', cancelled); };
+      self.stopScrub = function () {
+        document.removeEventListener(up, released); document.removeEventListener(cancel, cancelled);
+        document.removeEventListener(pointer?'pointermove':touch?'touchmove':'mousemove',moved);
+        window.removeEventListener('blur', cancelled);
+        if(lostCapture)seek.removeEventListener('lostpointercapture',lostCapture);
+        if(pointer&&seek.releasePointerCapture&&event.pointerId!=null){
+          try{if(!seek.hasPointerCapture||seek.hasPointerCapture(event.pointerId))seek.releasePointerCapture(event.pointerId);}catch(_){/* Capture may already be gone. */}
+        }
+      };
     }
     seek.addEventListener('focus', function () { self.root.querySelector('.player-timeline').classList.add('is-seek-focused'); });
-    seek.addEventListener('blur', function () { self.root.querySelector('.player-timeline').classList.remove('is-seek-focused'); if (!self.stopScrub) finish(true); });
+    seek.addEventListener('blur', function () { self.root.querySelector('.player-timeline').classList.remove('is-seek-focused'); if (!self.stopScrub) self.finishScrub(true); });
     if (window.PointerEvent) seek.addEventListener('pointerdown', begin);
     else { seek.addEventListener('mousedown', begin); seek.addEventListener('touchstart', begin); }
     seek.addEventListener('input', function () {
       if (!(self.model.duration > 0)) return;
-      self.scrub = { position: Math.max(0, Math.min(1000, Number(this.value) || 0)) / 1000 * self.model.duration, changed: true };
-      self.showControls(); self.paintTimeline();
+      var mode=self.scrub&&self.scrub.mode==='pointer'?'pointer':'remote';
+      self.updateScrub(Math.max(0, Math.min(1000, Number(this.value) || 0)) / 1000 * self.model.duration,mode);
     });
-    seek.addEventListener('change', function () { finish(false); });
+    seek.addEventListener('change', function () { self.finishScrub(false); });
   };
   Player.prototype.seek = function (seconds) {
     if (!isFinite(seconds) || this.model.duration <= 0) return;
     var to = Math.max(0, Math.min(this.model.duration, seconds)), from = this.seekPosition();
-    this.clearScrub();
-    if (!this.seekPending && Math.abs(to - this.model.position) < 0.05) { this.paintTimeline(); return; }
+    var wasSuspended=!!(this.translator&&this.translator.suspended);
+    this.clearScrub(false);
+    if (!this.seekPending && Math.abs(to - this.model.position) < 0.05) {
+      if(wasSuspended)this.resumeScrubAt(this.model.position);
+      this.paintTimeline(); return;
+    }
     this.seekPending = { position: to };
     this.seekFeedback = { position: to, from: from, until: Date.now() + 1200 };
     this.event('seeking');
     if (this.video) this.video.currentTime = to; else this.command('seek', to);
     this.overlay.update(to); this.render(); this.showControls();
     if (this.translator) this.translator.seek(to - this.overlay.delay);
+    this.passivePollAt=0;
+    this.pollEmbedded(true,true);
     this.subtitlePollAt = 0;
   };
   Player.prototype.toggle = function () {
@@ -403,8 +493,8 @@
   Player.prototype.action = function (action) {
     this.showControls();
     if (action === 'toggle') this.toggle();
-    else if (action === 'rewind') this.seek(this.seekPosition() - this.prefs().seekStep);
-    else if (action === 'forward') this.seek(this.seekPosition() + this.prefs().seekStep);
+    else if (action === 'rewind') this.queueRemoteSeek(-1);
+    else if (action === 'forward') this.queueRemoteSeek(1);
     else if (action === 'close') this.close();
     else if (action === 'fullscreen') this.setFullscreen(!this.fullscreen);
     else if (action === 'next') { var next = Model.next(this.queue, this.item.id); if (next) this.open(next, this.queue); }
@@ -432,12 +522,13 @@
     if (!this.item) return;
     var now = Date.now(), m = this.model;
     if (this.trackLocale !== this.uiLocale()) { this.trackLocale = this.uiLocale(); this.passivePollAt = 0; this.normalizeNativeTracks(); this.refreshSubtitleMenu(); }
-    this.pollEmbedded();
+    if(!this.scrub)this.pollEmbedded();
     if (this.seekFeedback && !this.seekPending && this.seekFeedback.until <= now) { this.seekFeedback = null; this.paintTimeline(); }
     if (this.translator) {
-      this.translator.tick(m.position - this.overlay.delay); this.updateTranslationStatus();
+      this.translator.tick(m.position - this.overlay.delay);
+      if(!this.scrub)this.updateTranslationStatus();
       var nativeText = this.fallbackToken || !this.externalSubtitleActive && this.translator.mode !== 'off' && this.translator.rolling;
-      if (this.native && nativeText && now - this.subtitlePollAt > 2000) { this.subtitlePollAt = now; this.command('subtitle-buffer', {}); }
+      if (!this.scrub && this.native && nativeText && now - this.subtitlePollAt > 2000) { this.subtitlePollAt = now; this.command('subtitle-buffer', {}); }
     }
     if (this.item.torrentId && m.firstFrame && !m.paused && m.phase === 'playing' && now - m.lastMoveAt > 1200) this.event('stalled');
     if (this.prefs().autohide && m.firstFrame && !m.paused && (m.phase === 'playing' || m.phase === 'buffering') && !this.menu && !this.scrub && now - this.controlsAt > 3000) this.hideControls();
@@ -490,7 +581,7 @@
   Player.prototype.close = function (switching, nextItem) {
     var previous = this.item;
     this.cancelSubtitleDownload();
-    this.clearScrub(); this.seekPending = null; this.seekFeedback = null;
+    this.clearScrub(false); this.seekPending = null; this.seekFeedback = null;
     this.save(); this.session += 1; this.menuGeneration += 1;
     if (this.passiveRequest && this.passiveRequest.abort) this.passiveRequest.abort(); this.passiveRequest = null;
     if (this.trackRequest && this.trackRequest.abort) this.trackRequest.abort(); this.trackRequest = null; this.nativeTrackGeneration = (this.nativeTrackGeneration || 0) + 1;
@@ -1054,6 +1145,7 @@
     this.translator.tick(at-this.overlay.delay);
   };
   Player.prototype.pollEmbedded = function (force, urgent) {
+    if(this.scrub)return;
     if(urgent&&this.passiveRequest){this.passiveUrgentQueued=true;return;}
     if(urgent&&Date.now()-(this.passiveUrgentAt||0)<250)return;
     if(urgent)this.passiveUrgentAt=Date.now();
@@ -1134,12 +1226,12 @@
       return true;
     }
     if ([85, 126, 127, 32].indexOf(code) >= 0) { if (code === 127) this.pause(); else this.toggle(); return true; }
-    if (code === 89 || code === 90) { this.seek(this.seekPosition() + (code === 89 ? -1 : 1) * this.prefs().seekStep); return true; }
+    if (code === 89 || code === 90) { this.queueRemoteSeek(code === 89 ? -1 : 1); return true; }
     if (this.hiddenControls && [19, 20, 21, 22, 23, 66].indexOf(code) >= 0) { this.showControls(); this.options.focus('player-toggle'); return true; }
     this.showControls();
     var active = document.activeElement;
     if (active === this.root.querySelector('.player-seek')) {
-      if (code === 21 || code === 22) { this.seek(this.seekPosition() + (code === 21 ? -1 : 1) * this.prefs().seekStep); return true; }
+      if (code === 21 || code === 22) { this.queueRemoteSeek(code === 21 ? -1 : 1); return true; }
       if (code === 23 || code === 66) { this.toggle(); return true; }
     }
     if (this.menu && active && active.tagName === 'INPUT' && active.type === 'range' && (code === 21 || code === 22)) {

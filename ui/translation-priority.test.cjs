@@ -92,3 +92,33 @@ test('native-to-cache acquisition handoff preserves in-flight stream and correct
  flight.onCue({id:flight.payload.cues[0].id,text:'交接后继续显示。'});
  assert.equal(s.updates.at(-1).cues[0].start,99.01);assert.equal(s.updates.at(-1).cues[0].text,'交接后继续显示。');
 });
+
+test('scrubbing a downloaded subtitle freezes refill and UI publication while an in-flight result is retained',()=>{
+ const s=setup();
+ s.c.reset('downloaded.srt',[cue(101)],'en',false);s.c.tick(100);
+ const request=s.calls[0],id=request.payload.cues[0].id;
+ assert.equal(request.payload.priority,'urgent');
+ const updatesBefore=s.updates.length;
+ s.c.suspend();
+ s.c.append([cue(108)]);s.c.tick(108);
+ assert.equal(s.calls.length,1,'no additional request starts during a scrub');
+ assert.equal(request.aborted,false,'the already dispatched request is allowed to finish');
+ request.onCue({id,text:'拖动期间完成的译文'});
+ request.done(null,{cues:[{id,text:'拖动期间完成的译文'}]});
+ assert.equal(s.c.results[id],'拖动期间完成的译文');
+ assert.equal(s.updates.length,updatesBefore,'the visible subtitle/status is held until resume');
+ s.c.resume(108);
+ assert.ok(s.updates.at(-1).cues.some(c=>c.text==='拖动期间完成的译文'));
+ assert.equal(s.c.suspended,false);
+});
+
+test('AbortError is a quiet cancellation and never enters mapping retry or backoff',()=>{
+ const s=setup([cue(101)]),call=s.calls[0];
+ const aborted=new Error('aborted');aborted.name='AbortError';aborted.code='aborted';
+ call.done(aborted);
+ assert.equal(s.c.failures,0);
+ assert.equal(s.c.retryAt,0);
+ assert.equal(s.c.lastError,null);
+ assert.deepEqual(s.c.errorHistory,[]);
+ assert.equal(s.c.cueRetries[call.payload.cues[0].id],undefined);
+});

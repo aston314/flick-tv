@@ -1,5 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const Model=require('./player-model.js');
 global.window={FlickPlayerModel:Model};global.document={};require('./player.js');
 const Player=window.FlickPlayer;
@@ -12,23 +13,27 @@ function setup() {
  const doc={activeElement:seek,addEventListener:(name,fn)=>listeners[name]=fn,removeEventListener:(name,fn)=>{if(listeners[name]===fn)delete listeners[name];}};
  window.addEventListener=(name,fn)=>listeners['window:'+name]=fn;
  window.removeEventListener=(name,fn)=>{if(listeners['window:'+name]===fn)delete listeners['window:'+name];};
+ const translator={suspended:false,suspend(){this.suspended=true;},resume(){this.suspended=false;},seek(t){this.suspended=false;translations.push(t);},tick(){},mode:'bilingual',rolling:false};
  const player=Object.assign(Object.create(Player.prototype),{item:{id:'video'},menu:'',model:Object.assign(Model.create(),{duration:120,position:10,firstFrame:true,phase:'playing'}),
   root:{querySelector:s=>nodes[s]||null,setAttribute(){}},options:{preferences:()=>({seekStep:10})},runtime:{},
-  command:(name,value)=>commands.push([name,value]),overlay:{delay:0,update:t=>captions.push(t)},translator:{seek:t=>translations.push(t)},paintButton(){},showControls(){}});
+  command:(name,value)=>commands.push([name,value]),overlay:{delay:0,update:t=>captions.push(t)},translator,paintButton(){},showControls(){}});
  return {player,doc,events,listeners,commands,captions,translations,seek,fill,preview,position,duration,nodes};
 }
 
-test('a focused timeline follows playback and repeated remote seeks accumulate from the pending target',()=>{
+test('a focused timeline follows playback and batches repeated remote seeks before committing',async()=>{
  const s=setup(),prior=global.document;global.document=s.doc;
  try {
   s.player.event('time',20);assert.equal(s.seek.value,167);assert.equal(s.position.textContent,'00:20');
-  s.player.key(22);assert.deepEqual(s.commands.at(-1),['seek',30]);assert.equal(s.player.model.position,20);
-  assert.equal(s.seek.value,250);assert.equal(s.fill.style.width,'25%');assert.equal(s.position.textContent,'00:30');assert.match(s.preview.textContent,/快进 10 秒 · 00:30/);
-  s.player.key(22);assert.deepEqual(s.commands.at(-1),['seek',40]);
-  s.player.event('time',21);assert.equal(s.position.textContent,'00:40');assert.equal(s.player.model.position,20);
+  s.player.key(22);assert.equal(s.commands.length,0);assert.equal(s.player.model.position,20);assert.equal(s.player.translator.suspended,true);
+  assert.equal(s.seek.value,250);assert.equal(s.fill.style.width,'25%');assert.equal(s.position.textContent,'00:30');assert.match(s.preview.textContent,/跳转到 00:30/);
+  s.player.key(22);assert.equal(s.commands.length,0);assert.equal(s.player.scrub.position,40);
+  s.player.event('time',21);assert.equal(s.position.textContent,'00:40');assert.equal(s.player.model.position,21);
+  s.player.event('time',30);assert.ok(!s.player.seekPending);
+  await wait(320);
+  assert.deepEqual(s.commands,[['seek',40]]);assert.equal(s.player.seekPending.position,40);assert.equal(s.player.translator.suspended,false);
   s.player.event('time',30);assert.equal(s.player.seekPending.position,40);
   s.player.event('time',40);assert.equal(s.player.seekPending,null);assert.equal(s.player.model.position,40);assert.equal(s.seek.value,333);
-  assert.equal(s.seek['aria-valuetext'],'00:40 / 02:00');assert.equal(s.captions.at(-1),40);assert.deepEqual(s.translations,[30,40]);assert.equal(s.doc.activeElement,s.seek);
+  assert.equal(s.seek['aria-valuetext'],'00:40 / 02:00');assert.equal(s.captions.at(-1),40);assert.deepEqual(s.translations,[40]);assert.equal(s.doc.activeElement,s.seek);
  } finally {global.document=prior;}
 });
 
@@ -56,6 +61,34 @@ test('touch cancellation and source cleanup remove document handlers without com
  } finally {global.document=prior;}
 });
 
+test('scrubbing pauses passive and MPV subtitle polling and hides status changes',()=>{
+ const s=setup(),prior=global.document,calls={passive:0,status:0,mpv:0,tick:0};global.document=s.doc;
+ try {
+  s.player.item={id:'video',torrentId:'hash'};s.player.native=true;s.player.trackLocale='zh-Hans';s.player.subtitlePollAt=0;
+  s.player.translator.rolling=true;s.player.translator.tick=()=>{calls.tick++;};
+  s.player.pollEmbedded=()=>{calls.passive++;};s.player.updateTranslationStatus=()=>{calls.status++;};
+  s.player.command=name=>{if(name==='subtitle-buffer')calls.mpv++;};
+  s.player.options.preferences=()=>({autohide:false});s.player.scrub={mode:'pointer'};
+  s.player.tick();
+  assert.deepEqual(calls,{passive:0,status:0,mpv:0,tick:1});
+  s.player.scrub=null;s.player.tick();
+  assert.deepEqual(calls,{passive:1,status:1,mpv:1,tick:2});
+ } finally {global.document=prior;}
+});
+
+test('lost pointer release watchdog cancels the unconfirmed preview and resumes at actual playback time',()=>{
+ const s=setup(),oldSetTimeout=global.setTimeout,oldClearTimeout=global.clearTimeout,oldNow=Date.now;
+ const timers=[];let now=1000,resumed=0;
+ global.setTimeout=(fn,ms)=>{const timer={fn,ms};timers.push(timer);return timer;};global.clearTimeout=()=>{};Date.now=()=>now;
+ try {
+  s.player.translator.resume=()=>{s.player.translator.suspended=false;resumed++;};
+  s.player.pollEmbedded=()=>{};s.player.startScrub('pointer',false);s.player.updateScrub(90,'pointer');
+  now+=1900;timers.at(-1).fn();
+  assert.equal(s.player.scrub,null);assert.equal(s.commands.length,0);assert.equal(resumed,1);
+  assert.equal(s.player.translator.suspended,false);
+ } finally {global.setTimeout=oldSetTimeout;global.clearTimeout=oldClearTimeout;Date.now=oldNow;}
+});
+
 test('a reported position after playback restart resolves a seek that lands away from the requested timestamp',()=>{
  const s=setup(),prior=global.document;global.document=s.doc;
  try {
@@ -64,13 +97,15 @@ test('a reported position after playback restart resolves a seek that lands away
  } finally {global.document=prior;}
 });
 
-test('range focus alone never freezes a paused seek; seek errors restore the reported position',()=>{
+test('remote seek debounces while paused and seek errors restore the reported position',async()=>{
  const s=setup(),prior=global.document;global.document=s.doc;
  try {
   s.player.model.paused=true;s.player.model.phase='paused';s.player.options.toast=()=>{};
-  s.player.key(21);assert.deepEqual(s.commands,[['seek',0]]);assert.equal(s.position.textContent,'00:00');assert.match(s.nodes['[data-loading-text]'].textContent,/正在跳转到 00:00/);
+  s.player.key(21);assert.deepEqual(s.commands,[]);assert.equal(s.player.translator.suspended,true);assert.equal(s.position.textContent,'00:00');
+  await wait(320);assert.deepEqual(s.commands,[['seek',0]]);assert.match(s.nodes['[data-loading-text]'].textContent,/正在跳转到 00:00/);
   s.player.event('time',0);assert.equal(s.player.seekPending,null);assert.equal(s.player.model.paused,true);assert.equal(s.seek.value,0);
-  s.player.key(21);assert.equal(s.commands.length,1);
-  s.player.key(22);s.player.event('command-error','failed');assert.equal(s.player.seekPending,null);assert.equal(s.position.textContent,'00:00');assert.equal(s.preview.hidden,true);
+  s.player.key(21);await wait(320);assert.equal(s.commands.length,1);
+  s.player.key(22);await wait(320);assert.deepEqual(s.commands,[['seek',0],['seek',10]]);
+  s.player.event('command-error','failed');assert.equal(s.player.seekPending,null);assert.equal(s.position.textContent,'00:00');assert.equal(s.preview.hidden,true);
  } finally {global.document=prior;}
 });

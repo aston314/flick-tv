@@ -107,6 +107,7 @@ func (t *translationService) translateCachedUpdates(ctx context.Context, stateDi
 		return result, err
 	}
 	if !sameTranslationIDs(missing, translated) {
+		logSubtitleMappingFailure(missing, translationInput(missing), hyResponseMeta{FailureReason: "cached_translation_ids_mismatch"}, "", 0, "cached_translation_ids_mismatch")
 		return result, &translationError{502, "mapping", 0}
 	}
 	for i, c := range translated {

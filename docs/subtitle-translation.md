@@ -67,6 +67,10 @@ known local ID; an optional valid `[cue_1]` reply is also accepted. Multi-cue wi
 markers `[cue_1]` etc. are mapped back only when every ID appears
 once, in order, with nonempty text. A mapping failure can split the batch twice,
 at most seven requests total; HTTP/auth/rate/content errors cannot fan out.
+Before scheduling, cues whose text has no Unicode letters after removing ASS
+override blocks and HTML subtitle tags (music marks, punctuation and numbers)
+are copied through unchanged, retaining their original markup and avoiding a
+provider request. They do not occupy a translation lane or provider slot.
 
 The streaming player and core each reserve one urgent request and one background
 request. Cues within 15 playback seconds use urgent batches of up to three cues
@@ -131,6 +135,14 @@ The next valid marker closes the previous cue. The final cue requires a normal
 stop/DONE, never bare EOF. Each closed cue is published and persisted separately;
 confirmed prefixes survive a later interrupted/failed suffix, while an unclosed
 tail is discarded. No provider error body or unfinished token text reaches UI.
+
+For mapping, incomplete-stream and content-filter failures, the core writes one
+bounded structured diagnostic record. It includes cue ordinals and character
+counts, a 160-byte input preview, finish reason, explicit `[DONE]` observation,
+confirmed/missing counts, and at most the first and last 400 bytes of generated
+text. It excludes stable frontend cue IDs, request URLs and credentials. The
+record is error-only; treat its subtitle snippets as subtitle content when
+collecting device logs.
 
 The local `/api/subtitles/translate` route accepts `Accept: application/x-ndjson`
 for bounded `start`, `cue`, `done` and `error` events. Its classic JSON response

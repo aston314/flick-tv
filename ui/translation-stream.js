@@ -44,9 +44,16 @@
    finish(null,{cues:values});
   };
   xhr.onerror=function(){finish(new Error('字幕翻译连接失败'));};
+  xhr.onabort=function(){var e=new Error('字幕翻译请求已取消');e.name='AbortError';e.code='aborted';finish(e);};
   xhr.ontimeout=function(){finish(new Error('字幕翻译请求超时'));};
   xhr.send(JSON.stringify(payload));
-  return {abort:function(){if(finished)return;finished=true;xhr.abort();}};
+  return {abort:function(){
+   if(finished)return;
+   xhr.abort();
+   // Some older WebViews do not dispatch `abort` synchronously (or at all in
+   // test shims). Complete it as cancellation now; a later onabort is ignored.
+   if(!finished){var e=new Error('字幕翻译请求已取消');e.name='AbortError';e.code='aborted';finish(e);}
+  }};
  }
  return {request:request};
 }));

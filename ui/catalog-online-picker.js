@@ -138,7 +138,7 @@
       var kind=r.menu,rows=kind==='provider'?r.providers:kind==='line'?r.lines:r.choices;
       choicePanel.innerHTML='<header><h3>'+({provider:'选择视频源',line:'选择线路',candidate:'选择片名 / 版本'}[kind])+'</h3>'+this.button('regional-menu-close','收起')+'</header><div class="regional-options" role="listbox">'+rows.map(function(row,index){
         var selected=kind==='provider'?r.provider&&row.id===r.provider.id:kind==='line'?row.id===r.lineId:row.candidateId===r.candidateId;
-        return '<button type="button" class="regional-option focusable" data-focus="regional-option-'+index+'" data-regional-index="'+index+'" role="option" aria-selected="'+!!selected+'"><span><strong>'+c.e(row.name)+'</strong>'+(row.description?'<span>'+c.e(row.description)+'</span>':'')+'</span><span class="regional-check" aria-hidden="true">'+(selected?'✓':'')+'</span></button>';
+        return '<button type="button" class="regional-option focusable" data-focus="regional-option-'+index+'" data-regional-index="'+index+'" role="option" aria-selected="'+!!selected+'"><span><strong>'+c.e(row.name)+'</strong>'+(row.description?'<span>'+c.e(row.description)+'</span>':'')+'</span><span class="regional-check" aria-hidden="true">'+(selected?'<svg viewBox="0 0 24 24" focusable="false"><path d="m4 12 5 5L20 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>':'')+'</span></button>';
       }).join('')+'</div>';
       choicePanel.querySelector('[data-focus="regional-menu-close"]').onclick=function(){c.closeOnlineChoice();};
       Array.prototype.forEach.call(choicePanel.querySelectorAll('[data-regional-index]'),function(node){node.onclick=function(){c.chooseOnlineOption(Number(this.getAttribute('data-regional-index')));};});

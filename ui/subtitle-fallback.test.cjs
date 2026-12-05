@@ -13,6 +13,20 @@ function setup(mode='off') {
 }
 function live(s,text='We should leave now, come with me.',start=10,end=14,token=s.player.fallbackToken) {s.player.event('subtitle-cue',JSON.stringify({trackId:1,token,start,end,text}));}
 
+test('reselecting the current cache track preserves its fallback token, visible original and in-flight translation',()=>{
+ const s=setup('bilingual');live(s);s.advance();
+ const request=s.calls[1],token=s.player.fallbackToken,document=s.player.translator.document;
+ s.player.selectCachedSubtitle(3,true);
+ assert.equal(s.commands.length,1);assert.equal(s.player.fallbackToken,token);assert.equal(s.player.translator.document,document);
+ assert.equal(request.aborted,false);assert.equal(s.calls.length,2);assert.equal(s.primary.textContent,'We should leave now, come with me.');
+ assert.equal(s.player.subtitleChosen,true);assert.equal(s.player.autoSubtitleSelection,null);
+ request.done(null,{cues:request.body.cues.map(c=>({id:c.id,text:'我们走吧。'}))});assert.equal(s.secondary.textContent,'我们走吧。');
+ s.player.passiveTracks.push({...track,id:4,language:'zh-Hans'});
+ s.player.rawNativeSubtitles.push({id:2,sourceId:4,codec:'subrip'});
+ s.player.selectCachedSubtitle(4,true);assert.equal(s.commands.length,2);assert.notEqual(s.player.fallbackToken,token);assert.equal(s.primary.textContent,'');
+ live(s,'Wrong old selection',10,14,token);assert.equal(s.primary.textContent,'');
+});
+
 test('missing passive cues display MPV originals with translation disabled, pending, or failed',()=>{
  for(const mode of ['off','bilingual','translated']) {
   const s=setup(mode);assert.deepEqual(s.commands[0],['subtitle',{id:1,image:false,token:s.player.fallbackToken}]);

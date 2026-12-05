@@ -228,7 +228,10 @@ final class NativeMpvPlayerController {
                     // explicitly instead of relabelling its old text as new.
                     emit("subtitle-cue", new JSONObject().put("text", "").put("secondary", "")
                             .put("trackId", id).put("token", subtitleToken).toString());
-                    publishMetadata();
+                    // The shared UI already owns the selected row. Changing
+                    // sid does not change the track inventory or chapters;
+                    // rereading them here blocks the Android UI thread with
+                    // hundreds of synchronous libmpv calls on multi-track files.
                 }
                 else if ("seek".equals(name)) MPVLib.command(new String[]{"seek", Double.toString(Math.max(0, ((Number)value).doubleValue())), "absolute+exact"});
                 else if ("repeat".equals(name)) MPVLib.setPropertyString("loop-file", Boolean.TRUE.equals(value) ? "inf" : "no");

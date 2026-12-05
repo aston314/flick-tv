@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var Selection = window.FlickSelection;
+  var Loading = window.FlickLoading;
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
@@ -411,7 +412,7 @@
       });
     }
     dialog.querySelector('[data-library-delete-confirm]').disabled = true;
-    dialog.querySelector('[data-library-delete-confirm]').textContent = '正在删除…';
+    Loading.set(dialog.querySelector('[data-library-delete-confirm]'),'正在删除…',true);
     var completeRemoval = function (error, result) {
       state.libraryDeleteBusy = false;
       if (state.libraryDeletePending !== operation) { if (!error && collection !== 'browsing') loadLibrary(); return; }
@@ -618,7 +619,7 @@
     state.transferDeleteBusy = true;
     var ids = operation.items.map(function (item) { return item.id; });
     var confirm = dialog.querySelector('[data-focus="transfer-delete-confirm"]');
-    confirm.disabled = true; confirm.textContent = '正在删除…';
+    confirm.disabled = true; Loading.set(confirm,'正在删除…',true);
     request('/api/torrent/remove', 'POST', { ids: ids }, function (error, result) {
       state.transferDeleteBusy = false;
       state.dialog = false; state.transferDeletePending = null; dialog.hidden = true; dialog.innerHTML = '';
@@ -690,7 +691,7 @@
       '<div class="prepare-body"><div class="prepare-ring" data-prepare-ring role="progressbar" aria-label="起播缓冲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="prepare-ring-track" cx="60" cy="60" r="52"/><circle class="prepare-ring-fill" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg><div class="prepare-percentage"><strong data-prepare-percent>···</strong><span>起播缓冲</span></div></div><h3 data-prepare-heading>正在准备播放</h3><p class="prepare-caption" data-prepare-caption>正在连接资源，画面即将开始</p><div class="prepare-stats"><div><span>已缓冲</span><strong data-prepare-bytes>—</strong></div><div><span>接收速度</span><strong data-prepare-speed>—</strong></div><div><span>资源连接</span><strong data-prepare-peers>—</strong></div></div><p class="prepare-error" data-prepare-error hidden></p><div class="dialog-actions prepare-actions">' + button('prepare-now', '立即播放', 'play-now') + button('prepare-cancel', '取消播放', 'cancel') + '<button class="player-button focusable prepare-retry" data-focus="prepare-retry" data-action="retry" hidden>重新准备</button></div></div></section>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
     dialog.querySelector('[data-action="retry"]').onclick = function () { preparePlayback(item, queue, ready, returnTarget); };
-    dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; this.textContent = '正在进入…'; dialog.querySelector('[data-prepare-heading]').textContent = '正在打开播放器'; preparation.playNow(); };
+    dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; Loading.set(this,'正在进入…',true); dialog.querySelector('[data-prepare-heading]').textContent = '正在打开播放器'; preparation.playNow(); };
     focus('prepare-now');
     preparation.start(item, function (status) {
       if (state.preparing !== item) return;
@@ -732,7 +733,7 @@
     request('/api/torrent/resolve', 'POST', { input: input }, function (error, resolved) {
       if (generation !== state.resolveGeneration) return;
       state.busy = false;
-      if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; return; }
+      if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; var ring=dialog.querySelector('.loading-spinner');if(ring)ring.hidden=true;return; }
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
       if (videos.length !== 1) {
         dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>勾选想看的视频，可按顺序连续观看。</p><div class="file-choices">' + videos.map(function (file, index) {
@@ -747,10 +748,10 @@
       function startSelected(selected) {
         if (state.busy) return;
         if (!selected.length) { toast('请选择至少一个视频'); return; }
-        state.busy = true; if (start) { start.disabled = true; start.textContent = '正在准备播放…'; }
+        state.busy = true; if (start) { start.disabled = true; Loading.set(start,'正在准备播放…',true); }
+        var ring=dialog.querySelector('.loading-spinner:not(.loading-spinner-small)');if(ring)ring.hidden=false;
         request('/api/torrent/start', 'POST', { input: input, files: selected }, function (error, result) {
           if (generation !== state.resolveGeneration) return;
-          state.busy = false; if (start) { start.disabled = false; start.textContent = '开始播放'; }
           if (error) { selectionFailure('启动失败：' + error.message); return; }
           loadLibrary(function (error) {
             if (generation !== state.resolveGeneration) return;
@@ -772,6 +773,7 @@
         });
       }
       function selectionFailure(message) {
+        state.busy=false;if(start){start.disabled=false;Loading.set(start,'开始播放',false);}
         dialog.querySelector('[data-resolve-error]').textContent = message;
         if (videos.length === 1) { var spinner = dialog.querySelector('.loading-spinner'); if (spinner) spinner.hidden = true; start.hidden = false; start.textContent = '重试'; start.onclick = function () { startSelected([videos[0].index]); }; focus('files-play'); }
       }
@@ -818,7 +820,7 @@
     Array.prototype.forEach.call(content.querySelectorAll('[data-setting-field]'), function (node) {
       var field = node.getAttribute('data-setting-field'), phase = preferenceStore.status(field);
       var text = { saving:'正在保存…',error:'尚未保存',saved:'已保存',idle:'' }[phase];
-      node.querySelector('[data-setting-feedback]').textContent = text;
+      Loading.set(node.querySelector('[data-setting-feedback]'),text,phase==='saving');
       node.setAttribute('data-save-state', phase);
       node.setAttribute('aria-label', node.querySelector('.settings-choice-title').textContent + '，' + node.querySelector('.settings-choice-label').textContent + (text ? '，' + text : ''));
     });

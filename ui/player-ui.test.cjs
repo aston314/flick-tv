@@ -8,15 +8,28 @@ require('./player.js');
 const Player = window.FlickPlayer;
 
 test('subtitle download keeps focus, suppresses duplicate clicks, cancels on leaving and ignores late results',()=>{
- const calls=[],label={textContent:''},attrs={},button={disabled:false,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelector:()=>label},other={disabled:false};let applied=0;
+ const calls=[],label={_html:'原始语言',get innerHTML(){return this._html;},set innerHTML(v){this._html=v;},get textContent(){return this._html;},set textContent(v){this._html=v;},setAttribute(){},removeAttribute(){}},attrs={},button={disabled:false,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelector:()=>label},other={disabled:false};let applied=0;
  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},root:{querySelectorAll:()=>[button,other]},options:{request:(p,m,b,done)=>{const r={done,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},useDownloadedSubtitle(){applied++;return true;}});
  player.downloadSubtitle({fileId:42},button);player.downloadSubtitle({fileId:42},button);
- assert.equal(calls.length,1);assert.equal(button.disabled,false);assert.equal(other.disabled,true);assert.equal(attrs['aria-busy'],'true');
+ assert.equal(calls.length,1);assert.equal(button.disabled,false);assert.equal(other.disabled,true);assert.equal(attrs['aria-busy'],'true');assert.match(label.innerHTML,/loading-spinner-small/);
  calls[0].done(new Error('字幕下载超时，请重试'));
  assert.equal(other.disabled,false);assert.equal(player.subtitleDownloadRequest,null);assert.match(label.textContent,/超时/);
  player.downloadSubtitle({fileId:42},button);assert.equal(calls.length,2);
- player.cancelSubtitleDownload();assert.equal(calls[1].aborted,true);
+ player.cancelSubtitleDownload();assert.equal(calls[1].aborted,true);assert.doesNotMatch(label.innerHTML,/loading-spinner/);assert.equal(other.disabled,false);
  calls[1].done(null,{text:'late',extension:'srt'});assert.equal(applied,0);
+});
+
+test('new subtitle searches and closing cancel busy state and reject superseded results',()=>{
+ const calls=[],attrs={},results={innerHTML:'',setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelectorAll:()=>[]};
+ const panel={querySelector:s=>s==='.subtitle-results'?results:null};
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const r={done,abort(){this.aborted=true;}};calls.push(r);return r;}}});
+ player.searchSubtitles();assert.match(results.innerHTML,/loading-spinner-small/);assert.equal(attrs['aria-busy'],'true');
+ player.searchSubtitles();assert.equal(calls[0].aborted,true);
+ calls[0].done(null,{items:[]});assert.match(results.innerHTML,/loading-spinner-small/);assert.equal(attrs['aria-busy'],'true');
+ calls[1].done(new Error('网络超时'));assert.match(results.innerHTML,/网络超时/);assert.doesNotMatch(results.innerHTML,/loading-spinner/);assert.equal(attrs['aria-busy'],undefined);
+ player.searchSubtitles();calls[2].done(null,{items:[]});assert.match(results.innerHTML,/0 个结果/);assert.equal(attrs['aria-busy'],undefined);
+ player.searchSubtitles();player.cancelSubtitleDownload();assert.equal(calls[3].aborted,true);assert.equal(results.innerHTML,'');assert.equal(attrs['aria-busy'],undefined);
+ calls[3].done(new Error('迟到错误'));assert.equal(results.innerHTML,'');
 });
 
 test('torrent opens prepare first and creates no native or HTML playback until ready',()=>{
@@ -129,6 +142,22 @@ test('embedded text selection passes its language to translation and PGS clears 
  player.menuAction('embedded-subtitle-3');assert.deepEqual(resets.at(-1),['',[]]);
 });
 
+test('reselecting an embedded track or off preserves the overlay and translation; another track still switches',()=>{
+ const commands=[],resets=[];let clears=0;
+ const player=Object.assign(Object.create(Player.prototype),{
+  subtitleTracks:[{id:2,language:'eng'},{id:3,language:'zho'}],
+  translator:{reset:(...args)=>resets.push(args)},overlay:{clear(){clears++;},configure(){}},
+  command:(...args)=>commands.push(args),options:{preferences:()=>({subtitleSize:28})}
+ });
+ player.selectEmbeddedSubtitle(2,false);player.translator.cues=[{start:1,end:4,text:'visible'}];
+ player.selectEmbeddedSubtitle(2,true);
+ assert.equal(commands.length,1);assert.equal(resets.length,1);assert.equal(clears,1);assert.equal(player.subtitleChosen,true);assert.equal(player.autoSubtitleSelection,null);
+ assert.equal(player.translator.cues[0].text,'visible');assert.equal(player.subtitleTracks[0].selected,true);
+ player.selectEmbeddedSubtitle(3,true);assert.equal(commands.length,2);assert.equal(clears,2);assert.equal(player.subtitleTracks[1].selected,true);
+ player.selectEmbeddedSubtitle('off',true);player.selectEmbeddedSubtitle('off',true);
+ assert.equal(commands.length,3);assert.equal(clears,3);assert.ok(player.subtitleTracks.every(t=>!t.selected));
+});
+
 test('remote interaction resets the hide timer without pinning controls forever', () => {
   const time = Date.now;
   let now = 10000,hidden=0;
@@ -164,7 +193,7 @@ test('subtitle selection has no network request; download uses its own icon and 
 });
 
 test('identified videos only ask for language and send IMDb episode context without keyword input', () => {
-  const results={innerHTML:''},panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
+  const results={innerHTML:'',setAttribute(){},removeAttribute(){}},panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
   const requests=[];
   const prefs={subtitleLanguages:'zh,en',subtitleSize:28};
   const player=Object.assign(Object.create(Player.prototype),{

@@ -3,6 +3,7 @@
   'use strict';
   var Catalog = window.FlickCatalog, proto = Catalog.prototype;
   var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
+  var Loading = window.FlickLoading || (typeof require === 'function' ? require('./loading.js') : null);
   var cancel = proto.cancelOnline, back = proto.back;
   function icon(name) {
     var paths = {
@@ -107,10 +108,11 @@
     var kind=r.menu,target=r.menuReturn || 'regional-provider';
     if(kind==='provider') {
       if(r.provider && choice.id===r.provider.id){this.closeOnlineChoice();return;}
+      r.saving={};r.savingIndex=index;this.renderOnlinePicker();
       r.saving=this.options.request('/api/player/online/preference','PUT',{provider:choice.id,group:r.group},function(error){
         if(!valid(c,r))return;
-        r.saving=null;
-        if(error){if(c.options.toast)c.options.toast(error.message || '视频源未能保存，请重试');return;}
+        r.saving=null;r.savingIndex=null;
+        if(error){c.renderOnlinePicker();if(c.options.toast)c.options.toast(error.message || '视频源未能保存，请重试');return;}
         restore(c,'regional-provider');c.activateOnlineProvider(choice);
       });
     } else {
@@ -139,7 +141,8 @@
       var kind=r.menu,rows=kind==='provider'?r.providers:kind==='line'?r.lines:r.choices;
       choicePanel.innerHTML='<header><h3>'+({provider:'选择视频源',line:'选择线路',candidate:'选择片名 / 版本'}[kind])+'</h3>'+this.button('regional-menu-close','收起')+'</header><div class="regional-options" role="listbox">'+rows.map(function(row,index){
         var selected=kind==='provider'?r.provider&&row.id===r.provider.id:kind==='line'?row.id===r.lineId:row.candidateId===r.candidateId;
-        return '<button type="button" class="regional-option focusable" data-focus="regional-option-'+index+'" data-regional-index="'+index+'" role="option" aria-selected="'+!!selected+'"><span><strong>'+c.e(row.name)+'</strong>'+(row.description?'<span>'+c.e(row.description)+'</span>':'')+'</span><span class="regional-check" aria-hidden="true">'+Selection.mark(selected)+'</span></button>';
+        var busy=kind==='provider' && !!r.saving && r.savingIndex===index;
+        return '<button type="button" class="regional-option focusable" data-focus="regional-option-'+index+'" data-regional-index="'+index+'" role="option" aria-busy="'+busy+'" aria-selected="'+!!selected+'"><span><strong>'+c.e(row.name)+'</strong>'+(row.description?'<span>'+c.e(row.description)+'</span>':'')+'</span><span class="regional-check" aria-hidden="true">'+(busy?Loading.ring():Selection.mark(selected))+'</span></button>';
       }).join('')+'</div>';
       choicePanel.querySelector('[data-focus="regional-menu-close"]').onclick=function(){c.closeOnlineChoice();};
       Array.prototype.forEach.call(choicePanel.querySelectorAll('[data-regional-index]'),function(node){node.onclick=function(){c.chooseOnlineOption(Number(this.getAttribute('data-regional-index')));};});

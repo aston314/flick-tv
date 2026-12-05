@@ -143,10 +143,10 @@ final class NativeMedia3PlayerController {
             owner.addAnalyticsListener(new AnalyticsListener() {
                 private boolean current() { return player==owner; }
                 @Override public void onAudioTrackInitialized(AnalyticsListener.EventTime eventTime, AudioSink.AudioTrackConfig config) {
-                    if(current()) onAudioTrackInitialized(owner,config);
+                    if(current()) NativeMedia3PlayerController.this.onAudioTrackInitialized(owner,config);
                 }
                 @Override public void onAudioTrackReleased(AnalyticsListener.EventTime eventTime, AudioSink.AudioTrackConfig config) {
-                    if(current()) onAudioTrackReleased(owner,config);
+                    if(current()) NativeMedia3PlayerController.this.onAudioTrackReleased(owner,config);
                 }
             });
             MediaItem.Builder item=new MediaItem.Builder().setUri(url);

@@ -44,3 +44,8 @@ retain their interaction and focus targets; SVG visibility follows `:checked`.
 Local browser script is in sibling
 `flick-tv-validation/20261205-selection-marks/`. Android native rendering remains
 separate from these browser and controller checks.
+
+Implementation commit `bada51a` passed
+[GitHub CI 47462236352](https://github.com/aston314/flick-tv/actions/runs/47462236352):
+Go/WebView, pinned TorrServer and Android build/content/identity checks. This
+branch build did not publish a preview release or install an APK to 117.

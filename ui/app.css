@@ -676,7 +676,13 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .regional-play-icon .source-filter-icon { width:42px; height:42px; }
 .regional-play strong { display:block; font-size:24px; line-height:1.45; }
 .regional-play > span > span { display:block; font-size:17px; line-height:1.5; margin-top:7px; color:var(--muted); }
+.regional-play .quality-unknown { color:var(--gold); }
 .regional-play-label { margin-left:auto; padding-left:20px; font-size:20px; color:var(--cyan); white-space:nowrap; }
+.regional-play.has-progress { min-height:150px; }
+.regional-play .regional-play-progress { display:block; margin-top:10px; font-size:15px; }
+.regional-play .regional-play-progress > span:first-child { display:block; margin-top:0; font-size:15px; }
+.regional-play-track { display:block; height:7px; margin-top:7px; overflow:hidden; border-radius:8px; background:rgba(255,255,255,.14); }
+.regional-play-track > span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--cyan),var(--violet)); }
 
 /* Selection marks share one SVG and a stable slot in every choice list. */
 .selection-icon { display:block; width:24px; height:24px; flex:0 0 auto; }

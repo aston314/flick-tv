@@ -47,6 +47,14 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 		if len(result.Items) >= 8 {
 			break
 		}
+		name := strings.TrimSpace(stream.Label)
+		const labelPrefix = "Hexa - "
+		if len(name) >= len(labelPrefix) && strings.EqualFold(name[:len(labelPrefix)], labelPrefix) {
+			name = strings.TrimSpace(name[len(labelPrefix):])
+		}
+		if strings.EqualFold(name, "charlie") {
+			continue
+		}
 		media, err := validOnlineMediaURL(stream.URL)
 		if err != nil || seen[media] || (stream.Type != "hls" && stream.Type != "mp4" && stream.Type != "dash") {
 			continue
@@ -61,11 +69,14 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 				}
 			}
 		}
-		name := strings.TrimSpace(strings.TrimPrefix(stream.Label, "Hexa - "))
 		if name == "" || len(name) > 80 {
 			name = "线路 " + strconv.Itoa(len(result.Items)+1)
 		}
-		result.Items = append(result.Items, onlinePlayback{ID: "hexa-" + strconv.Itoa(len(result.Items)), Name: name, Source: media, Headers: headers, Format: stream.Type, Player: "media3"})
+		item := onlinePlayback{ID: "hexa-" + strconv.Itoa(len(result.Items)), Name: name, Source: media, Headers: headers, Format: stream.Type, Player: "media3"}
+		result.Items = append(result.Items, item)
+		if strings.EqualFold(name, "alpha") {
+			result.DefaultLineID = item.ID
+		}
 	}
 	if len(result.Items) == 0 {
 		return result, errors.New("Hexa 暂无可用资源")

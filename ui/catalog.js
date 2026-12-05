@@ -451,6 +451,7 @@
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     if (sources) sources.scrollTop = this.sourceScroll || 0;
     if (this.sourceMode === 'online' && this.onlineSelectionFocus) this.options.focus(this.onlineSelectionFocus);
+    if (this.sourceMode === 'online' && this.refreshOnlineProgress) this.refreshOnlineProgress();
     if (this.refreshSourceProgress) this.refreshSourceProgress();
     return true;
   };

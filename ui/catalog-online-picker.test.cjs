@@ -26,8 +26,9 @@ test('version and line choices are explicit and a failed choice retries the same
  requests[1].done(null,{items:[{candidateId:'41',name:'版本一'},{candidateId:'42',name:'版本二'}]});
  assert.equal(r.menu,'candidate');assert.equal(requests.length,2);c.chooseOnlineOption(1);
  assert.equal(requests[2].body.vodId,'42');requests[2].done(null,ready());assert.equal(r.items.length,1);assert.equal(r.choices.length,2);
- r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);assert.equal(requests[3].body.lineId,'1');assert.equal(requests[3].body.vodId,'42');
- requests[3].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[4].body,requests[3].body);c.refreshOnline();assert.equal(requests.length,5);
+ assert.equal(requests[3].path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
+ r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);assert.equal(requests[4].body.lineId,'1');assert.equal(requests[4].body.vodId,'42');
+ requests[4].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[5].body,requests[4].body);c.refreshOnline();assert.equal(requests.length,6);
 });
 test('closing cancels discovery, resolution and persistence; late replies cannot update another dialog',()=>{
  let h=harness();h.c.cancelOnline();assert.equal(h.requests[0].aborted,true);h.requests[0].done(null,{providers:sites});assert.equal(h.requests.length,1);
@@ -71,4 +72,32 @@ test('loading copy stays only under the ring; choices and errors keep their usef
  assert.match(nodes['.regional-result'].innerHTML,/正在查找播放内容/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
  c.onlinePicker.status='choices';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'找到多个匹配结果，请选择片名 / 版本');
  c.onlinePicker.status='error';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'获取失败，可重试或切换视频源');
+});
+
+test('online progress is fetched by TMDB identity and passed through for resume on every line',()=>{
+ const h=harness(true),c=h.c,r=c.onlinePicker,providers=[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'}];
+ h.requests[0].done(null,{providers,selectedProvider:'hexa'});
+ h.requests[1].done(null,ready('delta'));
+ const progressRequest=h.requests[2];assert.equal(progressRequest.path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
+ const nodes={};let played=null;
+ const result={hidden:false,innerHTML:'',querySelector(selector){return selector==='[data-focus="regional-play"]'?nodes.play:null;}};
+ nodes.play={onclick:null};
+ const choice={hidden:true,innerHTML:'',querySelector(){return null;},querySelectorAll(){return[];}};
+ const toolbar={hidden:false,innerHTML:'',setAttribute(){}};
+ const line={hidden:true,innerHTML:'',setAttribute(){}};
+ const status={textContent:'',hidden:false};
+ Object.assign(c,{onlineContext:{kind:'tv',tmdbId:93405,season:2,episode:3},options:Object.assign({},c.options,{playOnline(item){played=item;}}),
+  sourceLayer:{querySelector(selector){return nodes[selector]||null;}}});
+ nodes['.regional-choice']=choice;nodes['.regional-result']=result;nodes['.regional-status']=status;
+ nodes['[data-focus="regional-title"]']={hidden:true,setAttribute(){}};nodes['[data-focus="regional-provider"]']=toolbar;
+ nodes['[data-focus="regional-line"]']=line;nodes['[data-focus="source-refresh"]']={hidden:false,setAttribute(){}};
+ c.e=String;c.button=()=>'<button></button>';
+ global.document={documentElement:{lang:'zh-CN'}};
+ try {
+  progressRequest.done(null,{item:{position:350,duration:1000,progress:.35,completed:false}});
+  assert.equal(r.progress.position,350);
+  Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/已观看 35%/);assert.match(result.innerHTML,/继续播放/);assert.match(result.innerHTML,/清晰度未知 · 可能无法播放/);
+  nodes.play.onclick();assert.equal(played.position,350);assert.equal(played.duration,1000);assert.equal(played.completed,false);
+  r.progress={position:1000,duration:1000,progress:1,completed:true};Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/重新播放/);
+ } finally { delete global.document; }
 });

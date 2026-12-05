@@ -73,13 +73,14 @@ type onlineLineChoice struct {
 }
 
 type onlineSources struct {
-	Provider    string             `json:"provider"`
-	ProviderID  string             `json:"providerId"`
-	Items       []onlinePlayback   `json:"items"`
-	CandidateID string             `json:"candidateId,omitempty"`
-	LineID      string             `json:"lineId,omitempty"`
-	Lines       []onlineLineChoice `json:"lines,omitempty"`
-	Candidates  []onlinePlayback   `json:"candidates,omitempty"`
+	Provider      string             `json:"provider"`
+	ProviderID    string             `json:"providerId"`
+	Items         []onlinePlayback   `json:"items"`
+	DefaultLineID string             `json:"-"`
+	CandidateID   string             `json:"candidateId,omitempty"`
+	LineID        string             `json:"lineId,omitempty"`
+	Lines         []onlineLineChoice `json:"lines,omitempty"`
+	Candidates    []onlinePlayback   `json:"candidates,omitempty"`
 }
 
 type vidrockSource struct {
@@ -195,7 +196,10 @@ func selectOnlinePlaybackLine(result onlineSources, requested string) (onlineSou
 		result.Lines = append(result.Lines, onlineLineChoice{ID: all[i].ID, Name: all[i].Name})
 	}
 	if requested == "" && len(all) > 0 {
-		requested = all[0].ID
+		requested = result.DefaultLineID
+		if requested == "" {
+			requested = all[0].ID
+		}
 	}
 	for _, item := range all {
 		if item.ID == requested {

@@ -230,6 +230,7 @@
         if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
         browsing.loaded = false;
         if (!player.item && state.page === 'library') browsing.load(true);
+        if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.sourceMode === 'online' && catalog.refreshOnlineProgress) catalog.refreshOnlineProgress();
         if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.refreshSourceProgress) catalog.refreshSourceProgress();
       }
     });

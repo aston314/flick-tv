@@ -58,6 +58,37 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 	}
 }
 
+func TestHexaOmitsCharlieAndSelectsAlphaByDefault(t *testing.T) {
+	s := newOnlineService()
+	s.sdkBase = "https://sdk.example"
+	var requested []string
+	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		requested = append(requested, r.URL.Host+r.URL.Path)
+		body := `{"ok":true,"streams":[{"url":"https://media.example/alpha.m3u8","type":"hls","label":"Hexa - alpha"},{"url":"https://media.example/charlie.m3u8","type":"hls","label":"Hexa - Charlie"},{"url":"https://media.example/delta.m3u8","type":"hls","label":"Hexa - delta"}]}`
+		if r.URL.Host == "media.example" {
+			body = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nvideo.m3u8\n"
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	identity := sourceIdentity{Kind: "movie", TMDBID: 603}
+	result, err := s.resolveProvider(context.Background(), "hexa", identity)
+	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "alpha" || len(result.Lines) != 2 || result.Lines[0].Name != "alpha" || result.Lines[1].Name != "delta" {
+		t.Fatalf("default line: %+v err=%v", result, err)
+	}
+	if len(requested) != 2 || requested[1] != "media.example/alpha.m3u8" {
+		t.Fatalf("unexpected probes: %v", requested)
+	}
+	delta, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[1].ID)
+	if err != nil || len(delta.Items) != 1 || delta.Items[0].Name != "delta" {
+		t.Fatalf("explicit delta selection: %+v err=%v", delta, err)
+	}
+	for _, line := range delta.Lines {
+		if strings.EqualFold(line.Name, "charlie") {
+			t.Fatal("Charlie remained selectable")
+		}
+	}
+}
+
 func TestOnlineManifestRemoves360OnlyWhenHigherVariantExists(t *testing.T) {
 	low := "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360/list.m3u8\n"
 	high := "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO=\"audio\"\n1080/list.m3u8\n"

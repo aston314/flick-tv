@@ -20,7 +20,7 @@
   function primary(c, r) { return r.items.length ? 'regional-play' : r.error ? 'regional-retry' : r.status === 'choices' ? 'regional-pick' : 'regional-provider'; }
   function restore(c, id) { if (!c.sourceSuspended) c.options.focus(id); }
   proto.loadOnlineProviders = function () {
-    var c = this, r = this.onlinePicker = {detail:this.detail,generation:this.onlineGeneration,group:this.detail.torrentSearchAllowed === false ? 'regional' : 'online',providers:[],items:[],choices:[],lines:[],status:'loading',menu:'',provider:null,revision:0};
+    var c = this, r = this.onlinePicker = {detail:this.detail,generation:this.onlineGeneration,group:this.detail.torrentSearchAllowed === false ? 'regional' : 'online',providers:[],items:[],choices:[],lines:[],status:'loading',menu:'',provider:null,revision:0,progress:null,progressRevision:0,progressLoaded:false};
     this.sourceLayer.querySelector('.catalog-sources').innerHTML =
       '<div class="regional-toolbar">'+this.button('regional-title',content(this,'choose','选片'),'aria-haspopup="listbox"')+
       this.button('regional-provider',content(this,'site','视频源'),'aria-haspopup="listbox"')+
@@ -40,6 +40,19 @@
       if (!r.providers.length) { r.status='error';r.error='视频源暂时无法加载，请重试';c.renderOnlinePicker();return; }
       var selected = r.providers.filter(function (site) { return site.id === result.selectedProvider; })[0] || r.providers[0];
       c.activateOnlineProvider(selected);
+    });
+  };
+  proto.refreshOnlineProgress = function () {
+    var c=this,r=this.onlinePicker,identity=this.onlineIdentity;
+    if(!r||!identity||!valid(c,r))return;
+    if(r.progressRequest&&r.progressRequest.abort)r.progressRequest.abort();
+    var revision=++r.progressRevision,path='/api/catalog/online-progress?kind='+encodeURIComponent(identity.kind)+'&tmdbId='+encodeURIComponent(identity.tmdbId);
+    if(identity.kind==='tv')path+='&season='+encodeURIComponent(identity.season)+'&episode='+encodeURIComponent(identity.episode);
+    r.progressRequest=this.options.request(path,'GET',null,function(error,result){
+      if(!valid(c,r)||r.progressRevision!==revision)return;
+      r.progressRequest=null;
+      if(error){r.progressError=true;c.renderOnlinePicker();return;}
+      r.progress=result&&result.item||null;r.progressError=false;c.renderOnlinePicker();
     });
   };
   proto.activateOnlineProvider = function (site) {
@@ -75,6 +88,7 @@
       if (r.status==='error') r.error='当前视频源暂无可播放内容，可以切换视频源';
       if (r.status==='choices' && !r.menu) { r.menu='candidate';r.menuReturn='regional-title'; }
       c.renderOnlinePicker();
+      if(r.items.length&&!r.progressLoaded){r.progressLoaded=true;c.refreshOnlineProgress();}
     });
   };
   proto.refreshOnline = function () {
@@ -152,7 +166,11 @@
     else if(r.status==='choices') result.innerHTML='<div class="regional-message"><p>请选择匹配的片名或版本</p>'+this.button('regional-pick',content(this,'choose','选片'))+'</div>';
     else {
       var item=r.items[0],language=item.lang_bcp47&&window.FlickTrackLabels?window.FlickTrackLabels.displayName(item,document.documentElement.lang):item.language;
-      result.innerHTML='<button type="button" class="regional-play focusable" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?' · 第 '+this.onlineIdentity.episode+' 集':'')+'</strong><span>'+this.e([item.quality||'清晰度待识别',language].filter(Boolean).join(' · '))+'</span></span><span class="regional-play-label">播放</span></button>';
+      var quality=item.quality||'清晰度未知 · 可能无法播放';
+      var progress=r.progress&&Number(r.progress.duration)>0&&(Number(r.progress.position)>0||r.progress.completed)?r.progress:null;
+      var percent=progress?Math.max(0,Math.min(100,Math.round(Number(progress.progress)*100))):0;
+      var progressMarkup=progress?'<span class="regional-play-progress"><span>'+this.e(progress.completed?'已看完 · 100%':'已观看 '+percent+'% · 继续上次进度')+'</span><span class="regional-play-track"><span style="width:'+percent+'%"></span></span></span>':'';
+      result.innerHTML='<button type="button" class="regional-play focusable'+(progress?' has-progress':'')+'" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?' · 第 '+this.onlineIdentity.episode+' 集':'')+'</strong><span class="regional-play-quality'+(item.quality?'':' quality-unknown')+'">'+this.e([quality,language].filter(Boolean).join(' · '))+'</span>'+progressMarkup+'</span><span class="regional-play-label">'+(progress&&!progress.completed?'继续播放':progress&&progress.completed?'重新播放':'播放')+'</span></button>';
     }
     var retry=result.querySelector('[data-focus="regional-retry"]'),pick=result.querySelector('[data-focus="regional-pick"]'),play=result.querySelector('[data-focus="regional-play"]');
     if(retry)retry.onclick=function(){c.refreshOnline();};
@@ -161,7 +179,8 @@
       if(!valid(c,r)||c.sourceSuspended)return;
       var item=r.items[0],identity=c.onlineIdentity;
       c.onlineSelectionFocus='regional-play';
-      c.options.playOnline({id:'online-'+identity.kind+'-'+identity.tmdbId+(identity.episode!=null?'-s'+identity.season+'-e'+identity.episode:''),title:c.detail.title,source:item.source,headers:item.headers,format:item.format,player:item.player,meta:r.provider.name+' · '+(item.lineName||item.name),posterUrl:c.detail.posterUrl,subtitleContext:c.onlineContext});
+      var progress=r.progress&&Number(r.progress.duration)>0&&(Number(r.progress.position)>0||r.progress.completed)?r.progress:null;
+      c.options.playOnline({id:'online-'+identity.kind+'-'+identity.tmdbId+(identity.episode!=null?'-s'+identity.season+'-e'+identity.episode:''),title:c.detail.title,source:item.source,headers:item.headers,format:item.format,player:item.player,meta:r.provider.name+' · '+(item.lineName||item.name),posterUrl:c.detail.posterUrl,position:progress?Number(progress.position):0,duration:progress?Number(progress.duration):0,completed:!!(progress&&progress.completed),subtitleContext:c.onlineContext});
     };
     if(hadResultFocus)restore(this,primary(this,r));
     else if(hadChoiceFocus){if(!this.options.focus(current))restore(this,r.menu?'regional-menu-close':r.menuReturn);}
@@ -201,7 +220,7 @@
   proto.cancelOnline = function () {
     var r=this.onlinePicker;
     this.onlinePicker=null;
-    if(r){if(r.request&&r.request.abort)r.request.abort();if(r.saving&&r.saving.abort)r.saving.abort();}
+    if(r){if(r.request&&r.request.abort)r.request.abort();if(r.saving&&r.saving.abort)r.saving.abort();if(r.progressRequest&&r.progressRequest.abort)r.progressRequest.abort();}
     return cancel.call(this);
   };
 })();

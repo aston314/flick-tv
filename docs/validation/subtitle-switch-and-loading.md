@@ -52,7 +52,8 @@ failure restoring the retry button and hiding the page spinner.
 - Controller tests cover same-track/off reselection, genuine switching,
   retained in-flight translations and rejection of stale callbacks, plus
   subtitle-search/download failure, cancellation and superseded replies.
-- Browser controlled DOM: 64-pixel player ring, 18-pixel inline ring and
+- Browser controlled DOM at 960×540 (mobile), 1280×720 and 1920×1080:
+  64-pixel player ring, 18-pixel inline ring and
   unchanged 54×54 player control button; search success, download failure,
   retry, cancellation, ignored late result and retained download focus pass.
 - Browser website picker: save ring stays on the pending website while the
@@ -63,3 +64,10 @@ failure restoring the retry button and hiding the page spinner.
   browser evidence, not Android playback/performance evidence.
 
 Local probe sources/results are in sibling `flick-tv-validation/`.
+
+Implementation `e9f2a5a` passed
+[GitHub CI 47473750745](https://github.com/aston314/flick-tv/actions/runs/47473750745):
+Go/WebView including race checks, pinned TorrServer/seeded Range/eviction
+contracts, Java compilation and Android APK build/content/identity checks.
+The APK was built only in GitHub CI. This branch build published no release
+and installed nothing to 117.

@@ -633,6 +633,22 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-progress-status:empty { display: none; }
 .source-filter-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 .source-filter-options .catalog-button { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.source-resume-section { margin: -4px 0 18px; }
+.source-resume-heading { display: block; margin: 0 0 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.source-resume-row { display: flex; gap: 10px; min-height: 0; padding: 5px 6px 8px; margin: -5px -6px -8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.source-resume-row::-webkit-scrollbar { display: none; }
+.source-resume-item { display: flex; flex: 0 0 82px; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 82px; min-height: 106px; padding: 2px 3px 5px; border: 0; border-radius: 10px; background: transparent; color: var(--text); cursor: pointer; }
+.source-resume-item:before { display: none; }
+.source-resume-quality { display: block; max-width: 100%; margin-bottom: 4px; color: var(--text); font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-resume-disc { position: relative; display: flex; align-items: center; justify-content: center; width: 62px; height: 62px; }
+.source-resume-disc svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.source-resume-disc circle { fill: none; stroke-width: 6; }
+.source-resume-track { stroke: rgba(185,199,255,.18); }
+.source-resume-progress { stroke: var(--cyan); stroke-linecap: round; }
+.source-accent-1 .source-resume-progress { stroke: var(--violet); }.source-accent-2 .source-resume-progress { stroke: #76bda4; }.source-accent-3 .source-resume-progress { stroke: var(--gold); }.source-accent-neutral .source-resume-progress { stroke: var(--muted); }
+.source-resume-disc > span { display: block; max-width: 52px; color: var(--text); font-size: 10px; line-height: 1.15; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-resume-item small { display: block; max-width: 100%; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.15; white-space: nowrap; }
+.source-resume-item:focus .source-resume-quality, .source-resume-item.is-focused .source-resume-quality { color: var(--cyan); }
 
 /* Regional online chooser: one active website, with explicit optional choices. */
 .regional-toolbar { display:flex; flex-wrap:wrap; align-items:center; margin:0 -6px 12px; }

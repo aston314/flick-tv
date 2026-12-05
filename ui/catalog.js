@@ -409,6 +409,7 @@
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     var identity = { kind: t.kind, tmdbId: t.tmdbId };
     if (t.kind === 'tv' && !browseAll) { if (!this.selectedEpisode) return; identity.season = this.selectedEpisode.season; identity.episode = this.selectedEpisode.episode; }
+    this.sourceIdentity = identity;
     this.sourceBrowseAll = !!browseAll; this.sourceMode = 'torrent';
     if (!this.sourceOpen) this.sourceReturn = this.options.currentFocus();
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceFilterField = '';
@@ -499,7 +500,7 @@
       '<div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
       '<div class="source-warnings">' + ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) + '</div>' +
-      '<div class="source-filterbar' + (tv ? ' source-filterbar-tv' : '') + '">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><div class="source-results"></div>';
+      '<div class="source-filterbar' + (tv ? ' source-filterbar-tv' : '') + '">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><section class="source-resume-section" data-source-resume-section hidden><strong class="source-resume-heading">已有播放进度种子</strong><div class="source-resume-row" data-source-resume-row></div></section><div class="source-results"></div>';
     sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll); };
     sources.querySelector('[data-focus="source-reset"]').onclick = function () { Object.keys(f).forEach(function (key) { f[key] = key === 'order' ? 'asc' : 'all'; }); self.updateSources(); };
     var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.onclick = function () { f.order = f.order === 'asc' ? 'desc' : 'asc'; self.updateSources(); };
@@ -552,15 +553,20 @@
     }).join('') || (data.loading ? '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">有结果后即可选择播放</p></div>' : '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>');
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
       var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
-      self.options.playMagnet(selected.magnet,this.getAttribute('data-focus'),{
-        kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,
-        title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,score:t.score,
-        season:selected.season || (self.selectedEpisode || {}).season || 0,
-        episode:selected.episode || (self.selectedEpisode || {}).episode || 0,
-        episodeName:(self.selectedEpisode || {}).episodeName || ''
-      });
+      self.playSourceItem(selected,this.getAttribute('data-focus'));
     }; });
     if (this.paintSourceProgress) this.paintSourceProgress();
+  };
+  Catalog.prototype.playSourceItem = function (selected, returnFocus) {
+    if (!selected || !this.options.playMagnet || !this.detail) return;
+    var t=this.detail,data=this.sourceData||{},identity=this.sourceIdentity||{};
+    this.options.playMagnet(selected.magnet,returnFocus,{
+      kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,
+      title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,year:t.year,score:t.score,
+      season:selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
+      episode:selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,
+      episodeName:(this.selectedEpisode || {}).episodeName || ''
+    });
   };
   Catalog.prototype.back = function () {
     if (!this.active) return false;
@@ -597,6 +603,11 @@
       var optionTarget = window.FlickFocusModel.grid(selected,choices.length,4,direction);
       if (optionTarget >= 0) focusNode(choices[optionTarget]);
       else if (direction === 'up') this.closeSourceFilter();
+      else if (direction === 'down') {
+        var optionSection=scope.querySelector('[data-source-resume-section]'),optionRow=scope.querySelector('.source-resume-row');
+        var optionResume=optionSection&&!optionSection.hidden&&optionRow?optionRow.querySelectorAll('.source-resume-item'):[];
+        if(optionResume.length)focusNode(optionResume[0]);
+      }
       return true;
     }
     var sourceToolbar = parentClass(current,'source-filterbar-tv');
@@ -606,8 +617,13 @@
       if (toolbarNext >= 0) focusNode(toolbarButtons[toolbarNext]);
       else if (direction === 'up') this.options.focus('source-refresh');
       else if (direction === 'down') {
-        var firstSources = scope.querySelector('.source-grid');
-        if (firstSources) focusNode(firstSources.children[Math.min(toolbarIndex % 4 < 2 ? 0 : 1,firstSources.children.length - 1)]);
+        var resumeSection=scope.querySelector('[data-source-resume-section]'),resumeRow=scope.querySelector('.source-resume-row');
+        var resumeTargets=resumeSection&&!resumeSection.hidden&&resumeRow?resumeRow.querySelectorAll('.source-resume-item'):[];
+        if(resumeTargets.length)focusNode(resumeTargets[Math.min(toolbarIndex%4,resumeTargets.length-1)]);
+        else {
+          var firstSources = scope.querySelector('.source-results .source-grid')||scope.querySelector('.source-grid');
+          if (firstSources && firstSources.children.length) focusNode(firstSources.children[Math.min(toolbarIndex % 4 < 2 ? 0 : 1,firstSources.children.length - 1)]);
+        }
       }
       return true;
     }
@@ -620,12 +636,33 @@
         var grids = scope.querySelectorAll('.source-grid'), gridIndex = Array.prototype.indexOf.call(grids,sourceGrid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
         if (nextGrid) focusNode(nextGrid.children[direction === 'up' ? Math.max(0,nextGrid.children.length - 2 + sourceIndex % 2) : Math.min(sourceIndex % 2,nextGrid.children.length - 1)] || nextGrid.children[0]);
         else if (direction === 'up') {
-          var tvToolbar = scope.querySelector('.source-filterbar-tv');
-          if (tvToolbar) {
+          var quickSection=scope.querySelector('[data-source-resume-section]'),quickRow=scope.querySelector('.source-resume-row');
+          var quickItems=quickSection&&!quickSection.hidden&&quickRow?Array.prototype.slice.call(quickRow.querySelectorAll('.source-resume-item')).map(function(node){return{value:node,rect:node.getBoundingClientRect()};}):[];
+          if(quickItems.length)focusNode(window.FlickFocusModel.nearest(current.getBoundingClientRect(),quickItems,'up'));
+          else {
+            var tvToolbar = scope.querySelector('.source-filterbar-tv');
+            if (tvToolbar) {
             var lastFilters = Array.prototype.slice.call(tvToolbar.querySelectorAll('.focusable'),-4).map(function (node) { return { value:node,rect:node.getBoundingClientRect() }; });
             focusNode(window.FlickFocusModel.nearest(current.getBoundingClientRect(),lastFilters,'up'));
-          } else this.options.focus(this.sourceMode === 'online' ? 'source-refresh' : 'source-filter-quality');
+            } else this.options.focus(this.sourceMode === 'online' ? 'source-refresh' : 'source-filter-quality');
+          }
         }
+      }
+      return true;
+    }
+    var resumeRow = parentClass(current,'source-resume-row');
+    if (resumeRow) {
+      var resumeItems=resumeRow.querySelectorAll('.source-resume-item'),resumeIndex=Array.prototype.indexOf.call(resumeItems,current);
+      if(direction==='left'||direction==='right'){
+        var resumeNext=window.FlickFocusModel.adjacent(resumeIndex,resumeItems.length,direction);
+        if(resumeNext>=0)focusNode(resumeItems[resumeNext]);
+      }else if(direction==='up'){
+        var resumeToolbar=scope.querySelector('.source-filterbar-tv')||scope.querySelector('.source-filterbar');
+        if(resumeToolbar){var resumeFilters=Array.prototype.slice.call(resumeToolbar.querySelectorAll('.focusable')).map(function(node){return{value:node,rect:node.getBoundingClientRect()};});focusNode(window.FlickFocusModel.nearest(current.getBoundingClientRect(),resumeFilters,'up'));}
+        else this.options.focus('source-refresh');
+      }else if(direction==='down'){
+        var firstGrid=scope.querySelector('.source-results .source-grid')||scope.querySelector('.source-grid');
+        if(firstGrid&&firstGrid.children.length)focusNode(firstGrid.children[0]);
       }
       return true;
     }

@@ -5,7 +5,7 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
-  var scrollRegions = ['settings-options', 'source-filter-options', 'nav-list', 'catalog-sources', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'page-content'];
+  var scrollRegions = ['settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;

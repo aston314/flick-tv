@@ -33,3 +33,22 @@ test('progress stays with exact resource and episode, while season packs identif
  entries[b]=[{completed:true,progress:.93,position:2800,updatedAt:1}];
  assert.deepEqual(S.playback({hash:b},entries,'movie'),{percent:100,label:'已看完'});
 });
+test('resume shortcuts use all fetched results, exact resource progress and current episode, sorted by recent playback',()=>{
+ const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40);
+ const items=[
+  {hash:a,quality:'1080p',size:'2 GB',season:2,episode:4},
+  {hash:b,quality:'2160p',size:'8 GB',season:2,episode:4},
+  {hash:c,quality:'720p',size:'1 GB',season:2,episode:5},
+  {hash:a,quality:'720p',size:'2 GB',season:2,episode:4}
+ ];
+ const entries={
+  [a]:[{season:2,episode:4,position:600,duration:1200,progress:.5,updatedAt:30}],
+  [b]:[{season:2,episode:4,position:300,duration:1200,progress:.25,updatedAt:50}],
+  [c]:[{season:2,episode:4,position:900,duration:1200,progress:.75,updatedAt:90}]
+ };
+ const resume=S.resumeCandidates(items,entries,'tv',{season:2,episode:4});
+ assert.deepEqual(resume.map(x=>x.hash),[b,a]);
+ assert.deepEqual(resume.map(x=>x.progress),[25,50]);
+ assert.equal(resume[0].item.quality,'2160p');
+ assert.equal(S.resumeCandidates(items,entries,'tv',{season:3,episode:4}).length,0);
+});

@@ -1,6 +1,10 @@
 (function () {
   'use strict';
   var Catalog = window.FlickCatalog, Model = window.FlickSourceModel;
+  function sourceAccent(quality) {
+    var rank=Model.rank(quality);
+    return rank>=2000?'0':rank>=1000?'1':rank>=700?'2':rank>0?'3':'neutral';
+  }
   Catalog.prototype.paintSourceProgress = function () {
     if (!this.sourceLayer || !this.detail) return;
     var self = this, filters = this.sourceFilters || {};
@@ -19,6 +23,24 @@
     });
     var status = this.sourceLayer.querySelector('[data-source-progress-status]');
     if (status) status.textContent = this.sourceProgressError ? '观看进度暂时无法读取' : '';
+    this.paintResumeSources();
+  };
+  Catalog.prototype.paintResumeSources = function () {
+    if (!this.sourceLayer || !this.sourceData || !this.detail || !this.sourceIdentity) return;
+    var section=this.sourceLayer.querySelector('[data-source-resume-section]'),row=this.sourceLayer.querySelector('[data-source-resume-row]');
+    if(!section||!row)return;
+    var self=this,model=window.FlickSourceModel;
+    var items=model.resumeCandidates(this.sourceData.items||[],this.sourceProgress||{},this.detail.kind,this.sourceIdentity);
+    this.sourceResumeItems=items;
+    var active=typeof document!=='undefined'?document.activeElement:null,focused=active&&active.getAttribute&&active.getAttribute('data-focus'),hadFocus=!!(active&&row.contains&&row.contains(active));
+    section.hidden=!items.length;
+    row.innerHTML=items.map(function(entry,index){
+      var item=entry.item,quality=item.quality||'其他',size=String(item.size||'大小未知');
+      var label=quality+' · '+size+' · '+(entry.completed?'已看完':'已观看 '+Math.round(entry.progress)+'%');
+      return '<button type="button" class="source-resume-item focusable source-accent-'+sourceAccent(quality)+'" data-focus="catalog-source-resume-'+entry.hash+'" data-source-resume-index="'+index+'" aria-label="'+self.e('继续播放 '+label)+'"><strong class="source-resume-quality">'+self.e(quality)+'</strong><span class="source-resume-disc" aria-hidden="true"><svg viewBox="0 0 100 100"><circle class="source-resume-track" cx="50" cy="50" r="44" pathLength="100"></circle><circle class="source-resume-progress" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="'+(100-entry.progress)+'"></circle></svg><span>'+self.e(size)+'</span></span><small>'+self.e(entry.completed?'已看完':'已观看 '+Math.round(entry.progress)+'%')+'</small></button>';
+    }).join('');
+    Array.prototype.forEach.call(row.querySelectorAll('[data-source-resume-index]'),function(button){button.onclick=function(){var entry=self.sourceResumeItems[Number(this.getAttribute('data-source-resume-index'))];if(entry)self.playSourceItem(entry.item,this.getAttribute('data-focus'));};});
+    if(hadFocus&&focused){var replacement=this.sourceLayer.querySelector('[data-focus="'+focused+'"]');if(replacement)this.options.focus(focused);else this.options.focus('source-refresh');}
   };
   Catalog.prototype.refreshSourceProgress = function () {
     if (!this.active || !this.sourceOpen || this.sourceMode === 'online' || !this.sourceData || !this.detail) return;

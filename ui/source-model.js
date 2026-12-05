@@ -38,6 +38,30 @@
     if (kind === 'tv' && !episode && row.episode > 0) label = '第 ' + row.episode + ' 集 · ' + label;
     return {percent:percent,label:label};
   }
+  function resumeCandidates(items, entries, kind, identity) {
+    var seen = {}, result = [], selected = identity || {};
+    (items || []).forEach(function (item) {
+      var key = hash(item);
+      if (!key || seen[key]) return;
+      var rows = entries[key] || [];
+      if (kind === 'tv') {
+        var selectedSeason=Number(selected.season)||0,selectedEpisode=Number(selected.episode)||0;
+        var itemSeason=Number(item.season)||0,itemEpisode=Number(item.episode)||0;
+        if(selectedEpisode>0&&((selectedSeason>0&&itemSeason>0&&itemSeason!==selectedSeason)||(itemEpisode>0&&itemEpisode!==selectedEpisode)))return;
+        var season = selectedSeason > 0 ? selectedSeason : itemSeason || null;
+        var episode = selectedEpisode > 0 ? selectedEpisode : item.pack ? 0 : itemEpisode;
+        if (episode > 0) rows = rows.filter(function (row) { return Number(row.episode) === episode && (season == null || Number(row.season) === season); });
+        else if (season != null) rows = rows.filter(function (row) { return Number(row.season) === season; });
+      }
+      if (!rows.length) return;
+      var row = rows.slice().sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(b.progress || 0) - Number(a.progress || 0); })[0];
+      if (!row.completed && !(Number(row.position) > 0 && Number(row.duration) > 0)) return;
+      seen[key] = true;
+      result.push({item:item,hash:key,progress:row.completed ? 100 : Math.max(0,Math.min(100,Number(row.progress || 0)*100)),updatedAt:Number(row.updatedAt || 0),position:Number(row.position || 0),duration:Number(row.duration || 0),completed:!!row.completed,episode:Number(row.episode || 0),season:Number(row.season || 0)});
+    });
+    result.sort(function (a,b) { return b.updatedAt-a.updatedAt || b.progress-a.progress || a.hash.localeCompare(b.hash); });
+    return result;
+  }
   function options(items, field) {
     var seen = {}, result = [];
     items.forEach(function (item) { var values = field === 'provider' ? item.providers || [item.provider] : [item[field]]; values.forEach(function (value) { if (value != null && value !== '' && !seen[value]) { seen[value] = true; result.push(String(value)); } }); });
@@ -75,5 +99,5 @@
     });});
     return result;
   }
-  return { rank: rank, options: options, matches: matches, group: group, hash:hash, playback:playback, merge:merge };
+  return { rank: rank, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, merge:merge };
 }));

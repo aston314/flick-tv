@@ -150,7 +150,9 @@
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
     if (this.native) {
       if (!this.openNative(source, mediaTitle, at)) return;
-      this.command('speed', this.runtime.speed); this.command('volume', this.runtime.volume); this.command('mute', this.runtime.muted);
+      this.command('speed', this.runtime.speed);
+      if (item.player !== 'media3') this.command('volume', this.runtime.volume);
+      this.command('mute', this.runtime.muted);
     }
     else this.attachVideo(source, at);
     this.pollEmbedded(true);
@@ -261,6 +263,20 @@
         var size = JSON.parse(detail);
         this.updateVideoResolution(size.width, size.height);
         this.overlay.videoAspect = size.width / size.height || 16 / 9; this.overlay.resize();
+      } catch (_) {}
+      return;
+    }
+    if (event === 'volume-key') {
+      try {
+        var volumeState=JSON.parse(detail), nextVolume=Math.max(0,Math.min(100,Math.round(Number(volumeState.volume))));
+        this.model.volume=nextVolume;this.model.muted=!!volumeState.muted;
+        this.runtime.volume=nextVolume;this.runtime.muted=this.model.muted;
+        if(this.menu==='audio'){
+          var volumeInput=this.root.querySelector('#menu-volume');
+          if(volumeInput){volumeInput.value=nextVolume;this.paintVolume(volumeInput);}
+        }
+        this.render();this.showControls();
+        if(this.options.toast)this.options.toast(this.model.muted?'已静音':'音量 '+nextVolume+'%');
       } catch (_) {}
       return;
     }

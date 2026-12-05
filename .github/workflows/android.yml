@@ -165,6 +165,14 @@ jobs:
           else
             "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='tv.flick.local.debug'"
           fi
+      - name: Upload side-by-side 117 test APK
+        if: github.event_name == 'workflow_dispatch' && inputs.device_preview == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: flick-tv-117-test-${{ github.run_number }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
       - name: Verify signature, SHA256 and prepare preview release
         if: github.ref_type == 'tag'
         run: |

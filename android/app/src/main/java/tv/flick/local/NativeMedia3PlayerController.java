@@ -1,6 +1,7 @@
 package tv.flick.local;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.os.Handler;
@@ -22,9 +23,12 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -33,19 +37,25 @@ import java.util.Iterator;
 import java.util.Map;
 
 /** Media3 video/audio only. Focus, controls and text captions stay in WebView. */
+@UnstableApi
 final class NativeMedia3PlayerController {
+    private static final String PREFS = "media3_playback";
+    private static final String PREF_VOLUME_PERCENT = "volume_percent";
     private final Context context;
     private final TextureView texture;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController.Listener listener;
+    private final SharedPreferences preferences;
     private final Map<Integer, TrackSelectionOverride> trackChoices = new HashMap<>();
     private final Map<Integer, Integer> trackTypes = new HashMap<>();
     private int qualityId = -1;
+    private int volumePercent;
     private ExoPlayer player;
     private String session = "", subtitleToken = "";
     private int subtitleId = -1;
     private long openedAt;
     private boolean firstFrame, muted;
+    private boolean audioTrackKnown, systemPassthrough;
     private float volume = 1;
     private double loopA = -1, loopB = -1;
     private VideoSize size = VideoSize.UNKNOWN;
@@ -62,6 +72,9 @@ final class NativeMedia3PlayerController {
 
     NativeMedia3PlayerController(Context context, FrameLayout root, NativeMpvPlayerController.Listener listener) {
         this.context = context.getApplicationContext(); this.listener = listener;
+        preferences = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        volumePercent = clampPercent(preferences.getInt(PREF_VOLUME_PERCENT, 70));
+        volume = volumePercent / 100f;
         texture = new TextureView(context); texture.setOpaque(false); texture.setAlpha(0f); texture.setVisibility(View.INVISIBLE);
         texture.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
         root.addView(texture,0,new FrameLayout.LayoutParams(-1,-1));
@@ -93,6 +106,7 @@ final class NativeMedia3PlayerController {
                     .setLoadControl(load).setAudioAttributes(AudioAttributes.DEFAULT,true)
                     .setHandleAudioBecomingNoisy(true).build();
             player=owner;
+            audioTrackKnown=false; systemPassthrough=false;
             owner.setTrackSelectionParameters(owner.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
             owner.addListener(new Player.Listener() {
                 private boolean current() { return player==owner; }
@@ -126,15 +140,65 @@ final class NativeMedia3PlayerController {
                     if(current()&&reason==Player.DISCONTINUITY_REASON_SEEK){emit("cache-ready","");emit("time",Double.toString(newPosition.positionMs/1000d));}
                 }
             });
+            owner.addAnalyticsListener(new AnalyticsListener() {
+                private boolean current() { return player==owner; }
+                @Override public void onAudioTrackInitialized(AnalyticsListener.EventTime eventTime, AudioSink.AudioTrackConfig config) {
+                    if(current()) onAudioTrackInitialized(owner,config);
+                }
+                @Override public void onAudioTrackReleased(AnalyticsListener.EventTime eventTime, AudioSink.AudioTrackConfig config) {
+                    if(current()) onAudioTrackReleased(owner,config);
+                }
+            });
             MediaItem.Builder item=new MediaItem.Builder().setUri(url);
             if("hls".equals(options.optString("format")))item.setMimeType(MimeTypes.APPLICATION_M3U8);
             // Keep the surface attached for decoding, but conceal any frame
             // retained by TextureView until this owner presents its first frame.
             texture.setAlpha(0f); texture.setVisibility(View.VISIBLE); owner.setVideoTextureView(texture);
+            applyPlayerVolume(owner);
+            Log.i("FlickMedia3Audio", "pre-prepare volumePercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted);
+            emit("volume",Integer.toString(volumePercent));
             owner.setMediaItem(item.build(),Math.max(0,(long)(position*1000)));
-            owner.setVolume(muted?0:volume);emit("preparing","");emit("chapters","[]");owner.prepare();owner.play();
+            emit("preparing","");emit("chapters","[]");owner.prepare();owner.play();
             main.post(ticker);
         } catch(Exception error) {emit("failed","Media3 初始化失败："+error.getClass().getSimpleName());closePlayer();}
+    }
+    private static int clampPercent(int value) { return Math.max(0,Math.min(100,value)); }
+    private static boolean isPassthroughEncoding(int encoding) {
+        return encoding==C.ENCODING_AC3 || encoding==C.ENCODING_E_AC3 || encoding==C.ENCODING_E_AC3_JOC
+                || encoding==C.ENCODING_AC4 || encoding==C.ENCODING_DTS || encoding==C.ENCODING_DTS_HD
+                || encoding==C.ENCODING_DTS_UHD_P2 || encoding==C.ENCODING_DOLBY_TRUEHD;
+    }
+    private void applyPlayerVolume(ExoPlayer owner) {
+        owner.setVolume(systemPassthrough ? 1f : muted ? 0f : volume);
+    }
+    private void onAudioTrackInitialized(ExoPlayer owner, AudioSink.AudioTrackConfig config) {
+        audioTrackKnown=true;
+        systemPassthrough=!config.offload && isPassthroughEncoding(config.encoding);
+        applyPlayerVolume(owner);
+        Log.i("FlickMedia3Audio", "track initialized encoding="+config.encoding+" offload="+config.offload
+                +" passthrough="+systemPassthrough+" tunneling="+config.tunneling+" channelConfig="+config.channelConfig
+                +" sampleRate="+config.sampleRate+" playerVolume="+owner.getVolume()+" savedVolumePercent="+volumePercent);
+    }
+    private void onAudioTrackReleased(ExoPlayer owner, AudioSink.AudioTrackConfig config) {
+        Log.i("FlickMedia3Audio", "track released encoding="+config.encoding+" offload="+config.offload
+                +" tunneling="+config.tunneling+" channelConfig="+config.channelConfig+" sampleRate="+config.sampleRate);
+        audioTrackKnown=false;
+        systemPassthrough=false;
+    }
+    private void setVolumePercent(int value, String reason) {
+        volumePercent=clampPercent(value);
+        volume=volumePercent/100f;
+        preferences.edit().putInt(PREF_VOLUME_PERCENT,volumePercent).apply();
+        ExoPlayer owner=player;
+        if(owner!=null){applyPlayerVolume(owner);Log.i("FlickMedia3Audio", "volume source="+reason+" requestedPercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted+" audioKnown="+audioTrackKnown+" passthrough="+systemPassthrough);}
+        emit("volume",Integer.toString(volumePercent));
+    }
+    void adjustVolumeByKey(int direction) {
+        if(player==null || systemPassthrough)return;
+        if(direction>0 && muted)muted=false;
+        setVolumePercent(volumePercent+(direction<0?-10:10),"remote-key");
+        try { emit("volume-key",new JSONObject().put("volume",volumePercent).put("muted",muted).toString()); }
+        catch(Exception ignored) {}
     }
     private void log(String phase,ExoPlayer owner) {
         Log.i("FlickMedia3",phase+" elapsedMs="+(SystemClock.elapsedRealtime()-openedAt)+" positionMs="+owner.getCurrentPosition()+" bufferedMs="+owner.getTotalBufferedDuration());
@@ -173,7 +237,7 @@ final class NativeMedia3PlayerController {
             if("pause".equals(name)){if(Boolean.TRUE.equals(value))player.pause();else player.play();}
             else if("seek".equals(name))seek(((Number)value).doubleValue());
             else if("speed".equals(name)){float rate=(float)Math.max(.25,Math.min(3,((Number)value).doubleValue()));player.setPlaybackSpeed(rate);emit("speed",Float.toString(rate));}
-            else if("volume".equals(name)){volume=(float)Math.max(0,Math.min(100,((Number)value).doubleValue()))/100;player.setVolume(muted?0:volume);emit("volume",Float.toString(volume*100));}
+            else if("volume".equals(name)){setVolumePercent((int)Math.round(((Number)value).doubleValue()),"web-control");}
             else if("mute".equals(name)){muted=Boolean.TRUE.equals(value);player.setVolume(muted?0:volume);emit("muted",Boolean.toString(muted));}
             else if("repeat".equals(name))player.setRepeatMode(Boolean.TRUE.equals(value)?Player.REPEAT_MODE_ONE:Player.REPEAT_MODE_OFF);
             else if("ab-loop".equals(name)){JSONObject loop=(JSONObject)value;loopA=loop.optDouble("a",-1);loopB=loop.optDouble("b",-1);}
@@ -198,6 +262,9 @@ final class NativeMedia3PlayerController {
     }
     void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else player.play();}}
     boolean isActive(){return player!=null;}
+    boolean handlesVolumeKeys(){return player!=null&&!systemPassthrough;}
+    boolean isAudioTrackKnown(){return audioTrackKnown;}
+    boolean isSystemPassthrough(){return player!=null&&audioTrackKnown&&systemPassthrough;}
     void pause(){if(player!=null)player.pause();}
     void seekBy(double seconds){if(player!=null)seek(player.getCurrentPosition()/1000d+seconds);}
     void seekPercent(double percent){if(player!=null&&player.getDuration()>0)seek(player.getDuration()/1000d*Math.max(0,Math.min(100,percent))/100);}
@@ -205,5 +272,5 @@ final class NativeMedia3PlayerController {
     void setBounds(float x,float y,float width,float height,int rw,int rh){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,Math.round(width*rw)),Math.max(1,Math.round(height*rh)));p.leftMargin=Math.round(x*rw);p.topMargin=Math.round(y*rh);texture.setLayoutParams(p);}
     Bitmap capturePoster(String token){if(player==null||!firstFrame||!session.equals(token)||!texture.isAvailable())return null;return texture.getBitmap(400,Math.max(1,Math.round(400f*size.height/Math.max(1,size.width))));}
     private void closePlayer(){texture.setAlpha(0f);main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoTextureView(texture);old.release();}texture.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
-    void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;}
+    void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;audioTrackKnown=false;systemPassthrough=false;}
 }

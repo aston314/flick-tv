@@ -335,17 +335,29 @@ public final class MainActivity extends Activity {
         if (startup != null && startup.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(event);
         int key = event.getKeyCode();
         if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN &&
-                    (capturedVolumeKey == key || ((Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode())
-                            && nativePlayer != null && nativePlayer.handlesVolumeKeys()))) {
-                capturedVolumeKey = key;
-                if (web != null) web.evaluateJavascript("window.FlickTVKey&&window.FlickTVKey(" + key + ")", null);
-                return true;
-            }
+            boolean media3Active = nativePlayer != null && nativePlayer.isMedia3Active();
+            boolean audioTrackKnown = nativePlayer != null && nativePlayer.isAudioTrackKnown();
+            boolean passthrough = nativePlayer != null && nativePlayer.isSystemPassthrough();
+            boolean allowCapture = (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode())
+                    && media3Active && nativePlayer.handlesVolumeKeys();
             if (event.getAction() == KeyEvent.ACTION_UP && capturedVolumeKey == key) {
                 capturedVolumeKey = 0;
+                Log.i("FlickVolumeKey", "keyCode="+key+" action=UP media3Active="+media3Active+" audioTrackKnown="+audioTrackKnown
+                        +" passthrough="+passthrough+" captured=true consumed=true");
                 return true;
             }
+            if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                    (capturedVolumeKey == key || allowCapture)) {
+                capturedVolumeKey = key;
+                if (nativePlayer != null) nativePlayer.adjustMedia3VolumeByKey(key);
+                Log.i("FlickVolumeKey", "keyCode="+key+" action=DOWN repeat="+event.getRepeatCount()
+                        +" media3Active="+media3Active+" audioTrackKnown="+audioTrackKnown
+                        +" passthrough="+passthrough+" captured=true consumed=true");
+                return true;
+            }
+            Log.i("FlickVolumeKey", "keyCode="+key+" action="+(event.getAction()==KeyEvent.ACTION_DOWN?"DOWN":"UP")
+                    +" repeat="+event.getRepeatCount()+" media3Active="+media3Active+" audioTrackKnown="+audioTrackKnown+" passthrough="+passthrough
+                    +" captured=false consumed=false");
         }
         if (web != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = key;

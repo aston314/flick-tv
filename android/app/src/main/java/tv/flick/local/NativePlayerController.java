@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.widget.FrameLayout;
 import org.json.JSONObject;
 
@@ -39,7 +40,16 @@ final class NativePlayerController {
     }
     void command(String name, String value) { main.post(() -> { if (useMedia3) media3.command(name, value); else mpv.command(name, value); }); }
     void toggle() { main.post(() -> { if (useMedia3) media3.toggle(); else mpv.toggle(); }); }
-    boolean handlesVolumeKeys() { return useMedia3 && media3.isActive(); }
+    boolean handlesVolumeKeys() { return useMedia3 && media3.handlesVolumeKeys(); }
+    boolean isMedia3Active() { return useMedia3 && media3.isActive(); }
+    boolean isAudioTrackKnown() { return useMedia3 && media3.isAudioTrackKnown(); }
+    boolean isSystemPassthrough() { return useMedia3 && media3.isSystemPassthrough(); }
+    void adjustMedia3VolumeByKey(int keyCode) {
+        main.post(() -> {
+            if (!useMedia3 || !media3.handlesVolumeKeys()) return;
+            media3.adjustVolumeByKey(keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ? -1 : 1);
+        });
+    }
     void pause() { main.post(() -> { if (useMedia3) media3.pause(); else mpv.pause(); }); }
     void seekBy(double value) { main.post(() -> { if (useMedia3) media3.seekBy(value); else mpv.seekBy(value); }); }
     void seekPercent(double value) { main.post(() -> { if (useMedia3) media3.seekPercent(value); else mpv.seekPercent(value); }); }

@@ -128,6 +128,17 @@ test('Media3 remote volume keys adjust player gain, report feedback and leave ot
  player.item={id:'html',player:'html'};assert.equal(player.key(24),false);
 });
 
+test('native Media3 volume-key feedback updates the player and visible OSD without sending another command',()=>{
+ const messages=[],renders=[];
+ const player=Object.assign(Object.create(Player.prototype),{item:{id:'online-hexa',player:'media3'},menu:'',model:Model.create(),runtime:{volume:100,muted:false},
+  root:{querySelector:()=>null},render(){renders.push('render');},showControls(){renders.push('controls');},options:{toast:message=>messages.push(message)}});
+ player.event('volume-key',JSON.stringify({volume:60,muted:false}));
+ assert.equal(player.model.volume,60);assert.equal(player.runtime.volume,60);assert.equal(player.model.muted,false);
+ assert.ok(messages.includes('音量 60%'));assert.deepEqual(renders,['render','controls']);
+ player.event('volume-key',JSON.stringify({volume:60,muted:true}));
+ assert.equal(player.model.muted,true);assert.ok(messages.includes('已静音'));
+});
+
 test('PGS selection requests native image rendering and can be turned off', () => {
   const commands = [];
   const player = Object.assign(Object.create(Player.prototype), {

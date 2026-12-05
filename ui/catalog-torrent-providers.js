@@ -17,7 +17,7 @@
       var request=self.options.request('/api/catalog/source-providers','GET',null,function(error,result){
         if(!self.movieSourcesCurrent(state))return;
         state.listRequest=null;
-        if(error||!result||!Array.isArray(result.providers)||!result.providers.length||result.providers.length>4||!result.providers.every(function(p){return /^(yts|torrentio|custom)$/.test(p.id);})){self.movieSourceListFailed(state,error);return;}
+        if(error||!result||!Array.isArray(result.providers)||!result.providers.length||result.providers.length>4||!result.providers.every(function(p){return /^(yts|torrentio|apibay|custom)$/.test(p.id);})){self.movieSourceListFailed(state,error);return;}
         state.sites=result.providers.map(function(p){return{id:p.id,name:p.name,loading:true,items:[],error:null,revision:0};});
         self.refreshMovieSources(state);
         state.sites.forEach(function(site){self.loadMovieSource(state,site);});

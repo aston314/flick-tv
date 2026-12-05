@@ -5,18 +5,27 @@ const Catalog=window.FlickCatalog,hashA='a'.repeat(40),hashB='b'.repeat(40);
 function setup(){
  const calls=[],snapshots=[],c=Object.create(Catalog.prototype);
  Object.assign(c,{active:true,sourceOpen:true,sourceMode:'torrent',generation:2,sourceGeneration:3,options:{request(path,method,body,done){const r={path,body,done,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},paintMovieProviders(){},refreshMovieSources(state){this.sourceData={items:window.FlickSourceModel.merge(state.sites.map(s=>s.items))};snapshots.push({items:this.sourceData.items.slice(),loading:state.sites.map(s=>s.loading),errors:state.sites.map(s=>s.error)});}});
- c.startMovieSources({kind:'movie',tmdbId:1});calls[0].done(null,{providers:[{id:'yts',name:'YTS'},{id:'torrentio',name:'Torrentio'}]});
+ c.startMovieSources({kind:'movie',tmdbId:1});calls[0].done(null,{providers:[{id:'yts',name:'YTS'},{id:'torrentio',name:'Torrentio'},{id:'apibay',name:'API Bay'}]});
  return{c,calls,snapshots};
 }
 const response=(hash,provider='YTS')=>({imdbId:'tt0816692',items:[{hash,provider,magnet:'magnet:?xt=urn:btih:'+hash}],providers:[{name:provider,status:'ok'}]});
 test('first provider is usable while the other is loading; failed provider retries alone and keeps ready entries',()=>{
- const {c,calls,snapshots}=setup();assert.equal(calls.length,3);
- calls[1].done(null,response(hashA));assert.equal(c.sourceData.items.length,1);assert.deepEqual(snapshots.at(-1).loading,[false,true]);
+ const {c,calls,snapshots}=setup();assert.equal(calls.length,4);
+ calls[1].done(null,response(hashA));assert.equal(c.sourceData.items.length,1);assert.deepEqual(snapshots.at(-1).loading,[false,true,true]);
  calls[2].done(null,{items:[],providers:[{name:'Torrentio',status:'error',message:'搜索超时'}]});
  assert.equal(c.sourceData.items[0].hash,hashA);assert.match(snapshots.at(-1).errors[1],/超时/);
+ calls[3].done(null,response(hashB,'API Bay'));assert.equal(c.sourceData.items.length,2);assert.deepEqual(snapshots.at(-1).loading,[false,false,false]);
  const state=c.movieSources;c.loadMovieSource(state,state.sites[1]);c.loadMovieSource(state,state.sites[1]);
- assert.equal(calls.length,4);assert.equal(calls[3].path,'/api/catalog/sources?provider=torrentio');assert.equal(c.sourceData.items[0].hash,hashA);
- calls[3].done(null,response(hashB,'1337x'));assert.equal(c.sourceData.items.length,2);
+ assert.equal(calls.length,5);assert.equal(calls[4].path,'/api/catalog/sources?provider=torrentio');assert.equal(c.sourceData.items[0].hash,hashA);
+ calls[4].done(null,response('c'.repeat(40),'1337x'));assert.equal(c.sourceData.items.length,3);
+});
+
+test('API Bay is discovered as its own IMDb-indexed movie source',()=>{
+ const {calls}=setup();
+ assert.deepEqual(calls[0].path,'/api/catalog/source-providers');
+ calls[3].done(null,response(hashB,'API Bay'));
+ assert.equal(calls[3].path,'/api/catalog/sources?provider=apibay');
+ assert.equal(calls[3].body.kind,'movie');
 });
 test('same hash merges badges and seeders without modifying either provider response',()=>{
  const a={hash:hashA,provider:'YTS',seeders:3},b={hash:hashA,provider:'1337x',seeders:20,codec:'HEVC'};

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -20,14 +21,14 @@ import (
 	"unicode"
 )
 
-// Provider behavior follows web_5 (2).js: TMDB -> IMDb, YTS+Torrentio for
+// Provider behavior follows web_5 (2).js: TMDB -> IMDb, YTS+Torrentio+API Bay for
 // movies, EZTV with four concurrent page reads for television. All I/O stays
 // in the core. Search only reads metadata and never starts a torrent session.
 type sourceService struct {
-	yts, torrentio, eztv string
-	client               *http.Client
-	mu                   sync.Mutex
-	cache                map[string]sourceCacheEntry
+	yts, torrentio, apibay, eztv string
+	client                       *http.Client
+	mu                           sync.Mutex
+	cache                        map[string]sourceCacheEntry
 }
 type sourceCacheEntry struct {
 	result sourceResult
@@ -51,7 +52,7 @@ type sourceResult struct {
 }
 
 func newSourceService() sourceService {
-	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", eztv: "https://eztvx.to/api/get-torrents", client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
+	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
 }
 func (s *sourceService) get(ctx context.Context, target string, value interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
@@ -361,6 +362,48 @@ func (s *sourceService) movieTorrentio(ctx context.Context, imdb string) ([]magn
 	return items, nil
 }
 
+func (s *sourceService) movieAPIBay(ctx context.Context, imdb string) ([]magnetChoice, error) {
+	var payload []struct {
+		Name     string       `json:"name"`
+		Hash     string       `json:"info_hash"`
+		Seeders  sourceNumber `json:"seeders"`
+		Leechers sourceNumber `json:"leechers"`
+		Size     sourceNumber `json:"size"`
+		Added    sourceNumber `json:"added"`
+		IMDB     string       `json:"imdb"`
+	}
+	if err := s.get(ctx, s.apibay+"?q="+url.QueryEscape(imdb), &payload); err != nil {
+		return nil, err
+	}
+	items := make([]magnetChoice, 0, min(len(payload), 1000))
+	for _, result := range payload {
+		// APIBay searches by IMDb, but only accept rows that repeat the exact
+		// requested identity. Do not let a broad or malformed response mix films.
+		if normalizeIMDB(result.IMDB) != imdb {
+			continue
+		}
+		title := strings.TrimSpace(html.UnescapeString(result.Name))
+		if title == "" || len(title) > 1024 {
+			continue
+		}
+		magnet, hash := normalizeMagnet("", result.Hash, title)
+		if hash == "" {
+			continue
+		}
+		filename := strings.ToValidUTF8(title, "")
+		items = append(items, magnetChoice{
+			Title: title, Filename: filename, Magnet: magnet, Hash: hash,
+			Provider: "API Bay", Quality: releaseQuality(title), Release: releaseType(title), Codec: releaseCodec(title),
+			Seeders: int(result.Seeders), Peers: int(result.Leechers), Size: formatSourceBytes(int64(result.Size)),
+			SizeBytes: int64(result.Size), Uploaded: int64(result.Added),
+		})
+		if len(items) >= 1000 {
+			break
+		}
+	}
+	return items, nil
+}
+
 type eztvPage struct {
 	IMDB     string       `json:"imdb_id"`
 	Count    sourceNumber `json:"torrents_count"`
@@ -488,17 +531,21 @@ func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceRes
 		}
 	} else {
 		var wg sync.WaitGroup
-		lists := make([][]magnetChoice, 2)
-		statuses := make([]providerStatus, 2)
-		for i, name := range []string{"YTS", "Torrentio"} {
+		lists := make([][]magnetChoice, 3)
+		statuses := make([]providerStatus, 3)
+		names := []string{"YTS", "Torrentio", "API Bay"}
+		for i, name := range names {
 			wg.Add(1)
 			go func(i int, name string) {
 				defer wg.Done()
 				var e error
-				if i == 0 {
+				switch i {
+				case 0:
 					lists[i], e = s.movieYTS(ctx, imdb)
-				} else {
+				case 1:
 					lists[i], e = s.movieTorrentio(ctx, imdb)
+				default:
+					lists[i], e = s.movieAPIBay(ctx, imdb)
 				}
 				statuses[i] = providerStatus{Name: name, Status: "ok", Count: len(lists[i])}
 				if e != nil {

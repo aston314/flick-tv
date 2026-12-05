@@ -29,6 +29,8 @@ func TestNativeMovieSourcesResolveIMDBMergeHashesAndSortQuality(t *testing.T) {
 			writeJSON(w, 200, map[string]interface{}{"data": map[string]interface{}{"movie": map[string]interface{}{"title": "Interstellar", "imdb_code": "tt0816692", "torrents": []interface{}{map[string]interface{}{"hash": testHashA, "quality": "1080p", "type": "bluray", "video_codec": "x264", "seeds": 10}}}}})
 		case strings.Contains(r.URL.Path, "/stream/movie/tt0816692.json"):
 			writeJSON(w, 200, map[string]interface{}{"streams": []interface{}{map[string]interface{}{"infoHash": testHashA, "title": "Interstellar.1080p\n👤 20 💾 2.0 GB ⚙️ YTS"}, map[string]interface{}{"infoHash": testHashB, "title": "Interstellar.2160p.HEVC\n👤 4 💾 6.0 GB ⚙️ 1337x"}}})
+		case r.URL.Path == "/apibay":
+			writeJSON(w, 200, []map[string]string{})
 		default:
 			t.Error("wrong provider route", r.URL.Path)
 			w.WriteHeader(404)
@@ -40,13 +42,14 @@ func TestNativeMovieSourcesResolveIMDBMergeHashesAndSortQuality(t *testing.T) {
 	s.catalog.base = upstream.URL + "/tmdb"
 	s.sources.yts = upstream.URL + "/yts"
 	s.sources.torrentio = upstream.URL
+	s.sources.apibay = upstream.URL + "/apibay"
 	for i := 0; i < 2; i++ {
 		w := send(t, s, "POST", "/api/catalog/sources", `{"kind":"movie","tmdbId":157336}`)
 		var result sourceResult
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
 			t.Fatal(w.Code, w.Body.String())
 		}
-		if len(result.Items) != 2 || result.Items[0].Quality != "2160p" || result.Items[1].Seeders != 20 || result.IMDBID != "tt0816692" || result.Partial {
+		if len(result.Items) != 2 || len(result.Providers) != 3 || result.Items[0].Quality != "2160p" || result.Items[1].Seeders != 20 || result.IMDBID != "tt0816692" || result.Partial {
 			t.Fatalf("wrong merged sources: %s", w.Body.String())
 		}
 		calls++
@@ -59,6 +62,8 @@ func TestNativeMovieKeepsYTSIfTorrentioFailsAndRejectsMismatchedMovie(t *testing
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/yts" {
 			writeJSON(w, 200, map[string]interface{}{"data": map[string]interface{}{"movie": map[string]interface{}{"title": "Film", "imdb_code": r.URL.Query().Get("imdb_id"), "torrents": []interface{}{map[string]string{"hash": testHashA, "quality": "720p"}}}}})
+		} else if r.URL.Path == "/apibay" {
+			writeJSON(w, 200, []map[string]string{})
 		} else {
 			w.WriteHeader(502)
 		}
@@ -67,6 +72,7 @@ func TestNativeMovieKeepsYTSIfTorrentioFailsAndRejectsMismatchedMovie(t *testing
 	s := newSourceService()
 	s.yts = upstream.URL + "/yts"
 	s.torrentio = upstream.URL
+	s.apibay = upstream.URL + "/apibay"
 	result := s.search(context.Background(), "movie", "tt0816692")
 	if len(result.Items) != 1 || !result.Partial || len(s.cache) != 0 || result.Providers[1].Status != "error" {
 		t.Fatalf("lost usable provider: %+v", result)

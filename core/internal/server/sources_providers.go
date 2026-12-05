@@ -20,7 +20,7 @@ func (s *Server) movieSourceProviders(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	providers := []map[string]string{{"id": "yts", "name": "YTS"}, {"id": "torrentio", "name": "Torrentio"}}
+	providers := []map[string]string{{"id": "yts", "name": "YTS"}, {"id": "torrentio", "name": "Torrentio"}, {"id": "apibay", "name": "API Bay"}}
 	if strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL")) != "" {
 		providers = []map[string]string{{"id": "custom", "name": "种子搜索"}}
 	}
@@ -56,8 +56,8 @@ func (s *sourceService) cacheResult(key string, result sourceResult) {
 	s.cache[key] = sourceCacheEntry{result: result, until: time.Now().Add(5 * time.Minute), bytes: len(b)}
 }
 
-// Independently cache successful providers; a failed Torrentio retry neither
-// fetches YTS again nor erases the already usable YTS entries.
+// Independently cache successful providers; retrying one failed movie index
+// neither refetches the others nor erases their already usable entries.
 func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string) sourceResult {
 	key := "movie:" + imdb + ":" + provider
 	s.mu.Lock()
@@ -67,14 +67,22 @@ func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string
 		return cached.result
 	}
 	started := time.Now()
-	name := "YTS"
+	name := ""
 	var items []magnetChoice
 	var err error
-	if provider == "yts" {
+	switch provider {
+	case "yts":
+		name = "YTS"
 		items, err = s.movieYTS(ctx, imdb)
-	} else {
+	case "torrentio":
 		name = "Torrentio"
 		items, err = s.movieTorrentio(ctx, imdb)
+	case "apibay":
+		name = "API Bay"
+		items, err = s.movieAPIBay(ctx, imdb)
+	default:
+		name = "未知来源"
+		err = errors.New("不支持的种子来源")
 	}
 	status := providerStatus{Name: name, Status: "ok", Count: len(items), ElapsedMS: time.Since(started).Milliseconds()}
 	if err != nil {

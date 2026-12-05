@@ -567,7 +567,7 @@ func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
 	}
 	endpoint := strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL"))
 	provider := r.URL.Query().Get("provider")
-	if provider != "" && (identity.Kind != "movie" || (endpoint == "" && provider != "yts" && provider != "torrentio") || (endpoint != "" && provider != "custom")) {
+	if provider != "" && (identity.Kind != "movie" || (endpoint == "" && provider != "yts" && provider != "torrentio" && provider != "apibay") || (endpoint != "" && provider != "custom")) {
 		catalogError(w, 400, "无效的种子来源")
 		return
 	}

@@ -77,7 +77,7 @@ test('loading copy stays only under the ring; choices and errors keep their usef
 test('online progress is fetched by TMDB identity and passed through for resume on every line',()=>{
  const h=harness(true),c=h.c,r=c.onlinePicker,providers=[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'}];
  h.requests[0].done(null,{providers,selectedProvider:'hexa'});
- h.requests[1].done(null,ready('delta'));
+ h.requests[1].done(null,ready('delta'));r.items[0].hdr=true;
  const progressRequest=h.requests[2];assert.equal(progressRequest.path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
  const nodes={};let played=null;
  const result={hidden:false,innerHTML:'',querySelector(selector){return selector==='[data-focus="regional-play"]'?nodes.play:null;}};
@@ -97,7 +97,7 @@ test('online progress is fetched by TMDB identity and passed through for resume 
   progressRequest.done(null,{item:{position:350,duration:1000,progress:.35,completed:false}});
   assert.equal(r.progress.position,350);
   Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/已观看 35%/);assert.match(result.innerHTML,/继续播放/);assert.match(result.innerHTML,/清晰度未知 · 可能无法播放/);
-  nodes.play.onclick();assert.equal(played.position,350);assert.equal(played.duration,1000);assert.equal(played.completed,false);
+  nodes.play.onclick();assert.equal(played.position,350);assert.equal(played.duration,1000);assert.equal(played.completed,false);assert.equal(played.hdr,true);
   r.progress={position:1000,duration:1000,progress:1,completed:true};Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/重新播放/);
  } finally { delete global.document; }
 });

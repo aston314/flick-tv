@@ -180,7 +180,7 @@
       var item=r.items[0],identity=c.onlineIdentity;
       c.onlineSelectionFocus='regional-play';
       var progress=r.progress&&Number(r.progress.duration)>0&&(Number(r.progress.position)>0||r.progress.completed)?r.progress:null;
-      c.options.playOnline({id:'online-'+identity.kind+'-'+identity.tmdbId+(identity.episode!=null?'-s'+identity.season+'-e'+identity.episode:''),title:c.detail.title,source:item.source,headers:item.headers,format:item.format,player:item.player,meta:r.provider.name+' · '+(item.lineName||item.name),posterUrl:c.detail.posterUrl,position:progress?Number(progress.position):0,duration:progress?Number(progress.duration):0,completed:!!(progress&&progress.completed),subtitleContext:c.onlineContext});
+      c.options.playOnline({id:'online-'+identity.kind+'-'+identity.tmdbId+(identity.episode!=null?'-s'+identity.season+'-e'+identity.episode:''),title:c.detail.title,source:item.source,headers:item.headers,format:item.format,hdr:!!item.hdr,player:item.player,meta:r.provider.name+' · '+(item.lineName||item.name),posterUrl:c.detail.posterUrl,position:progress?Number(progress.position):0,duration:progress?Number(progress.duration):0,completed:!!(progress&&progress.completed),subtitleContext:c.onlineContext});
     };
     if(hadResultFocus)restore(this,primary(this,r));
     else if(hadChoiceFocus){if(!this.options.focus(current))restore(this,r.menu?'regional-menu-close':r.menuReturn);}

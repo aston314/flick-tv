@@ -57,6 +57,7 @@ type onlinePlayback struct {
 	LangCode    string            `json:"lang_bcp47,omitempty"`
 	Quality     string            `json:"quality,omitempty"`
 	MaxHeight   int               `json:"maxHeight,omitempty"`
+	HDR         bool              `json:"hdr,omitempty"`
 	Source      string            `json:"source"`
 	Headers     map[string]string `json:"headers"`
 	Format      string            `json:"format"`

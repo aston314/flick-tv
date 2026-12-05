@@ -38,6 +38,7 @@ func onlineLanguageCode(raw string) string {
 
 var hlsResolution = regexp.MustCompile(`(?:^|,)RESOLUTION=(\d+)x(\d+)(?:,|$)`)
 var hlsAudioLanguage = regexp.MustCompile(`(?:^|,)LANGUAGE="([^"]+)"`)
+var hlsPQVideoRange = regexp.MustCompile(`(?i)(?:^|,)VIDEO-RANGE=PQ(?:,|$)`)
 
 // Inspect master metadata only. Do not guess a media playlist's resolution
 // from its URL or fetch media segments while browsing the source chooser.
@@ -117,6 +118,12 @@ func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback
 		return
 	}
 	item.Format = "hls"
+	for _, line := range strings.Split(string(body), "\n") {
+		if strings.HasPrefix(line, "#EXT-X-STREAM-INF:") && hlsPQVideoRange.MatchString(strings.TrimPrefix(line, "#EXT-X-STREAM-INF:")) {
+			item.HDR = true
+			break
+		}
+	}
 	if item.Language == "" {
 		languages := map[string]bool{}
 		for _, line := range strings.Split(string(body), "\n") {

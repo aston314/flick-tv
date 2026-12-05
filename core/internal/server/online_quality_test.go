@@ -67,6 +67,30 @@ func TestOnlineMasterRejectsFakeAndUnsafeQualityEntries(t *testing.T) {
 	}
 }
 
+func TestOnlineQualityMarksOnlyPQVideoVariantsAsHDR(t *testing.T) {
+	for _, test := range []struct {
+		name, videoRange string
+		wantHDR          bool
+	}{
+		{name: "PQ", videoRange: "PQ", wantHDR: true},
+		{name: "HLG", videoRange: "HLG", wantHDR: false},
+		{name: "SDR", videoRange: "SDR", wantHDR: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := newOnlineService()
+			s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+				body := "#EXTM3U\n#EXT-X-STREAM-INF:VIDEO-RANGE=" + test.videoRange + ",BANDWIDTH=9000000,RESOLUTION=3832x1600\nvideo.m3u8\n"
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+			})
+			items := []onlinePlayback{{Source: "https://media.example/master.m3u8", Format: "hls"}}
+			s.inspectQualities(context.Background(), items)
+			if len(items) != 1 || items[0].HDR != test.wantHDR {
+				t.Fatalf("HDR=%v, want %v; item=%+v", items[0].HDR, test.wantHDR, items[0])
+			}
+		})
+	}
+}
+
 func TestOnlineQualityInspectionCancelsAndKeepsPlayableSource(t *testing.T) {
 	s := newOnlineService()
 	started := make(chan struct{}, 1)

@@ -163,7 +163,7 @@
     var bridge = window.FlickTVApp, item = this.item;
     if (item.player === 'media3' && !item.torrentId) {
       if (!bridge.openSourceSessionWithOptions) { this.event('failed','请更新应用后使用在线视频播放器'); return false; }
-      bridge.openSourceSessionWithOptions(source,title,String(this.session),at,JSON.stringify({player:'media3',format:item.format,headers:item.headers || {}}));
+      bridge.openSourceSessionWithOptions(source,title,String(this.session),at,JSON.stringify({player:'media3',format:item.format,hdr:!!item.hdr,headers:item.headers || {}}));
     } else bridge.openSourceSession(source,title,String(this.session),at);
     return true;
   };

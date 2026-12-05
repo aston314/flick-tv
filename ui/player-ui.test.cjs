@@ -146,13 +146,14 @@ test('reselecting an embedded track or off preserves the overlay and translation
  const commands=[],resets=[];let clears=0;
  const player=Object.assign(Object.create(Player.prototype),{
   subtitleTracks:[{id:2,language:'eng'},{id:3,language:'zho'}],
-  translator:{reset:(...args)=>resets.push(args)},overlay:{clear(){clears++;},configure(){}},
+  model:{position:2},translator:{reset:(...args)=>resets.push(args)},overlay:{clear(){clears++;},configure(){},update(){}},
   command:(...args)=>commands.push(args),options:{preferences:()=>({subtitleSize:28})}
  });
  player.selectEmbeddedSubtitle(2,false);player.translator.cues=[{start:1,end:4,text:'visible'}];
  player.selectEmbeddedSubtitle(2,true);
  assert.equal(commands.length,1);assert.equal(resets.length,1);assert.equal(clears,1);assert.equal(player.subtitleChosen,true);assert.equal(player.autoSubtitleSelection,null);
  assert.equal(player.translator.cues[0].text,'visible');assert.equal(player.subtitleTracks[0].selected,true);
+ player.overlay.visible=false;player.selectEmbeddedSubtitle(2,true);assert.equal(player.overlay.visible,true);assert.equal(commands.length,1);assert.equal(clears,1);
  player.selectEmbeddedSubtitle(3,true);assert.equal(commands.length,2);assert.equal(clears,2);assert.equal(player.subtitleTracks[1].selected,true);
  player.selectEmbeddedSubtitle('off',true);player.selectEmbeddedSubtitle('off',true);
  assert.equal(commands.length,3);assert.equal(clears,3);assert.ok(player.subtitleTracks.every(t=>!t.selected));

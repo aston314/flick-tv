@@ -20,6 +20,8 @@ test('reselecting the current cache track preserves its fallback token, visible 
  assert.equal(s.commands.length,1);assert.equal(s.player.fallbackToken,token);assert.equal(s.player.translator.document,document);
  assert.equal(request.aborted,false);assert.equal(s.calls.length,2);assert.equal(s.primary.textContent,'We should leave now, come with me.');
  assert.equal(s.player.subtitleChosen,true);assert.equal(s.player.autoSubtitleSelection,null);
+ s.overlay.visible=false;s.overlay.update(12);assert.equal(s.primary.textContent,'');
+ s.player.selectCachedSubtitle(3,true);assert.equal(s.overlay.visible,true);assert.equal(s.primary.textContent,'We should leave now, come with me.');assert.equal(s.commands.length,1);
  request.done(null,{cues:request.body.cues.map(c=>({id:c.id,text:'我们走吧。'}))});assert.equal(s.secondary.textContent,'我们走吧。');
  s.player.passiveTracks.push({...track,id:4,language:'zh-Hans'});
  s.player.rawNativeSubtitles.push({id:2,sourceId:4,codec:'subrip'});

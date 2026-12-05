@@ -945,6 +945,7 @@
     if (cached) { this.selectCachedSubtitle(cached.id, manual); return true; }
     if (this.cachedSubtitleTrack == null && !this.externalSubtitleActive &&
         this.nativeSubtitleSelection === (off ? -1 : Number(id))) {
+      if (!off && this.overlay.visible === false) { this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize); this.overlay.update(this.model.position); }
       this.subtitleChosen = manual === true;
       this.autoSubtitleSelection = manual === true ? null : {kind:off ? 'off' : 'native',id:off ? -1 : Number(id)};
       return true;
@@ -978,6 +979,7 @@
     if (!selected || !this.overlay) return;
     id = selected.id;
     if (this.cachedSubtitleTrack != null && Number(this.cachedSubtitleTrack) === Number(id) && this.externalSubtitleActive && this.activeDownloadId == null) {
+      if (this.overlay.visible === false) { this.overlay.visible = true; this.overlay.configure(true, this.prefs().subtitleSize); this.overlay.update(this.model.position); }
       this.subtitleChosen = manual === true;
       this.autoSubtitleSelection = manual === true ? null : {kind:'cached',id:id};
       this.syncNativeSubtitleFallback();

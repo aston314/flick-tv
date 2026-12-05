@@ -21,7 +21,8 @@ no longer clears the overlay, resets the translator or sends another native
 selection. A manual confirmation still suppresses later automatic language
 changes. Cache-track reselection preserves the fallback token and existing
 translation requests; changing tracks still clears old content and rejects
-stale fallback callbacks.
+stale fallback callbacks. Reselecting a hidden track reveals it again without
+restarting its subtitle/translation pipeline.
 
 These are confirmed unnecessary operations, not a measured explanation of
 every visible video freeze. Read-only inspection found 117 asleep with its

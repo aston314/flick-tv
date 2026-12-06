@@ -43,12 +43,19 @@ selects Media3 only for the new options bridge when `player=media3`. Existing
 Switches stop the old adapter and release Media3; callbacks verify their
 player instance before updating the shared WebView player.
 
-Media3 uses a TextureView behind WebView and emits the existing first-frame,
-buffering, duration, clock, tracks, errors and size events. The WebView still
-owns controls and captions. Per-source HTTP headers are reset with a fresh
-data source factory on every open. Forward buffer duration is 15–45 seconds,
-with a 32 MiB allocation target that takes priority over duration, plus a
-5-second back buffer; no complete video file is stored.
+Media3 uses a `SurfaceView` behind the WebView on Android 6 and above, and emits
+the existing first-frame, buffering, duration, clock, tracks, errors and size
+events. Direct surface output preserves the platform/vendor HDR path; the WebView
+still owns controls and captions. A black WebView cover stays above the reused
+surface until the current source reports its first frame, preventing the
+previous video's last frame from showing during a switch. Per-source HTTP
+headers are reset with a fresh data source factory on every open. Forward buffer
+duration is 15–45 seconds, with a 32 MiB allocation target that takes priority
+over duration, plus a 5-second back buffer; no complete video file is stored.
+
+`PixelCopy` poster capture is available from Android 7/API 24. On Android 6 the
+video still uses `SurfaceView` for vendor HDR output, but Media3 cannot capture a
+poster frame through that API.
 
 The first real-device sample is recorded in
 [media3-online-117.md](validation/media3-online-117.md). Online HLS playback

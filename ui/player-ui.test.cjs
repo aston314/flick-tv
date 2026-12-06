@@ -113,6 +113,8 @@ test('Media3 diagnostics expose HDR path facts without media URLs or request hea
     const html = player.diagnosticMarkup();
     assert.match(html, /player-diagnostic-row/);
     assert.doesNotMatch(html, /https?:\/\/|cookie|authorization/i);
+    window.FlickTVApp.playbackDiagnostics = () => JSON.stringify({available:true,android:'6.0 (API 23)',displayHdrTypes:[],displayHdrStatus:'Android API 23 无法枚举 HDR 能力；视频仍通过 SurfaceView 直出',surface:'SurfaceView',video:{},audio:{}});
+    assert.ok(player.diagnosticRows().some(row => row[0] === '屏幕 HDR' && /SurfaceView 直出/.test(row[1])));
   } finally { window.FlickTVApp = prior; }
 });
 

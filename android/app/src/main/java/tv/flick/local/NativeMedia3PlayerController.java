@@ -3,7 +3,6 @@ package tv.flick.local;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.Matrix;
 import android.hardware.display.DisplayManager;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
@@ -16,7 +15,6 @@ import android.view.Gravity;
 import android.view.Display;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
-import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
 import androidx.media3.common.AudioAttributes;
@@ -55,7 +53,6 @@ final class NativeMedia3PlayerController {
     private static final String PREF_VOLUME_PERCENT = "volume_percent";
     private final Context context;
     private final FrameLayout surfaceFrame;
-    private final TextureView texture;
     private final SurfaceView videoSurface;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController.Listener listener;
@@ -99,18 +96,12 @@ final class NativeMedia3PlayerController {
         surfaceFrame = new FrameLayout(context);
         surfaceFrame.setClipChildren(true);
         surfaceFrame.setVisibility(View.INVISIBLE);
-        if (Build.VERSION.SDK_INT >= 24) {
-            videoSurface = new SurfaceView(context);
-            videoSurface.setZOrderOnTop(false);
-            surfaceFrame.addView(videoSurface, new FrameLayout.LayoutParams(-1, -1));
-            texture = null;
-        } else {
-            videoSurface = null;
-            texture = new TextureView(context);
-            texture.setOpaque(false);
-            texture.setAlpha(0f);
-            surfaceFrame.addView(texture, new FrameLayout.LayoutParams(-1, -1));
-        }
+        // SurfaceView is also the HDR path on Android 6 vendor boxes (e.g. Zidoo).
+        // Android 6 cannot enumerate display HDR capabilities through the public API,
+        // but the OS/vendor codec pipeline can still perform HDR output on this surface.
+        videoSurface = new SurfaceView(context);
+        videoSurface.setZOrderOnTop(false);
+        surfaceFrame.addView(videoSurface, new FrameLayout.LayoutParams(-1, -1));
         surfaceFrame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
         root.addView(surfaceFrame,0,new FrameLayout.LayoutParams(-1,-1));
     }
@@ -172,7 +163,7 @@ final class NativeMedia3PlayerController {
                 }
                 @Override public void onPlayWhenReadyChanged(boolean ready,int reason) { if(current()) emit(ready?"playing":"paused",""); }
                 @Override public void onRenderedFirstFrame() {
-                    if(current()&&!firstFrame){firstFrame=true;if(texture!=null)texture.setAlpha(1f);emit("first-frame","");log("first-frame",owner);updateDiagnostics(owner);}
+                    if(current()&&!firstFrame){firstFrame=true;emit("first-frame","");log("first-frame",owner);updateDiagnostics(owner);}
                 }
                 @Override public void onPlayerError(PlaybackException error) {
                     if(current()){lastError=error.getErrorCodeName();updateDiagnostics(owner);emit("failed","在线视频播放失败（"+error.getErrorCodeName()+"）");log("error:"+error.getErrorCodeName(),owner);}
@@ -209,11 +200,9 @@ final class NativeMedia3PlayerController {
             MediaItem.Builder item=new MediaItem.Builder().setUri(url);
             if("hls".equals(options.optString("format")))item.setMimeType(MimeTypes.APPLICATION_M3U8);
             // SurfaceView lets Android carry HDR color metadata from the video
-            // decoder to the display compositor. TextureView flattens this
-            // path into the app window and can make PQ video look washed out.
+            // decoder to the display compositor, including vendor HDR output on API 23.
             surfaceFrame.setVisibility(View.VISIBLE);
-            if(videoSurface!=null)owner.setVideoSurfaceView(videoSurface);
-            else{texture.setAlpha(0f);owner.setVideoTextureView(texture);}
+            owner.setVideoSurfaceView(videoSurface);
             applyPlayerVolume(owner);
             Log.i("FlickMedia3Audio", "pre-prepare volumePercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted);
             emit("volume",Integer.toString(volumePercent));
@@ -244,12 +233,13 @@ final class NativeMedia3PlayerController {
                         .put("hdrStaticInfo",color!=null&&color.hdrStaticInfo!=null);
             }
             JSONArray candidates=new JSONArray(decoderCandidates(mime));
-            JSONArray displayHdr=new JSONArray();
+            JSONArray displayHdr=new JSONArray();String displayHdrStatus="";
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.N){
                 DisplayManager displays=(DisplayManager)context.getSystemService(Context.DISPLAY_SERVICE);
                 Display display=displays==null?null:displays.getDisplay(Display.DEFAULT_DISPLAY);
                 if(display!=null&&display.getHdrCapabilities()!=null)for(int type:display.getHdrCapabilities().getSupportedHdrTypes())displayHdr.put(hdrTypeLabel(type));
-            }
+                if(displayHdr.length()==0)displayHdrStatus="系统未报告显示设备 HDR 能力";
+            }else displayHdrStatus="Android API 23 无法枚举 HDR 能力；视频仍通过 SurfaceView 直出";
             String state;
             switch(owner.getPlaybackState()){
                 case Player.STATE_BUFFERING:state="缓冲中";break;
@@ -262,8 +252,9 @@ final class NativeMedia3PlayerController {
             audio.put("offload",audioOffload).put("tunneling",audioTunneling).put("channelConfig",audioChannelConfig).put("sampleRate",audioSampleRate);
             diagnosticsJson=new JSONObject().put("available",true).put("device",Build.MANUFACTURER+" "+Build.MODEL)
                     .put("android",Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")").put("displayHdrTypes",displayHdr)
+                    .put("displayHdrStatus",displayHdrStatus)
                     .put("sourceFormat",sourceFormat).put("sourceHdrHint",sourceHdrHint)
-                    .put("surface",videoSurface!=null?"SurfaceView":"TextureView").put("firstFrame",firstFrame)
+                    .put("surface","SurfaceView").put("firstFrame",firstFrame)
                     .put("state",state).put("positionMs",Math.max(0,owner.getCurrentPosition()))
                     .put("bufferedMs",Math.max(0,owner.getTotalBufferedDuration())).put("videoDecoder",videoDecoder)
                     .put("video",video).put("decoderCandidates",candidates).put("audio",audio).put("error",lastError).toString();
@@ -287,9 +278,9 @@ final class NativeMedia3PlayerController {
         }catch(Exception ignored){}
         cachedDecoderMime=mime;cachedDecoderCandidates=result.toString();return cachedDecoderCandidates;
     }
-    private static String colorSpaceLabel(int value){switch(value){case C.COLOR_SPACE_BT709:return "BT.709";case C.COLOR_SPACE_BT601:return "BT.601";case C.COLOR_SPACE_BT2020:return "BT.2020";default:return value==C.NO_VALUE?"未知":"色彩空间 "+value;}}
-    private static String colorRangeLabel(int value){switch(value){case C.COLOR_RANGE_FULL:return "全范围";case C.COLOR_RANGE_LIMITED:return "有限范围";default:return value==C.NO_VALUE?"未知":"范围 "+value;}}
-    private static String colorTransferLabel(int value){switch(value){case C.COLOR_TRANSFER_ST2084:return "PQ (ST 2084)";case C.COLOR_TRANSFER_HLG:return "HLG";case C.COLOR_TRANSFER_SDR:return "SDR";default:return value==C.NO_VALUE?"未知":"传递函数 "+value;}}
+    private static String colorSpaceLabel(int value){switch(value){case C.COLOR_SPACE_BT709:return "BT.709";case C.COLOR_SPACE_BT601:return "BT.601";case C.COLOR_SPACE_BT2020:return "BT.2020";default:return value==Format.NO_VALUE?"未知":"色彩空间 "+value;}}
+    private static String colorRangeLabel(int value){switch(value){case C.COLOR_RANGE_FULL:return "全范围";case C.COLOR_RANGE_LIMITED:return "有限范围";default:return value==Format.NO_VALUE?"未知":"范围 "+value;}}
+    private static String colorTransferLabel(int value){switch(value){case C.COLOR_TRANSFER_ST2084:return "PQ (ST 2084)";case C.COLOR_TRANSFER_HLG:return "HLG";case C.COLOR_TRANSFER_SDR:return "SDR";default:return value==Format.NO_VALUE?"未知":"传递函数 "+value;}}
     private static String hdrTypeLabel(int value){switch(value){case 1:return "Dolby Vision";case 2:return "HDR10";case 3:return "HLG";case 4:return "HDR10+";default:return "HDR类型 "+value;}}
     private static String audioEncodingLabel(int value){switch(value){case C.ENCODING_AAC_LC:return "AAC";case C.ENCODING_AC3:return "AC-3";case C.ENCODING_E_AC3:return "E-AC-3";case C.ENCODING_E_AC3_JOC:return "E-AC-3 JOC";case C.ENCODING_DTS:return "DTS";case C.ENCODING_DTS_HD:return "DTS-HD";case C.ENCODING_DOLBY_TRUEHD:return "TrueHD";case C.ENCODING_PCM_16BIT:return "PCM 16-bit";case C.ENCODING_PCM_FLOAT:return "PCM float";default:return "编码 "+value;}}
     private static int clampPercent(int value) { return Math.max(0,Math.min(100,value)); }
@@ -341,10 +332,6 @@ final class NativeMedia3PlayerController {
     private void fitVideo() {
         int w=surfaceFrame.getWidth(),h=surfaceFrame.getHeight();if(w<=0||h<=0||size.width<=0||size.height<=0)return;
         float videoAspect=size.width*size.pixelWidthHeightRatio/size.height,viewAspect=w/(float)h;
-        if(texture!=null){
-            Matrix matrix=new Matrix();matrix.setScale(videoAspect>viewAspect?1:videoAspect/viewAspect,videoAspect>viewAspect?viewAspect/videoAspect:1,w/2f,h/2f);texture.setTransform(matrix);
-            return;
-        }
         int fitW=w,fitH=h;
         if(videoAspect>viewAspect)fitH=Math.max(1,Math.round(w/videoAspect));
         else fitW=Math.max(1,Math.round(h*videoAspect));
@@ -427,7 +414,6 @@ final class NativeMedia3PlayerController {
     void setBounds(float x,float y,float width,float height,int rw,int rh){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,Math.round(width*rw)),Math.max(1,Math.round(height*rh)));p.leftMargin=Math.round(x*rw);p.topMargin=Math.round(y*rh);surfaceFrame.setLayoutParams(p);}
     void capturePoster(String token,NativePlayerController.PosterCallback callback){
         if(player==null||!firstFrame||!session.equals(token)){callback.onCaptured(null);return;}
-        if(texture!=null){callback.onCaptured(texture.isAvailable()?texture.getBitmap(400,Math.max(1,Math.round(400f*size.height/Math.max(1,size.width)))):null);return;}
         if(Build.VERSION.SDK_INT<24){callback.onCaptured(null);return;}
         int width=400,height=Math.max(1,Math.round(width*size.height/Math.max(1,size.width*size.pixelWidthHeightRatio)));
         Bitmap frame=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
@@ -438,6 +424,6 @@ final class NativeMedia3PlayerController {
             },main);
         }catch(RuntimeException error){frame.recycle();callback.onCaptured(null);}
     }
-    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){if(videoSurface!=null)old.clearVideoSurfaceView(videoSurface);else old.clearVideoTextureView(texture);old.release();}if(texture!=null)texture.setAlpha(0f);surfaceFrame.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
+    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoSurfaceView(videoSurface);old.release();}surfaceFrame.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
     void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;audioTrackKnown=false;systemPassthrough=false;sourceFormat="";sourceHdrHint=false;videoDecoder="";lastError="";audioEncoding=C.ENCODING_INVALID;audioOffload=false;audioTunneling=false;audioChannelConfig=0;audioSampleRate=0;diagnosticsJson="{\"available\":false}";}
 }

@@ -65,7 +65,7 @@
     function join(values) { return (values || []).filter(function (value) { return !!value; }).join(' · '); }
     function yesNo(value) { return value ? '有' : '无'; }
     rows.push(['设备', join([d.device, d.android ? 'Android ' + d.android : '']) || '未知']);
-    rows.push(['屏幕 HDR', (d.displayHdrTypes || []).join('、') || '系统未报告 HDR 能力']);
+    rows.push(['屏幕 HDR', (d.displayHdrTypes || []).join('、') || d.displayHdrStatus || '系统未报告 HDR 能力']);
     rows.push(['片源标记', d.sourceHdrHint ? '清单标记 PQ / HDR' : (d.sourceFormat || '在线视频') + ' · 未标记 HDR']);
     rows.push(['视频轨道', join([video.codec || video.mime, video.width > 0 && video.height > 0 ? video.width + ' × ' + video.height : '', video.frameRate > 0 ? Math.round(video.frameRate * 100) / 100 + ' fps' : '']) || '等待轨道信息']);
     rows.push(['色彩信息', join([video.colorSpace, video.colorRange, video.colorTransfer]) || '暂无色彩元数据']);

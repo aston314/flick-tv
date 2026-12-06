@@ -15,6 +15,9 @@ When a source is accepted, its adapter must return a time-limited media URL
 (HLS or another format supported by the selected native player), required
 request headers and subtitle metadata. The WebView does not own video playback.
 
+Flick's conservative Media3 HLS VOD ad filtering design and verification scope
+are documented in [online HLS ad filtering](online-hls-ad-filter.md).
+
 ## VidSrc investigation
 
 On 2026-12-01, DevTools tracing of the current `vidsrc.sh` browser flow found:

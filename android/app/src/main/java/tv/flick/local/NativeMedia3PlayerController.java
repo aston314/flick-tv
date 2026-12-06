@@ -38,6 +38,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioCapabilities;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -136,6 +137,12 @@ final class NativeMedia3PlayerController {
                     .setConnectTimeoutMs(15000).setReadTimeoutMs(30000)
                     .setDefaultRequestProperties(headers);
             if (headers.containsKey("User-Agent")) http.setUserAgent(headers.get("User-Agent"));
+            DefaultHttpDataSource.Factory hlsProbeHttp = new DefaultHttpDataSource.Factory()
+                    .setConnectTimeoutMs(1000).setReadTimeoutMs(1500)
+                    .setDefaultRequestProperties(headers);
+            if (headers.containsKey("User-Agent")) hlsProbeHttp.setUserAgent(headers.get("User-Agent"));
+            HlsMediaSource.Factory hlsSources = new HlsMediaSource.Factory(http)
+                    .setPlaylistParserFactory(new HlsAdPlaylistParserFactory(hlsProbeHttp, headers));
             // Size takes priority over duration: no SimpleCache or disk writer.
             DefaultLoadControl load = new DefaultLoadControl.Builder()
                     .setBufferDurationsMsForStreaming(15000,45000,1500,4000)
@@ -217,7 +224,13 @@ final class NativeMedia3PlayerController {
             applyPlayerVolume(owner);
             Log.i("FlickMedia3Audio", "pre-prepare volumePercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted);
             emit("volume",Integer.toString(volumePercent));
-            owner.setMediaItem(item.build(),Math.max(0,(long)(position*1000)));
+            MediaItem mediaItem = item.build();
+            long startPositionMs = Math.max(0, (long) (position * 1000));
+            if ("hls".equals(options.optString("format"))) {
+                owner.setMediaSource(hlsSources.createMediaSource(mediaItem), startPositionMs);
+            } else {
+                owner.setMediaItem(mediaItem, startPositionMs);
+            }
             updateDiagnostics(owner);
             emit("preparing","");emit("chapters","[]");owner.prepare();owner.play();
             main.post(ticker);

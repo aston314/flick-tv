@@ -133,6 +133,8 @@ jobs:
             preview_args+=("-PdevicePreview=true")
           fi
           gradle -p android compileDebugJavaWithJavac -PtargetAbi=arm64-v8a "${preview_args[@]}"
+      - name: Test HLS ad filtering
+        run: gradle -p android testDebugUnitTest -PtargetAbi=arm64-v8a -PdevicePreview=true
       - name: Build ABI binaries
         env:
           FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}

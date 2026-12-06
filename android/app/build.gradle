@@ -49,4 +49,5 @@ dependencies {
     implementation "androidx.core:core:1.8.0"
     implementation "androidx.media3:media3-exoplayer:1.9.4"
     implementation "androidx.media3:media3-exoplayer-hls:1.9.4"
+    testImplementation "junit:junit:4.13.2"
 }

@@ -41,7 +41,13 @@
   }
   function poster(item) {
     var identity = context(item);
-    return identity.backdropThumbnailUrl || item && item.backdropThumbnailUrl || item && item.posterUrl || identity.posterUrl || '';
+    var backdrop = identity.backdropThumbnailUrl || item && item.backdropThumbnailUrl || '';
+    if (backdrop) return String(backdrop).replace('/t/p/w780/', '/t/p/w300/');
+    return item && item.posterUrl || identity.posterUrl || '';
+  }
+  function portraitPoster(item) {
+    var identity = context(item), latest = item && item.latest || {};
+    return item && item.posterUrl || latest.posterUrl || identity.posterUrl || '';
   }
   function groupKey(item) {
     var identity = context(item);
@@ -57,6 +63,7 @@
     displayTitle: displayTitle,
     episodeLabel: episodeLabel,
     poster: poster,
+    portraitPoster: portraitPoster,
     groupKey: groupKey,
     groupTitle: groupTitle
   };

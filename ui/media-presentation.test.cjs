@@ -18,7 +18,7 @@ test('TMDB movie uses localized title and poster metadata', () => {
   assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w342/poster.jpg');
 });
 
-test('library art prefers the sized horizontal TMDB backdrop before portrait artwork', () => {
+test('continue-watching art uses a w300 horizontal TMDB backdrop before portrait artwork', () => {
   const item = {
     posterUrl: '/api/posters?id=movie:0',
     subtitleContext: {
@@ -28,11 +28,22 @@ test('library art prefers the sized horizontal TMDB backdrop before portrait art
       backdropThumbnailUrl: 'https://image.tmdb.org/t/p/w780/backdrop.jpg'
     }
   };
-  assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w780/backdrop.jpg');
+  assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w300/backdrop.jpg');
   delete item.subtitleContext.backdropThumbnailUrl;
   assert.equal(presentation.poster(item), '/api/posters?id=movie:0');
   delete item.posterUrl;
   assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w342/poster.jpg');
+});
+
+test('recently watched and all-media cards prefer portrait poster artwork', () => {
+  const item = {
+    posterUrl: 'https://image.tmdb.org/t/p/w342/poster.jpg',
+    backdropThumbnailUrl: 'https://image.tmdb.org/t/p/w780/backdrop.jpg',
+    subtitleContext: { posterUrl: 'https://image.tmdb.org/t/p/w342/context-poster.jpg' }
+  };
+  assert.equal(presentation.portraitPoster(item), 'https://image.tmdb.org/t/p/w342/poster.jpg');
+  delete item.posterUrl;
+  assert.equal(presentation.portraitPoster(item), 'https://image.tmdb.org/t/p/w342/context-poster.jpg');
 });
 
 test('TMDB episode keeps series grouping and season episode label', () => {

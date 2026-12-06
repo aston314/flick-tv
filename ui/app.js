@@ -239,7 +239,7 @@
   function card(item) {
     if (state.libraryMode === 'browsing' || item.catalogEntry) return titleCard(item);
     var presentation = window.FlickMediaPresentation;
-    var title = presentation.title(item), posterUrl = presentation.poster(item);
+    var title = presentation.title(item), posterUrl = state.libraryMode === 'continue' ? presentation.poster(item) : presentation.portraitPoster(item);
     var episode = presentation.episodeLabel(item);
     var identity = item.subtitleContext || {};
     var meta = [episode || identity.year || item.meta || 'Torrent 视频', item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
@@ -250,13 +250,13 @@
   function titleCard(item) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
     var meta = [item.year || '年份待定', item.kind === 'tv' ? '剧集' : '电影'].join(' · ');
-    var imageUrl = item.backdropThumbnailUrl || item.posterUrl || '';
+    var imageUrl = window.FlickMediaPresentation.portraitPoster(item);
     var note = '';
     if (!isBrowse && item.members) {
       var last = item.latest;
       note = window.FlickMediaPresentation.episodeLabel(last) || item.members.length + ' 个播放记录';
     }
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster' + (item.backdropThumbnailUrl ? ' has-backdrop' : '') + '">' + (imageUrl ? '<img loading="lazy" src="' + escape(imageUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(imageUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
   function renderLibrary() {
     var presentation = window.FlickMediaPresentation;

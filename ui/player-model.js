@@ -118,6 +118,19 @@
     queue.onlineEpisodeChoices = choices;
     return { choices: choices, queue: queue };
   }
+  function nextEpisodeSeason(seasons, current, now) {
+    var next = null;
+    (seasons || []).forEach(function (season) {
+      var number = Number(season.season_number);
+      if (!isFinite(number) || Math.floor(number) !== number || number <= Number(current) || number > 10000 || !(Number(season.episode_count) > 0) || episodeUpcoming(season.air_date, now)) return;
+      if (next == null || number < next) next = number;
+    });
+    return next;
+  }
+  function firstUnwatchedEpisode(queue) {
+    for (var i = 0; i < (queue || []).length; i += 1) if (!queue[i].upcoming && !queue[i].completed) return queue[i];
+    return null;
+  }
   function resume(position, duration, completed) { return completed || !isFinite(position) || position < 0 || (duration > 0 && position >= duration - 1) ? 0 : position; }
   function formatResolution(width, height) {
     width = Number(width); height = Number(height);
@@ -182,5 +195,5 @@
     var id = Number(identity && identity.tmdbId);
     return !!(identity && identity.kind === 'tv' && isFinite(id) && id > 0 && Math.floor(id) === id);
   }
-  return { create: create, reduce: reduce, next: next, resume: resume, languageKey: languageKey, sameLanguage: sameLanguage, episodeUpcoming: episodeUpcoming, cleanEpisodeName: cleanEpisodeName, episodeQueue: episodeQueue, normalizeEpisodeTrim: normalizeEpisodeTrim, episodeTrim: episodeTrim, episodeTrimMarkers: episodeTrimMarkers, episodeIntroSkipTarget: episodeIntroSkipTarget, shouldSkipEpisodeOutro: shouldSkipEpisodeOutro, isTMDBSeries: isTMDBSeries, formatResolution: formatResolution, qualityLabel: qualityLabel, videoSubheading: videoSubheading };
+  return { create: create, reduce: reduce, next: next, resume: resume, languageKey: languageKey, sameLanguage: sameLanguage, episodeUpcoming: episodeUpcoming, cleanEpisodeName: cleanEpisodeName, episodeQueue: episodeQueue, nextEpisodeSeason: nextEpisodeSeason, firstUnwatchedEpisode: firstUnwatchedEpisode, normalizeEpisodeTrim: normalizeEpisodeTrim, episodeTrim: episodeTrim, episodeTrimMarkers: episodeTrimMarkers, episodeIntroSkipTarget: episodeIntroSkipTarget, shouldSkipEpisodeOutro: shouldSkipEpisodeOutro, isTMDBSeries: isTMDBSeries, formatResolution: formatResolution, qualityLabel: qualityLabel, videoSubheading: videoSubheading };
 }));

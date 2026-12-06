@@ -50,6 +50,14 @@ test('online episode queues sort a season, keep the current source and never aut
   assert.equal(M.cleanEpisodeName('S01E02',2),'');
   assert.equal(M.cleanEpisodeName('真正的集名',2),'真正的集名');
 });
+test('automatic season advance skips future seasons and starts at the first unplayed episode',()=>{
+  const today=new Date(2026,11,6,12);
+  const seasons=[{season_number:2,episode_count:8,air_date:'2026-11-01'},{season_number:3,episode_count:8,air_date:'2027-01-01'},{season_number:4,episode_count:0,air_date:'2025-01-01'}];
+  assert.equal(M.nextEpisodeSeason(seasons,1,today),2);
+  assert.equal(M.nextEpisodeSeason(seasons,2,today),null);
+  assert.equal(M.firstUnwatchedEpisode([{id:'one',completed:true},{id:'two',position:120},{id:'three'}]).id,'two');
+  assert.equal(M.firstUnwatchedEpisode([{id:'future',upcoming:true}]),null);
+});
 test('online episode language comparison accepts labels and rejects a real language change',()=>{
   assert.equal(M.sameLanguage({lang_bcp47:'zh-Hans',language:'普通话'},{lang_bcp47:'zh',language:'国语'}),true);
   assert.equal(M.sameLanguage({lang_bcp47:'en',language:'English'},{lang_bcp47:'hi',language:'Hindi'}),false);
@@ -96,8 +104,8 @@ test('runtime TV trim skips the fresh intro and advances only at a configured ou
   assert.equal(intro.checkEpisodeTrim(0),true);assert.deepEqual(introSeeks,[90]);assert.equal(intro.trimIntroPending,false);
   const current={id:'episode-1',subtitleContext:{kind:'tv',tmdbId:1396}};
   const next={id:'episode-2'};
-  const outro=Object.assign(Object.create(Player.prototype),{item:current,queue:[current,next],trimSeriesId:'1396',trimSettings:{introEndSeconds:90,outroStartSeconds:1620,skipIntro:false,skipOutro:true},trimOutroArmed:true,trimOutroHandled:false,repeat:false,model:{firstFrame:true,phase:'playing',position:1621,duration:1800},episodeTrimSettings(){return this.trimSettings;},save(done){outroSaves.push(done);},selectQueueItem(item,queue,automatic){outroAdvances.push({item,queue,automatic});}});
-  assert.equal(outro.checkEpisodeTrim(1619),true);assert.deepEqual(outroSaves,[true]);assert.equal(outroAdvances[0].item,next);assert.equal(outroAdvances[0].automatic,true);
+  const outro=Object.assign(Object.create(Player.prototype),{item:current,queue:[current,next],trimSeriesId:'1396',trimSettings:{introEndSeconds:90,outroStartSeconds:1620,skipIntro:false,skipOutro:true},trimOutroArmed:true,trimOutroHandled:false,repeat:false,model:{firstFrame:true,phase:'playing',position:1621,duration:1800},episodeTrimSettings(){return this.trimSettings;},save(done){outroSaves.push(done);},advanceEpisode(automatic){outroAdvances.push({automatic});return true;}});
+  assert.equal(outro.checkEpisodeTrim(1619),true);assert.deepEqual(outroSaves,[true]);assert.equal(outroAdvances[0].automatic,true);
   outro.queue=[current];outro.trimOutroHandled=false;assert.equal(outro.checkEpisodeTrim(1619),false);
 });
 test('same-site episode resolution carries the chosen candidate and line, then opens only a matching-language result',()=>{
@@ -150,11 +158,24 @@ test('a late season-list response resumes autoplay after the current episode end
   const item={id:'online-tv-42-s1-e1',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1}};
   const queue=[item,{id:'online-tv-42-s1-e2',onlinePlayback:{providerId:'vidrock',lineId:'Nova'}}];
   let selected=null;
-  const player=Object.assign(Object.create(Player.prototype),{item,queue,model:{phase:'ended'},autoAdvanceAfterEpisodeLoad:true,
+  const player=Object.assign(Object.create(Player.prototype),{item,queue,model:{phase:'ended'},episodeAdvancePending:{season:1,automatic:true,ended:true},episodeQueueCache:{1:{queue,progressLoaded:true}},
     prefs:()=>({autoNext:true}),selectQueueItem:(next,items,automatic)=>{selected={next,items,automatic};}});
   player.advanceAfterEpisodeLoad(1,item);
   assert.equal(selected.next.id,'online-tv-42-s1-e2');assert.equal(selected.items,queue);assert.equal(selected.automatic,true);
-  assert.equal(player.autoAdvanceAfterEpisodeLoad,false);
+  assert.equal(player.episodeAdvancePending,null);
+});
+test('season-boundary autoplay waits for confirmed progress and preserves the selected source route',()=>{
+  const current={id:'online-tv-42-s1-e8',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:8},onlinePlayback:{providerId:'hexa',lineId:'delta',languageCode:'en'}};
+  const first={id:'online-tv-42-s2-e1',onlineEpisodeNumber:1,completed:true,onlinePlayback:current.onlinePlayback};
+  const resume={id:'online-tv-42-s2-e2',onlineEpisodeNumber:2,position:240,completed:false,onlinePlayback:current.onlinePlayback};
+  let selected;
+  const player=Object.assign(Object.create(Player.prototype),{item:current,model:{phase:'ended'},episodeAdvancePending:{season:2,automatic:true,ended:true},
+    episodeQueueCache:{2:{queue:[first,resume],progressLoaded:false}},prefs:()=>({autoNext:true}),nextEpisodeSeason:()=>null,
+    selectQueueItem:(item,queue,automatic)=>{selected={item,queue,automatic};}});
+  player.advanceAfterEpisodeLoad(2,current);assert.equal(selected,undefined);
+  player.episodeQueueCache[2].progressLoaded=true;player.advanceAfterEpisodeLoad(2,current);
+  assert.equal(selected.item,resume);assert.equal(selected.item.position,240);assert.equal(selected.item.onlinePlayback.lineId,'delta');assert.equal(selected.automatic,true);
+  assert.equal(player.episodeAdvancePending,null);
 });
 test('movie episode picker contains exactly the selected movie',()=>{
   const player=Object.assign(Object.create(Player.prototype),{item:{id:'online-movie-603',title:'星际穿越',subtitleContext:{kind:'movie',displayTitle:'星际穿越'},onlinePlayback:{}},

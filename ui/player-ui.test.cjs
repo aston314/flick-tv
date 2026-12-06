@@ -179,6 +179,27 @@ test('episode chooser focus moves across seasons and down the episode list',()=>
  Player.prototype.moveFocus.call(player,e1,'up');assert.equal(ids.pop(),'episode-season-2');
 });
 
+test('episode chooser identifies the current episode as the initial focus target',()=>{
+ const active={getAttribute:name=>name==='data-focus'?'episode-pick-117':null};
+ const panel={querySelector:selector=>selector==='[data-episode-choice][aria-current="true"]'?active:null};
+ assert.equal(Player.prototype.currentEpisodeMenuFocus.call({},panel),'episode-pick-117');
+ assert.equal(Player.prototype.currentEpisodeMenuFocus.call({}, {querySelector:()=>null}),'');
+});
+
+test('reopening the episode picker resets the season to the currently playing episode',()=>{
+ const current={id:'online-tv-42-s3-e117',subtitleContext:{kind:'tv',season:3,episode:117},onlinePlayback:{}};
+ const currentChoices=[{id:current.id}],otherChoices=[{id:'online-tv-42-s2-e4'}];let shown='';
+ const player=Object.assign(Object.create(Player.prototype),{item:current,episodeMenuSeason:2,episodeQueueCache:{2:{choices:otherChoices,queue:otherChoices},3:{choices:currentChoices,queue:currentChoices}},
+  showMenu:name=>{shown=name;}});
+ player.openEpisodeMenu();
+ assert.equal(shown,'episodes');assert.equal(player.episodeMenuSeason,3);assert.equal(player.episodeMenuChoices,currentChoices);assert.equal(player.episodeMenuFocusCurrent,true);
+});
+
+test('TV episode control is a standalone accessible icon button',()=>{
+ const html=Player.prototype.button.call({},'player-episodes','选集','episodes');
+ assert.match(html,/data-focus="player-episodes"/);assert.match(html,/aria-label="选集"/);assert.match(html,/data-icon="episodes"/);assert.match(html,/<svg viewBox=/);
+});
+
 test('remote size adjustment updates preview, value, fill and visible subtitles together',()=>{
  const prior=global.document;const prefs={subtitleSize:28},label={},preview={style:{}},fill={style:{}},events=[];
  const input={tagName:'INPUT',type:'range',min:16,max:56,step:1,value:28,setAttribute(k,v){this[k]=v;},dispatchEvent(){player.updateSubtitleSize(this);}};

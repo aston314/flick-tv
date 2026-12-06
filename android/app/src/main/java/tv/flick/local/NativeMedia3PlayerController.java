@@ -53,13 +53,14 @@ final class NativeMedia3PlayerController {
     private static final String PREF_VOLUME_PERCENT = "volume_percent";
     private final Context context;
     private final FrameLayout surfaceFrame;
-    private final SurfaceView videoSurface;
+    private SurfaceView videoSurface;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController.Listener listener;
     private final SharedPreferences preferences;
     private final Map<Integer, TrackSelectionOverride> trackChoices = new HashMap<>();
     private final Map<Integer, Integer> trackTypes = new HashMap<>();
     private int qualityId = -1;
+    private int videoSurfaceGeneration;
     private int volumePercent;
     private ExoPlayer player;
     private String session = "", subtitleToken = "";
@@ -99,13 +100,23 @@ final class NativeMedia3PlayerController {
         // SurfaceView is also the HDR path on Android 6 vendor boxes (e.g. Zidoo).
         // Android 6 cannot enumerate display HDR capabilities through the public API,
         // but the OS/vendor codec pipeline can still perform HDR output on this surface.
-        videoSurface = new SurfaceView(context);
-        videoSurface.setZOrderOnTop(false);
-        surfaceFrame.addView(videoSurface, new FrameLayout.LayoutParams(-1, -1));
+        videoSurface = createVideoSurface();
         surfaceFrame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
         root.addView(surfaceFrame,0,new FrameLayout.LayoutParams(-1,-1));
     }
     String diagnosticsSnapshot() { return diagnosticsJson; }
+    private SurfaceView createVideoSurface() {
+        SurfaceView surface = new SurfaceView(surfaceFrame.getContext());
+        surface.setZOrderOnTop(false);
+        surfaceFrame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        videoSurfaceGeneration++;
+        return surface;
+    }
+    private void recreateVideoSurface() {
+        if (videoSurface != null) surfaceFrame.removeView(videoSurface);
+        videoSurface = createVideoSurface();
+        Log.i("FlickMedia3Video", "recreated output surface generation=" + videoSurfaceGeneration);
+    }
     void open(String url, String token, double position, JSONObject options) {
         close(); session=token; openedAt=SystemClock.elapsedRealtime(); firstFrame=false; size=VideoSize.UNKNOWN; qualityId=-1;
         sourceFormat=options.optString("format", "");sourceHdrHint=options.optBoolean("hdr",false);lastError="";videoDecoder="";
@@ -221,10 +232,14 @@ final class NativeMedia3PlayerController {
                 for(int i=0;i<group.length;i++)if(group.isTrackSelected(i)){selected=group.getTrackFormat(i);break;}
                 if(selected!=null)break;
             }
-            JSONObject video=new JSONObject();String mime="";
+            JSONObject video=new JSONObject();String mime="";boolean hdrSignalKnown=false,hdrSignalActive=false;
             if(selected!=null){
                 mime=selected.sampleMimeType==null?"":selected.sampleMimeType;
                 androidx.media3.common.ColorInfo color=selected.colorInfo;
+                if(color!=null&&color.colorTransfer!=Format.NO_VALUE){
+                    hdrSignalKnown=true;
+                    hdrSignalActive=color.colorTransfer==C.COLOR_TRANSFER_ST2084||color.colorTransfer==C.COLOR_TRANSFER_HLG;
+                }
                 video.put("mime",mime).put("codec",selected.codecs==null?mime:selected.codecs)
                         .put("width",selected.width).put("height",selected.height).put("frameRate",selected.frameRate)
                         .put("colorSpace",color==null?"":colorSpaceLabel(color.colorSpace))
@@ -254,7 +269,8 @@ final class NativeMedia3PlayerController {
                     .put("android",Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")").put("displayHdrTypes",displayHdr)
                     .put("displayHdrStatus",displayHdrStatus)
                     .put("sourceFormat",sourceFormat).put("sourceHdrHint",sourceHdrHint)
-                    .put("surface","SurfaceView").put("firstFrame",firstFrame)
+                    .put("hdrSignalKnown",hdrSignalKnown).put("hdrSignalActive",hdrSignalActive)
+                    .put("surface","SurfaceView").put("surfaceGeneration",videoSurfaceGeneration).put("firstFrame",firstFrame)
                     .put("state",state).put("positionMs",Math.max(0,owner.getCurrentPosition()))
                     .put("bufferedMs",Math.max(0,owner.getTotalBufferedDuration())).put("videoDecoder",videoDecoder)
                     .put("video",video).put("decoderCandidates",candidates).put("audio",audio).put("error",lastError).toString();
@@ -424,6 +440,6 @@ final class NativeMedia3PlayerController {
             },main);
         }catch(RuntimeException error){frame.recycle();callback.onCaptured(null);}
     }
-    private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoSurfaceView(videoSurface);old.release();}surfaceFrame.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
+    private void closePlayer(){main.removeCallbacks(ticker);surfaceFrame.setVisibility(View.INVISIBLE);ExoPlayer old=player;player=null;if(old!=null){old.clearVideoSurfaceView(videoSurface);old.release();}recreateVideoSurface();trackChoices.clear();trackTypes.clear();}
     void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;audioTrackKnown=false;systemPassthrough=false;sourceFormat="";sourceHdrHint=false;videoDecoder="";lastError="";audioEncoding=C.ENCODING_INVALID;audioOffload=false;audioTunneling=false;audioChannelConfig=0;audioSampleRate=0;diagnosticsJson="{\"available\":false}";}
 }

@@ -46,10 +46,13 @@ player instance before updating the shared WebView player.
 Media3 uses a `SurfaceView` behind the WebView on Android 6 and above, and emits
 the existing first-frame, buffering, duration, clock, tracks, errors and size
 events. Direct surface output preserves the platform/vendor HDR path; the WebView
-still owns controls and captions. A black WebView cover stays above the reused
-surface until the current source reports its first frame, preventing the
-previous video's last frame from showing during a switch. Per-source HTTP
-headers are reset with a fresh data source factory on every open. Forward buffer
+still owns controls and captions. The output surface is recreated for every
+Media3 session so HDR color metadata and vendor display state cannot carry over
+through a reused `SurfaceView`. A black WebView cover stays above the surface
+until the current source reports its first frame, preventing the previous video's
+last frame from showing during a switch. Playback diagnostics report display HDR
+support separately from the current video's PQ/HLG transfer signal. Per-source
+HTTP headers are reset with a fresh data source factory on every open. Forward buffer
 duration is 15–45 seconds, with a 32 MiB allocation target that takes priority
 over duration, plus a 5-second back buffer; no complete video file is stored.
 

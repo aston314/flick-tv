@@ -65,7 +65,8 @@
     function join(values) { return (values || []).filter(function (value) { return !!value; }).join(' · '); }
     function yesNo(value) { return value ? '有' : '无'; }
     rows.push(['设备', join([d.device, d.android ? 'Android ' + d.android : '']) || '未知']);
-    rows.push(['屏幕 HDR', (d.displayHdrTypes || []).join('、') || d.displayHdrStatus || '系统未报告 HDR 能力']);
+    rows.push(['显示设备支持', (d.displayHdrTypes || []).join('、') || d.displayHdrStatus || '系统未报告 HDR 能力']);
+    rows.push(['当前视频信号', d.hdrSignalKnown ? (d.hdrSignalActive ? 'HDR · PQ / HLG' : 'SDR') : (d.sourceHdrHint ? '清单标记 HDR · 轨道信息未报告' : '轨道色彩信息未报告')]);
     rows.push(['片源标记', d.sourceHdrHint ? '清单标记 PQ / HDR' : (d.sourceFormat || '在线视频') + ' · 未标记 HDR']);
     rows.push(['视频轨道', join([video.codec || video.mime, video.width > 0 && video.height > 0 ? video.width + ' × ' + video.height : '', video.frameRate > 0 ? Math.round(video.frameRate * 100) / 100 + ' fps' : '']) || '等待轨道信息']);
     rows.push(['色彩信息', join([video.colorSpace, video.colorRange, video.colorTransfer]) || '暂无色彩元数据']);
@@ -73,7 +74,7 @@
     rows.push(['当前解码器', d.videoDecoder || '尚未报告']);
     var candidates = (d.decoderCandidates || []).map(function (decoder) { return decoder.name + (decoder.hardware ? '（硬件）' : '（软件）'); });
     rows.push(['设备可用解码器', candidates.join('、') || '未查询到']);
-    rows.push(['视频输出', (d.surface || '未知') + ' · ' + (d.firstFrame ? '首帧已显示' : '等待首帧')]);
+    rows.push(['视频输出', (d.surface || '未知') + (d.surfaceGeneration ? ' · 表面 #' + d.surfaceGeneration : '') + ' · ' + (d.firstFrame ? '首帧已显示' : '等待首帧')]);
     rows.push(['播放状态', join([d.state, typeof d.positionMs === 'number' ? '位置 ' + formatTime(d.positionMs / 1000) : '', typeof d.bufferedMs === 'number' ? '已缓冲 ' + formatTime(d.bufferedMs / 1000) : '']) || this.model.phase]);
     if (audio.encoding) rows.push(['音频输出', join([audio.encoding, audio.offload ? '卸载' : '', audio.tunneling ? '隧道' : ''])]);
     if (d.error) rows.push(['最近错误', d.error]);

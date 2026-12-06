@@ -99,22 +99,23 @@ test('Media3 frame cover stays over the reused surface until its first frame or 
 test('Media3 diagnostics expose HDR path facts without media URLs or request headers', () => {
   const prior = window.FlickTVApp;
   window.FlickTVApp = { playbackDiagnostics: () => JSON.stringify({
-    available:true,device:'NVIDIA SHIELD',android:'11',displayHdrTypes:['HDR10','HLG'],sourceHdrHint:true,sourceFormat:'HLS',
+    available:true,device:'NVIDIA SHIELD',android:'11',displayHdrTypes:['HDR10','HLG'],hdrSignalKnown:true,hdrSignalActive:true,sourceHdrHint:true,sourceFormat:'HLS',
     video:{mime:'video/hevc',codec:'HEVC Main 10',width:3832,height:1600,frameRate:23.976,colorSpace:'BT.2020',colorRange:'Limited',colorTransfer:'PQ (ST 2084)',hdrStaticInfo:true},
-    videoDecoder:'OMX.Nvidia.h265.decode',decoderCandidates:[{name:'OMX.Nvidia.h265.decode',hardware:true}],surface:'SurfaceView',firstFrame:true,state:'playing',positionMs:60000,bufferedMs:4000,
+    videoDecoder:'OMX.Nvidia.h265.decode',decoderCandidates:[{name:'OMX.Nvidia.h265.decode',hardware:true}],surface:'SurfaceView',surfaceGeneration:4,firstFrame:true,state:'playing',positionMs:60000,bufferedMs:4000,
     audio:{encoding:'AAC',offload:false,tunneling:false},error:''
   }) };
   const player = Object.assign(Object.create(Player.prototype), { native:true, model:{phase:'playing'}, options:{escape:String} });
   try {
     const rows = player.diagnosticRows();
-    assert.ok(rows.some(row => row[0] === '屏幕 HDR' && row[1] === 'HDR10、HLG'));
+    assert.ok(rows.some(row => row[0] === '显示设备支持' && row[1] === 'HDR10、HLG'));
+    assert.ok(rows.some(row => row[0] === '当前视频信号' && row[1] === 'HDR · PQ / HLG'));
     assert.ok(rows.some(row => row[0] === '色彩信息' && /PQ/.test(row[1])));
-    assert.ok(rows.some(row => row[0] === '视频输出' && /SurfaceView/.test(row[1])));
+    assert.ok(rows.some(row => row[0] === '视频输出' && /SurfaceView/.test(row[1]) && /表面 #/.test(row[1])));
     const html = player.diagnosticMarkup();
     assert.match(html, /player-diagnostic-row/);
     assert.doesNotMatch(html, /https?:\/\/|cookie|authorization/i);
     window.FlickTVApp.playbackDiagnostics = () => JSON.stringify({available:true,android:'6.0 (API 23)',displayHdrTypes:[],displayHdrStatus:'Android API 23 无法枚举 HDR 能力；视频仍通过 SurfaceView 直出',surface:'SurfaceView',video:{},audio:{}});
-    assert.ok(player.diagnosticRows().some(row => row[0] === '屏幕 HDR' && /SurfaceView 直出/.test(row[1])));
+    assert.ok(player.diagnosticRows().some(row => row[0] === '显示设备支持' && /SurfaceView 直出/.test(row[1])));
   } finally { window.FlickTVApp = prior; }
 });
 

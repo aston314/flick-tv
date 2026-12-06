@@ -205,6 +205,39 @@ func TestChineseTVPlatformsMapToTMDBNetworksAndCategories(t *testing.T) {
 	}
 }
 
+func TestTVHomeSectionsUseTMDBQueriesAndPaginate(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if r.URL.Path != "/discover/tv" || query.Get("language") != "zh" || query.Get("with_genres") != "16" || query.Get("with_original_language") != "zh" || query.Get("page") != "2" {
+			t.Errorf("wrong TV home query: %s?%s", r.URL.Path, query.Encode())
+		}
+		if query.Get("first_air_date.lte") == "" || query.Get("sort_by") != "first_air_date.desc" {
+			t.Errorf("recent anime section was not date bounded: %s", query.Encode())
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"page": 2, "total_pages": 3, "total_results": 60,
+			"results": []interface{}{map[string]interface{}{"id": 81001, "name": "国漫剧集", "first_air_date": "2026-01-01"}},
+		})
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.catalog.base = upstream.URL
+	s.state.TMDBToken = "private-test-token"
+	response := send(t, s, http.MethodGet, "/api/catalog/tv?section=zh_anime&page=2", "")
+	var result struct {
+		Page    int            `json:"page"`
+		HasMore bool           `json:"hasMore"`
+		Items   []catalogTitle `json:"items"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Page != 2 || !result.HasMore || len(result.Items) != 1 || result.Items[0].TMDBID != 81001 {
+		t.Fatalf("section page = %d %s", response.Code, response.Body.String())
+	}
+	invalid := send(t, s, http.MethodGet, "/api/catalog/tv?section=not-a-real-row&page=1", "")
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("invalid section status = %d, want 400", invalid.Code)
+	}
+}
+
 func TestTrendingCatalogUsesMovieDayAndTVWeekWithTruePagination(t *testing.T) {
 	calls := 0
 	key := strings.Repeat("b", 32)

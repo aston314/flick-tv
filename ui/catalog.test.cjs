@@ -50,11 +50,80 @@ test('external title details return to their caller after nested layers are exha
  assert.equal(c.back(),true);assert.equal(returned,1);assert.equal(rendered,0);assert.equal(c.active,false);
  assert.equal(c.back(),false);assert.equal(returned,1);
 });
-test('new movie and TV views start with trending and keep it while appending pages',()=>{
+test('movie view keeps its trending grid and TV view starts a lazy TMDB shelf feed',()=>{
  const {c,requests}=harness();c.renderList=function(){};
  c.mount('movie');assert.equal(c.view.category,'trending');assert.equal(requests[0].path,'/api/catalog/movie?category=trending&query=&page=1');
  requests[0].done(null,response(1,[11,12]));c.load(true,false);assert.equal(requests[1].path,'/api/catalog/movie?category=trending&query=&page=2');
- c.mount('tv');assert.equal(c.view.category,'trending');assert.equal(requests[2].path,'/api/catalog/tv?category=trending&query=&page=1&provider=all');
+ c.mount('tv');assert.equal(c.view.category,'trending');assert.equal(c.view.mode,'feed');assert.equal(c.view.provider,'home');
+ assert.equal(requests[2].path,'/api/catalog/tv?section=trending_week&page=1');assert.equal(requests.length,8);
+});
+test('TMDB home rails fit 20 posters before the More card',()=>{
+ assert.equal(Catalog.TV_HOME_ROW_LIMIT,20);
+});
+test('the More action uses a block poster surface with one centered label',()=>{
+ const content={innerHTML:'',querySelectorAll:()=>[],querySelector:()=>({onclick:null})},node={querySelector:()=>content};
+ const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>node},e:String,imageFallbacks(){}});
+ c.paintTVHomeRow(['trending_week','本周热门'],{loaded:true,items:[{kind:'tv',tmdbId:1,title:'剧集',year:'2026'}]});
+ assert.match(content.innerHTML,/<div class="catalog-poster catalog-tv-more-poster"><span>更多<\/span><\/div>/);
+ assert.doesNotMatch(content.innerHTML,/<span class="catalog-poster catalog-tv-more-poster">/);
+});
+test('TV shelf More opens a section page that uses normal pagination and Back returns to the same shelf',()=>{
+ const {c}=harness();c.kind='tv';let loaded=0,rendered=0,focused='';
+ Object.assign(c,{view:{mode:'feed',items:[],provider:'all',category:'trending'},tvHome:{homeScroll:520,homeFocus:'tv-home-more-zh_recent',rows:{},nextIndex:6},root:{scrollTop:640,querySelector:()=>({})},
+  options:{currentFocus:()=> 'tv-home-more-zh_recent',focus:id=>{focused=id;return true;}},cancel(){},renderList(){rendered++;},load(append,focusResults){assert.equal(append,false);assert.equal(focusResults,true);loaded++;}});
+ c.openTVHomeSection('zh_recent');assert.equal(c.view.mode,'section');assert.equal(c.view.section,'zh_recent');assert.equal(c.view.sectionTitle,'国产剧');assert.equal(rendered,1);assert.equal(loaded,1);
+ assert.equal(c.listPath(3),'/api/catalog/tv?section=zh_recent&page=3');
+ c.closeTVHomeSection();assert.equal(c.view.mode,'feed');assert.equal(c.root.scrollTop,640);assert.equal(focused,'tv-home-more-zh_recent');
+});
+test('More section hides platform/category filters and focus moves directly between search and results',()=>{
+ const panel={innerHTML:'stale filters',querySelectorAll:()=>[]},focused=[];
+ const input={parentNode:null,getAttribute:()=> 'catalog-query'},result={parentNode:null,getAttribute:()=> 'tv-section-item'};
+ const form={classList:{contains:name=>name==='catalog-search'},parentNode:null,querySelectorAll:()=>[input]};input.parentNode=form;
+ const grid={classList:{contains:name=>name==='catalog-grid'},parentNode:null,children:[result],getAttribute:()=> '5'};result.parentNode=grid;
+ const root={contains:()=>true,querySelector:s=>s==='.catalog-filter-panel'?panel:s==='.catalog-filter-row .focusable'?null:s==='.catalog-grid .focusable'?result:s==='.catalog-notice .focusable'?null:s==='[data-focus="catalog-search"]'?{getAttribute:()=> 'catalog-search'}:null,querySelectorAll:()=>[]};
+ form.parentNode=root;grid.parentNode=root;
+ const c=Object.assign(Object.create(Catalog.prototype),{active:true,kind:'tv',detail:null,person:null,sourceOpen:false,view:{mode:'section',searchOpen:false,category:'trending'},root,options:{escape:String,focus:id=>{focused.push(id);return true;},sidebar(){}}});
+ c.renderFilters();assert.equal(panel.innerHTML,'');
+ c.move(result,'up');assert.equal(focused.pop(),'catalog-search-toggle');
+ c.move(input,'down');assert.equal(focused.pop(),'tv-section-item');
+ c.view.mode='feed';c.renderFilters();assert.match(panel.innerHTML,/data-filter-row="provider"/);assert.match(panel.innerHTML,/data-filter-row="category"/);
+});
+test('section page has a working return button on browser/desktop and keeps Android TV remote Back',()=>{
+ function page(android,mode='section'){
+  const focused=[],input={value:'',getAttribute:()=> 'catalog-query'},clear={hidden:true},scan={},panel={innerHTML:'',querySelectorAll:()=>[]},closed=[];
+  const form={hidden:true,classList:{contains:name=>name==='catalog-search'},querySelector(s){return s==='input'?input:s.indexOf('catalog-search-clear')>=0?clear:scan;},querySelectorAll:()=>[input,clear,scan]};
+  const back={onclick:null,getAttribute:()=> 'catalog-tv-section-back'},card={parentNode:null,getAttribute:()=> 'tv-section-item'},grid={classList:{contains:name=>name==='catalog-grid'},parentNode:null,children:[card],getAttribute:()=> '5'};card.parentNode=grid;
+  const root={innerHTML:'',scrollTop:0,contains:()=>true,querySelector(s){if(s==='.catalog-search')return form;if(s==='.catalog-filter-panel')return panel;if(s==='[data-focus="catalog-tv-section-back"]')return !android&&mode==='section'?back:null;if(s==='.catalog-grid .focusable')return card;return null;},querySelectorAll:()=>[]};form.parentNode=root;grid.parentNode=root;
+  const c=Object.assign(Object.create(Catalog.prototype),{root,kind:'tv',active:true,detail:null,person:null,sourceOpen:false,view:{mode,sectionTitle:'本周热门剧集',searchOpen:false,searchDraft:'',items:[],scroll:0},options:{escape:String,columns:()=>5,focus:id=>{focused.push(id);return true;},currentFocus:()=>''}});
+  c.androidHost=()=>android;c.appendCards=()=>{};c.listFooter=()=>{};c.closeTVHomeSection=()=>closed.push(true);c.renderList();return {c,root,back,card,focused,closed};
+ }
+ const browser=page(false);assert.match(browser.root.innerHTML,/data-focus="catalog-tv-section-back"[^>]*>.*返回首页/);browser.back.onclick();assert.deepEqual(browser.closed,[true]);
+ browser.c.move(browser.card,'up');assert.equal(browser.focused.at(-1),'catalog-tv-section-back');
+ const android=page(true);assert.doesNotMatch(android.root.innerHTML,/catalog-tv-section-back/);android.c.move(android.card,'up');assert.equal(android.focused.at(-1),'catalog-search-toggle');
+ const section=page(false,'section'),filtered=page(false,'filtered');
+ assert.match(section.root.innerHTML,/本周热门剧集/);assert.doesNotMatch(filtered.root.innerHTML,/剧集筛选结果/);
+});
+test('TV provider/category filters enter the traditional paginated results while the homepage feed stays available',()=>{
+ const {c}=harness();c.kind='tv';c.view={mode:'feed',provider:'tencent',category:'animation',items:[],page:0,query:'',loaded:true};c.tvHome.homeScroll=740;c.tvHome.homeFocus='catalog-category-animation';
+ c.root={scrollTop:740};c.options={currentFocus:()=> 'catalog-category-animation'};let rendered=0;
+ c.cancel=()=>{};c.renderList=()=>{rendered++;};c.load=(append)=>{assert.equal(append,false);};
+ c.enterTVFilteredMode();assert.equal(c.view.mode,'filtered');assert.equal(c.listPath(1),'/api/catalog/tv?category=animation&query=&page=1&provider=tencent');assert.equal(rendered,1);
+});
+test('the Home platform restores all TMDB shelves without a return button',()=>{
+ const {c}=harness();c.kind='tv';let rendered=0,focused='';
+  Object.assign(c,{view:{mode:'section',provider:'all',category:'trending',section:'zh_recent',sectionTitle:'国产剧',items:[]},tvHome:{homeScroll:330,homeFocus:'catalog-provider-home',rows:{},nextIndex:6},root:{scrollTop:900,querySelector:selector=>selector==='[data-focus="catalog-provider-home"]'?{}:null},
+  options:{currentFocus:()=> 'catalog-provider-home',focus:id=>{focused=id;return true;}},cancel(){},renderList(){rendered++;},load(){}});
+ c.closeTVHomeSection();assert.equal(c.view.mode,'feed');assert.equal(c.view.provider,'home');assert.equal(c.root.scrollTop,330);assert.equal(focused,'catalog-provider-home');assert.equal(rendered,1);
+});
+test('TV shelf remote focus moves horizontally and between section rows by matching card position',()=>{
+ let focused='';const root={contains:()=>true,querySelector:()=>null};
+ const rails=[0,1].map(row=>{const rail={classList:{contains:name=>name==='tv-home-rail'},querySelectorAll:()=>cards,parentNode:root};const cards=[0,1,2].map(index=>({parentNode:rail,disabled:false,getAttribute:()=>index===2?'tv-home-more-'+row:'rail-'+row+'-'+index}));rail.querySelectorAll=()=>cards;return rail;});
+ root.querySelectorAll=selector=>selector==='.tv-home-rail'?rails:[];
+ const player=Object.assign(Object.create(Catalog.prototype),{active:true,kind:'tv',detail:null,person:null,sourceOpen:false,view:{mode:'feed',searchOpen:false},tvHome:{nextIndex:12},root,options:{focus:id=>{focused=id;return true;},sidebar(){focused='sidebar';}}});
+ Catalog.prototype.move.call(player,rails[0].querySelectorAll()[0],'right');assert.equal(focused,'rail-0-1');
+ Catalog.prototype.move.call(player,rails[0].querySelectorAll()[1],'down');assert.equal(focused,'rail-1-1');
+ Catalog.prototype.move.call(player,rails[0].querySelectorAll()[2],'left');assert.equal(focused,'rail-0-1');
+ Catalog.prototype.move.call(player,rails[0].querySelectorAll()[2],'down');assert.equal(focused,'tv-home-more-1');
 });
 test('automatic append preserves focus and scroll; stale search responses are ignored',()=>{
  const {c,requests,focused,root}=harness();root.scrollTop=750;
@@ -94,6 +163,17 @@ test('TV filter vertical movement follows the selected provider and category',()
  c.view={provider:'hbo',category:'new'};
  c.move(categoryRow.querySelector('[data-category="new"]'),'up');
  assert.equal(focused[focused.length-1],'catalog-provider-hbo');
+});
+test('the TV Home page moves down from its platform row to the first shelf and Up returns to Home',()=>{
+ const {c,focused}=harness();
+ function button(id,attrs){return {parentNode:null,getAttribute:name=>name==='data-focus'?id:attrs[name]||null};}
+ const home=button('catalog-provider-home',{'data-provider':'home','aria-pressed':'true'}),all=button('catalog-provider-all',{'data-provider':'all'});
+ const providerRow={classList:{contains:name=>name==='catalog-filter-row'},querySelectorAll:()=>[home,all],querySelector:selector=>selector==='[aria-pressed="true"]'?home:null};home.parentNode=providerRow;all.parentNode=providerRow;
+ const card=button('tv-home-trending-1',{}),rail={classList:{contains:name=>name==='tv-home-rail'},parentNode:null,querySelectorAll:()=>[card]};card.parentNode=rail;
+ const root={contains:()=>true,querySelector:s=>s==='.catalog-grid .focusable'?card:null,querySelectorAll:s=>s==='.catalog-filter-row'?[providerRow]:s==='.tv-home-rail'?[rail]:[]};rail.parentNode=root;
+ Object.assign(c,{active:true,kind:'tv',detail:null,person:null,sourceOpen:false,view:{mode:'feed',provider:'home',category:'trending',searchOpen:false},root,tvHome:{nextIndex:15},options:{focus:id=>{focused.push(id);return true;},sidebar(){focused.push('sidebar');}}});
+ c.move(home,'down');assert.equal(focused.pop(),'tv-home-trending-1');
+ c.move(card,'up');assert.equal(focused.pop(),'catalog-provider-home');
 });
 
 test('TV resource filters follow both visual rows and return from cards to the lower row',()=>{
@@ -209,6 +289,10 @@ test('detail chrome resets on Back and unmount while list state is preserved',()
  assert.match(root.panel.innerHTML,/data-provider="netflix"/);
  assert.ok(root.panel.innerHTML.indexOf('data-provider="paramount"')<root.panel.innerHTML.indexOf('data-provider="disney"'));
  assert.match(root.panel.innerHTML,/aria-pressed="true"/);
+ c.view={mode:'feed',provider:'home',category:'trending',query:''};c.renderFilters();
+ assert.match(root.panel.innerHTML,/data-filter-row="provider"/);assert.match(root.panel.innerHTML,/data-provider="home"[^>]*aria-pressed="true"/);
+ assert.doesNotMatch(root.panel.innerHTML,/data-filter-row="category"/);
+ c.view={provider:'hbo',category:'new',query:''};c.renderFilters();
  c.view={provider:'disney',category:'popular',query:''};c.renderFilters();
  assert.match(root.panel.innerHTML,/data-provider="disney" aria-pressed="true"/);
  assert.match(root.panel.innerHTML,/热门电视剧/);assert.match(root.panel.innerHTML,/新上映剧集/);

@@ -572,6 +572,16 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "搜索文字过长")
 		return
 	}
+	if section := r.URL.Query().Get("section"); section != "" {
+		if kind != "tv" {
+			catalogError(w, 400, "无效的电视剧分类请求")
+			return
+		}
+		if query == "" {
+			s.catalogTVHomeSection(w, r, section, page)
+			return
+		}
+	}
 	category := r.URL.Query().Get("category")
 	if category == "" {
 		category = "popular"

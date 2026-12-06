@@ -75,8 +75,9 @@ button { font: inherit; color: inherit; }
 .main-area { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 28px 24px 0; overflow: hidden; }
 .topbar { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 0 6px 8px; }
 .page-heading { display: flex; align-items: center; }
-.catalog-search-toggle { display: block; flex: 0 0 44px; width: 44px; height: 44px; margin-left: 18px; padding: 9px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-2); color: var(--muted); cursor: pointer; }
+.catalog-search-toggle { display: block; flex: 0 0 36px; width: 36px; height: 36px; margin-left: 18px; padding: 5px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-2); color: var(--muted); cursor: pointer; }
 .catalog-search-toggle svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.catalog-search-toggle.focusable:focus, .catalog-search-toggle.focusable.is-focused { box-shadow: 0 0 0 2px var(--cyan), 0 0 12px rgba(113,217,233,.32); }
 .catalog-search-toggle[aria-expanded="true"] { color: var(--cyan); border-color: rgba(113,217,233,.35); background: rgba(113,217,233,.1); }
 .eyebrow { color: var(--cyan); font-size: 11px; letter-spacing: .19em; }
 h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
@@ -453,6 +454,22 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-preview-label { display: block; margin-bottom: 16px; color: var(--muted); font-size: 12px; }
 .catalog-grid { grid-template-columns: repeat(5,minmax(0,1fr)); padding: 5px 5px 20px; margin: 0 -5px; gap: 18px; }
 .catalog-grid[data-focus-columns="6"] { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.catalog-tv-home-section { min-height: 340px; margin: 12px 0 30px; }
+.catalog-tv-home-section > header { margin: 0 0 5px; }
+.catalog-tv-home-section h2, .catalog-tv-section-heading h2 { margin: 0; font-size: 22px; line-height: 1.35; }
+.catalog-tv-home-section .tv-home-rail { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 8px 7px 14px; margin: 0 -7px; gap: 17px; scrollbar-width: none; }
+.catalog-tv-home-section .tv-home-rail::-webkit-scrollbar { display: none; }
+.catalog-tv-home-section .tv-home-rail > .catalog-card { flex: 0 0 166px; width: 166px; }
+.catalog-tv-home-content { min-height: 35px; }
+.catalog-tv-row-message { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 0; color: var(--muted); font-size: 14px; }
+.catalog-tv-home-notice:empty { display: none; }
+.catalog-tv-more-card { display: block; -webkit-align-self: flex-start; align-self: flex-start; flex: 0 0 166px; width: 166px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.catalog-tv-more-poster { display: flex; align-items: center; justify-content: center; background: #3b3b3b; color: #fff; }
+.catalog-tv-more-poster > span { position: absolute; top: 50%; left: 0; right: 0; z-index: 1; transform: translateY(-50%); color: #fff; text-align: center; font-size: 28px; line-height: 1.3; font-weight: 500; }
+.catalog-tv-more-card.focusable:focus, .catalog-tv-more-card.focusable.is-focused { position: relative; z-index: 3; outline: 0; transform: none; box-shadow: none; }
+.catalog-tv-more-card:focus .catalog-tv-more-poster:after, .catalog-tv-more-card.is-focused .catalog-tv-more-poster:after { content: ''; position: absolute; inset: 0; border: 5px solid var(--cyan); border-radius: inherit; box-shadow: inset 0 0 0 2px var(--bg), 0 0 18px rgba(113,217,233,.32); pointer-events: none; }
+.catalog-tv-section-heading { display: flex; align-items: center; gap: 18px; margin: 4px 0 16px; }
+.catalog-tv-section-heading .catalog-button { flex: 0 0 auto; }
 .catalog-card { padding: 0; text-align: left; overflow: visible; border: 0; border-radius: 0; background: transparent; }
 .catalog-card.focusable:focus, .catalog-card.focusable.is-focused { transform: none; border-color: transparent; background: transparent; box-shadow: none; }
 .catalog-poster { position: relative; height: 0; padding-bottom: 150%; margin-bottom: 8px; overflow: hidden; border-radius: 13px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }

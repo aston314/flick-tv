@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var TV_PROVIDERS = [
+    { id: 'home', label: '首页' },
     { id: 'all', label: '全部平台' },
     { id: 'netflix', label: 'Netflix' },
     { id: 'hbo', label: 'HBO' },
@@ -21,9 +22,26 @@
     mango: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '芒果独播'], ['variety', '湖南卫视综艺'], ['youth_romance', '青春偶像剧'], ['reality', '真人秀'], ['family', '亲子节目']],
     bilibili: [['today', '今日播放'], ['animation', '热门国漫'], ['bilibili_animation', 'B站独播动画'], ['chinese_animation', '国创动画'], ['japanese_animation', '日本动画'], ['new_anime', '新番动画'], ['documentary', '纪录片'], ['technology', '科技数码']]
   };
+  var TV_HOME_SECTIONS = [
+    ['trending_week','本周热门剧集'],
+    ['zh_today','国产剧 今日播放'],['zh_recent','国产剧'],
+    ['en_today','欧美剧 今日播放'],['en_recent','欧美剧'],
+    ['ko_today','韩剧 今日播放'],['ko_recent','韩剧'],
+    ['ja_today','日剧 今日播放'],['ja_recent','日剧'],
+    ['zh_anime_today','国漫 今日播放'],['zh_anime','国漫'],
+    ['ja_anime_today','日漫 今日播放'],['ja_anime','日漫'],
+    ['en_anime_today','欧美动漫 今日播放'],['en_anime','欧美动漫']
+  ];
+  ['netflix','apple','hbo','prime','paramount','disney','hulu','cbs','tencent','iqiyi','youku','mango','bilibili'].forEach(function (provider) {
+    var labels = { netflix:'Netflix', apple:'Apple TV+', hbo:'HBO', prime:'Prime Video', paramount:'Paramount+', disney:'Disney+', hulu:'Hulu', cbs:'CBS', tencent:'腾讯视频', iqiyi:'爱奇艺', youku:'优酷', mango:'芒果TV', bilibili:'哔哩哔哩' };
+    TV_HOME_SECTIONS.push([provider + '_today', labels[provider] + ' 今日播放']);
+    TV_HOME_SECTIONS.push([provider + '_recent', labels[provider]]);
+  });
+  var TV_HOME_BATCH_SIZE = 6;
+  var TV_HOME_ROW_LIMIT = 20;
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
-    if (provider === 'all') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
+    if (provider === 'all' || provider === 'home') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
     if (provider === 'paramount') return [['original', '原创剧集']];
     if (provider === 'hbo') return [['popular', '热门电视剧'], ['new', 'HBO/Max 新剧集']];
     if (CHINESE_TV_CATEGORIES[provider]) return CHINESE_TV_CATEGORIES[provider];
@@ -78,6 +96,7 @@
     this.states = {}; this.pending = []; this.generation = 0; this.seasonGeneration = 0; this.sourceGeneration = 0; this.detail = null;
     this.frames = []; this.person = null;
     this.loading = false; this.loadError = false; this.pendingDown = null;
+    this.tvHome = { rows: {}, nextIndex: 0, loading: false, generation: 0, pendingDown: null, homeScroll: 0, homeFocus: '' };
     this.sourceLayer = options.sourceLayer; this.sourceOpen = false; this.sourceSuspended = false;
     var self = this;
     root.addEventListener('scroll', function () { self.scheduleMore(); });
@@ -117,6 +136,10 @@
     var v = this.view, hadQuery = !!v.query;
     v.query = ''; v.searchDraft = '';
     var input = this.root.querySelector('.catalog-search input'); if (input) input.value = '';
+    if (this.kind === 'tv' && v.mode === 'search') {
+      v.mode='feed';v.items=[];v.page=0;v.hasMore=false;v.loaded=true;
+      this.renderTVHome();if(keepFocus)this.options.focus('catalog-query');return;
+    }
     this.updateSearchClear(); this.renderFilters();
     if (keepFocus) this.options.focus('catalog-query');
     if (hadQuery) this.load(false);
@@ -150,22 +173,33 @@
   };
   Catalog.prototype.unmount = function () { this.remember(); this.cancel(); this.finishSearchEditing(); this.active = false; this.detail = null; this.person = null; this.frames = []; this.externalReturn = null; this.detailMode(false); };
   Catalog.prototype.remember = function () {
-    if (this.active && !this.detail && !this.person && !(this.frames || []).length && this.view) { this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus(); }
+    if (this.active && !this.detail && !this.person && !(this.frames || []).length && this.view) {
+      this.view.scroll = this.root.scrollTop; this.view.focus = this.options.currentFocus();
+      if(this.kind==='tv'&&this.view.mode==='feed'){this.tvHome.homeScroll=this.root.scrollTop;this.tvHome.homeFocus=this.view.focus;}
+    }
   };
   Catalog.prototype.mount = function (kind) {
     this.cancel(); this.kind = kind; this.active = true; this.detail = null; this.person = null; this.frames = []; this.detailMode(false);
-    this.view = this.states[kind] || (this.states[kind] = { items: [], page: 0, provider: 'all', category: 'trending', query: '', hasMore: false, scroll: 0, focus: '', loaded: false });
-    this.renderList(); if (!this.view.loaded) this.load(false);
+    this.view = this.states[kind] || (this.states[kind] = { items: [], page: 0, provider: kind === 'tv' ? 'home' : 'all', category: 'trending', query: '', hasMore: false, scroll: 0, focus: '', loaded: false });
+    if (kind === 'tv' && !this.view.mode) { this.view.mode = 'feed'; this.view.provider = 'home'; }
+    this.renderList();
+    if (kind === 'tv' && this.view.mode === 'feed') { if (!this.tvHome.nextIndex) this.loadTVHomeBatch(); }
+    else if (!this.view.loaded) this.load(false);
   };
   Catalog.prototype.e = function (text) { return this.options.escape(text); };
   Catalog.prototype.button = function (id, label, attrs) {
     return '<button ' + ((attrs || '').indexOf('type=') >= 0 ? '' : 'type="button"') + ' class="catalog-button focusable" data-focus="' + id + '" ' + (attrs || '') + '>' + label + '</button>';
   };
   Catalog.prototype.renderList = function () {
+    if (this.kind === 'tv' && this.view.mode === 'feed' && !this.view.query) { this.renderTVHome(); return; }
     var self = this, v = this.view, b = this.button.bind(this), noun = this.kind === 'movie' ? '电影' : '剧集';
     if (v.searchOpen == null) v.searchOpen = !!v.query;
     if (v.searchDraft == null) v.searchDraft = v.query || '';
-    this.root.innerHTML = '<section class="catalog-browser"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + b('catalog-search-scan', sourceFilterMarkup('scan', '扫码搜索', this.e.bind(this)), 'aria-label="用手机扫码搜索"') + '</form>' +
+    var sectionTitle = v.mode === 'section' ? v.sectionTitle : '';
+    var sectionBackMarkup = v.mode === 'section' && !this.androidHost() ? b('catalog-tv-section-back', sourceFilterMarkup('back', '返回首页', this.e.bind(this))) : '';
+    var sectionHeader = v.mode === 'section' ? '<div class="catalog-tv-section-heading">' + sectionBackMarkup + '<h2>' + this.e(sectionTitle || '剧集') + '</h2></div>' : '';
+    var listClass=v.mode==='section'?' catalog-tv-section-list':v.mode==='filtered'?' catalog-tv-filter-results':'';
+    this.root.innerHTML = '<section class="catalog-browser' + listClass + '">' + sectionHeader + '<form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + b('catalog-search-scan', sourceFilterMarkup('scan', '扫码搜索', this.e.bind(this)), 'aria-label="用手机扫码搜索"') + '</form>' +
       '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
       '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="' + (this.options.columns ? this.options.columns() : 5) + '"></div><div class="catalog-list-footer"></div></section>';
     var form = this.root.querySelector('.catalog-search');
@@ -179,15 +213,120 @@
     };
     form.querySelector('[data-focus="catalog-search-clear"]').onclick = function () { self.clearSearch(true); };
     form.querySelector('[data-focus="catalog-search-scan"]').onclick = function () { self.scanSearch(); };
+    var sectionBack = this.root.querySelector('[data-focus="catalog-tv-section-back"]');
+    if (sectionBack) sectionBack.onclick = function () { self.closeTVHomeSection(); };
     this.syncSearch(); this.updateSearchClear();
     this.renderFilters();
     this.appendCards(v.items, false); this.listFooter(); this.root.scrollTop = v.scroll;
   };
+  Catalog.prototype.renderTVHome = function () {
+    var self=this,v=this.view,b=this.button.bind(this);
+    v.provider='home';
+    if(v.searchOpen==null)v.searchOpen=!!v.query;
+    if(v.searchDraft==null)v.searchDraft=v.query||'';
+    this.root.innerHTML='<section class="catalog-browser catalog-tv-home"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索电视剧" placeholder="搜索电视剧名称…" value="'+this.e(v.searchDraft)+'"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>'+b('catalog-search','搜索','type="submit"')+b('catalog-search-scan',sourceFilterMarkup('scan','扫码搜索',this.e.bind(this)),'aria-label="用手机扫码搜索"')+'</form><div class="catalog-toolbar"><div class="catalog-filter-panel"></div></div><div class="catalog-tv-home-notice" role="status"></div><div class="catalog-tv-home-rows"></div><div class="catalog-tv-home-footer"></div></section>';
+    var form=this.root.querySelector('.catalog-search');
+    form.onsubmit=function(event){event.preventDefault();self.submitSearch(form.querySelector('input').value);};
+    form.querySelector('input').oninput=function(){v.searchDraft=this.value;self.updateSearchClear();if(!this.value&&v.query)self.clearSearch(false);};
+    form.querySelector('[data-focus="catalog-search-clear"]').onclick=function(){self.clearSearch(true);};
+    form.querySelector('[data-focus="catalog-search-scan"]').onclick=function(){self.scanSearch();};
+    this.syncSearch();this.updateSearchClear();this.renderFilters();
+    this.root.scrollTop=this.tvHome.homeScroll||0;
+    var loaded=TV_HOME_SECTIONS.slice(0,this.tvHome.nextIndex);
+    loaded.forEach(function(section){self.appendTVHomeRow(section,self.tvHome.rows[section[0]]||{loading:true,items:[]});});
+    this.refreshTVHomeRows();
+    this.scheduleMore();
+  };
+  Catalog.prototype.appendTVHomeRow = function (section,row) {
+    var rows=this.root.querySelector('.catalog-tv-home-rows');if(!rows)return;
+    var id=section[0];
+    rows.insertAdjacentHTML('beforeend','<section class="catalog-tv-home-section" data-tv-home-section="'+id+'" aria-labelledby="tv-home-title-'+id+'"><header><h2 id="tv-home-title-'+id+'">'+this.e(section[1])+'</h2></header><div class="catalog-tv-home-content"></div></section>');
+    this.paintTVHomeRow(section,row);
+  };
+  Catalog.prototype.paintTVHomeRow = function (section,row) {
+    var self=this,id=section[0],node=this.root.querySelector('[data-tv-home-section="'+id+'"]');if(!node)return;
+    var content=node.querySelector('.catalog-tv-home-content');
+    var moreCard='<button type="button" class="catalog-tv-more-card focusable" data-focus="tv-home-more-'+id+'" data-tv-home-more="'+id+'" aria-label="更多：'+this.e(section[1])+'"><div class="catalog-poster catalog-tv-more-poster"><span>更多</span></div></button>';
+    if(row.error){content.innerHTML='<div class="catalog-tv-row-message"><span>'+this.e(row.error)+'</span>'+this.button('tv-home-retry-'+id,'重试')+'</div>';var retry=content.querySelector('[data-focus="tv-home-retry-'+id+'"]');retry.onclick=function(){self.fetchTVHomeRow(section);};return;}
+    if(row.loading&&!row.loaded){content.innerHTML='<p class="catalog-tv-row-message"><span class="catalog-inline-spinner" aria-hidden="true"></span>正在加载…</p>';return;}
+    if(row.loaded&&!row.items.length){content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+moreCard+'</div><p class="catalog-tv-row-message">今日暂无剧集，可进入分类列表查看。</p>';var emptyMore=content.querySelector('[data-tv-home-more]');emptyMore.onclick=function(){self.openTVHomeSection(id);};return;}
+    var cards=(row.items||[]).slice(0,TV_HOME_ROW_LIMIT).map(function(item){return self.cardMarkup(item,'tv-home-'+id+'-'+item.tmdbId);}).join('');
+    cards+=moreCard;
+    content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+cards+'</div>';
+    Array.prototype.forEach.call(content.querySelectorAll('[data-tmdb-id]'),function(button){button.onclick=function(){self.open(Number(this.getAttribute('data-tmdb-id')));};});
+    var more=content.querySelector('[data-tv-home-more]');more.onclick=function(){self.openTVHomeSection(id);};
+    this.imageFallbacks(content);
+  };
+  Catalog.prototype.refreshTVHomeRows = function () {
+    var self=this;
+    Array.prototype.forEach.call(this.root.querySelectorAll('[data-tv-home-section]'),function(node){var id=node.getAttribute('data-tv-home-section'),section=TV_HOME_SECTIONS.filter(function(item){return item[0]===id;})[0];if(section)self.paintTVHomeRow(section,self.tvHome.rows[id]||{loading:true,items:[]});});
+  };
+  Catalog.prototype.fetchTVHomeRow = function (section, done) {
+    var self=this,id=section[0],row=this.tvHome.rows[id]||(this.tvHome.rows[id]={items:[]}),revision=(row.revision||0)+1;
+    row.revision=revision;row.loading=true;row.error='';
+    if(this.active&&this.kind==='tv'&&this.view.mode==='feed')this.paintTVHomeRow(section,row);
+    this.options.request('/api/catalog/tv?section='+encodeURIComponent(id)+'&page=1','GET',null,function(error,result){
+      if(row.revision!==revision)return;
+      row.loading=false;row.loaded=!error;row.error=error&&error.message||'';row.items=!error&&result&&result.items||[];row.fixture=!!(result&&result.fixture);
+      if(self.active&&self.kind==='tv'&&self.view.mode==='feed')self.paintTVHomeRow(section,row);
+      if(done)done();
+    });
+    // Keep section requests independent from detail/list requests. A detail
+    // round-trip may finish in the background and populate this cached rail.
+  };
+  Catalog.prototype.loadTVHomeBatch = function () {
+    var home=this.tvHome;if(home.loading||home.nextIndex>=TV_HOME_SECTIONS.length)return;
+    var start=home.nextIndex,sections=TV_HOME_SECTIONS.slice(start,start+TV_HOME_BATCH_SIZE),self=this;home.nextIndex+=sections.length;home.loading=true;
+    var pending=0;
+    sections.forEach(function(section){
+      var row=home.rows[section[0]];
+      if(!row)row=home.rows[section[0]]={items:[],loading:false,loaded:false};
+      self.appendTVHomeRow(section,row);
+      if(row.loaded||row.loading)return;
+      pending+=1;
+    });
+    if(!pending){home.loading=false;this.scheduleMore();return;}
+    var completed=0;
+    sections.forEach(function(section){
+      var row=home.rows[section[0]];if(row.loaded||row.loading)return;
+      self.fetchTVHomeRow(section,function(){completed+=1;if(completed>=pending){home.loading=false;self.finishTVHomeBatch(start,sections);}});
+    });
+  };
+  Catalog.prototype.finishTVHomeBatch = function (start,sections) {
+    var pending=this.tvHome.pendingDown;this.tvHome.pendingDown=null;
+    if(pending&&this.options.currentFocus()===pending.from&&sections.length){
+      var section=this.root.querySelector('[data-tv-home-section="'+sections[0][0]+'"]'),row=section&&section.querySelector('.tv-home-rail');
+      if(row&&row.children.length){var target=row.children[Math.min(pending.index,row.children.length-1)];this.options.focus(target.getAttribute('data-focus'));}
+      else if(section){var fallback=section.querySelector('.focusable');if(fallback)this.options.focus(fallback.getAttribute('data-focus'));}
+    }
+    this.scheduleMore();
+  };
+  Catalog.prototype.openTVHomeSection = function (id) {
+    var section=TV_HOME_SECTIONS.filter(function(item){return item[0]===id;})[0];if(!section)return;
+    this.tvHome.homeScroll=this.root.scrollTop;this.tvHome.homeFocus=this.options.currentFocus();this.cancel();
+    this.view.mode='section';this.view.section=id;this.view.sectionTitle=section[1];this.view.items=[];this.view.page=0;this.view.total=0;this.view.hasMore=false;this.view.loaded=false;this.view.query='';this.view.searchDraft='';this.view.searchOpen=false;this.view.scroll=0;
+    this.renderList();this.load(false,true);
+  };
+  Catalog.prototype.closeTVHomeSection = function () {
+    if(!this.view||['section','filtered'].indexOf(this.view.mode)<0)return false;
+    this.cancel();this.view.mode='feed';this.view.section='';this.view.items=[];this.view.page=0;this.view.hasMore=false;this.view.loaded=true;this.view.query='';this.view.searchOpen=false;this.view.provider='home';this.view.category='trending';
+    this.renderList();this.root.scrollTop=this.tvHome.homeScroll||0;
+    var focus=this.tvHome.homeFocus;if(focus&&this.root.querySelector('[data-focus="'+focus+'"]'))this.options.focus(focus);else{var first=this.root.querySelector('.tv-home-rail .focusable');if(first)this.options.focus(first.getAttribute('data-focus'));}
+    return true;
+  };
+  Catalog.prototype.enterTVFilteredMode = function () {
+    if(this.kind!=='tv'||['feed','section'].indexOf(this.view.mode)<0)return;
+    if(this.view.mode==='feed'){this.tvHome.homeScroll=this.root.scrollTop;this.tvHome.homeFocus=this.options.currentFocus();}
+    this.view.mode='filtered';this.view.items=[];this.view.page=0;this.view.total=0;this.view.hasMore=false;this.view.loaded=false;this.view.scroll=0;
+    this.renderList();
+  };
   Catalog.prototype.submitSearch = function (value) {
     var input = this.root.querySelector('.catalog-search input');
+    var wasTVHome=this.kind==='tv'&&this.view.mode==='feed';
     input.value = String(value || '');
     this.view.query = input.value.trim(); this.view.searchDraft = input.value;
-    this.finishSearchEditing(); this.options.focus('catalog-search'); this.updateSearchClear();
+    if(wasTVHome){this.tvHome.homeScroll=this.root.scrollTop;this.tvHome.homeFocus=this.options.currentFocus();this.view.mode='search';this.view.items=[];this.view.page=0;this.view.hasMore=false;this.view.loaded=true;this.renderList();input=this.root.querySelector('.catalog-search input');input.value=this.view.searchDraft;}
+    this.finishSearchEditing(); this.options.focus(wasTVHome?'catalog-query':'catalog-search'); this.updateSearchClear();
     this.renderFilters(); this.load(false, true);
   };
   Catalog.prototype.scanSearch = function () {
@@ -202,26 +341,35 @@
   Catalog.prototype.renderFilters = function () {
     var self = this, v = this.view, panel = this.root.querySelector('.catalog-filter-panel');
     if (!panel) return;
+    if (this.kind === 'tv' && v.mode === 'section') { panel.innerHTML = ''; return; }
     function row(name, label, choices, selected, attribute) {
       return '<div class="catalog-filter-row" data-filter-row="' + name + '" role="group" aria-label="' + label + '"><div class="catalog-filter-choices">' + choices.map(function (choice) {
         var value = choice.id || choice[0], text = choice.label || choice[1], key = attribute === 'provider' ? 'provider' : 'category';
         return self.button('catalog-' + key + '-' + value, text, 'data-' + key + '="' + value + '" aria-pressed="' + (!v.query && selected === value) + '"');
       }).join('') + '</div></div>';
     }
-    var markup = '';
+    var markup = '', isTVHome = this.kind === 'tv' && v.mode === 'feed' && v.provider === 'home';
     if (this.kind === 'tv') markup += row('provider', '平台', TV_PROVIDERS, v.provider || 'all', 'provider');
-    markup += row('category', this.kind === 'tv' ? '分类' : '类型', categoryOptions(this.kind, v.provider || 'all'), v.category, 'category');
+    if (!isTVHome) markup += row('category', this.kind === 'tv' ? '分类' : '类型', categoryOptions(this.kind, v.provider || 'all'), v.category, 'category');
     panel.innerHTML = markup;
     Array.prototype.forEach.call(panel.querySelectorAll('[data-provider]'), function (button) {
       button.onclick = function () {
         v.query = '';
         v.searchDraft = ''; v.searchOpen = false;
-        v.provider = this.getAttribute('data-provider');
+        var selectedProvider=this.getAttribute('data-provider');
+        if(selectedProvider==='home'){
+          if(v.mode==='section'||v.mode==='filtered'){
+            self.closeTVHomeSection();self.options.focus('catalog-provider-home');return;
+          }
+          v.provider='home';v.category='trending';v.items=[];v.page=0;v.hasMore=false;v.loaded=true;
+          self.renderTVHome();self.options.focus('catalog-provider-home');return;
+        }
+        v.provider = selectedProvider;
         var providerCategories = categoryOptions(self.kind, v.provider);
         v.category = v.provider === 'all' ? 'trending' : v.provider === 'paramount' ? 'original' : providerCategories[0][0];
         self.root.querySelector('.catalog-search input').value = '';
         self.syncSearch(); self.updateSearchClear(); self.finishSearchEditing();
-        self.renderFilters();
+        if(self.kind==='tv'&&['feed','section'].indexOf(v.mode)>=0)self.enterTVFilteredMode();else self.renderFilters();
         self.options.focus('catalog-provider-' + v.provider);
         self.load(false);
       };
@@ -233,7 +381,7 @@
         v.category = this.getAttribute('data-category');
         self.root.querySelector('.catalog-search input').value = '';
         self.syncSearch(); self.updateSearchClear(); self.finishSearchEditing();
-        self.renderFilters();
+        if(self.kind==='tv'&&['feed','section'].indexOf(v.mode)>=0)self.enterTVFilteredMode();else self.renderFilters();
         self.options.focus('catalog-category-' + v.category);
         self.load(false);
       };
@@ -266,6 +414,7 @@
     (window.requestAnimationFrame || function (fn) { window.setTimeout(fn, 16); })(function () {
       self.scrollScheduled = false;
       if (self.active && self.person && self.schedulePersonMore) { self.schedulePersonMore(); return; }
+      if(self.active&&self.kind==='tv'&&self.view&&self.view.mode==='feed'&&self.root.scrollHeight-self.root.scrollTop-self.root.clientHeight<300){self.loadTVHomeBatch();return;}
       if (self.active && !self.detail && self.view && self.view.hasMore && !self.loading && !self.loadError && self.root.scrollHeight - self.root.scrollTop - self.root.clientHeight < 260) self.load(true, false);
     });
   };
@@ -291,8 +440,10 @@
     if (target.bottom - view.top + this.root.scrollTop * scale <= view.height - 10 * scale) this.root.scrollTop = 0;
   };
   Catalog.prototype.listPath = function (page) {
-    var v = this.view, query = 'category=' + encodeURIComponent(v.category) + '&query=' + encodeURIComponent(v.query) + '&page=' + page;
-    if (this.kind === 'tv') query += '&provider=' + encodeURIComponent(v.provider || 'all');
+    var v = this.view;
+    if (this.kind === 'tv' && v.mode === 'section' && !v.query) return '/api/catalog/tv?section=' + encodeURIComponent(v.section) + '&page=' + page;
+    var query = 'category=' + encodeURIComponent(v.category) + '&query=' + encodeURIComponent(v.query) + '&page=' + page;
+    if (this.kind === 'tv') query += '&provider=' + encodeURIComponent(v.provider === 'home' ? 'all' : v.provider || 'all');
     return '/api/catalog/' + this.kind + '?' + query;
   };
   Catalog.prototype.load = function (append, focusResults) {
@@ -585,7 +736,7 @@
   };
   Catalog.prototype.back = function () {
     if (!this.active) return false;
-    if (!this.detail && !this.person) { if (this.view && this.view.searchOpen) { this.closeSearch(); return true; } return false; }
+    if (!this.detail && !this.person) { if (this.view && this.view.searchOpen) { this.closeSearch(); return true; } if(this.view&&['section','filtered'].indexOf(this.view.mode)>=0)return this.closeTVHomeSection(); return false; }
     if (this.closeSourceFilter()) return true;
     if (this.closeSources()) return true;
     if ((this.frames || []).length && this.restoreFrame) return this.restoreFrame();
@@ -612,6 +763,21 @@
     function parentClass(node,name) { while (node && node !== scope) { if (node.classList && node.classList.contains(name)) return node; node = node.parentNode; } return null; }
     if (this.person && !this.sourceOpen && this.movePerson) return this.movePerson(current,direction);
     if (this.sourceOpen && this.sourceMode === 'online' && this.moveOnline(current,direction)) return true;
+    var tvHomeRail=parentClass(current,'tv-home-rail');
+    if(tvHomeRail){
+      var rails=this.root.querySelectorAll('.tv-home-rail'),railIndex=Array.prototype.indexOf.call(rails,tvHomeRail),railNodes=tvHomeRail.querySelectorAll('.focusable'),railPosition=Array.prototype.indexOf.call(railNodes,current);
+      if(direction==='left'||direction==='right'){
+        var side=window.FlickFocusModel.adjacent(railPosition,railNodes.length,direction);
+        if(side>=0)focusNode(railNodes[side]);else if(direction==='left'&&railPosition===0)this.options.sidebar();
+      }else if(direction==='up'){
+        if(railIndex>0){var above=rails[railIndex-1].querySelectorAll('.focusable');focusNode(above[Math.min(railPosition,above.length-1)]);}
+        else { var filterRows=this.root.querySelectorAll('.catalog-filter-row'),lastFilter=filterRows.length&&filterRows[filterRows.length-1].querySelector('[aria-pressed="true"]');this.options.focus(lastFilter?lastFilter.getAttribute('data-focus'):this.view.searchOpen?'catalog-query':'catalog-search-toggle'); }
+      }else if(direction==='down'){
+        if(railIndex+1<rails.length){var below=rails[railIndex+1].querySelectorAll('.focusable');focusNode(below[Math.min(railPosition,below.length-1)]);}
+        else if(this.tvHome.nextIndex<TV_HOME_SECTIONS.length){this.tvHome.pendingDown={from:current.getAttribute('data-focus'),index:railPosition};this.loadTVHomeBatch();}
+      }
+      return true;
+    }
     var optionPanel = scope.querySelector('.source-filter-options');
     if (optionPanel && !optionPanel.hidden) {
       var choices = optionPanel.querySelectorAll('.focusable'), selected = Array.prototype.indexOf.call(choices,current);
@@ -693,12 +859,26 @@
       return true;
     }
     if (!this.detail) {
+      if (current.getAttribute('data-focus') === 'catalog-tv-section-back') {
+        if (direction === 'down') {
+          var sectionNext = this.view.searchOpen ? this.root.querySelector('[data-focus="catalog-query"]') : this.root.querySelector('.catalog-grid .focusable');
+          if (!sectionNext) sectionNext = this.root.querySelector('.catalog-notice .focusable');
+          if (sectionNext) focusNode(sectionNext);
+        } else if (direction === 'left') this.options.sidebar();
+        else if (direction === 'up' || direction === 'right') this.options.focus('catalog-search-toggle');
+        return true;
+      }
       var grid = parentClass(current,'catalog-grid');
       if (grid) {
         var cards = grid.children, index = Array.prototype.indexOf.call(cards,current), columns = Number(grid.getAttribute('data-focus-columns')) || 5, target = window.FlickFocusModel.grid(index,cards.length,columns,direction);
         if (target >= 0) focusNode(cards[target]);
         else if (direction === 'left' && index % columns === 0) this.options.sidebar();
-        else if (direction === 'up') this.options.focus('catalog-category-' + this.view.category);
+        else if (direction === 'up') {
+          if (this.view.mode === 'section') {
+            var sectionUp = this.view.searchOpen ? this.root.querySelector('[data-focus="catalog-query"]') : this.root.querySelector('[data-focus="catalog-tv-section-back"]');
+            if (sectionUp) focusNode(sectionUp); else this.options.focus('catalog-search-toggle');
+          } else this.options.focus('catalog-category-' + this.view.category);
+        }
         else if (direction === 'down' && this.view.hasMore && !this.loadError) {
           if (!this.loading) this.load(true, false);
           this.pendingDown = { from: current.getAttribute('data-focus'), index: index + columns };
@@ -714,10 +894,17 @@
           var searchNext = searchPosition + (direction === 'left' ? -1 : 1);
           if (searchNodes[searchNext]) focusNode(searchNodes[searchNext]);
           else if (direction === 'left') this.options.sidebar();
-        } else if (direction === 'up') this.options.focus('catalog-search-toggle');
+        } else if (direction === 'up') {
+          var sectionReturn = this.view.mode === 'section' && this.root.querySelector('[data-focus="catalog-tv-section-back"]');
+          if (sectionReturn) focusNode(sectionReturn); else this.options.focus('catalog-search-toggle');
+        }
         else if (direction === 'down') {
           var firstFilter = this.root.querySelector('.catalog-filter-row .focusable');
           if (firstFilter) focusNode(firstFilter);
+          else {
+            var firstResult = this.root.querySelector('.catalog-grid .focusable') || this.root.querySelector('.catalog-notice .focusable') || this.root.querySelector('[data-focus="catalog-search"]');
+            if (firstResult) focusNode(firstResult);
+          }
         }
         return true;
       }
@@ -839,4 +1026,5 @@
     return false;
   };
   window.FlickCatalog = Catalog;
+  Catalog.TV_HOME_ROW_LIMIT = TV_HOME_ROW_LIMIT;
 }());

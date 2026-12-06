@@ -112,7 +112,7 @@ test('online progress is fetched by TMDB identity and passed through for resume 
  try {
   progressRequest.done(null,{item:{position:350,duration:1000,progress:.35,completed:false}});
   assert.equal(r.progress.position,350);
-  Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/已观看 35%/);assert.match(result.innerHTML,/继续播放/);assert.match(result.innerHTML,/清晰度未知 · 可能无法播放/);
+  Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/已观看 35%/);assert.match(result.innerHTML,/继续播放/);assert.doesNotMatch(result.innerHTML,/清晰度未知|可能无法播放/);
   nodes.play.onclick();assert.equal(played.position,350);assert.equal(played.duration,1000);assert.equal(played.completed,false);assert.equal(played.hdr,true);
   assert.equal(played.backdropThumbnailUrl,'https://image.tmdb.org/t/p/w780/backdrop.jpg');
   assert.deepEqual({providerId:played.onlinePlayback.providerId,candidateId:played.onlinePlayback.candidateId,lineId:played.onlinePlayback.lineId,languageCode:played.onlinePlayback.languageCode},

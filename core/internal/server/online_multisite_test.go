@@ -70,7 +70,7 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 	}
 }
 
-func TestHexaOmitsCharlieAndSelectsAlphaByDefault(t *testing.T) {
+func TestHexaIncludesCharlieAndSelectsAlphaByDefault(t *testing.T) {
 	s := newOnlineService()
 	s.sdkBase = "https://sdk.example"
 	var requested []string
@@ -84,23 +84,22 @@ func TestHexaOmitsCharlieAndSelectsAlphaByDefault(t *testing.T) {
 	})
 	identity := sourceIdentity{Kind: "movie", TMDBID: 603}
 	result, err := s.resolveProvider(context.Background(), "hexa", identity)
-	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "alpha" || len(result.Lines) != 2 || result.Lines[0].Name != "alpha" || result.Lines[1].Name != "delta" {
+	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "alpha" || len(result.Lines) != 3 || result.Lines[0].Name != "alpha" || !strings.EqualFold(result.Lines[1].Name, "charlie") || result.Lines[2].Name != "delta" {
 		t.Fatalf("default line: %+v err=%v", result, err)
 	}
 	if len(requested) != 1 || requested[0] != "sdk.example/api/hexa/movie/603" {
 		t.Fatalf("resolution did extra manifest requests: %v", requested)
 	}
-	delta, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[1].ID)
+	charlie, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[1].ID)
+	if err != nil || len(charlie.Items) != 1 || !strings.EqualFold(charlie.Items[0].Name, "charlie") {
+		t.Fatalf("explicit Charlie selection: %+v err=%v", charlie, err)
+	}
+	delta, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[2].ID)
 	if err != nil || len(delta.Items) != 1 || delta.Items[0].Name != "delta" {
 		t.Fatalf("explicit delta selection: %+v err=%v", delta, err)
 	}
-	if len(requested) != 2 || requested[1] != "sdk.example/api/hexa/movie/603" {
+	if len(requested) != 3 || requested[1] != "sdk.example/api/hexa/movie/603" || requested[2] != "sdk.example/api/hexa/movie/603" {
 		t.Fatalf("line selection waited on a manifest probe: %v", requested)
-	}
-	for _, line := range delta.Lines {
-		if strings.EqualFold(line.Name, "charlie") {
-			t.Fatal("Charlie remained selectable")
-		}
 	}
 }
 

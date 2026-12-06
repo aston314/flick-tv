@@ -40,6 +40,59 @@ var hlsResolution = regexp.MustCompile(`(?:^|,)RESOLUTION=(\d+)x(\d+)(?:,|$)`)
 var hlsAudioLanguage = regexp.MustCompile(`(?:^|,)LANGUAGE="([^"]+)"`)
 var hlsPQVideoRange = regexp.MustCompile(`(?i)(?:^|,)VIDEO-RANGE=PQ(?:,|$)`)
 
+// Hexa occasionally labels an HLS playlist as MP4 and serves it from an
+// opaque proxy URL. A tiny bounded Range read identifies that container
+// without fetching the full playlist or delaying source-list loading.
+func (s *onlineService) inspectOnlineFormat(ctx context.Context, item *onlinePlayback) string {
+	if item == nil || item.Format != "mp4" || !strings.HasPrefix(item.Source, "https://") {
+		return "skipped"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, item.Source, nil)
+	if err != nil {
+		return "unavailable"
+	}
+	for name, value := range item.Headers {
+		req.Header.Set(name, value)
+	}
+	req.Header.Set("Range", "bytes=0-7")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		if onlineRequestTimedOut(err) {
+			return "timeout"
+		}
+		return "unavailable"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return "unavailable"
+	}
+	contentType := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]))
+	if contentType == "application/vnd.apple.mpegurl" || contentType == "application/x-mpegurl" || contentType == "audio/mpegurl" {
+		item.Format = "hls"
+		return "hls"
+	}
+	if strings.HasPrefix(contentType, "video/mp4") {
+		return "mp4"
+	}
+	probe, err := io.ReadAll(io.LimitReader(resp.Body, 8))
+	if err != nil {
+		if onlineRequestTimedOut(err) {
+			return "timeout"
+		}
+		return "unavailable"
+	}
+	if bytes.HasPrefix(probe, []byte("#EXTM3U")) {
+		item.Format = "hls"
+		return "hls"
+	}
+	if len(probe) >= 8 && string(probe[4:8]) == "ftyp" {
+		return "mp4"
+	}
+	return "unknown"
+}
+
 // Inspect master metadata only. Do not guess a media playlist's resolution
 // from its URL or fetch media segments while browsing the source chooser.
 func onlineMasterHeight(body []byte, base string) int {

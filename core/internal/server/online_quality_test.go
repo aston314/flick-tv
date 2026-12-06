@@ -66,6 +66,42 @@ func TestOnlineFormatInferenceUsesURLWithoutWaitingForQualityProbe(t *testing.T)
 	}
 }
 
+func TestOnlineFormatProbeCorrectsHexaMP4LabelWithBoundedRange(t *testing.T) {
+	t.Run("M3U8 content type", func(t *testing.T) {
+		s := newOnlineService()
+		s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodGet || r.Header.Get("Range") != "bytes=0-7" {
+				t.Fatalf("expected bounded Range GET, got method=%s range=%q", r.Method, r.Header.Get("Range"))
+			}
+			return &http.Response{StatusCode: http.StatusPartialContent, Header: http.Header{"Content-Type": []string{"application/vnd.apple.mpegurl"}}, Body: io.NopCloser(strings.NewReader("#EXTM3U"))}, nil
+		})
+		item := onlinePlayback{Source: "https://media.example/proxy?data=opaque", Format: "mp4"}
+		if got := s.inspectOnlineFormat(context.Background(), &item); got != "hls" || item.Format != "hls" {
+			t.Fatalf("format probe=%q item format=%q", got, item.Format)
+		}
+	})
+	t.Run("playlist signature", func(t *testing.T) {
+		s := newOnlineService()
+		s.client.Transport = onlineRoundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusPartialContent, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("#EXTM3U\n"))}, nil
+		})
+		item := onlinePlayback{Source: "https://media.example/proxy?data=opaque", Format: "mp4"}
+		if got := s.inspectOnlineFormat(context.Background(), &item); got != "hls" || item.Format != "hls" {
+			t.Fatalf("format probe=%q item format=%q", got, item.Format)
+		}
+	})
+	t.Run("real MP4", func(t *testing.T) {
+		s := newOnlineService()
+		s.client.Transport = onlineRoundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusPartialContent, Header: http.Header{"Content-Type": []string{"video/mp4"}}, Body: io.NopCloser(strings.NewReader("0000ftypisom"))}, nil
+		})
+		item := onlinePlayback{Source: "https://media.example/proxy?data=opaque", Format: "mp4"}
+		if got := s.inspectOnlineFormat(context.Background(), &item); got != "mp4" || item.Format != "mp4" {
+			t.Fatalf("format probe=%q item format=%q", got, item.Format)
+		}
+	})
+}
+
 func TestOnlineQualityMarksOnlyPQVideoVariantsAsHDR(t *testing.T) {
 	for _, test := range []struct {
 		name, videoRange string

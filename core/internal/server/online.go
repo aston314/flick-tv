@@ -226,6 +226,11 @@ func (s *onlineService) resolveProvider(ctx context.Context, provider string, id
 	if err != nil {
 		return result, err
 	}
+	if len(result.Items) == 1 && result.Items[0].Format == "mp4" {
+		formatStarted := time.Now()
+		formatStatus := s.inspectOnlineFormat(ctx, &result.Items[0])
+		log.Printf("online_resolve_phase provider=%s phase=format_probe status=%s elapsed_ms=%d", provider, formatStatus, time.Since(formatStarted).Milliseconds())
+	}
 	for i := range result.Items {
 		if result.Items[i].Format == "hls" {
 			result.Items[i].Source = s.manifests.register(result.Items[i])

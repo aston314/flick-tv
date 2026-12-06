@@ -182,11 +182,12 @@
     else if(r.status==='choices') result.innerHTML='<div class="regional-message"><p>请选择匹配的片名或版本</p>'+this.button('regional-pick',content(this,'choose','选片'))+'</div>';
     else {
       var item=r.items[0],language=item.lang_bcp47&&window.FlickTrackLabels?window.FlickTrackLabels.displayName(item,document.documentElement.lang):item.language;
-      var quality=item.quality||'清晰度未知 · 可能无法播放';
+      var quality=item.quality||'';
       var progress=r.progress&&Number(r.progress.duration)>0&&(Number(r.progress.position)>0||r.progress.completed)?r.progress:null;
       var percent=progress?Math.max(0,Math.min(100,Math.round(Number(progress.progress)*100))):0;
       var progressMarkup=progress?'<span class="regional-play-progress"><span>'+this.e(progress.completed?'已看完 · 100%':'已观看 '+percent+'% · 继续上次进度')+'</span><span class="regional-play-track"><span style="width:'+percent+'%"></span></span></span>':'';
-      result.innerHTML='<button type="button" class="regional-play focusable'+(progress?' has-progress':'')+'" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?' · 第 '+this.onlineIdentity.episode+' 集':'')+'</strong><span class="regional-play-quality'+(item.quality?'':' quality-unknown')+'">'+this.e([quality,language].filter(Boolean).join(' · '))+'</span>'+progressMarkup+'</span><span class="regional-play-label">'+(progress&&!progress.completed?'继续播放':progress&&progress.completed?'重新播放':'播放')+'</span></button>';
+      var mediaMeta=[quality,language].filter(Boolean).join(' · ');
+      result.innerHTML='<button type="button" class="regional-play focusable'+(progress?' has-progress':'')+'" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?' · 第 '+this.onlineIdentity.episode+' 集':'')+'</strong>'+(mediaMeta?'<span class="regional-play-quality">'+this.e(mediaMeta)+'</span>':'')+progressMarkup+'</span><span class="regional-play-label">'+(progress&&!progress.completed?'继续播放':progress&&progress.completed?'重新播放':'播放')+'</span></button>';
     }
     var retry=result.querySelector('[data-focus="regional-retry"]'),pick=result.querySelector('[data-focus="regional-pick"]'),play=result.querySelector('[data-focus="regional-play"]');
     if(retry)retry.onclick=function(){c.refreshOnline();};

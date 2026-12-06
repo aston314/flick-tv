@@ -52,9 +52,6 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 		if len(name) >= len(labelPrefix) && strings.EqualFold(name[:len(labelPrefix)], labelPrefix) {
 			name = strings.TrimSpace(name[len(labelPrefix):])
 		}
-		if strings.EqualFold(name, "charlie") {
-			continue
-		}
 		media, err := validOnlineMediaURL(stream.URL)
 		if err != nil || seen[media] || (stream.Type != "hls" && stream.Type != "mp4" && stream.Type != "dash") {
 			continue

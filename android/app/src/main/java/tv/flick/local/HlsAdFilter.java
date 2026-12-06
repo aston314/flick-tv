@@ -4,6 +4,8 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +26,8 @@ final class HlsAdFilter {
     private static final Pattern STRONG_AD_URL = Pattern.compile(
             "(?:^|[/._-])(?:advert(?:isement|ising)?|commercial|preroll|postroll|interstitial|sponsor|vast)(?:$|[/._?&=-])",
             Pattern.CASE_INSENSITIVE);
+    private static final Set<String> REGIONAL_PROVIDERS = new HashSet<>(Arrays.asList(
+            "ffzy", "maoyan", "yzzy", "lzi", "rycj"));
 
     interface PtsProbe {
         Map<String, Long> probe(List<String> segmentUrls);
@@ -71,6 +75,10 @@ final class HlsAdFilter {
     }
 
     private HlsAdFilter() {}
+
+    static boolean enabledForProvider(String providerId) {
+        return providerId != null && REGIONAL_PROVIDERS.contains(providerId);
+    }
 
     /** Reads the first MPEG-TS video PES PTS from a bounded segment prefix. */
     static Long extractVideoPts(byte[] data, int length) {

@@ -1,8 +1,12 @@
 # Online HLS ad filtering
 
-Flick filters only direct online HLS VOD playlists in the Media3 adapter. It
-does not inspect TorrServer streams, MPV, master manifests, live playlists,
-encrypted playlists, byte-range playlists or fragmented-MP4 maps.
+Flick filters only direct online HLS VOD playlists from the five regional
+providers: 非凡 (`ffzy`), 佚名 (`maoyan`), 优质 (`yzzy`), 量子 (`lzi`) and 如意
+(`rycj`). Provider identity is carried into the native player and checked again
+there before the filtering parser is constructed. Vidrock, Hexa, unknown
+providers, TorrServer streams and MPV do not enter this path. It also does not
+inspect master manifests, live playlists, encrypted playlists, byte-range
+playlists or fragmented-MP4 maps.
 
 The HLS parser is wrapped before Media3 builds its segment timeline. A candidate
 is removed only when one of these signals is strong enough:

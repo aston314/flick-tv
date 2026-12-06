@@ -141,8 +141,10 @@ final class NativeMedia3PlayerController {
                     .setConnectTimeoutMs(1000).setReadTimeoutMs(1500)
                     .setDefaultRequestProperties(headers);
             if (headers.containsKey("User-Agent")) hlsProbeHttp.setUserAgent(headers.get("User-Agent"));
-            HlsMediaSource.Factory hlsSources = new HlsMediaSource.Factory(http)
-                    .setPlaylistParserFactory(new HlsAdPlaylistParserFactory(hlsProbeHttp, headers));
+            boolean filterHlsAds = HlsAdFilter.enabledForProvider(options.optString("providerId", ""));
+            HlsMediaSource.Factory hlsSources = filterHlsAds
+                    ? new HlsMediaSource.Factory(http).setPlaylistParserFactory(new HlsAdPlaylistParserFactory(hlsProbeHttp, headers))
+                    : null;
             // Size takes priority over duration: no SimpleCache or disk writer.
             DefaultLoadControl load = new DefaultLoadControl.Builder()
                     .setBufferDurationsMsForStreaming(15000,45000,1500,4000)
@@ -226,7 +228,7 @@ final class NativeMedia3PlayerController {
             emit("volume",Integer.toString(volumePercent));
             MediaItem mediaItem = item.build();
             long startPositionMs = Math.max(0, (long) (position * 1000));
-            if ("hls".equals(options.optString("format"))) {
+            if ("hls".equals(options.optString("format")) && hlsSources != null) {
                 owner.setMediaSource(hlsSources.createMediaSource(mediaItem), startPositionMs);
             } else {
                 owner.setMediaItem(mediaItem, startPositionMs);

@@ -14,6 +14,16 @@ import java.util.Map;
 public final class HlsAdFilterTest {
     private static final String PLAYLIST = "https://cdn.example/watch/list.m3u8";
 
+    @Test public void adFilteringIsScopedOnlyToTheFiveRegionalProviders() {
+        for (String provider : new String[]{"ffzy", "maoyan", "yzzy", "lzi", "rycj"}) {
+            assertTrue(provider, HlsAdFilter.enabledForProvider(provider));
+        }
+        for (String provider : new String[]{"vidrock", "hexa", "", "unknown"}) {
+            assertFalse(provider, HlsAdFilter.enabledForProvider(provider));
+        }
+        assertFalse(HlsAdFilter.enabledForProvider(null));
+    }
+
     @Test public void ptsJumpAndResumeRemovesOnlyTheBoundedDiscontinuityGroup() {
         String source = playlist(
                 segment(80, "v01.ts"), segment(80, "v02.ts"), segment(80, "v03.ts"),

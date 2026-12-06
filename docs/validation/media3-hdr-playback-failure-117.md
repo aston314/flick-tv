@@ -23,6 +23,8 @@ and directional movement.
   `tv.flick.local.debug.preview117`, versionCode 46.
 - APK SHA256:
   `40ba5bda2e1dad49952b87a4c2c8ab509b0fb2588c203a0c23ca331176a446d8`.
+- Pulled the installed `base.apk` from 117 and confirmed its SHA256 matches
+  the CI artifact byte for byte.
 - Device: SHIELD Android TV, Android 11, WebView `120.0.6099.230`.
 - The exact CI APK installed successfully over the existing preview package.
   On relaunch, the app resumed the same Hexa Alpha stream at 44:17. A captured

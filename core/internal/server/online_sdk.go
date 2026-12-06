@@ -43,7 +43,7 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 		return result, errors.New("Hexa 响应无效，请重试")
 	}
 	seen := map[string]bool{}
-	for _, stream := range body.Streams {
+	for streamIndex, stream := range body.Streams {
 		if len(result.Items) >= 8 {
 			break
 		}
@@ -51,6 +51,12 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 		const labelPrefix = "Hexa - "
 		if len(name) >= len(labelPrefix) && strings.EqualFold(name[:len(labelPrefix)], labelPrefix) {
 			name = strings.TrimSpace(name[len(labelPrefix):])
+		}
+		// Charlie currently fails with HTTP 502 on the tested TV device. Keep
+		// its slot excluded and retain source indices so stale Charlie IDs do
+		// not silently select a different line after filtering.
+		if strings.EqualFold(name, "charlie") {
+			continue
 		}
 		media, err := validOnlineMediaURL(stream.URL)
 		if err != nil || seen[media] || (stream.Type != "hls" && stream.Type != "mp4" && stream.Type != "dash") {
@@ -69,7 +75,7 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 		if name == "" || len(name) > 80 {
 			name = "线路 " + strconv.Itoa(len(result.Items)+1)
 		}
-		item := onlinePlayback{ID: "hexa-" + strconv.Itoa(len(result.Items)), Name: name, Source: media, Headers: headers, Format: inferOnlineFormat(media, stream.Type), Player: "media3"}
+		item := onlinePlayback{ID: "hexa-" + strconv.Itoa(streamIndex), Name: name, Source: media, Headers: headers, Format: inferOnlineFormat(media, stream.Type), Player: "media3"}
 		result.Items = append(result.Items, item)
 		if strings.EqualFold(name, "alpha") {
 			result.DefaultLineID = item.ID

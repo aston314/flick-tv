@@ -70,7 +70,7 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 	}
 }
 
-func TestHexaIncludesCharlieAndSelectsAlphaByDefault(t *testing.T) {
+func TestHexaExcludesCharlieAndSelectsAlphaByDefault(t *testing.T) {
 	s := newOnlineService()
 	s.sdkBase = "https://sdk.example"
 	var requested []string
@@ -84,17 +84,16 @@ func TestHexaIncludesCharlieAndSelectsAlphaByDefault(t *testing.T) {
 	})
 	identity := sourceIdentity{Kind: "movie", TMDBID: 603}
 	result, err := s.resolveProvider(context.Background(), "hexa", identity)
-	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "alpha" || len(result.Lines) != 3 || result.Lines[0].Name != "alpha" || !strings.EqualFold(result.Lines[1].Name, "charlie") || result.Lines[2].Name != "delta" {
+	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "alpha" || len(result.Lines) != 2 || result.Lines[0].Name != "alpha" || result.Lines[0].ID != "hexa-0" || result.Lines[1].Name != "delta" || result.Lines[1].ID != "hexa-2" {
 		t.Fatalf("default line: %+v err=%v", result, err)
 	}
 	if len(requested) != 1 || requested[0] != "sdk.example/api/hexa/movie/603" {
 		t.Fatalf("resolution did extra manifest requests: %v", requested)
 	}
-	charlie, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[1].ID)
-	if err != nil || len(charlie.Items) != 1 || !strings.EqualFold(charlie.Items[0].Name, "charlie") {
-		t.Fatalf("explicit Charlie selection: %+v err=%v", charlie, err)
+	if _, err = s.resolveProvider(context.Background(), "hexa", identity, "hexa-1"); err == nil {
+		t.Fatal("the blocked Charlie line remained selectable")
 	}
-	delta, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[2].ID)
+	delta, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[1].ID)
 	if err != nil || len(delta.Items) != 1 || delta.Items[0].Name != "delta" {
 		t.Fatalf("explicit delta selection: %+v err=%v", delta, err)
 	}

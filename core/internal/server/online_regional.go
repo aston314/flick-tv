@@ -369,8 +369,9 @@ func (s *onlineService) resolveRegional(ctx context.Context, provider string, t 
 	}
 	result.LineID = lineID
 
-	// Inspect only the selected line. Other sites/lines remain idle until chosen.
-	s.inspectQualities(ctx, result.Items)
+	// The domestic provider already identifies playlists by URL suffix. Do not
+	// block playback selection on a quality probe; the shared manifest endpoint
+	// still applies the 360p policy when the player loads the HLS playlist.
 	for i := range result.Items {
 		if result.Items[i].Format == "hls" {
 			result.Items[i].Source = s.manifests.register(result.Items[i])
@@ -411,7 +412,12 @@ func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	var raw tmdbTitle
-	status, err := s.catalog.get(ctx, token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), url.Values{}, &raw)
+	// Reuse the exact metadata cache entry filled by the already-open detail
+	// page instead of issuing a second, redundant TMDB request for the same ID.
+	metadataQuery := url.Values{"append_to_response": {"credits,external_ids"}}
+	tmdbStarted := time.Now()
+	status, err := s.catalog.get(ctx, token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), metadataQuery, &raw)
+	logOnlineResolvePhase(provider, "tmdb", tmdbStarted, err)
 	if err != nil {
 		logOnlineResolve(provider, started, err, 0)
 		catalogError(w, status, err.Error())

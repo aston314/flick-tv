@@ -60,6 +60,19 @@ test('movie view keeps its trending grid and TV view starts a lazy TMDB shelf fe
 test('TMDB home rails fit 20 posters before the More card',()=>{
  assert.equal(Catalog.TV_HOME_ROW_LIMIT,20);
 });
+test('TV home removes an empty category shelf without an empty message or More card',()=>{
+ const content={innerHTML:'stale',querySelector:()=>null},parent={removed:null,removeChild(node){this.removed=node;node.parentNode=null;}},section={parentNode:parent,hidden:false,querySelector(selector){return selector==='.catalog-tv-home-content'?content:null;}};
+ const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>section},e:String});
+ c.paintTVHomeRow(['tv_today','当日播放'],{loaded:true,items:[]});
+ assert.equal(parent.removed,section);assert.equal(content.innerHTML,'stale','an empty row is removed instead of painting an empty-state prompt');
+});
+test('TV home vertical focus skips empty shelves and keeps searching the next batch',()=>{
+ const focused=[],empty={querySelector:()=>null},cards=[{getAttribute:()=> 'tv-home-next-0'},{getAttribute:()=> 'tv-home-next-1'}],filled={querySelector:selector=>selector==='.tv-home-rail'?{children:cards}:null};
+ const c=Object.assign(Object.create(Catalog.prototype),{tvHome:{pendingDown:{from:'tv-home-current',index:1},nextIndex:4},root:{querySelector(selector){return selector.indexOf('empty')>=0?empty:selector.indexOf('filled')>=0?filled:null;}},options:{currentFocus:()=> 'tv-home-current',focus:id=>{focused.push(id);return true;}},scheduleMore(){}});
+ c.finishTVHomeBatch(0,[['empty','empty'],['filled','filled']]);assert.deepEqual(focused,['tv-home-next-1']);assert.equal(c.tvHome.pendingDown,null);
+ c.tvHome.pendingDown={from:'tv-home-current',index:0};c.tvHome.nextIndex=4;let nextBatch=0;c.loadTVHomeBatch=()=>{nextBatch++;};
+ c.finishTVHomeBatch(2,[['empty-2','empty']]);assert.equal(nextBatch,1);assert.deepEqual(c.tvHome.pendingDown,{from:'tv-home-current',index:0});
+});
 test('the More action uses a block poster surface with one centered label',()=>{
  const content={innerHTML:'',querySelectorAll:()=>[],querySelector:()=>({onclick:null})},node={querySelector:()=>content};
  const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>node},e:String,imageFallbacks(){}});

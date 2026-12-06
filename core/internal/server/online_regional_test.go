@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -96,10 +97,7 @@ func TestRegionalDirectSearchDetailAndSelectedEpisodeKeepOnlyPlayableURLs(t *tes
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls = append(calls, r.URL.String())
 		if r.URL.Host == "cdn.example" {
-			if r.URL.Path != "/e2.m3u8" {
-				t.Fatal("downloaded non-selected media")
-			}
-			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080,BANDWIDTH=4000000\nvariant.m3u8\n"))}, nil
+			t.Fatal("Chinese source resolution must not probe media quality or type")
 		}
 		if r.URL.Host != "api.example" || r.Header.Get("User-Agent") == "" {
 			t.Fatal("unexpected proxy/media request", r.URL)
@@ -112,15 +110,48 @@ func TestRegionalDirectSearchDetailAndSelectedEpisodeKeepOnlyPlayableURLs(t *tes
 	})
 	season, episode := 2, 2
 	result, err := s.resolveRegional(context.Background(), "test", catalogTitle{Kind: "tv", Title: "鱿鱼游戏"}, sourceIdentity{Kind: "tv", Season: &season, Episode: &episode}, "", "")
-	if err != nil || len(result.Items) != 1 || result.Items[0].LangCode != "ko" || !strings.HasPrefix(result.Items[0].Source, "/api/player/online/manifest/") {
+	if err != nil || len(result.Items) != 1 || result.Items[0].LangCode != "ko" || result.Items[0].Format != "hls" || !strings.HasPrefix(result.Items[0].Source, "/api/player/online/manifest/") {
 		t.Fatal(result, err)
 	}
-	// Metadata inspection may read only the selected media manifest. It must
-	// never read the episode one URL, share page or media segments.
-	for _, call := range calls {
-		if strings.Contains(call, "e1.m3u8") || strings.Contains(call, "/share/") {
-			t.Fatal(calls)
+	// Only catalog search and detail endpoints are read; the player will load
+	// the selected playlist later through the shared 360p filtering endpoint.
+	if len(calls) != 2 || strings.Contains(strings.Join(calls, " "), "cdn.example") {
+		t.Fatal(calls)
+	}
+}
+
+func TestRegionalResolveReusesDetailMetadataAndDoesNotProbeQuality(t *testing.T) {
+	s := New(product.Load(), "test", false, "")
+	s.state.TMDBToken = "cache-token"
+	s.online.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
+	tmdbCalls := 0
+	s.catalog.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		tmdbCalls++
+		if r.URL.Path != "/3/movie/603" || r.URL.Query().Get("append_to_response") != "credits,external_ids" {
+			t.Fatalf("TMDB detail request does not match the detail page cache key: %s", r.URL.String())
 		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":603,"title":"测试影片","original_title":"测试影片","release_date":"2000-01-01","original_language":"zh","origin_country":["CN"]}`))}, nil
+	})
+	s.online.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "api.example" {
+			t.Fatalf("regional resolve made a media quality request: %s", r.URL.String())
+		}
+		body := `{"list":[{"vod_id":42,"vod_name":"测试影片","type_name":"剧情片","vod_year":"2000"}]}`
+		if r.URL.Query().Get("ac") == "detail" {
+			body = `{"list":[{"vod_id":42,"vod_name":"测试影片","type_name":"剧情片","vod_year":"2000","vod_play_from":"m3u8","vod_play_url":"正片$https://cdn.example/movie.m3u8"}]}`
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	var cached tmdbTitle
+	params := url.Values{"append_to_response": {"credits,external_ids"}}
+	if _, err := s.catalog.get(context.Background(), "cache-token", "/movie/603", params, &cached); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/player/online", nil)
+	response := httptest.NewRecorder()
+	s.resolveRegionalOnline(response, request, "test", sourceIdentity{Kind: "movie", TMDBID: 603}, "", "")
+	if response.Code != http.StatusOK || tmdbCalls != 1 || strings.Contains(response.Body.String(), `"quality"`) || !strings.Contains(response.Body.String(), `"source":"/api/player/online/manifest/`) {
+		t.Fatalf("regional response code=%d tmdb calls=%d body=%s", response.Code, tmdbCalls, response.Body.String())
 	}
 }
 
@@ -190,7 +221,7 @@ func TestRegionalPreferencePersistsAndRejectsUnknownSources(t *testing.T) {
 	}
 }
 
-func TestRegionalOnlySelectedLineIsInspectedAndReturned(t *testing.T) {
+func TestRegionalOnlySelectedLineIsReturnedWithoutQualityProbe(t *testing.T) {
 	s := newOnlineService()
 	s.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
 	var media []string
@@ -204,17 +235,17 @@ func TestRegionalOnlySelectedLineIsInspectedAndReturned(t *testing.T) {
 	})
 	title := catalogTitle{Kind: "movie", Title: "活着", Year: "1994"}
 	result, err := s.resolveRegional(context.Background(), "test", title, sourceIdentity{Kind: "movie"}, "1", "")
-	if err != nil || len(result.Items) != 1 || len(result.Lines) != 2 || result.LineID != "1" || len(media) != 1 || media[0] != "/one.m3u8" {
+	if err != nil || len(result.Items) != 1 || len(result.Lines) != 2 || result.LineID != "1" || result.Items[0].LineName != "first" || len(media) != 0 || !strings.HasPrefix(result.Items[0].Source, "/api/player/online/manifest/") {
 		t.Fatal(result, media, err)
 	}
 	result, err = s.resolveRegional(context.Background(), "test", title, sourceIdentity{Kind: "movie"}, "1", "2")
-	if err != nil || result.LineID != "2" || len(result.Items) != 1 || len(media) != 2 || media[1] != "/two.m3u8" {
+	if err != nil || result.LineID != "2" || len(result.Items) != 1 || result.Items[0].LineName != "second" || len(media) != 0 {
 		t.Fatal(result, media, err)
 	}
 	if _, err = s.resolveRegional(context.Background(), "test", title, sourceIdentity{Kind: "movie"}, "1", "9"); err == nil {
 		t.Fatal("unavailable line silently fell back")
 	}
-	if len(media) != 2 {
-		t.Fatal("invalid line inspected another line")
+	if len(media) != 0 {
+		t.Fatal("regional source resolution must not fetch media for a quality probe")
 	}
 }

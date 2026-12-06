@@ -238,6 +238,7 @@
     this.scheduleMore();
   };
   Catalog.prototype.appendTVHomeRow = function (section,row) {
+    if(row&&row.loaded&&!row.error&&!(row.items||[]).length)return;
     var rows=this.root.querySelector('.catalog-tv-home-rows');if(!rows)return;
     var id=section[0];
     rows.insertAdjacentHTML('beforeend','<section class="catalog-tv-home-section" data-tv-home-section="'+id+'" aria-labelledby="tv-home-title-'+id+'"><header><h2 id="tv-home-title-'+id+'">'+this.e(section[1])+'</h2></header><div class="catalog-tv-home-content"></div></section>');
@@ -249,7 +250,7 @@
     var moreCard='<button type="button" class="catalog-tv-more-card focusable" data-focus="tv-home-more-'+id+'" data-tv-home-more="'+id+'" aria-label="更多：'+this.e(section[1])+'"><div class="catalog-poster catalog-tv-more-poster"><span>更多</span></div></button>';
     if(row.error){content.innerHTML='<div class="catalog-tv-row-message"><span>'+this.e(row.error)+'</span>'+this.button('tv-home-retry-'+id,'重试')+'</div>';var retry=content.querySelector('[data-focus="tv-home-retry-'+id+'"]');retry.onclick=function(){self.fetchTVHomeRow(section);};return;}
     if(row.loading&&!row.loaded){content.innerHTML='<p class="catalog-tv-row-message"><span class="catalog-inline-spinner" aria-hidden="true"></span>正在加载…</p>';return;}
-    if(row.loaded&&!row.items.length){content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+moreCard+'</div><p class="catalog-tv-row-message">今日暂无剧集，可进入分类列表查看。</p>';var emptyMore=content.querySelector('[data-tv-home-more]');emptyMore.onclick=function(){self.openTVHomeSection(id);};return;}
+    if(row.loaded&&!row.items.length){if(node.parentNode)node.parentNode.removeChild(node);else node.hidden=true;return;}
     var cards=(row.items||[]).slice(0,TV_HOME_ROW_LIMIT).map(function(item){return self.cardMarkup(item,'tv-home-'+id+'-'+item.tmdbId);}).join('');
     cards+=moreCard;
     content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+cards+'</div>';
@@ -293,11 +294,19 @@
     });
   };
   Catalog.prototype.finishTVHomeBatch = function (start,sections) {
-    var pending=this.tvHome.pendingDown;this.tvHome.pendingDown=null;
+    var pending=this.tvHome.pendingDown;
     if(pending&&this.options.currentFocus()===pending.from&&sections.length){
-      var section=this.root.querySelector('[data-tv-home-section="'+sections[0][0]+'"]'),row=section&&section.querySelector('.tv-home-rail');
-      if(row&&row.children.length){var target=row.children[Math.min(pending.index,row.children.length-1)];this.options.focus(target.getAttribute('data-focus'));}
-      else if(section){var fallback=section.querySelector('.focusable');if(fallback)this.options.focus(fallback.getAttribute('data-focus'));}
+      var target=null;
+      for(var i=0;i<sections.length&&!target;i++){
+        var section=this.root.querySelector('[data-tv-home-section="'+sections[i][0]+'"]');
+        if(!section)continue;
+        var row=section.querySelector('.tv-home-rail');
+        if(row&&row.children.length)target=row.children[Math.min(pending.index,row.children.length-1)];
+        else target=section.querySelector('.focusable');
+      }
+      if(target){this.tvHome.pendingDown=null;this.options.focus(target.getAttribute('data-focus'));}
+      else if(this.tvHome.nextIndex<TV_HOME_SECTIONS.length){this.loadTVHomeBatch();return;}
+      else this.tvHome.pendingDown=null;
     }
     this.scheduleMore();
   };

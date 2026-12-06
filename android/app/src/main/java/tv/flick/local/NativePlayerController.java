@@ -14,7 +14,8 @@ final class NativePlayerController {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMpvPlayerController mpv;
     private final NativeMedia3PlayerController media3;
-    private boolean useMedia3, destroyed;
+    private volatile boolean useMedia3;
+    private boolean destroyed;
     private float x, y, width = 1, height = 1;
     private int rootWidth = 1, rootHeight = 1;
 
@@ -43,6 +44,7 @@ final class NativePlayerController {
     void toggle() { main.post(() -> { if (useMedia3) media3.toggle(); else mpv.toggle(); }); }
     boolean handlesVolumeKeys() { return useMedia3 && media3.handlesVolumeKeys(); }
     boolean isMedia3Active() { return useMedia3 && media3.isActive(); }
+    String playbackDiagnostics() { return useMedia3 ? media3.diagnosticsSnapshot() : "{\"available\":false}"; }
     boolean isAudioTrackKnown() { return useMedia3 && media3.isAudioTrackKnown(); }
     boolean isSystemPassthrough() { return useMedia3 && media3.isSystemPassthrough(); }
     void adjustMedia3VolumeByKey(int keyCode) {

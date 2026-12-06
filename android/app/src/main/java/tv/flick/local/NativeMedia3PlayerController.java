@@ -4,12 +4,16 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.hardware.display.DisplayManager;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.Display;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
 import android.view.TextureView;
@@ -41,6 +45,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 
 /** Media3 video/audio only. Focus, controls and text captions stay in WebView. */
@@ -61,6 +66,12 @@ final class NativeMedia3PlayerController {
     private int volumePercent;
     private ExoPlayer player;
     private String session = "", subtitleToken = "";
+    private volatile String diagnosticsJson = "{\"available\":false}";
+    private String sourceFormat = "", videoDecoder = "", lastError = "";
+    private String cachedDecoderMime = "", cachedDecoderCandidates = "[]";
+    private boolean sourceHdrHint, audioOffload, audioTunneling;
+    private int audioEncoding = C.ENCODING_INVALID, audioChannelConfig, audioSampleRate;
+    private long lastDiagnosticsUpdate;
     private int subtitleId = -1;
     private long openedAt;
     private boolean firstFrame, muted;
@@ -75,6 +86,7 @@ final class NativeMedia3PlayerController {
             emit("time", Double.toString(player.getCurrentPosition() / 1000d));
             if (duration != C.TIME_UNSET && duration > 0) emit("duration", Double.toString(duration / 1000d));
             if (loopA >= 0 && loopB > loopA && player.getCurrentPosition() / 1000d >= loopB) seek(loopA);
+            if (SystemClock.elapsedRealtime() - lastDiagnosticsUpdate >= 2000) updateDiagnostics(player);
             main.postDelayed(this, 250);
         }
     };
@@ -102,8 +114,12 @@ final class NativeMedia3PlayerController {
         surfaceFrame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fitVideo());
         root.addView(surfaceFrame,0,new FrameLayout.LayoutParams(-1,-1));
     }
+    String diagnosticsSnapshot() { return diagnosticsJson; }
     void open(String url, String token, double position, JSONObject options) {
         close(); session=token; openedAt=SystemClock.elapsedRealtime(); firstFrame=false; size=VideoSize.UNKNOWN; qualityId=-1;
+        sourceFormat=options.optString("format", "");sourceHdrHint=options.optBoolean("hdr",false);lastError="";videoDecoder="";
+        audioEncoding=C.ENCODING_INVALID;audioOffload=false;audioTunneling=false;audioChannelConfig=0;audioSampleRate=0;
+        cachedDecoderMime="";cachedDecoderCandidates="[]";lastDiagnosticsUpdate=0;
         try {
             Map<String,String> headers = new HashMap<>();
             JSONObject supplied = options.optJSONObject("headers");
@@ -142,6 +158,7 @@ final class NativeMedia3PlayerController {
                     .setHandleAudioBecomingNoisy(true).build();
             player=owner;
             audioTrackKnown=false; systemPassthrough=false;
+            updateDiagnostics(owner);
             owner.setTrackSelectionParameters(owner.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
             owner.addListener(new Player.Listener() {
                 private boolean current() { return player==owner; }
@@ -151,20 +168,22 @@ final class NativeMedia3PlayerController {
                     else if (state==Player.STATE_READY) {
                         emit("cache-ready",""); emit(owner.getPlayWhenReady()?"playing":"paused",""); log("ready",owner);
                     } else if (state==Player.STATE_ENDED) emit("ended","");
+                    updateDiagnostics(owner);
                 }
                 @Override public void onPlayWhenReadyChanged(boolean ready,int reason) { if(current()) emit(ready?"playing":"paused",""); }
                 @Override public void onRenderedFirstFrame() {
-                    if(current()&&!firstFrame){firstFrame=true;if(texture!=null)texture.setAlpha(1f);emit("first-frame","");log("first-frame",owner);}
+                    if(current()&&!firstFrame){firstFrame=true;if(texture!=null)texture.setAlpha(1f);emit("first-frame","");log("first-frame",owner);updateDiagnostics(owner);}
                 }
                 @Override public void onPlayerError(PlaybackException error) {
-                    if(current()){emit("failed","在线视频播放失败（"+error.getErrorCodeName()+"）");log("error:"+error.getErrorCodeName(),owner);}
+                    if(current()){lastError=error.getErrorCodeName();updateDiagnostics(owner);emit("failed","在线视频播放失败（"+error.getErrorCodeName()+"）");log("error:"+error.getErrorCodeName(),owner);}
                 }
                 @Override public void onVideoSizeChanged(VideoSize videoSize) {
                     if(!current())return;size=videoSize;fitVideo();
                     try {emit("video-size",new JSONObject().put("width",size.width).put("height",size.height).toString());}catch(Exception ignored){}
+                    updateDiagnostics(owner);
                 }
-                @Override public void onTracksChanged(Tracks tracks) { if(current()) publishTracks(); }
-                @Override public void onTrackSelectionParametersChanged(androidx.media3.common.TrackSelectionParameters parameters) { if(current()) publishTracks(); }
+                @Override public void onTracksChanged(Tracks tracks) { if(current()){publishTracks();updateDiagnostics(owner);} }
+                @Override public void onTrackSelectionParametersChanged(androidx.media3.common.TrackSelectionParameters parameters) { if(current()){publishTracks();updateDiagnostics(owner);} }
                 @Override public void onCues(CueGroup group) {
                     if(!current())return;
                     StringBuilder text=new StringBuilder();
@@ -177,6 +196,9 @@ final class NativeMedia3PlayerController {
             });
             owner.addAnalyticsListener(new AnalyticsListener() {
                 private boolean current() { return player==owner; }
+                @Override public void onVideoDecoderInitialized(AnalyticsListener.EventTime eventTime, String decoderName, long initializedTimestampMs, long initializationDurationMs) {
+                    if(current()){videoDecoder=decoderName;Log.i("FlickMedia3Video","decoder="+decoderName+" initMs="+initializationDurationMs);updateDiagnostics(owner);}
+                }
                 @Override public void onAudioTrackInitialized(AnalyticsListener.EventTime eventTime, AudioSink.AudioTrackConfig config) {
                     if(current()) NativeMedia3PlayerController.this.onAudioTrackInitialized(owner,config);
                 }
@@ -196,10 +218,80 @@ final class NativeMedia3PlayerController {
             Log.i("FlickMedia3Audio", "pre-prepare volumePercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted);
             emit("volume",Integer.toString(volumePercent));
             owner.setMediaItem(item.build(),Math.max(0,(long)(position*1000)));
+            updateDiagnostics(owner);
             emit("preparing","");emit("chapters","[]");owner.prepare();owner.play();
             main.post(ticker);
-        } catch(Exception error) {emit("failed","Media3 初始化失败："+error.getClass().getSimpleName());closePlayer();}
+        } catch(Exception error) {lastError="初始化失败："+error.getClass().getSimpleName();if(player!=null)updateDiagnostics(player);emit("failed","Media3 初始化失败："+error.getClass().getSimpleName());closePlayer();}
     }
+    private void updateDiagnostics(ExoPlayer owner) {
+        if(owner==null||owner!=player)return;
+        try {
+            Format selected=null;
+            for(Tracks.Group group:owner.getCurrentTracks().getGroups()) {
+                if(group.getType()!=C.TRACK_TYPE_VIDEO)continue;
+                for(int i=0;i<group.length;i++)if(group.isTrackSelected(i)){selected=group.getTrackFormat(i);break;}
+                if(selected!=null)break;
+            }
+            JSONObject video=new JSONObject();String mime="";
+            if(selected!=null){
+                mime=selected.sampleMimeType==null?"":selected.sampleMimeType;
+                androidx.media3.common.ColorInfo color=selected.colorInfo;
+                video.put("mime",mime).put("codec",selected.codecs==null?mime:selected.codecs)
+                        .put("width",selected.width).put("height",selected.height).put("frameRate",selected.frameRate)
+                        .put("colorSpace",color==null?"":colorSpaceLabel(color.colorSpace))
+                        .put("colorRange",color==null?"":colorRangeLabel(color.colorRange))
+                        .put("colorTransfer",color==null?"":colorTransferLabel(color.colorTransfer))
+                        .put("hdrStaticInfo",color!=null&&color.hdrStaticInfo!=null);
+            }
+            JSONArray candidates=new JSONArray(decoderCandidates(mime));
+            JSONArray displayHdr=new JSONArray();
+            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.N){
+                DisplayManager displays=(DisplayManager)context.getSystemService(Context.DISPLAY_SERVICE);
+                Display display=displays==null?null:displays.getDisplay(Display.DEFAULT_DISPLAY);
+                if(display!=null&&display.getHdrCapabilities()!=null)for(int type:display.getHdrCapabilities().getSupportedHdrTypes())displayHdr.put(hdrTypeLabel(type));
+            }
+            String state;
+            switch(owner.getPlaybackState()){
+                case Player.STATE_BUFFERING:state="缓冲中";break;
+                case Player.STATE_READY:state=owner.getPlayWhenReady()?"播放中":"已暂停";break;
+                case Player.STATE_ENDED:state="已结束";break;
+                default:state="准备中";break;
+            }
+            JSONObject audio=new JSONObject();
+            if(audioEncoding!=C.ENCODING_INVALID)audio.put("encoding",audioEncodingLabel(audioEncoding));
+            audio.put("offload",audioOffload).put("tunneling",audioTunneling).put("channelConfig",audioChannelConfig).put("sampleRate",audioSampleRate);
+            diagnosticsJson=new JSONObject().put("available",true).put("device",Build.MANUFACTURER+" "+Build.MODEL)
+                    .put("android",Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")").put("displayHdrTypes",displayHdr)
+                    .put("sourceFormat",sourceFormat).put("sourceHdrHint",sourceHdrHint)
+                    .put("surface",videoSurface!=null?"SurfaceView":"TextureView").put("firstFrame",firstFrame)
+                    .put("state",state).put("positionMs",Math.max(0,owner.getCurrentPosition()))
+                    .put("bufferedMs",Math.max(0,owner.getTotalBufferedDuration())).put("videoDecoder",videoDecoder)
+                    .put("video",video).put("decoderCandidates",candidates).put("audio",audio).put("error",lastError).toString();
+            lastDiagnosticsUpdate=SystemClock.elapsedRealtime();
+        }catch(Exception ignored){}
+    }
+    private String decoderCandidates(String mime){
+        if(mime==null||mime.isEmpty())return "[]";
+        if(mime.equals(cachedDecoderMime))return cachedDecoderCandidates;
+        JSONArray result=new JSONArray();
+        try{
+            for(MediaCodecInfo info:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
+                if(info.isEncoder())continue;boolean supports=false;
+                for(String type:info.getSupportedTypes())if(mime.equalsIgnoreCase(type)){supports=true;break;}
+                if(!supports)continue;
+                String name=info.getName(),lower=name.toLowerCase(Locale.ROOT);
+                boolean hardware=Build.VERSION.SDK_INT>=29?info.isHardwareAccelerated():!(lower.startsWith("omx.google.")||lower.startsWith("c2.android.")||lower.startsWith("c2.google.")||lower.contains(".sw"));
+                result.put(new JSONObject().put("name",name).put("hardware",hardware));
+                if(result.length()>=8)break;
+            }
+        }catch(Exception ignored){}
+        cachedDecoderMime=mime;cachedDecoderCandidates=result.toString();return cachedDecoderCandidates;
+    }
+    private static String colorSpaceLabel(int value){switch(value){case C.COLOR_SPACE_BT709:return "BT.709";case C.COLOR_SPACE_BT601:return "BT.601";case C.COLOR_SPACE_BT2020:return "BT.2020";default:return value==C.NO_VALUE?"未知":"色彩空间 "+value;}}
+    private static String colorRangeLabel(int value){switch(value){case C.COLOR_RANGE_FULL:return "全范围";case C.COLOR_RANGE_LIMITED:return "有限范围";default:return value==C.NO_VALUE?"未知":"范围 "+value;}}
+    private static String colorTransferLabel(int value){switch(value){case C.COLOR_TRANSFER_ST2084:return "PQ (ST 2084)";case C.COLOR_TRANSFER_HLG:return "HLG";case C.COLOR_TRANSFER_SDR:return "SDR";default:return value==C.NO_VALUE?"未知":"传递函数 "+value;}}
+    private static String hdrTypeLabel(int value){switch(value){case 1:return "Dolby Vision";case 2:return "HDR10";case 3:return "HLG";case 4:return "HDR10+";default:return "HDR类型 "+value;}}
+    private static String audioEncodingLabel(int value){switch(value){case C.ENCODING_AAC_LC:return "AAC";case C.ENCODING_AC3:return "AC-3";case C.ENCODING_E_AC3:return "E-AC-3";case C.ENCODING_E_AC3_JOC:return "E-AC-3 JOC";case C.ENCODING_DTS:return "DTS";case C.ENCODING_DTS_HD:return "DTS-HD";case C.ENCODING_DOLBY_TRUEHD:return "TrueHD";case C.ENCODING_PCM_16BIT:return "PCM 16-bit";case C.ENCODING_PCM_FLOAT:return "PCM float";default:return "编码 "+value;}}
     private static int clampPercent(int value) { return Math.max(0,Math.min(100,value)); }
     private static boolean isPassthroughEncoding(int encoding) {
         return encoding==C.ENCODING_AC3 || encoding==C.ENCODING_E_AC3 || encoding==C.ENCODING_E_AC3_JOC
@@ -212,16 +304,20 @@ final class NativeMedia3PlayerController {
     private void onAudioTrackInitialized(ExoPlayer owner, AudioSink.AudioTrackConfig config) {
         audioTrackKnown=true;
         systemPassthrough=!config.offload && isPassthroughEncoding(config.encoding);
+        audioEncoding=config.encoding;audioOffload=config.offload;audioTunneling=config.tunneling;audioChannelConfig=config.channelConfig;audioSampleRate=config.sampleRate;
         applyPlayerVolume(owner);
         Log.i("FlickMedia3Audio", "track initialized encoding="+config.encoding+" offload="+config.offload
                 +" passthrough="+systemPassthrough+" tunneling="+config.tunneling+" channelConfig="+config.channelConfig
                 +" sampleRate="+config.sampleRate+" playerVolume="+owner.getVolume()+" savedVolumePercent="+volumePercent);
+        updateDiagnostics(owner);
     }
     private void onAudioTrackReleased(ExoPlayer owner, AudioSink.AudioTrackConfig config) {
         Log.i("FlickMedia3Audio", "track released encoding="+config.encoding+" offload="+config.offload
                 +" tunneling="+config.tunneling+" channelConfig="+config.channelConfig+" sampleRate="+config.sampleRate);
         audioTrackKnown=false;
         systemPassthrough=false;
+        audioEncoding=C.ENCODING_INVALID;audioOffload=false;audioTunneling=false;audioChannelConfig=0;audioSampleRate=0;
+        updateDiagnostics(owner);
     }
     private void setVolumePercent(int value, String reason) {
         volumePercent=clampPercent(value);
@@ -343,5 +439,5 @@ final class NativeMedia3PlayerController {
         }catch(RuntimeException error){frame.recycle();callback.onCaptured(null);}
     }
     private void closePlayer(){main.removeCallbacks(ticker);ExoPlayer old=player;player=null;if(old!=null){if(videoSurface!=null)old.clearVideoSurfaceView(videoSurface);else old.clearVideoTextureView(texture);old.release();}if(texture!=null)texture.setAlpha(0f);surfaceFrame.setVisibility(View.INVISIBLE);trackChoices.clear();trackTypes.clear();}
-    void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;audioTrackKnown=false;systemPassthrough=false;}
+    void close(){closePlayer();session="";subtitleToken="";subtitleId=-1;firstFrame=false;loopA=-1;loopB=-1;audioTrackKnown=false;systemPassthrough=false;sourceFormat="";sourceHdrHint=false;videoDecoder="";lastError="";audioEncoding=C.ENCODING_INVALID;audioOffload=false;audioTunneling=false;audioChannelConfig=0;audioSampleRate=0;diagnosticsJson="{\"available\":false}";}
 }

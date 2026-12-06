@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.content.ComponentName;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -28,6 +30,7 @@ import android.webkit.WebViewClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
@@ -211,6 +214,20 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void diagnostics(String value) {}
+        @JavascriptInterface public String playbackDiagnostics() {
+            return nativePlayer == null ? "{\"available\":false}" : nativePlayer.playbackDiagnostics();
+        }
+        @JavascriptInterface public void copyText(String value) {
+            if (value == null || value.length() > 16000) return;
+            String text = value;
+            main.post(() -> {
+                ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Flick 播放诊断", text));
+                    Toast.makeText(MainActivity.this, "诊断信息已复制", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
         @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
         @JavascriptInterface public void finishTextEditing() {
             textEditing = false;

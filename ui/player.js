@@ -50,6 +50,49 @@
     var value = typeof this.options.locale === 'function' ? this.options.locale() : this.options.locale;
     return value || (document.documentElement && document.documentElement.lang) || 'zh-Hans';
   };
+  Player.prototype.readNativeDiagnostics = function () {
+    try {
+      var bridge = window.FlickTVApp;
+      if (!this.native || !bridge || typeof bridge.playbackDiagnostics !== 'function') return null;
+      var value = bridge.playbackDiagnostics();
+      return typeof value === 'string' ? JSON.parse(value || '{}') : value;
+    } catch (_) { return null; }
+  };
+  Player.prototype.diagnosticRows = function () {
+    var d = this.readNativeDiagnostics(), rows = [];
+    if (!d || !d.available) return [['状态', d && d.reason || '当前没有可读取的 Media3 播放诊断']];
+    var video = d.video || {}, audio = d.audio || {};
+    function join(values) { return (values || []).filter(function (value) { return !!value; }).join(' · '); }
+    function yesNo(value) { return value ? '有' : '无'; }
+    rows.push(['设备', join([d.device, d.android ? 'Android ' + d.android : '']) || '未知']);
+    rows.push(['屏幕 HDR', (d.displayHdrTypes || []).join('、') || '系统未报告 HDR 能力']);
+    rows.push(['片源标记', d.sourceHdrHint ? '清单标记 PQ / HDR' : (d.sourceFormat || '在线视频') + ' · 未标记 HDR']);
+    rows.push(['视频轨道', join([video.codec || video.mime, video.width > 0 && video.height > 0 ? video.width + ' × ' + video.height : '', video.frameRate > 0 ? Math.round(video.frameRate * 100) / 100 + ' fps' : '']) || '等待轨道信息']);
+    rows.push(['色彩信息', join([video.colorSpace, video.colorRange, video.colorTransfer]) || '暂无色彩元数据']);
+    rows.push(['HDR 静态元数据', yesNo(video.hdrStaticInfo)]);
+    rows.push(['当前解码器', d.videoDecoder || '尚未报告']);
+    var candidates = (d.decoderCandidates || []).map(function (decoder) { return decoder.name + (decoder.hardware ? '（硬件）' : '（软件）'); });
+    rows.push(['设备可用解码器', candidates.join('、') || '未查询到']);
+    rows.push(['视频输出', (d.surface || '未知') + ' · ' + (d.firstFrame ? '首帧已显示' : '等待首帧')]);
+    rows.push(['播放状态', join([d.state, typeof d.positionMs === 'number' ? '位置 ' + formatTime(d.positionMs / 1000) : '', typeof d.bufferedMs === 'number' ? '已缓冲 ' + formatTime(d.bufferedMs / 1000) : '']) || this.model.phase]);
+    if (audio.encoding) rows.push(['音频输出', join([audio.encoding, audio.offload ? '卸载' : '', audio.tunneling ? '隧道' : ''])]);
+    if (d.error) rows.push(['最近错误', d.error]);
+    return rows;
+  };
+  Player.prototype.diagnosticText = function () {
+    return this.diagnosticRows().map(function (row) { return row[0] + '：' + row[1]; }).join('\n');
+  };
+  Player.prototype.diagnosticMarkup = function () {
+    var escape = this.options.escape;
+    return '<div class="player-diagnostic-rows">' + this.diagnosticRows().map(function (row) {
+      return '<div class="player-diagnostic-row"><strong>' + escape(row[0]) + '</strong><span>' + escape(row[1]) + '</span></div>';
+    }).join('') + '</div>';
+  };
+  Player.prototype.setFrameCover = function (visible) {
+    var cover = this.root && this.root.querySelector('.player-frame-cover');
+    if (cover) cover.hidden = !visible;
+  };
+  Player.prototype.needsFrameCover = function (item) { return !!(this.native && item && item.player === 'media3' && !item.torrentId); };
   Player.prototype.trackLabel = function (track) {
     return window.FlickTrackLabels ? window.FlickTrackLabels.label(track,this.uiLocale()) : track.display_label || track.title || track.language || ('字幕轨道 ' + track.id);
   };
@@ -118,6 +161,7 @@
     var b = this.button.bind(this), step = this.prefs().seekStep;
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
+      '<div class="player-frame-cover"' + (this.needsFrameCover(item) ? '' : ' hidden') + ' aria-hidden="true"></div>' +
       '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading" data-player-subheading>' + this.options.escape(Model.videoSubheading(item.meta, this.videoResolution)) + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p><div class="player-error-actions">' + this.errorActionButton('player-retry', '重新播放', 'retryPlay', 'retry') + this.errorActionButton('player-error-close', '返回', 'back', 'close') + '</div></div>' +
@@ -296,6 +340,7 @@
     // A completed seek can land on a different timestamp in an irregular file.
     // Its next reported clock is authoritative even when outside the target.
     if (event === 'cache-ready' && this.seekPending) this.seekPending.restarted = true;
+    if (event === 'first-frame' || event === 'failed') this.setFrameCover(false);
     if (event === 'failed' || event === 'ended') { this.seekPending = null; this.seekFeedback = null; this.clearScrub(); }
     var previous = this.model.phase;
     Model.reduce(this.model, event, detail);
@@ -656,7 +701,11 @@
     } else if (name === 'more') {
       title = '播放选项';
       body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue') +
+        (this.native && this.item.player === 'media3' ? b('menu-playback-diagnostics', '播放诊断', 'menu-playback-diagnostics') : '') +
         b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + b('menu-pip', '画中画', 'pip');
+    } else if (name === 'playback-diagnostics') {
+      title = '播放诊断';
+      body = this.diagnosticMarkup() + b('diagnostics-copy', '复制诊断信息', 'diagnostics-copy');
     } else if (name === 'audio') {
       title = '音轨与音量';
       body = '<section class="volume-setting"><label class="volume-heading" for="menu-volume">音量<output data-volume-value for="menu-volume">' + Math.round(this.model.volume) + '%</output></label>' +
@@ -716,6 +765,13 @@
     this.bindMenu();
     var entry = 'menu-back';
     if (name === 'subtitle-language') entry = 'subtitle-language-' + preferred;
+    else if (name === 'playback-diagnostics') {
+      var diagnosticsBody = panel.querySelector('.menu-body');
+      diagnosticsBody.classList.add('focusable');
+      diagnosticsBody.setAttribute('data-focus', 'menu-content');
+      diagnosticsBody.setAttribute('tabindex', '-1');
+      entry = 'menu-content';
+    }
     else if (this.android) {
       var first = panel.querySelector('.focusable:not([disabled])');
       if (!first) {
@@ -782,6 +838,12 @@
   Player.prototype.menuAction = function (action) {
     var value;
     if (action === 'menu-close') this.closeMenu();
+    else if (action === 'diagnostics-copy') {
+      var bridge = window.FlickTVApp, text = this.diagnosticText();
+      if (bridge && typeof bridge.copyText === 'function') bridge.copyText(text);
+      else if (window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText) window.navigator.clipboard.writeText(text);
+      else if (this.options.toast) this.options.toast('当前环境不支持复制');
+    }
     else if (action.indexOf('quality-') === 0) {
       value = action === 'quality-auto' ? -1 : Number(action.slice(8));
       if (value < 0 || (this.videoTracks || []).some(function (t) { return Number(t.id) === value; })) { this.command('quality',value); this.closeMenu(); }
@@ -1289,7 +1351,16 @@
     if (this.menu) {
       var panel = this.root.querySelector('.player-menu');
       if (current.getAttribute('data-focus') === 'menu-content') {
-        if (direction === 'up' || direction === 'down') current.scrollTop += Math.max(40, current.clientHeight * .6) * (direction === 'up' ? -1 : 1);
+        if (direction === 'up' || direction === 'down') {
+          var contentTop = Number(current.scrollTop) || 0, contentMax = Number(current.scrollHeight) - Number(current.clientHeight);
+          if (direction === 'down' && contentMax >= 0 && contentTop >= contentMax - 4) {
+            var copyAction = panel.querySelector('[data-focus="diagnostics-copy"]');
+            if (copyAction) { moveTo(copyAction); return true; }
+          }
+          var menuBack = direction === 'up' && contentTop <= 0 ? panel.querySelector('[data-focus="menu-back"]') : null;
+          if (menuBack) { moveTo(menuBack); return true; }
+          current.scrollTop = Math.max(0, contentTop + Math.max(40, current.clientHeight * .6) * (direction === 'up' ? -1 : 1));
+        }
         return true;
       }
       if ((direction === 'left' || direction === 'right') && current.parentNode && current.parentNode.classList && current.parentNode.classList.contains('subtitle-delay')) {

@@ -80,6 +80,52 @@ test('playback failure actions move horizontally and keep focus bounded vertical
   Player.prototype.moveFocus.call(player, retry, 'down'); assert.equal(focused, 'player-retry');
 });
 
+test('Media3 frame cover stays over the reused surface until its first frame or failure', () => {
+  const cover = { hidden: false };
+  const player = Object.assign(Object.create(Player.prototype), {
+    native:true, item:{player:'media3'}, model:Model.create(), root:{querySelector:selector=>selector==='.player-frame-cover'?cover:null},
+    runtime:{}, render(){}, save(){}, clearScrub(){}, showControls(){}, options:{focus(){}}
+  });
+  assert.equal(player.needsFrameCover(player.item),true);
+  assert.equal(player.needsFrameCover({player:'mpv'}),false);
+  assert.equal(player.needsFrameCover({player:'media3',torrentId:'hash'}),false);
+  player.setFrameCover(true); assert.equal(cover.hidden, false);
+  player.event('first-frame'); assert.equal(cover.hidden, true);
+  cover.hidden=false;player.model=Model.create();
+  player.event('failed','codec error');
+  assert.equal(cover.hidden, true);
+});
+
+test('Media3 diagnostics expose HDR path facts without media URLs or request headers', () => {
+  const prior = window.FlickTVApp;
+  window.FlickTVApp = { playbackDiagnostics: () => JSON.stringify({
+    available:true,device:'NVIDIA SHIELD',android:'11',displayHdrTypes:['HDR10','HLG'],sourceHdrHint:true,sourceFormat:'HLS',
+    video:{mime:'video/hevc',codec:'HEVC Main 10',width:3832,height:1600,frameRate:23.976,colorSpace:'BT.2020',colorRange:'Limited',colorTransfer:'PQ (ST 2084)',hdrStaticInfo:true},
+    videoDecoder:'OMX.Nvidia.h265.decode',decoderCandidates:[{name:'OMX.Nvidia.h265.decode',hardware:true}],surface:'SurfaceView',firstFrame:true,state:'playing',positionMs:60000,bufferedMs:4000,
+    audio:{encoding:'AAC',offload:false,tunneling:false},error:''
+  }) };
+  const player = Object.assign(Object.create(Player.prototype), { native:true, model:{phase:'playing'}, options:{escape:String} });
+  try {
+    const rows = player.diagnosticRows();
+    assert.ok(rows.some(row => row[0] === '屏幕 HDR' && row[1] === 'HDR10、HLG'));
+    assert.ok(rows.some(row => row[0] === '色彩信息' && /PQ/.test(row[1])));
+    assert.ok(rows.some(row => row[0] === '视频输出' && /SurfaceView/.test(row[1])));
+    const html = player.diagnosticMarkup();
+    assert.match(html, /player-diagnostic-row/);
+    assert.doesNotMatch(html, /https?:\/\/|cookie|authorization/i);
+  } finally { window.FlickTVApp = prior; }
+});
+
+test('diagnostics reading region scrolls first and then moves focus to copy action', () => {
+  let focused = '';
+  const copy = { disabled:false, getAttribute:()=> 'diagnostics-copy' };
+  const body = { scrollTop:70, scrollHeight:270, clientHeight:200, getAttribute:()=> 'menu-content' };
+  const panel = { querySelector:selector=>selector==='[data-focus="diagnostics-copy"]'?copy:null };
+  const player = { menu:'playback-diagnostics', root:{querySelector:()=>panel}, options:{focus:id=>{focused=id;return true;}} };
+  Player.prototype.moveFocus.call(player,body,'down');
+  assert.equal(focused,'diagnostics-copy');
+});
+
 test('the explicit playback focus route connects the timeline and control row', () => {
   let focused = '';
   const make = id => ({ disabled: false, offsetWidth: 1, offsetHeight: 1, getAttribute: () => id });

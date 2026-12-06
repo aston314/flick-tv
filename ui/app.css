@@ -178,6 +178,7 @@ h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .native-player-active .player-panel { background: transparent; }
 .native-player-active .player-surface-native { background: transparent; }
 .native-player-active .player-surface-native > div { display: none; }
+.player-frame-cover { position: absolute; inset: 0; z-index: 4; background: #000; pointer-events: none; }
 .html-video { display: block; width: 100%; height: 100%; background: #000; object-fit: contain; }
 .player-loading { position: absolute; inset: 0; z-index: 6; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--text); background: rgba(3, 6, 14, .28); pointer-events: none; }
 .player-loading.is-visible { display: flex; }
@@ -227,9 +228,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .player-header, .player-actions { transition: opacity .2s; }
 .controls-hidden .player-header, .controls-hidden .player-actions { opacity: 0; visibility: hidden; pointer-events: none; }
 .controls-hidden .player-panel { cursor: none; }
-.player-loading { z-index: 3; font-size: 18px; }
+.player-loading { z-index: 6; font-size: 18px; }
 .player-buffer-detail { font-size: 13px; color: #c0c6d6; }
-.player-error { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #080b16e6; padding: 80px; text-align: center; }
+.player-error { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #080b16e6; padding: 80px; text-align: center; }
 .player-error strong { font-size: 26px; }.player-error p { color: var(--muted); max-width: 600px; line-height: 1.6; }
 .player-error-actions { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 20px; margin-top: 10px; }
 .player-error-action { min-width: 188px; min-height: 58px; padding: 12px 20px; border-radius: 14px; color: var(--text); background: rgba(30,33,46,.94); font-size: 17px; line-height: 1.3; text-align: center; }
@@ -241,7 +242,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .menu-heading { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .menu-heading .player-button { padding: 7px 12px; font-size: 13px; }
 .menu-body { overflow-y: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 10px; }
+.menu-body.focusable:focus, .menu-body.focusable.is-focused { position: relative; z-index: auto; outline: 2px solid var(--cyan); outline-offset: -3px; box-shadow: inset 0 0 0 1px rgba(113,217,233,.32); }
 .menu-body > .player-button { text-align: left; flex-shrink: 0; }
+.player-diagnostic-rows { display: flex; flex-direction: column; gap: 9px; padding: 5px 3px 12px; }
+.player-diagnostic-row { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 1.45; }
+.player-diagnostic-row strong { flex: 0 0 106px; color: var(--muted); font-weight: 500; }
+.player-diagnostic-row span { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 .subtitle-track-label { display: block; overflow-wrap: break-word; line-height: 1.45; }
 .subtitle-track-preview { display: block; max-width: 100%; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--muted); text-align: start; }
 .menu-label { display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 13px; margin-bottom: 8px; }

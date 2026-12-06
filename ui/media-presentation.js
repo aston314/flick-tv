@@ -23,7 +23,13 @@
     var episode = Number(identity.episode || item && item.episode);
     if (identity.kind !== 'tv' && !(item && item.series)) return '';
     if (!(season > 0) || !(episode > 0)) return '';
-    return '第 ' + season + ' 季 · 第 ' + episode + ' 集' + (identity.episodeName ? ' · ' + identity.episodeName : '');
+    var name = String(identity.episodeName || '').trim();
+    if (windowEpisodeNameIsNumber(name, episode)) name = '';
+    return '第 ' + season + ' 季 · 第 ' + episode + ' 集' + (name ? ' · ' + name : '');
+  }
+  function windowEpisodeNameIsNumber(name, episode) {
+    if (!name) return false;
+    return new RegExp('^第\\s*0*' + Number(episode) + '\\s*集$').test(name) || new RegExp('^S0*\\d+\\s*E0*' + Number(episode) + '$', 'i').test(name);
   }
   function displayTitle(item) {
     var series = seriesTitle(item), episode = episodeLabel(item);

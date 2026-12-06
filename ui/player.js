@@ -16,6 +16,10 @@
     this.fullscreen = false; this.loopA = null; this.loopB = null; this.repeat = false;
     this.runtime = { speed: 1, volume: 100, muted: false };
     this.scrub = null; this.seekPending = null; this.seekFeedback = null; this.stopScrub = null;
+    this.episodeResolveRequest = null; this.episodeListRequest = null; this.episodeProgressRequest = null;
+    this.episodeListRevision = 0; this.episodeResolveRevision = 0; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = [];
+    this.episodeMenuLoading = false; this.episodeMenuError = ''; this.episodeResolvePending = false; this.autoAdvanceAfterEpisodeLoad = false;
+    this.trimIntroPending = false; this.trimIntroHandled = false; this.trimOutroHandled = false; this.trimOutroArmed = false;
     this.historyAt = 0; this.subtitleName = ''; this.videoResolution = ''; this.audioTracks = []; this.videoTracks = []; this.qualitySelection = -1; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false; this.activeImageSubtitleId = null;
     var self = this;
     window.FlickTVPlayerEvent = function (event, detail, session) {
@@ -115,7 +119,8 @@
       more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
       fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/>',
       exitFullscreen: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m13-5h-3a2 2 0 0 0-2 2v3"/>',
-      retry: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/>'
+      retry: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/>',
+      trim: '<path d="M3 12h5m8 0h5"/><rect x="8" y="6" width="8" height="12" rx="2"/><path d="M12 9v6"/>'
     };
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.more) + '</g></svg>';
   }
@@ -126,7 +131,7 @@
     button.innerHTML = '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>';
   };
   Player.prototype.button = function (id, text, action, extra) {
-    var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', speed: 'speed', quality: 'quality', subtitles: 'subtitles', 'subtitle-download': 'subtitleDownload', 'subtitle-translation': 'subtitleTranslate', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
+    var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', speed: 'speed', quality: 'quality', subtitles: 'subtitles', 'subtitle-download': 'subtitleDownload', 'subtitle-translation': 'subtitleTranslate', 'episode-trim': 'trim', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
     var icon = icons[action];
     var safe = String(text).replace(/<[^>]*>/g, '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     var content = icon ? '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>' : text;
@@ -137,6 +142,10 @@
   };
   Player.prototype.open = function (item, queue) {
     var self = this, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
+    if (item && item.onlinePlayback && !item.source) {
+      this.resolveOnlineEpisode(item, queue || this.queue, false);
+      return;
+    }
     if (item.torrentId && this.options.prepare) {
       this.close(true, item); this.returnFocus = returnFocus;
       this.options.prepare(item, queue || [item], function () { self.present(item, queue, returnFocus); }, returnFocus);
@@ -147,6 +156,20 @@
   Player.prototype.present = function (item, queue, returnFocus) {
     var self = this;
     this.close(true, item); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
+    this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = [];
+    this.episodeMenuLoading = false; this.episodeMenuError = ''; this.episodeResolvePending = false; this.autoAdvanceAfterEpisodeLoad = false;
+    var subtitleContext = item.subtitleContext || {}, route = item.onlinePlayback || null;
+    this.trimSeriesId = Model.isTMDBSeries(subtitleContext) ? String(Number(subtitleContext.tmdbId)) : '';
+    this.trimSettings = Model.episodeTrim(this.prefs(), this.trimSeriesId);
+    this.trimIntroPending = false; this.trimIntroHandled = false; this.trimOutroHandled = false; this.trimOutroArmed = false;
+    this.episodeMenuSeason = Number(subtitleContext.season) || 0;
+    if (route && subtitleContext.kind === 'tv') {
+      if (this.queue.onlineEpisodeQueue && Number(this.queue.onlineEpisodeSeason) === this.episodeMenuSeason) {
+        var savedChoices = this.queue.onlineEpisodeChoices || this.queue;
+        this.episodeQueueCache[this.episodeMenuSeason] = { choices: savedChoices, queue: this.queue, progressLoaded: false };
+        this.episodeMenuChoices = savedChoices; this.episodeMenuQueue = this.queue;
+      } else this.queue = [item];
+    } else if (route && subtitleContext.kind === 'movie') this.queue = [item];
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.videoTracks = []; this.qualitySelection = -1; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.videoResolution = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
@@ -168,9 +191,9 @@
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p><div class="player-error-actions">' + this.errorActionButton('player-retry', '重新播放', 'retryPlay', 'retry') + this.errorActionButton('player-error-close', '返回', 'back', 'close') + '</div></div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
-      '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-preview" data-seek-preview aria-hidden="true" hidden></div><div class="player-seek-track" aria-hidden="true"><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
+      '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-preview" data-seek-preview aria-hidden="true" hidden></div><div class="player-seek-track" aria-hidden="true"><span class="player-trim-intro" data-trim-intro></span><span class="player-trim-outro" data-trim-outro></span><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
       '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
-      b('player-next', '下一集', 'next') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-translation', '字幕翻译', 'subtitle-translation') + b('player-more', '更多', 'more') + (this.native ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
+      b('player-next', '下一集', 'next') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-translation', '字幕翻译', 'subtitle-translation') + (this.trimSeriesId ? b('player-episode-trim', '片头片尾', 'episode-trim') : '') + b('player-more', '更多', 'more') + (this.native ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
       '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
     this.root.hidden = false; this.root.classList.toggle('native-player-active', this.native);
     document.documentElement.classList.toggle('native-playing', this.native);
@@ -187,7 +210,7 @@
       status: function () { self.updateTranslationStatus(); }
     });
     this.translator.configure(this.translationMode || 'off', this.translationTarget || 'zh'); this.subtitlePollAt = 0;
-    this.root.querySelector('[data-player-action="next"]').disabled = !Model.next(this.queue, item.id);
+    this.updateNextButton();
     this.root.querySelector('.player-panel').addEventListener('mousemove', function () { self.showControls(); });
     this.root.querySelector('.player-surface').addEventListener('click', function () { if (self.hiddenControls) { self.showControls(); self.options.focus('player-toggle'); } else self.toggle(); });
     this.root.querySelector('.player-surface').addEventListener('dblclick', function () { if (!self.native) self.setFullscreen(!self.fullscreen); });
@@ -197,6 +220,19 @@
     this.bindSeek();
     this.setFullscreen(true); this.showControls(); this.resize();
     var at = this.prefs().resume ? Model.resume(Number(item.position) || 0, Number(item.duration) || 0, item.completed) : 0;
+    this.trimIntroPending = !!(this.trimSeriesId && this.trimSettings.skipIntro && this.trimSettings.introEndSeconds > 0 && at <= 0.1);
+    this.trimIntroHandled = !this.trimIntroPending;
+    this.trimOutroArmed = !!(this.trimSeriesId && this.trimSettings.skipOutro && this.trimSettings.outroStartSeconds > 0 && at < this.trimSettings.outroStartSeconds);
+    if (route && subtitleContext.kind === 'tv' && !this.queue.onlineEpisodeQueue) this.loadEpisodeSeason(this.episodeMenuSeason, false);
+    else if (route && subtitleContext.kind === 'tv') {
+      var activeEpisodeCache = this.episodeQueueCache[this.episodeMenuSeason];
+      if (activeEpisodeCache) {
+        this.episodeListRevision = (this.episodeListRevision || 0) + 1;
+        this.loadEpisodeProgress(this.episodeMenuSeason, activeEpisodeCache, item, this.session, this.episodeListRevision);
+      }
+    }
+    if (route && subtitleContext.kind === 'movie') this.episodeMenuChoices = [item];
+    this.paintEpisodeTrimMarkers();
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
     if (this.native) {
       if (!this.openNative(source, mediaTitle, at)) return;
@@ -216,6 +252,237 @@
       bridge.openSourceSessionWithOptions(source,title,String(this.session),at,JSON.stringify({player:'media3',format:item.format,hdr:!!item.hdr,headers:item.headers || {}}));
     } else bridge.openSourceSession(source,title,String(this.session),at);
     return true;
+  };
+  Player.prototype.isOnlineEpisodePlayback = function () {
+    var context = this.item && this.item.subtitleContext || {};
+    return !!(this.item && this.item.onlinePlayback && context.kind === 'tv' && Number(context.tmdbId) > 0 && Number(context.season) >= 0 && Number(context.episode) > 0);
+  };
+  Player.prototype.updateNextButton = function () {
+    var button = this.root && this.root.querySelector('[data-player-action="next"]');
+    if (button) button.disabled = !Model.next(this.queue || [], this.item && this.item.id);
+  };
+  Player.prototype.isTMDBSeries = function () {
+    return !!(this.item && Model.isTMDBSeries(this.item.subtitleContext || {}));
+  };
+  Player.prototype.episodeTrimSettings = function () {
+    return Model.episodeTrim(this.prefs(), this.trimSeriesId);
+  };
+  Player.prototype.saveEpisodeTrim = function (value, changedField) {
+    if (!this.isTMDBSeries() || !this.trimSeriesId) return false;
+    value = Model.normalizeEpisodeTrim(value);
+    if (value.introEndSeconds && value.outroStartSeconds && value.introEndSeconds >= value.outroStartSeconds) {
+      if (changedField === 'introEndSeconds') { value.outroStartSeconds = 0; value.skipOutro = false; }
+      else { value.introEndSeconds = 0; value.skipIntro = false; }
+      if (this.options.toast) this.options.toast('片头结束点和片尾开始点重叠，已清除另一处设置');
+    }
+    var preferences = this.prefs(), trims = {}, current = preferences.episodeTrims || {};
+    Object.keys(current).forEach(function (key) { if (/^[1-9][0-9]{0,9}$/.test(key)) trims[key] = current[key]; });
+    trims[this.trimSeriesId] = value;
+    preferences.episodeTrims = trims;
+    this.trimSettings = value;
+    if (this.options.persistPreferences) this.options.persistPreferences();
+    this.paintEpisodeTrimMarkers();
+    return true;
+  };
+  Player.prototype.paintEpisodeTrimMarkers = function () {
+    if (!this.root || !this.root.querySelector) return;
+    var duration = Number(this.model && this.model.duration) || 0;
+    var markers = Model.episodeTrimMarkers(this.trimSettings || this.episodeTrimSettings(), duration);
+    function paint(node, range) {
+      if (!node) return;
+      node.style.display = range ? 'block' : 'none';
+      node.style.left = range ? range.left + '%' : '0%';
+      node.style.width = range ? range.width + '%' : '0%';
+    }
+    paint(this.root.querySelector('[data-trim-intro]'), markers.intro);
+    paint(this.root.querySelector('[data-trim-outro]'), markers.outro);
+  };
+  Player.prototype.episodeTrimMenuBody = function () {
+    var b = this.button.bind(this), settings = this.episodeTrimSettings(), known = this.model.duration > 0;
+    function row(id, title, point, enabled, field, action) {
+      var state = enabled ? '开启' : '关闭', value = point > 0 ? formatTime(point) : '未设置';
+      var label = title + '，' + value + '，自动' + state + '；左右键调整 5 秒';
+      return b(id, '<span class="episode-trim-row"><span class="episode-trim-copy"><strong>' + title + '</strong><small>' + (point > 0 ? '时间点 ' + value : '尚未设置时间点') + ' · 左右键调整 5 秒</small></span><span class="episode-trim-switch' + (enabled ? ' is-on' : '') + '" aria-hidden="true">' + state + '</span></span>', action, 'aria-label="' + label + '" aria-pressed="' + enabled + '" data-trim-field="' + field + '"');
+    }
+    return '<p class="menu-note episode-trim-scope">按 TMDB ID 保存，应用于本剧所有季集。</p>' +
+      row('episode-trim-intro-toggle', '自动跳过片头', settings.introEndSeconds, settings.skipIntro, 'introEndSeconds', 'episode-trim-intro-toggle') +
+      b('episode-trim-mark-intro', '把当前位置设为片头结束点', 'episode-trim-mark-intro', known ? '' : 'disabled aria-disabled="true"') +
+      row('episode-trim-outro-toggle', '自动跳过片尾', settings.outroStartSeconds, settings.skipOutro, 'outroStartSeconds', 'episode-trim-outro-toggle') +
+      b('episode-trim-mark-outro', '把当前位置设为片尾开始点', 'episode-trim-mark-outro', known ? '' : 'disabled aria-disabled="true"') +
+      '<p class="menu-note">跳过片尾会在有下一集时自动播放下一集；本剧最后一集会正常播完。</p>';
+  };
+  Player.prototype.checkEpisodeTrim = function (previousPosition) {
+    var model = this.model || {};
+    if (!this.isTMDBSeries() || this.scrub || !model.firstFrame) return false;
+    var settings = this.trimSettings = this.episodeTrimSettings();
+    var position = Number(model.position) || 0, duration = Number(model.duration) || 0;
+    if (settings.skipIntro && this.trimIntroPending) {
+      var target = Model.episodeIntroSkipTarget(settings, position, duration, {
+        pending: this.trimIntroPending, resumed: false,
+        firstFrame: model.firstFrame, phase: model.phase
+      });
+      if (target != null) {
+        this.trimIntroPending = false; this.trimIntroHandled = true;
+        this.seek(target); return true;
+      }
+      if (model.phase === 'playing' && duration > 0 && position >= settings.introEndSeconds) {
+        this.trimIntroPending = false; this.trimIntroHandled = true;
+      }
+    }
+    if (!settings.skipOutro || settings.outroStartSeconds <= 0 || duration <= settings.outroStartSeconds) return false;
+    if (position < settings.outroStartSeconds) {
+      this.trimOutroArmed = true; this.trimOutroHandled = false; return false;
+    }
+    var next = Model.next(this.queue || [], this.item.id);
+    if (this.trimOutroHandled || model.phase !== 'playing' || !next || this.repeat || !Model.shouldSkipEpisodeOutro(settings, previousPosition, position, duration, { playing: true, hasNext: true, scrubbing: !!this.scrub, armed: this.trimOutroArmed })) return false;
+    this.trimOutroHandled = true; this.save(true); this.selectQueueItem(next, this.queue, true); return true;
+  };
+  Player.prototype.cancelEpisodeResolve = function () {
+    var pending = this.episodeResolveRequest;
+    if (!pending) return false;
+    if (pending.abort) pending.abort();
+    this.episodeResolveRequest = null; this.episodeResolvePending = false;
+    this.episodeResolveRevision = (this.episodeResolveRevision || 0) + 1;
+    this.render();
+    return !!pending.wasPlaying;
+  };
+  Player.prototype.advanceAfterEpisodeLoad = function (season, owner) {
+    if (!this.autoAdvanceAfterEpisodeLoad) return;
+    this.autoAdvanceAfterEpisodeLoad = false;
+    if (owner !== this.item || Number((owner.subtitleContext || {}).season) !== Number(season) || this.model.phase !== 'ended' || !this.prefs().autoNext) return;
+    var next = Model.next(this.queue, this.item.id);
+    if (next) this.selectQueueItem(next, this.queue, true);
+  };
+  Player.prototype.loadEpisodeSeason = function (season, refreshMenu) {
+    if (!this.isOnlineEpisodePlayback() || !this.options.request) return;
+    season = Number(season);
+    if (!isFinite(season) || season < 0 || season > 10000) return;
+    var previousSeason = this.episodeMenuSeason;
+    if (this.episodeMenuLoading && this.episodeListRequest && Number(previousSeason) === season) return;
+    this.episodeMenuSeason = season;
+    var resumeAfterCancel = this.cancelEpisodeResolve();
+    if (resumeAfterCancel && this.model.phase === 'paused') this.toggle();
+    var cached = this.episodeQueueCache[season];
+    if (cached) {
+      this.episodeMenuChoices = cached.choices; this.episodeMenuQueue = cached.queue;
+      if (Number((this.item.subtitleContext || {}).season) === season) { this.queue = cached.queue; this.updateNextButton(); }
+      this.episodeMenuLoading = false; this.episodeMenuError = '';
+      if (refreshMenu && this.menu === 'episodes') this.showMenu('episodes', true);
+      this.advanceAfterEpisodeLoad(season, this.item);
+      this.checkEpisodeTrim(this.model && this.model.position);
+      return;
+    }
+    if (this.episodeListRequest && this.episodeListRequest.abort) this.episodeListRequest.abort();
+    if (this.episodeProgressRequest && this.episodeProgressRequest.abort) this.episodeProgressRequest.abort();
+    this.episodeProgressRequest = null;
+    var self = this, owner = this.item, session = this.session, revision = this.episodeListRevision = (this.episodeListRevision || 0) + 1;
+    var context = owner.subtitleContext || {}, path = '/api/catalog/tv/' + encodeURIComponent(context.tmdbId) + '/season/' + season;
+    this.episodeMenuLoading = true; this.episodeMenuError = ''; this.episodeMenuChoices = []; this.episodeMenuQueue = [];
+    if (refreshMenu && this.menu === 'episodes') this.showMenu('episodes', true);
+    this.episodeListRequest = this.options.request(path, 'GET', null, function (error, result) {
+      if (self.session !== session || self.item !== owner || revision !== self.episodeListRevision) return;
+      self.episodeListRequest = null; self.episodeMenuLoading = false;
+      if (error || !result || !Array.isArray(result.episodes)) {
+        self.episodeMenuError = error && error.message || '暂时无法读取这一季的集数';
+        if (self.autoAdvanceAfterEpisodeLoad) {
+          self.autoAdvanceAfterEpisodeLoad = false;
+          if (self.options.toast) self.options.toast('下一集列表加载失败：' + self.episodeMenuError);
+        }
+        if (refreshMenu && self.menu === 'episodes') self.showMenu('episodes', true);
+        return;
+      }
+      var built = Model.episodeQueue(owner, season, result.episodes);
+      var cache = self.episodeQueueCache[season] = { choices: built.choices, queue: built.queue, progressLoaded: false };
+      self.episodeMenuChoices = cache.choices; self.episodeMenuQueue = cache.queue; self.episodeMenuError = '';
+      if (Number(context.season) === season) { self.queue = cache.queue; self.updateNextButton(); }
+      if (self.menu === 'episodes' && self.episodeMenuSeason === season) self.showMenu('episodes', true);
+      self.loadEpisodeProgress(season, cache, owner, session, revision);
+      self.advanceAfterEpisodeLoad(season, owner);
+      self.checkEpisodeTrim(self.model && self.model.position);
+    });
+  };
+  Player.prototype.loadEpisodeProgress = function (season, cache, owner, session, revision) {
+    if (!this.options.request || !this.isOnlineEpisodePlayback()) return;
+    var context = owner.subtitleContext || {}, path = '/api/catalog/tv/' + encodeURIComponent(context.tmdbId) + '/progress?season=' + season;
+    if (context.imdbId) path += '&imdbId=' + encodeURIComponent(context.imdbId);
+    var self = this;
+    this.episodeProgressRequest = this.options.request(path, 'GET', null, function (error, result) {
+      if (self.session !== session || self.item !== owner || revision !== self.episodeListRevision || self.episodeQueueCache[season] !== cache) return;
+      self.episodeProgressRequest = null;
+      if (error || !result || !result.episodes) return;
+      cache.choices.forEach(function (item) {
+        var progress = result.episodes[item.onlineEpisodeNumber];
+        if (!progress) return;
+        item.position = Number(progress.position) || 0; item.duration = Number(progress.duration) || 0; item.completed = !!progress.completed;
+      });
+      cache.progressLoaded = true;
+      if (Number((self.item.subtitleContext || {}).season) === season && self.queue.onlineEpisodeQueue) self.queue = cache.queue;
+      if (self.episodeMenuSeason === season) { self.episodeMenuChoices = cache.choices; self.episodeMenuQueue = cache.queue; }
+      self.updateNextButton();
+      if (self.menu === 'episodes' && self.episodeMenuSeason === season) self.showMenu('episodes', true);
+    });
+  };
+  Player.prototype.selectQueueItem = function (item, queue, automatic) {
+    if (!item || !this.item || item.id === this.item.id) return false;
+    queue = queue || this.queue || [];
+    if (item.upcoming) { if (this.options.toast) this.options.toast('该集尚未播出'); return false; }
+    if (item.onlinePlayback && !item.source) { this.resolveOnlineEpisode(item, queue, !!automatic); return true; }
+    this.open(item, queue); return true;
+  };
+  Player.prototype.resolveOnlineEpisode = function (item, queue, automatic) {
+    var route = item && item.onlinePlayback, context = item && item.subtitleContext || {};
+    if (!route || !this.options.request || !context.tmdbId || context.season == null || !context.episode) {
+      if (this.options.toast) this.options.toast('缺少这集的播放来源信息');
+      return;
+    }
+    if (!route.providerId || !route.lineId) {
+      if (this.options.toast) this.options.toast('当前来源没有可确认的线路标识，无法安全切换剧集');
+      return;
+    }
+    var previousResolve = this.episodeResolveRequest;
+    if (previousResolve && previousResolve.abort) previousResolve.abort();
+    var self = this, owner = this.item, session = this.session, revision = this.episodeResolveRevision = (this.episodeResolveRevision || 0) + 1;
+    var wasPlaying = previousResolve ? !!previousResolve.wasPlaying : !!(owner && !this.model.paused && (this.model.phase === 'playing' || this.model.phase === 'buffering'));
+    var pending = { abort: function () {}, wasPlaying: wasPlaying, item: item };
+    this.episodeResolveRequest = pending; this.episodeResolvePending = true;
+    if (!automatic && wasPlaying) this.pause();
+    this.render();
+    var body = { kind: 'tv', tmdbId: Number(context.tmdbId), season: Number(context.season), episode: Number(context.episode), provider: route.providerId, vodId: route.candidateId || '', lineId: route.lineId || '' };
+    var xhr = this.options.request('/api/player/online', 'POST', body, function (error, result) {
+      if (self.session !== session || self.item !== owner || self.episodeResolveRequest !== pending || revision !== self.episodeResolveRevision) return;
+      self.episodeResolveRequest = null;
+      var selected = result && Array.isArray(result.items) && result.items[0];
+      var problem = error && error.message || '';
+      if (!problem && (!selected || !selected.source)) problem = '当前线路没有返回可播放内容';
+      if (!problem && result.providerId && result.providerId !== route.providerId) problem = '播放网站与当前选择不一致';
+      var actualLine = result && result.lineId || selected && selected.lineId || '';
+      if (!problem && route.lineId && actualLine !== route.lineId) problem = '当前线路没有这一集，已停止切换，避免跳到其他线路';
+      if (!problem && route.candidateId && result.candidateId && result.candidateId !== route.candidateId) problem = '片名版本与当前选择不一致';
+      var actualLanguage = selected && { lang_bcp47: selected.lang_bcp47, language: selected.language };
+      var expectedLanguage = { lang_bcp47: route.languageCode, language: route.language };
+      if (!problem && !Model.sameLanguage(expectedLanguage, actualLanguage)) problem = '这一集的音频语言与当前线路不同，已阻止自动切换';
+      self.episodeResolvePending = false;
+      if (problem) {
+        self.render();
+        if (self.menu === 'episodes') self.showMenu('episodes', true);
+        if (self.options.toast) self.options.toast((automatic ? '下一集未能播放：' : '切集失败：') + problem);
+        if (pending.wasPlaying && self.model.phase === 'paused') self.toggle();
+        return;
+      }
+      var resolved = {};
+      Object.keys(item).forEach(function (key) { resolved[key] = item[key]; });
+      resolved.source = selected.source; resolved.headers = selected.headers || {}; resolved.format = selected.format || '';
+      resolved.hdr = !!selected.hdr; resolved.player = selected.player || 'media3';
+      resolved.meta = (result.provider || route.providerName || '在线视频') + ' · ' + (selected.lineName || route.lineName || selected.name || route.lineId || '当前线路');
+      var nextQueue = (queue || []).slice(), index = -1;
+      for (var i = 0; i < nextQueue.length; i += 1) if (nextQueue[i].id === resolved.id) { index = i; break; }
+      if (index >= 0) nextQueue[index] = resolved; else nextQueue.push(resolved);
+      nextQueue.onlineEpisodeQueue = true; nextQueue.onlineEpisodeSeason = Number(context.season);
+      nextQueue.onlineEpisodeChoices = queue && queue.onlineEpisodeChoices || nextQueue;
+      self.episodeResolvePending = false;
+      self.open(resolved, nextQueue);
+    });
+    pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };
   };
   Player.prototype.attachVideo = function (source, at) {
     var self = this, session = this.session, video = this.root.querySelector('video'); this.video = video;
@@ -343,9 +610,10 @@
     if (event === 'cache-ready' && this.seekPending) this.seekPending.restarted = true;
     if (event === 'first-frame' || event === 'failed') this.setFrameCover(false);
     if (event === 'failed' || event === 'ended') { this.seekPending = null; this.seekFeedback = null; this.clearScrub(); }
-    var previous = this.model.phase;
+    var previous = this.model.phase, previousPosition = this.model.position;
     Model.reduce(this.model, event, detail);
     this.runtime = { speed: this.model.speed, volume: this.model.volume, muted: this.model.muted };
+    if (this.checkEpisodeTrim(previousPosition)) return;
     if (event === 'volume' && this.menu === 'audio') {
       var volume = this.root.querySelector('#menu-volume');
       if (volume) { volume.value = this.model.volume; this.paintVolume(volume); }
@@ -361,19 +629,26 @@
       this.options.focus('player-retry');
     }
     if (event === 'ended' && this.model.phase === 'ended' && previous !== 'ended') {
+      if (this.episodeResolvePending) { this.showControls(); return; }
       if (this.repeat) { this.seek(0); this.toggle(); return; }
       this.save(true);
+      if (this.isOnlineEpisodePlayback() && !this.queue.onlineEpisodeQueue && this.prefs().autoNext) {
+        this.autoAdvanceAfterEpisodeLoad = true;
+        this.loadEpisodeSeason(Number((this.item.subtitleContext || {}).season), false);
+        this.showControls();
+        return;
+      }
       var next = Model.next(this.queue, this.item.id);
-      if (next && this.prefs().autoNext) this.open(next, this.queue);
+      if (next && this.prefs().autoNext) this.selectQueueItem(next, this.queue, true);
       else { this.showControls(); this.options.focus('player-toggle'); }
     }
   };
   Player.prototype.render = function () {
     if (!this.item) return;
-    var m = this.model, loading = m.phase === 'preparing' || m.phase === 'buffering' || !!this.seekPending;
+    var m = this.model, loading = m.phase === 'preparing' || m.phase === 'buffering' || !!this.seekPending || !!this.episodeResolvePending;
     this.root.setAttribute('data-state', m.phase);
     this.root.querySelector('.player-loading').classList.toggle('is-visible', loading);
-    this.root.querySelector('[data-loading-text]').textContent = this.seekPending ? '正在跳转到 ' + formatTime(this.seekPending.position) : m.phase === 'buffering' ? (this.item.torrentId ? '正在等待种子分片' : '正在缓冲') : (this.item.torrentId ? '等待首个已验证片段' : '正在准备播放');
+    this.root.querySelector('[data-loading-text]').textContent = this.episodeResolvePending ? '正在获取所选剧集的播放内容' : this.seekPending ? '正在跳转到 ' + formatTime(this.seekPending.position) : m.phase === 'buffering' ? (this.item.torrentId ? '正在等待种子分片' : '正在缓冲') : (this.item.torrentId ? '等待首个已验证片段' : '正在准备播放');
     this.root.querySelector('.player-error').hidden = m.phase !== 'failed';
     this.root.querySelector('[data-player-error]').textContent = m.error;
     var names = { preparing: '准备中', playing: '正在播放', paused: '已暂停', buffering: '缓冲中', ended: '播放结束', failed: '播放失败' };
@@ -403,6 +678,7 @@
     seek.setAttribute('aria-valuetext', formatTime(position) + ' / ' + formatTime(duration));
     var fill = this.root.querySelector('[data-seek-fill]');
     if (fill) fill.style.width = (duration > 0 ? position / duration * 100 : 0) + '%';
+    this.paintEpisodeTrimMarkers();
     this.root.querySelector('[data-position]').textContent = formatTime(position);
     this.root.querySelector('[data-duration]').textContent = formatTime(duration);
     var preview = this.root.querySelector('[data-seek-preview]'), feedback = this.seekFeedback;
@@ -555,7 +831,7 @@
   };
   Player.prototype.toggle = function () {
     if (this.model.phase === 'failed') { this.action('retry'); return; }
-    if (this.model.phase === 'ended') { this.seek(0); if (this.video) this.playHTML(); else this.command('pause', false); return; }
+    if (this.model.phase === 'ended') { this.trimIntroPending = !!(this.isTMDBSeries() && this.episodeTrimSettings().skipIntro && this.episodeTrimSettings().introEndSeconds > 0); this.trimIntroHandled = !this.trimIntroPending; this.trimOutroHandled = false; this.trimOutroArmed = !!(this.isTMDBSeries() && this.episodeTrimSettings().skipOutro && this.model.duration > this.episodeTrimSettings().outroStartSeconds); this.seek(0); if (this.video) this.playHTML(); else this.command('pause', false); return; }
     if (this.video) { if (this.video.paused) this.playHTML(); else this.video.pause(); }
     else this.call('toggleSource');
     this.showControls();
@@ -568,7 +844,7 @@
     else if (action === 'forward') this.queueRemoteSeek(1);
     else if (action === 'close') this.close();
     else if (action === 'fullscreen') this.setFullscreen(!this.fullscreen);
-    else if (action === 'next') { var next = Model.next(this.queue, this.item.id); if (next) this.open(next, this.queue); }
+    else if (action === 'next') { var next = Model.next(this.queue, this.item.id); if (next) this.selectQueueItem(next, this.queue, false); }
     else if (action === 'subtitle-download') this.showMenu('subtitle-language');
     else if (action === 'retry') { var item = this.item; item.position = this.model.position; this.open(item, this.queue); }
     else this.showMenu(action);
@@ -632,8 +908,16 @@
   Player.prototype.save = function (completed) {
     if (!this.item || !this.model.firstFrame || !(this.model.duration > 0)) return;
     this.historyAt = Date.now();
+    this.item.position = this.model.position; this.item.duration = this.model.duration;
+    this.item.completed = !!completed || this.model.phase === 'ended';
+    (this.queue || []).forEach(function (queued) {
+      if (queued.id === this.item.id) { queued.position = this.item.position; queued.duration = this.item.duration; queued.completed = this.item.completed; }
+    }, this);
+    (this.episodeMenuChoices || []).forEach(function (choice) {
+      if (choice.id === this.item.id) { choice.position = this.item.position; choice.duration = this.item.duration; choice.completed = this.item.completed; }
+    }, this);
     var title = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(this.item) : this.item.title;
-    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: !!completed || this.model.phase === 'ended', started:true, subtitleContext: this.item.subtitleContext });
+    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: this.item.completed, started:true, subtitleContext: this.item.subtitleContext });
   };
   Player.prototype.setFullscreen = function (value) {
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);
@@ -652,6 +936,11 @@
   Player.prototype.close = function (switching, nextItem) {
     var previous = this.item;
     this.cancelSubtitleDownload();
+    if (this.episodeResolveRequest && this.episodeResolveRequest.abort) this.episodeResolveRequest.abort(); this.episodeResolveRequest = null;
+    if (this.episodeListRequest && this.episodeListRequest.abort) this.episodeListRequest.abort(); this.episodeListRequest = null;
+    if (this.episodeProgressRequest && this.episodeProgressRequest.abort) this.episodeProgressRequest.abort(); this.episodeProgressRequest = null;
+    this.episodeListRevision = (this.episodeListRevision || 0) + 1; this.episodeResolveRevision = (this.episodeResolveRevision || 0) + 1;
+    this.episodeResolvePending = false; this.episodeMenuLoading = false; this.autoAdvanceAfterEpisodeLoad = false;
     this.clearScrub(false); this.seekPending = null; this.seekFeedback = null;
     this.save(); this.session += 1; this.menuGeneration += 1;
     if (this.passiveRequest && this.passiveRequest.abort) this.passiveRequest.abort(); this.passiveRequest = null;
@@ -671,10 +960,47 @@
     }
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
     this.passiveTracks=[];this.journalTracks=[];this.passiveUnsupported=[];this.rawNativeSubtitles=[];this.nativeSubtitleTracks=[];this.subtitleTracks=[];this.downloadedSubtitles=[];this.audioTracks=[];this.videoTracks=[];this.qualitySelection=-1;this.chapters=[];this.cachedSubtitleTrack=null;this.fallbackNativeId=null;this.fallbackToken='';
-    this.item = null; this.queue = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;
+    this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
     if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
+  };
+  Player.prototype.episodeMenuBody = function () {
+    var self = this, b = this.button.bind(this), e = this.options.escape, context = this.item.subtitleContext || {}, body = '';
+    if (context.kind === 'tv') {
+      var seasons = (this.item.onlinePlayback.seasons || []).filter(function (season) { return Number(season.episode_count) > 0; });
+      if (!seasons.some(function (season) { return Number(season.season_number) === Number(self.episodeMenuSeason); })) {
+        seasons.push({ season_number: Number(self.episodeMenuSeason) || 0, name: '', episode_count: 1 });
+      }
+      seasons.sort(function (a, b) { return Number(a.season_number) - Number(b.season_number); });
+      if (seasons.length > 1) {
+        body += '<div class="episode-season-row" aria-label="选择季">' + seasons.map(function (season) {
+          var number = Number(season.season_number) || 0, label = number === 0 ? '特别篇' : '第 ' + number + ' 季';
+          return b('episode-season-' + number, Selection.label(e(label), number === Number(self.episodeMenuSeason)), 'episode-season-' + number, 'aria-pressed="' + (number === Number(self.episodeMenuSeason)) + '" data-episode-season="' + number + '"');
+        }).join('') + '</div>';
+      } else body += '<strong class="episode-season-heading">' + e(Number(this.episodeMenuSeason) === 0 ? '特别篇' : '第 ' + (Number(this.episodeMenuSeason) || 0) + ' 季') + '</strong>';
+      if (this.episodeMenuLoading) body += '<p class="menu-note" role="status">' + Loading.inline('正在加载本季集数…') + '</p>';
+      else if (this.episodeMenuError) body += '<p class="menu-error" role="status">' + e(this.episodeMenuError) + '</p>' + b('episode-retry', '重新加载选集', 'episode-retry');
+      else if (!this.episodeMenuChoices.length) body += '<p class="menu-note">本季没有可播放的集数。</p>';
+    }
+    var choices = context.kind === 'tv' ? this.episodeMenuChoices : [this.item];
+    if (choices.length) {
+      body += '<div class="episode-choice-list" aria-label="剧集列表">' + choices.map(function (item, index) {
+        var number = Number(item.onlineEpisodeNumber || (item.subtitleContext || {}).episode) || 0;
+        var episodeName = item.onlineEpisodeName || (item.subtitleContext || {}).episodeName || '';
+        var current = item.id === self.item.id, disabled = !!item.upcoming;
+        var label = context.kind === 'tv' ? '第 ' + number + ' 集' + (episodeName ? ' · ' + episodeName : '') : (self.item.subtitleContext.displayTitle || self.item.title || '当前影片');
+        var position = current ? Number(self.model.position) || 0 : Number(item.position) || 0;
+        var duration = current ? Number(self.model.duration) || Number(item.duration) || 0 : Number(item.duration) || 0;
+        var status = disabled ? '尚未播出' : current ? self.model.phase === 'ended' ? '本集已看完' : self.model.phase === 'failed' ? '当前集' : '正在播放' : item.completed ? '已看完' : position > 0 ? '继续观看 ' + formatTime(position) + (duration > 0 ? ' / ' + formatTime(duration) : '') : '';
+        var percent = item.completed ? 100 : duration > 0 ? Math.max(0, Math.min(100, position / duration * 100)) : 0;
+        var progress = !disabled && (current && position > 0 || item.completed || position > 0) ? '<span class="episode-menu-progress"><span class="progress-track"><span class="progress-value" style="width:' + percent + '%"></span></span><small>' + e(status) + '</small></span>' : '';
+        return b('episode-pick-' + index, '<span class="episode-menu-copy"><strong>' + e(label) + '</strong>' + (status && !progress ? '<small>' + e(status) + '</small>' : '') + progress + '</span>', 'episode-pick-' + index, (disabled ? 'disabled aria-disabled="true"' : '') + (current ? ' aria-current="true"' : '') + ' data-episode-choice="' + index + '"');
+      }).join('') + '</div>';
+    } else if (context.kind !== 'tv') {
+      body = b('episode-pick-0', '<span class="episode-menu-copy"><strong>' + e((this.item.subtitleContext || {}).displayTitle || this.item.title || '当前影片') + '</strong><small>正在播放</small></span>', 'episode-pick-0', 'aria-current="true" data-episode-choice="0"');
+    }
+    return '<div class="episode-menu">' + body + '</div>';
   };
   Player.prototype.menuHTML = function (title, body) {
     return '<div class="menu-heading"><strong>' + title + '</strong>' + (this.android ? '' : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body">' + body + '</div>';
@@ -682,6 +1008,7 @@
   Player.prototype.showMenu = function (name, refreshing) {
     this.cancelSubtitleDownload();
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
+    var previousMenuFocus = this.options.currentFocus && this.options.currentFocus();
     function choice(id, label, action, selected) {
       return b(id, Selection.label(label,selected), action, 'aria-pressed="' + !!selected + '"');
     }
@@ -701,9 +1028,19 @@
       } else body += '<p class="menu-note">' + (qualities.length === 1 || this.videoResolution ? '当前线路仅提供这一种画质，可返回资源列表更换线路。' : this.native ? Loading.inline('正在读取可用画质…') : '浏览器预览暂不支持切换画质。') + '</p>';
     } else if (name === 'more') {
       title = '播放选项';
-      body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue') +
+      var playContext = this.item.subtitleContext || {};
+      var queueAction = this.item.onlinePlayback ? b('menu-episodes', playContext.kind === 'tv' ? '选集 · 第 ' + (Number(playContext.season) || 0) + ' 季' : '当前影片', 'episodes') : b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue');
+      body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + queueAction +
+        (this.isTMDBSeries() ? b('menu-episode-trim', '片头片尾', 'episode-trim') : '') +
         (this.native && this.item.player === 'media3' ? b('menu-playback-diagnostics', '播放诊断', 'menu-playback-diagnostics') : '') +
         b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + b('menu-pip', '画中画', 'pip');
+    } else if (name === 'episodes') {
+      title = this.item.subtitleContext && this.item.subtitleContext.kind === 'tv' ? '选集' : '当前影片';
+      body = this.episodeMenuBody();
+    } else if (name === 'episode-trim') {
+      if (!this.isTMDBSeries()) return;
+      title = '跳过片头片尾';
+      body = this.episodeTrimMenuBody();
     } else if (name === 'playback-diagnostics') {
       title = '播放诊断';
       body = this.diagnosticMarkup() + b('diagnostics-copy', '复制诊断信息', 'diagnostics-copy');
@@ -781,6 +1118,10 @@
       entry = first.getAttribute('data-focus');
     }
     if (!refreshing) { this.options.focus(entry); this.showControls(); }
+    else if (name === 'episodes' || name === 'episode-trim') {
+      if (previousMenuFocus && panel.querySelector('[data-focus="' + previousMenuFocus + '"]')) this.options.focus(previousMenuFocus);
+      else { var firstMenuFocus = panel.querySelector('.focusable:not([disabled])'); if (firstMenuFocus) this.options.focus(firstMenuFocus.getAttribute('data-focus')); }
+    }
     if (name === 'subtitle-download') this.searchSubtitles();
     this.updateTranslationStatus();
   };
@@ -862,6 +1203,45 @@
     } else if (action.indexOf('translation-target-') === 0) {
       this.translationTarget = action.slice('translation-target-'.length); this.translator.configure(this.translator.mode, this.translationTarget); this.restoreCachedTracks(); this.showMenu('subtitle-translation');
     } else if (action === 'translation-retry') this.translator.retry();
+    else if (action === 'episodes') this.showMenu('episodes');
+    else if (action === 'episode-trim') { if (this.isTMDBSeries()) this.showMenu('episode-trim'); }
+    else if (action === 'episode-trim-intro-toggle' || action === 'episode-trim-outro-toggle') {
+      if (!this.isTMDBSeries()) return;
+      var trimToggle = this.episodeTrimSettings(), toggleField = action === 'episode-trim-intro-toggle' ? 'skipIntro' : 'skipOutro';
+      trimToggle[toggleField] = !trimToggle[toggleField];
+      if (this.saveEpisodeTrim(trimToggle, toggleField === 'skipIntro' ? 'introEndSeconds' : 'outroStartSeconds')) {
+        var savedTrimToggle = this.episodeTrimSettings();
+        if (toggleField === 'skipIntro') { this.trimIntroPending = !!(savedTrimToggle.skipIntro && savedTrimToggle.introEndSeconds > this.model.position); this.trimIntroHandled = !this.trimIntroPending; }
+        else { this.trimOutroArmed = !!(savedTrimToggle.skipOutro && this.model.position < savedTrimToggle.outroStartSeconds); this.trimOutroHandled = false; }
+        this.showMenu('episode-trim', true);
+        if (toggleField === 'skipIntro' && this.trimIntroPending) this.checkEpisodeTrim(this.model.position);
+      }
+    }
+    else if (action === 'episode-trim-mark-intro' || action === 'episode-trim-mark-outro') {
+      if (!this.isTMDBSeries() || this.scrub || !(this.model.duration > 0)) return;
+      var trimMark = this.episodeTrimSettings(), introMark = action === 'episode-trim-mark-intro';
+      var markedAt = Math.max(0, Math.min(this.model.duration - 1, Math.round(this.model.position)));
+      if (markedAt <= 0) { if (this.options.toast) this.options.toast('请先播放到需要标记的位置'); return; }
+      var pointField = introMark ? 'introEndSeconds' : 'outroStartSeconds';
+      trimMark[pointField] = markedAt;
+      if (introMark) trimMark.skipIntro = true;
+      else trimMark.skipOutro = true;
+      if (this.saveEpisodeTrim(trimMark, pointField)) {
+        var savedTrimMark = this.episodeTrimSettings();
+        if (introMark) { this.trimIntroPending = false; this.trimIntroHandled = true; }
+        else { this.trimOutroHandled = false; this.trimOutroArmed = !!(savedTrimMark.skipOutro && this.model.position < savedTrimMark.outroStartSeconds); }
+        this.showMenu('episode-trim', true);
+      }
+    }
+    else if (action === 'episode-retry') this.loadEpisodeSeason(this.episodeMenuSeason, true);
+    else if (action.indexOf('episode-season-') === 0) this.loadEpisodeSeason(Number(action.slice('episode-season-'.length)), true);
+    else if (action.indexOf('episode-pick-') === 0) {
+      var episode = this.episodeMenuChoices[Number(action.slice('episode-pick-'.length))];
+      if (episode && !episode.upcoming) {
+        if (episode.id === this.item.id) this.closeMenu();
+        else this.selectQueueItem(episode, this.episodeMenuQueue, false);
+      }
+    }
     else if (action === 'subtitle-language-change') {
       var queryInput = this.root.querySelector('#subtitle-query');
       if (queryInput) this.subtitleQuery = queryInput.value;
@@ -888,7 +1268,7 @@
       var sub = this.downloadedSubtitles[Number(action.slice('downloaded-subtitle-'.length))];
       if (sub && this.useDownloadedSubtitle(sub)) { this.closeMenu(); this.render(); }
     } else if (action.indexOf('chapter-') === 0) { this.seek(this.chapters[Number(action.slice(8))].time); this.closeMenu(); }
-    else if (action.indexOf('queue-') === 0) { this.open(this.queue[Number(action.slice(6))], this.queue); }
+    else if (action.indexOf('queue-') === 0) { this.selectQueueItem(this.queue[Number(action.slice(6))], this.queue, false); }
     else if (action === 'loop-ab') {
       if (this.loopA == null) this.loopA = this.model.position;
       else if (this.loopB == null) { if (this.model.position <= this.loopA + 0.2) { this.options.toast('B 点必须晚于 A 点'); return; } this.loopB = this.model.position; }
@@ -910,9 +1290,13 @@
   };
   Player.prototype.closeMenu = function () {
     if (!this.item) return;
+    var canceledEpisodeResolve = this.menu === 'episodes' && !!this.episodeResolveRequest;
+    var resumeAfterCancel = this.menu === 'episodes' ? this.cancelEpisodeResolve() : false;
     this.cancelSubtitleDownload();
     this.menu = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
     this.options.persistPreferences(); this.options.focus(this.menuReturnFocus || 'player-toggle'); this.menuReturnFocus = ''; this.showControls();
+    if (resumeAfterCancel && this.model.phase === 'paused') this.toggle();
+    else if (canceledEpisodeResolve) this.render();
   };
   Player.prototype.searchSubtitles = function () {
     this.cancelSubtitleDownload();
@@ -1351,6 +1735,54 @@
     if (!current) return true;
     if (this.menu) {
       var panel = this.root.querySelector('.player-menu');
+      if (this.menu === 'episode-trim' && (direction === 'left' || direction === 'right')) {
+        var trimField = current.getAttribute('data-trim-field');
+        if (trimField === 'introEndSeconds' || trimField === 'outroStartSeconds') {
+          var trim = this.episodeTrimSettings(), delta = direction === 'left' ? -5 : 5, minimum = trimField === 'outroStartSeconds' && trim.introEndSeconds ? trim.introEndSeconds + 1 : 0;
+          var maximum = trimField === 'introEndSeconds' && trim.outroStartSeconds ? trim.outroStartSeconds - 1 : 14400;
+          trim[trimField] = Math.max(minimum, Math.min(maximum, trim[trimField] + delta));
+          if (this.saveEpisodeTrim(trim, trimField)) {
+            var savedTrim = this.episodeTrimSettings();
+            this.trimIntroPending = !!(savedTrim.skipIntro && savedTrim.introEndSeconds > this.model.position && !this.trimIntroHandled);
+            this.trimOutroArmed = !!(savedTrim.skipOutro && this.model.position < savedTrim.outroStartSeconds);
+            this.showMenu('episode-trim', true);
+            if (this.trimIntroPending) this.checkEpisodeTrim(this.model.position);
+          }
+          return true;
+        }
+      }
+      if (this.menu === 'episodes') {
+        var seasonNodes = panel.querySelectorAll('[data-episode-season]'), episodeNodes = Array.prototype.filter.call(panel.querySelectorAll('[data-episode-choice]'), function (node) { return !node.disabled; });
+        var seasonIndex = Array.prototype.indexOf.call(seasonNodes, current), episodeIndex = Array.prototype.indexOf.call(episodeNodes, current);
+        if (seasonIndex >= 0) {
+          if (direction === 'left' || direction === 'right') moveTo(seasonNodes[seasonIndex + (direction === 'left' ? -1 : 1)]);
+          else if (direction === 'down') moveTo(episodeNodes[0] || panel.querySelector('[data-focus="episode-retry"]'));
+          else if (direction === 'up') {
+            var seasonBack = panel.querySelector('[data-focus="menu-back"]');
+            if (seasonBack) moveTo(seasonBack); else this.closeMenu();
+          }
+          return true;
+        }
+        if (episodeIndex >= 0) {
+          if (direction === 'up') {
+            if (episodeIndex > 0) moveTo(episodeNodes[episodeIndex - 1]);
+            else {
+              var activeSeason = panel.querySelector('[data-episode-season][aria-pressed="true"]');
+              if (activeSeason) moveTo(activeSeason);
+              else if (panel.querySelector('[data-focus="menu-back"]')) moveTo(panel.querySelector('[data-focus="menu-back"]'));
+              else this.closeMenu();
+            }
+          } else if (direction === 'down' && episodeIndex + 1 < episodeNodes.length) moveTo(episodeNodes[episodeIndex + 1]);
+          else if (direction === 'down') moveTo(panel.querySelector('[data-focus="episode-retry"]'));
+          return true;
+        }
+        if (current.getAttribute('data-focus') === 'menu-back' && direction === 'down') {
+          moveTo(seasonNodes[0] || episodeNodes[0] || panel.querySelector('[data-focus="episode-retry"]')); return true;
+        }
+        if (current.getAttribute('data-focus') === 'episode-retry' && direction === 'up') {
+          moveTo(episodeNodes[episodeNodes.length - 1] || seasonNodes[0]); return true;
+        }
+      }
       if (current.getAttribute('data-focus') === 'menu-content') {
         if (direction === 'up' || direction === 'down') {
           var contentTop = Number(current.scrollTop) || 0, contentMax = Number(current.scrollHeight) - Number(current.clientHeight);

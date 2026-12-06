@@ -31,6 +31,146 @@ test('failed opens cannot be mistaken for a completed episode', () => {
   assert.equal(M.resume(500, 900, true), 0);
   assert.equal(M.resume(500, 900, false), 500);
 });
+test('online episode queues sort a season, keep the current source and never auto-play unaired episodes', () => {
+  const current = { id:'online-tv-42-s1-e2', source:'current.m3u8', position:120, duration:900, subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:2,episodeName:'Current'}, onlinePlayback:{providerId:'ffzy',lineId:'2'} };
+  const built = M.episodeQueue(current, 1, [
+    {episode_number:4,name:'Four',air_date:'2026-12-01'},
+    {episode_number:3,name:'Future',air_date:'2026-12-10'},
+    {episode_number:2,name:'Current',air_date:'2026-11-01'},
+    {episode_number:1,name:'One',air_date:'2026-10-01'}
+  ], new Date(2026,11,6,12));
+  assert.deepEqual(built.choices.map(item=>item.onlineEpisodeNumber),[1,2,3,4]);
+  assert.deepEqual(built.queue.map(item=>item.onlineEpisodeNumber),[1,2,4]);
+  assert.equal(built.choices[1].source,'current.m3u8');
+  assert.equal(built.choices[1].position,120);
+  assert.equal(built.choices[2].upcoming,true);
+  assert.equal(M.next(built.queue,current.id).onlineEpisodeNumber,4);
+  assert.equal(built.queue.onlineEpisodeQueue,true);
+  assert.equal(M.cleanEpisodeName('第 2 集',2),'');
+  assert.equal(M.cleanEpisodeName('S01E02',2),'');
+  assert.equal(M.cleanEpisodeName('真正的集名',2),'真正的集名');
+});
+test('online episode language comparison accepts labels and rejects a real language change',()=>{
+  assert.equal(M.sameLanguage({lang_bcp47:'zh-Hans',language:'普通话'},{lang_bcp47:'zh',language:'国语'}),true);
+  assert.equal(M.sameLanguage({lang_bcp47:'en',language:'English'},{lang_bcp47:'hi',language:'Hindi'}),false);
+  assert.equal(M.sameLanguage({lang_bcp47:'en'},{language:''}),false);
+  assert.equal(M.sameLanguage({language:''},{lang_bcp47:'en'}),false);
+  assert.equal(M.sameLanguage({language:''},{language:''}),true);
+  assert.equal(M.languageKey('粤语'),'yue');
+});
+test('TV trim settings are keyed by TMDB series, normalized, and rendered as timeline ranges',()=>{
+  const preferences={episodeTrims:{'1396':{introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true},'93405':{introEndSeconds:30,skipIntro:true}}};
+  assert.equal(M.isTMDBSeries({kind:'tv',tmdbId:1396}),true);
+  assert.equal(M.isTMDBSeries({kind:'movie',tmdbId:1396}),false);
+  assert.equal(M.isTMDBSeries({kind:'tv',tmdbId:0}),false);
+  assert.deepEqual(M.episodeTrim(preferences,1396),{introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true});
+  assert.deepEqual(M.episodeTrim(preferences,93405),{introEndSeconds:30,outroStartSeconds:0,skipIntro:true,skipOutro:false});
+  assert.deepEqual(M.episodeTrimMarkers(M.episodeTrim(preferences,1396),1800),{intro:{left:0,width:5},outro:{left:90,width:10}});
+  assert.deepEqual(M.episodeTrimMarkers({introEndSeconds:90,outroStartSeconds:1620,skipIntro:false,skipOutro:true},1800),{intro:null,outro:{left:90,width:10}});
+  assert.deepEqual(M.episodeTrimMarkers({introEndSeconds:100,outroStartSeconds:90,skipIntro:true,skipOutro:true},1800),{intro:null,outro:null});
+});
+test('automatic intro skip only applies to a fresh start; outro skip needs a next episode and an armed point',()=>{
+  const trim={introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true};
+  assert.equal(M.episodeIntroSkipTarget(trim,0,1800,{pending:true,resumed:false,firstFrame:true,phase:'playing'}),90);
+  assert.equal(M.episodeIntroSkipTarget(trim,30,1800,{pending:true,resumed:true,firstFrame:true,phase:'playing'}),null);
+  assert.equal(M.episodeIntroSkipTarget(trim,0,1800,{pending:true,resumed:false,firstFrame:false,phase:'preparing'}),null);
+  assert.equal(M.shouldSkipEpisodeOutro(trim,1618,1622,1800,{playing:true,hasNext:true}),true);
+  assert.equal(M.shouldSkipEpisodeOutro(trim,1621,1622,1800,{playing:true,hasNext:true}),false);
+  assert.equal(M.shouldSkipEpisodeOutro(trim,1618,1622,1800,{playing:true,hasNext:true,armed:true}),true);
+  assert.equal(M.shouldSkipEpisodeOutro(trim,1618,1622,1800,{playing:true,hasNext:false,armed:true}),false);
+  assert.equal(M.shouldSkipEpisodeOutro(trim,1618,1622,1800,{playing:true,hasNext:true,scrubbing:true}),false);
+});
+test('TMDB trim saves are isolated by series id and redraw only configured active ranges',()=>{
+  const preferences={episodeTrims:{'93405':{introEndSeconds:20,outroStartSeconds:0,skipIntro:true,skipOutro:false}}};let saves=0;
+  const intro={style:{}},outro={style:{}};
+  const player=Object.assign(Object.create(Player.prototype),{item:{subtitleContext:{kind:'tv',tmdbId:1396}},trimSeriesId:'1396',trimSettings:{},model:{duration:1800},
+    prefs:()=>preferences,options:{persistPreferences(){saves++;}},root:{querySelector(s){return s==='[data-trim-intro]'?intro:s==='[data-trim-outro]'?outro:null;}}});
+  assert.equal(player.saveEpisodeTrim({introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true},'introEndSeconds'),true);
+  assert.equal(preferences.episodeTrims['1396'].introEndSeconds,90);assert.equal(preferences.episodeTrims['93405'].introEndSeconds,20);
+  assert.equal(intro.style.display,'block');assert.equal(intro.style.width,'5%');assert.equal(outro.style.left,'90%');assert.equal(outro.style.width,'10%');assert.equal(saves,1);
+  player.item={subtitleContext:{kind:'movie',tmdbId:1396}};assert.equal(player.saveEpisodeTrim({introEndSeconds:0},'introEndSeconds'),false);
+});
+test('runtime TV trim skips the fresh intro and advances only at a configured outro with a next item',()=>{
+  const introSeeks=[],outroSaves=[],outroAdvances=[];
+  const intro=Object.assign(Object.create(Player.prototype),{item:{subtitleContext:{kind:'tv',tmdbId:1396}},trimSeriesId:'1396',trimSettings:{introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true},trimIntroPending:true,trimIntroHandled:false,model:{firstFrame:true,phase:'playing',position:0,duration:1800},episodeTrimSettings(){return this.trimSettings;},seek:seconds=>introSeeks.push(seconds)});
+  assert.equal(intro.checkEpisodeTrim(0),true);assert.deepEqual(introSeeks,[90]);assert.equal(intro.trimIntroPending,false);
+  const current={id:'episode-1',subtitleContext:{kind:'tv',tmdbId:1396}};
+  const next={id:'episode-2'};
+  const outro=Object.assign(Object.create(Player.prototype),{item:current,queue:[current,next],trimSeriesId:'1396',trimSettings:{introEndSeconds:90,outroStartSeconds:1620,skipIntro:false,skipOutro:true},trimOutroArmed:true,trimOutroHandled:false,repeat:false,model:{firstFrame:true,phase:'playing',position:1621,duration:1800},episodeTrimSettings(){return this.trimSettings;},save(done){outroSaves.push(done);},selectQueueItem(item,queue,automatic){outroAdvances.push({item,queue,automatic});}});
+  assert.equal(outro.checkEpisodeTrim(1619),true);assert.deepEqual(outroSaves,[true]);assert.equal(outroAdvances[0].item,next);assert.equal(outroAdvances[0].automatic,true);
+  outro.queue=[current];outro.trimOutroHandled=false;assert.equal(outro.checkEpisodeTrim(1619),false);
+});
+test('same-site episode resolution carries the chosen candidate and line, then opens only a matching-language result',()=>{
+  const requests=[], opened=[], messages=[];
+  const current={id:'online-tv-42-s1-e1',source:'e1.m3u8',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1},onlinePlayback:{providerId:'ffzy',providerName:'非凡',candidateId:'87',lineId:'2',lineName:'线路三',languageCode:'zh',language:'普通话'}};
+  const queue=M.episodeQueue(current,1,[{episode_number:1,name:'一',air_date:'2026-10-01'},{episode_number:2,name:'二',air_date:'2026-10-08'}],new Date(2026,11,6));
+  const player=Object.assign(Object.create(Player.prototype),{item:current,queue:queue.queue,session:7,model:{phase:'paused',paused:true},episodeResolvePending:false,
+    render(){},open(item,nextQueue){opened.push({item,nextQueue});},options:{request(path,method,body,done){const req={path,method,body,done,abort(){this.aborted=true;}};requests.push(req);return req;},toast:message=>messages.push(message)}});
+  player.resolveOnlineEpisode(queue.queue[1],queue.queue,false);
+  assert.equal(requests[0].path,'/api/player/online');
+  assert.deepEqual(requests[0].body,{kind:'tv',tmdbId:42,season:1,episode:2,provider:'ffzy',vodId:'87',lineId:'2'});
+  requests[0].done(null,{provider:'非凡',providerId:'ffzy',candidateId:'87',lineId:'2',items:[{source:'e2.m3u8',headers:{Referer:'https://source.example/'},format:'hls',player:'media3',lineId:'2',lineName:'线路三',language:'国语',lang_bcp47:'zh'}]});
+  assert.equal(opened.length,1);assert.equal(opened[0].item.source,'e2.m3u8');assert.equal(opened[0].item.subtitleContext.episode,2);
+  assert.equal(opened[0].nextQueue.onlineEpisodeQueue,true);assert.equal(opened[0].nextQueue[1].source,'e2.m3u8');
+  assert.deepEqual(messages,[]);
+});
+test('online episode resolver refuses another line or language and ignores stale replies',()=>{
+  function setup(){
+    const requests=[],opened=[],messages=[];
+    const current={id:'online-tv-42-s1-e1',source:'e1.m3u8',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1},onlinePlayback:{providerId:'hexa',candidateId:'',lineId:'delta',languageCode:'en',language:'English'}};
+    const queue=M.episodeQueue(current,1,[{episode_number:1},{episode_number:2}],new Date(2026,11,6));
+    const player=Object.assign(Object.create(Player.prototype),{item:current,queue:queue.queue,session:3,model:{phase:'ended',paused:false},render(){},open(item){opened.push(item);},options:{request(path,method,body,done){const request={path,method,body,done,abort(){this.aborted=true;}};requests.push(request);return request;},toast:message=>messages.push(message)}});
+    return{player,requests,opened,messages,target:queue.queue[1]};
+  }
+  let state=setup();state.player.resolveOnlineEpisode(state.target,state.player.queue,true);
+  state.requests[0].done(null,{providerId:'hexa',lineId:'alpha',items:[{source:'wrong-line.m3u8',lineId:'alpha',language:'English',lang_bcp47:'en'}]});
+  assert.equal(state.opened.length,0);assert.match(state.messages[0],/其他线路/);
+  state=setup();state.player.resolveOnlineEpisode(state.target,state.player.queue,true);
+  state.requests[0].done(null,{providerId:'hexa',lineId:'delta',items:[{source:'wrong-language.m3u8',lineId:'delta',language:'Hindi',lang_bcp47:'hi'}]});
+  assert.equal(state.opened.length,0);assert.match(state.messages[0],/音频语言/);
+  state=setup();state.player.resolveOnlineEpisode(state.target,state.player.queue,true);state.player.session++;
+  state.requests[0].done(null,{providerId:'hexa',lineId:'delta',items:[{source:'late.m3u8',lineId:'delta',language:'English',lang_bcp47:'en'}]});
+  assert.equal(state.opened.length,0);
+});
+test('season loading fills only the active season queue and retrieves per-episode resume progress',()=>{
+  const requests=[],nextButton={disabled:true};
+  const current={id:'online-tv-42-s2-e1',source:'current.m3u8',subtitleContext:{kind:'tv',tmdbId:42,imdbId:'tt1234567',season:2,episode:1},onlinePlayback:{providerId:'yzzy',lineId:'1'}};
+  const player=Object.assign(Object.create(Player.prototype),{item:current,session:9,queue:[current],episodeQueueCache:{},episodeListRevision:0,episodeResolveRevision:0,
+    checkEpisodeTrim(){return false;},options:{request(path,method,body,done){const request={path,method,body,done,abort(){this.aborted=true;}};requests.push(request);return request;}},
+    root:{querySelector(selector){return selector==='[data-player-action="next"]'?nextButton:null;}}});
+  player.loadEpisodeSeason(2,false);
+  assert.equal(requests[0].path,'/api/catalog/tv/42/season/2');
+  requests[0].done(null,{episodes:[{episode_number:2,name:'第二集',air_date:'2026-01-02'},{episode_number:1,name:'第一集',air_date:'2026-01-01'}]});
+  assert.deepEqual(player.queue.map(item=>item.onlineEpisodeNumber),[1,2]);assert.equal(nextButton.disabled,false);
+  assert.equal(requests[1].path,'/api/catalog/tv/42/progress?season=2&imdbId=tt1234567');
+  requests[1].done(null,{episodes:{'2':{position:450,duration:900,completed:false}}});
+  assert.equal(player.queue[1].position,450);assert.equal(player.episodeMenuChoices[1].duration,900);
+});
+test('a late season-list response resumes autoplay after the current episode ends',()=>{
+  const item={id:'online-tv-42-s1-e1',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1}};
+  const queue=[item,{id:'online-tv-42-s1-e2',onlinePlayback:{providerId:'vidrock',lineId:'Nova'}}];
+  let selected=null;
+  const player=Object.assign(Object.create(Player.prototype),{item,queue,model:{phase:'ended'},autoAdvanceAfterEpisodeLoad:true,
+    prefs:()=>({autoNext:true}),selectQueueItem:(next,items,automatic)=>{selected={next,items,automatic};}});
+  player.advanceAfterEpisodeLoad(1,item);
+  assert.equal(selected.next.id,'online-tv-42-s1-e2');assert.equal(selected.items,queue);assert.equal(selected.automatic,true);
+  assert.equal(player.autoAdvanceAfterEpisodeLoad,false);
+});
+test('movie episode picker contains exactly the selected movie',()=>{
+  const player=Object.assign(Object.create(Player.prototype),{item:{id:'online-movie-603',title:'星际穿越',subtitleContext:{kind:'movie',displayTitle:'星际穿越'},onlinePlayback:{}},
+    episodeMenuChoices:[],episodeMenuLoading:false,episodeMenuError:'',episodeMenuSeason:0,model:{position:0,duration:0},options:{escape:String}});
+  const html=player.episodeMenuBody();
+  assert.equal((html.match(/data-episode-choice=/g)||[]).length,1);assert.match(html,/星际穿越/);assert.match(html,/正在播放/);
+});
+test('saving a finished online episode updates the local season picker before the next progress read',()=>{
+  const current={id:'online-tv-42-s1-e1',title:'剧集',subtitleContext:{kind:'tv',season:1,episode:1}};
+  const queued={id:current.id},choice={id:current.id};let saved;
+  const player=Object.assign(Object.create(Player.prototype),{item:current,queue:[queued],episodeMenuChoices:[choice],model:{firstFrame:true,duration:600,position:600,phase:'ended'},
+    options:{save:value=>{saved=value;}}});
+  player.save(true);
+  for(const entry of [current,queued,choice]){assert.equal(entry.completed,true);assert.equal(entry.position,600);assert.equal(entry.duration,600);}
+  assert.equal(saved.completed,true);
+});
 test('actual video dimensions format as a resolution and stay absent until known', () => {
   assert.equal(M.formatResolution(1920, 1080), '1920 × 1080');
   assert.equal(M.formatResolution(3840, 2160), '3840 × 2160');

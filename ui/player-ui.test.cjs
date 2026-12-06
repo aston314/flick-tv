@@ -166,6 +166,18 @@ test('an Android menu without actions has a focused reading region that scrolls 
  const player=Object.assign(Object.create(Player.prototype),{android:true,item:{id:'clip'},chapters:[],menu:'',menuGeneration:0,root:{querySelector:()=>panel},options:{focus:id=>focused=id},bindMenu(){},showControls(){}});
  player.showMenu('chapters');assert.equal(focused,'menu-content');player.moveFocus(body,'down');assert.equal(body.scrollTop,120);
 });
+test('episode chooser focus moves across seasons and down the episode list',()=>{
+ const ids=[],node=id=>({disabled:false,getAttribute:name=>name==='data-focus'?id:null});
+ const s1=node('episode-season-1'),s2=node('episode-season-2'),e1=node('episode-pick-0'),e2=node('episode-pick-1');
+ s2.getAttribute=name=>name==='data-focus'?'episode-season-2':name==='aria-pressed'?'true':null;
+ const panel={querySelectorAll(selector){return selector==='[data-episode-season]'?[s1,s2]:selector==='[data-episode-choice]'?[e1,e2]:[];},
+  querySelector(selector){return selector==='[data-episode-season][aria-pressed="true"]'?s2:null;}};
+ const player={menu:'episodes',root:{querySelector:()=>panel},options:{focus:id=>{ids.push(id);return true;}}};
+ Player.prototype.moveFocus.call(player,s1,'right');assert.equal(ids.pop(),'episode-season-2');
+ Player.prototype.moveFocus.call(player,s2,'down');assert.equal(ids.pop(),'episode-pick-0');
+ Player.prototype.moveFocus.call(player,e1,'down');assert.equal(ids.pop(),'episode-pick-1');
+ Player.prototype.moveFocus.call(player,e1,'up');assert.equal(ids.pop(),'episode-season-2');
+});
 
 test('remote size adjustment updates preview, value, fill and visible subtitles together',()=>{
  const prior=global.document;const prefs={subtitleSize:28},label={},preview={style:{}},fill={style:{}},events=[];

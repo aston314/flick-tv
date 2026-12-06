@@ -6,12 +6,18 @@
 }(typeof window === 'object' ? window : this, function () {
   'use strict';
   function copy(value) {
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(copy);
     var result = {};
-    Object.keys(value).forEach(function (key) { result[key] = value[key]; });
+    Object.keys(value).forEach(function (key) { result[key] = copy(value[key]); });
     return result;
   }
   function equal(a, b) {
-    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(function (key) { return a[key] === b[key]; });
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    var aKeys = Object.keys(a), bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    return aKeys.every(function (key) { return Object.prototype.hasOwnProperty.call(b, key) && equal(a[key], b[key]); });
   }
   function Store(options) {
     this.options = options;

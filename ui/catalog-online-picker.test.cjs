@@ -88,6 +88,7 @@ test('online progress is fetched by TMDB identity and passed through for resume 
  const status={textContent:'',hidden:false};
  Object.assign(c,{onlineContext:{kind:'tv',tmdbId:93405,season:2,episode:3},options:Object.assign({},c.options,{playOnline(item){played=item;}}),
   sourceLayer:{querySelector(selector){return nodes[selector]||null;}}});
+ c.detail.seasons=[{season_number:1,name:'第一季',episode_count:8},{season_number:2,name:'第二季',episode_count:6}];
  nodes['.regional-choice']=choice;nodes['.regional-result']=result;nodes['.regional-status']=status;
  nodes['[data-focus="regional-title"]']={hidden:true,setAttribute(){}};nodes['[data-focus="regional-provider"]']=toolbar;
  nodes['[data-focus="regional-line"]']=line;nodes['[data-focus="source-refresh"]']={hidden:false,setAttribute(){}};
@@ -98,6 +99,9 @@ test('online progress is fetched by TMDB identity and passed through for resume 
   assert.equal(r.progress.position,350);
   Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/已观看 35%/);assert.match(result.innerHTML,/继续播放/);assert.match(result.innerHTML,/清晰度未知 · 可能无法播放/);
   nodes.play.onclick();assert.equal(played.position,350);assert.equal(played.duration,1000);assert.equal(played.completed,false);assert.equal(played.hdr,true);
+  assert.deepEqual({providerId:played.onlinePlayback.providerId,candidateId:played.onlinePlayback.candidateId,lineId:played.onlinePlayback.lineId,languageCode:played.onlinePlayback.languageCode},
+   {providerId:'hexa',candidateId:'42',lineId:'delta',languageCode:''});
+  assert.deepEqual(played.onlinePlayback.seasons,[{season_number:1,name:'第一季',episode_count:8},{season_number:2,name:'第二季',episode_count:6}]);
   r.progress={position:1000,duration:1000,progress:1,completed:true};Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/重新播放/);
  } finally { delete global.document; }
 });

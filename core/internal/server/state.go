@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,15 +17,24 @@ import (
 )
 
 type Preferences struct {
-	SidebarMode       string  `json:"sidebarMode"`
-	SeekStep          int     `json:"seekStep"`
-	AutoNext          bool    `json:"autoNext"`
-	Resume            bool    `json:"resume"`
-	Autohide          bool    `json:"autohide"`
-	SubtitleLanguages string  `json:"subtitleLanguages"`
-	SubtitleSize      int     `json:"subtitleSize"`
-	SubtitleDelay     float64 `json:"subtitleDelay"`
-	SubtitleOrder     string  `json:"subtitleOrder"`
+	SidebarMode       string                         `json:"sidebarMode"`
+	SeekStep          int                            `json:"seekStep"`
+	AutoNext          bool                           `json:"autoNext"`
+	Resume            bool                           `json:"resume"`
+	Autohide          bool                           `json:"autohide"`
+	SubtitleLanguages string                         `json:"subtitleLanguages"`
+	SubtitleSize      int                            `json:"subtitleSize"`
+	SubtitleDelay     float64                        `json:"subtitleDelay"`
+	SubtitleOrder     string                         `json:"subtitleOrder"`
+	EpisodeTrims      map[string]EpisodeTrimSettings `json:"episodeTrims"`
+}
+
+// EpisodeTrimSettings stores TV-only skip points by TMDB series ID.
+type EpisodeTrimSettings struct {
+	IntroEndSeconds   int  `json:"introEndSeconds"`
+	OutroStartSeconds int  `json:"outroStartSeconds"`
+	SkipIntro         bool `json:"skipIntro"`
+	SkipOutro         bool `json:"skipOutro"`
 }
 
 type HistoryEntry struct {
@@ -54,9 +64,28 @@ type diskState struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:    Preferences{SidebarMode: "expanded", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first"},
+		Settings:    Preferences{SidebarMode: "expanded", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry), HiddenMedia: make(map[string]bool),
 	}
+}
+
+func validateEpisodeTrims(values map[string]EpisodeTrimSettings) error {
+	if len(values) > 512 {
+		return errors.New("too many episode skip settings")
+	}
+	for rawID, trim := range values {
+		id, err := strconv.ParseInt(rawID, 10, 32)
+		if err != nil || id <= 0 || strconv.FormatInt(id, 10) != rawID {
+			return errors.New("invalid TMDB series ID")
+		}
+		if trim.IntroEndSeconds < 0 || trim.IntroEndSeconds > 14400 || trim.OutroStartSeconds < 0 || trim.OutroStartSeconds > 14400 {
+			return errors.New("episode skip point is outside supported range")
+		}
+		if trim.IntroEndSeconds > 0 && trim.OutroStartSeconds > 0 && trim.IntroEndSeconds >= trim.OutroStartSeconds {
+			return errors.New("intro end must precede outro start")
+		}
+	}
+	return nil
 }
 
 // OpenState is called before publishing readiness. A corrupt file is an error,
@@ -98,6 +127,9 @@ func (s *Server) OpenState(dir string) error {
 	}
 	if s.state.Settings.SidebarMode != "icons" && s.state.Settings.SidebarMode != "expanded" {
 		s.state.Settings.SidebarMode = "expanded"
+	}
+	if s.state.Settings.EpisodeTrims == nil {
+		s.state.Settings.EpisodeTrims = map[string]EpisodeTrimSettings{}
 	}
 	s.stateDir = dir
 	if s.state.Watched == nil {
@@ -230,7 +262,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			Preferences
 			APIKey *string `json:"apiKey"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&body); err != nil {
 			http.Error(w, "invalid preferences", http.StatusBadRequest)
 			return
 		}
@@ -250,10 +282,17 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid sidebar mode", http.StatusBadRequest)
 			return
 		}
+		if err := validateEpisodeTrims(p.EpisodeTrims); err != nil {
+			http.Error(w, "invalid episode skip settings", http.StatusBadRequest)
+			return
+		}
 		s.mu.Lock()
 		previous := s.state
 		if p.SidebarMode == "" {
 			p.SidebarMode = s.state.Settings.SidebarMode
+		}
+		if p.EpisodeTrims == nil {
+			p.EpisodeTrims = s.state.Settings.EpisodeTrims
 		}
 		s.state.Settings = p
 		if body.APIKey != nil {

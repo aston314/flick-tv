@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	product "tv.flick.local"
@@ -233,7 +234,7 @@ func TestRejectedSettingsDoNotReplaceValidState(t *testing.T) {
 	if w := send(t, s, "PUT", "/api/settings", `{"seekStep":-1}`); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	if s.state.Settings != before {
+	if !reflect.DeepEqual(s.state.Settings, before) {
 		t.Fatal("invalid settings mutated state")
 	}
 	r := httptest.NewRequest("PUT", "http://localhost/api/settings", strings.NewReader(`{}`))
@@ -242,6 +243,57 @@ func TestRejectedSettingsDoNotReplaceValidState(t *testing.T) {
 	s.ServeHTTP(w, r)
 	if w.Code != 403 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestEpisodeTrimSettingsAreBoundedByTMDBSeriesAndSurviveRestart(t *testing.T) {
+	dir := t.TempDir()
+	s := New(product.Load(), "episode-trims", true, "")
+	if err := s.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"sidebarMode":"expanded","seekStep":10,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":28,"subtitleDelay":0,"subtitleOrder":"original-first","episodeTrims":{"1396":{"introEndSeconds":92,"outroStartSeconds":2580,"skipIntro":true,"skipOutro":false},"93405":{"introEndSeconds":0,"outroStartSeconds":2460,"skipIntro":false,"skipOutro":true}}}`
+	if response := send(t, s, http.MethodPut, "/api/settings", body); response.Code != http.StatusOK {
+		t.Fatalf("save episode trim settings: %d %s", response.Code, response.Body.String())
+	}
+	if got := s.state.Settings.EpisodeTrims["1396"]; got.IntroEndSeconds != 92 || got.OutroStartSeconds != 2580 || !got.SkipIntro || got.SkipOutro {
+		t.Fatalf("wrong series trim: %+v", got)
+	}
+	legacy := `{"sidebarMode":"icons","seekStep":10,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":36,"subtitleDelay":0,"subtitleOrder":"original-first"}`
+	if response := send(t, s, http.MethodPut, "/api/settings", legacy); response.Code != http.StatusOK {
+		t.Fatalf("legacy settings unexpectedly failed: %d %s", response.Code, response.Body.String())
+	}
+	if got := s.state.Settings.EpisodeTrims["1396"]; got.IntroEndSeconds != 92 || got.OutroStartSeconds != 2580 {
+		t.Fatalf("legacy settings erased per-series trim: %+v", got)
+	}
+	restarted := New(product.Load(), "episode-trims-restarted", true, "")
+	if err := restarted.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := restarted.state.Settings.EpisodeTrims["93405"]; got.OutroStartSeconds != 2460 || !got.SkipOutro {
+		t.Fatalf("per-series trim did not survive restart: %+v", got)
+	}
+	if strings.Contains(send(t, restarted, http.MethodGet, "/api/settings", "").Body.String(), "apiKey") {
+		t.Fatal("episode trim settings exposed unrelated credentials")
+	}
+}
+
+func TestEpisodeTrimSettingsRejectInvalidTMDBIDsRangesAndOverlapsAtomically(t *testing.T) {
+	s := New(product.Load(), "episode-trims-validation", true, "")
+	valid := `"sidebarMode":"expanded","seekStep":10,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":28,"subtitleDelay":0,"subtitleOrder":"original-first"`
+	for _, trims := range []string{
+		`{"abc":{"introEndSeconds":10}}`,
+		`{"0":{"outroStartSeconds":20}}`,
+		`{"1396":{"introEndSeconds":200,"outroStartSeconds":180}}`,
+		`{"1396":{"introEndSeconds":14401}}`,
+	} {
+		response := send(t, s, http.MethodPut, "/api/settings", `{`+valid+`,"episodeTrims":`+trims+`}`)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("accepted invalid trim settings %s: %d %s", trims, response.Code, response.Body.String())
+		}
+	}
+	if len(s.state.Settings.EpisodeTrims) != 0 {
+		t.Fatal("invalid trim settings mutated persisted preferences")
 	}
 }
 

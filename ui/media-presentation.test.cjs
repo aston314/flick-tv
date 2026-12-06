@@ -34,4 +34,8 @@ test('TMDB episode keeps series grouping and season episode label', () => {
   assert.equal(presentation.groupKey(item), 'tmdb-tv-999');
   assert.equal(presentation.groupTitle(item), '灯塔');
   assert.equal(presentation.displayTitle(item), '灯塔 · 第 1 季 · 第 2 集 · 第二集');
+  item.subtitleContext.episodeName = '第 2 集';
+  assert.equal(presentation.displayTitle(item), '灯塔 · 第 1 季 · 第 2 集');
+  item.subtitleContext.episodeName = 'S01E02';
+  assert.equal(presentation.displayTitle(item), '灯塔 · 第 1 季 · 第 2 集');
 });

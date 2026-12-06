@@ -46,3 +46,13 @@ test('unconfirmed or mismatched success replies remain retryable and do not clai
   store.retry();reply(1);assert.equal(store.status('subtitleSize'),'saved');
  }
 });
+test('nested TMDB episode trim settings compare by value and survive confirmation',()=>{
+ const {store,prefs,requests}=harness();
+ prefs.episodeTrims={'1396':{introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true}};
+ store.save();assert.equal(requests.length,1);
+ const sent=requests[0].payload;
+ assert.notEqual(sent.episodeTrims,prefs.episodeTrims,'request snapshots are copied');
+ requests[0].done(null,{preferences:{...sent,episodeTrims:{'1396':{introEndSeconds:90,outroStartSeconds:1620,skipIntro:true,skipOutro:true}}},keyConfigured:false});
+ assert.equal(store.error,null);assert.equal(store.status('episodeTrims'),'saved');
+ prefs.episodeTrims['1396'].skipIntro=false;store.save();assert.equal(requests.length,2);
+});

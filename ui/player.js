@@ -1085,7 +1085,6 @@
       var playContext = this.item.subtitleContext || {};
       var queueAction = this.item.onlinePlayback ? (playContext.kind === 'tv' ? '' : b('menu-current-movie', '当前影片', 'episodes')) : b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue');
       body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + queueAction +
-        (this.isTMDBSeries() ? b('menu-episode-trim', '片头片尾', 'episode-trim') : '') +
         (this.native && this.item.player === 'media3' ? b('menu-playback-diagnostics', '播放诊断', 'menu-playback-diagnostics') : '') +
         b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + b('menu-pip', '画中画', 'pip');
     } else if (name === 'episodes') {

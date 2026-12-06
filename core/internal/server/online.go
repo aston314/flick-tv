@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -48,6 +50,43 @@ func newOnlineService() onlineService {
 	transport.ForceAttemptHTTP2 = true
 	transport.ResponseHeaderTimeout = 25 * time.Second
 	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), regional: regionalProviderConfig(), client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+type onlineConnectionFailure struct {
+	provider string
+	timeout  bool
+	cause    error
+}
+
+func (e *onlineConnectionFailure) Error() string {
+	if e.timeout {
+		return "请求超时：" + e.provider + "，请重试"
+	}
+	return "连接失败：" + e.provider + "，请重试"
+}
+func (e *onlineConnectionFailure) Unwrap() error { return e.cause }
+
+func onlineConnectionError(provider string, err error) error {
+	var networkError net.Error
+	return &onlineConnectionFailure{provider: provider, timeout: errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()), cause: err}
+}
+
+func logOnlineResolve(provider string, started time.Time, err error, items int) {
+	status, code := "ok", "none"
+	if err != nil {
+		status, code = "error", "upstream"
+		var failure *onlineConnectionFailure
+		var networkError net.Error
+		if errors.As(err, &failure) && failure.timeout || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+			code = "timeout"
+		} else if errors.Is(err, context.Canceled) {
+			code = "cancelled"
+		}
+	}
+	if code == "cancelled" {
+		return
+	}
+	log.Printf("online_resolve provider=%s status=%s code=%s item_count=%d elapsed_ms=%d", provider, status, code, items, time.Since(started).Milliseconds())
 }
 
 type onlinePlayback struct {
@@ -126,7 +165,7 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return onlineSources{}, errors.New("Vidrock 连接失败，请重试")
+		return onlineSources{}, onlineConnectionError("Vidrock", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -272,7 +311,9 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, result)
 		return
 	}
+	started := time.Now()
 	result, err := s.online.resolveProvider(r.Context(), provider, *identity, input.LineID)
+	logOnlineResolve(provider, started, err, len(result.Items))
 	if err != nil {
 		catalogError(w, 502, err.Error())
 		return

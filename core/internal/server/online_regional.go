@@ -179,7 +179,7 @@ func (s *onlineService) regionalGet(ctx context.Context, p regionalOnlineProvide
 	client.Timeout = 15 * time.Second
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s连接失败，请重试", p.Name)
+		return nil, onlineConnectionError(p.Name, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
@@ -393,6 +393,7 @@ func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, p
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
+	started := time.Now()
 	token := s.tmdbCredential()
 	if token == "" {
 		catalogError(w, 503, "TMDB 连接尚未就绪")
@@ -401,10 +402,12 @@ func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, p
 	var raw tmdbTitle
 	status, err := s.catalog.get(ctx, token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), url.Values{}, &raw)
 	if err != nil {
+		logOnlineResolve(provider, started, err, 0)
 		catalogError(w, status, err.Error())
 		return
 	}
 	result, err := s.online.resolveRegional(ctx, provider, normalizeTitle(raw, identity.Kind), identity, vodID, lineID)
+	logOnlineResolve(provider, started, err, len(result.Items))
 	if err != nil {
 		catalogError(w, 502, err.Error())
 		return

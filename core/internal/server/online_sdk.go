@@ -24,7 +24,7 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return result, errors.New("Hexa 连接超时或暂时不可用，请重试")
+		return result, onlineConnectionError("Hexa", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -217,6 +218,7 @@ func subtitleRetryAfter(value string) int {
 	return 0
 }
 func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, body map[string]interface{}) {
+	searchStarted := time.Now()
 	var payload struct {
 		Query, Title, Languages string
 		Context                 subtitleIdentity `json:"subtitleContext"`
@@ -254,18 +256,33 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 		}
 		query = strings.Trim(query[:strings.Index(strings.ToLower(query), strings.ToLower(match[0]))], " ._-·")
 	}
+	languages := publicLanguages(payload.Languages)
+	type searchResult struct {
+		rows   []publicSubtitle
+		failed bool
+	}
+	results := make([]searchResult, len(languages))
+	var wg sync.WaitGroup
+	for i, language := range languages {
+		wg.Add(1)
+		go func(index int, language string) {
+			defer wg.Done()
+			data, err := s.publicSubs.get(r.Context(), s.publicSubs.search+subtitleSearchPath(query, identity, language))
+			if err != nil || json.Unmarshal(data, &results[index].rows) != nil {
+				results[index].failed = true
+			}
+		}(i, language)
+	}
+	wg.Wait()
 	var all []publicSubtitle
 	failures := 0
-	languages := publicLanguages(payload.Languages)
-	for _, language := range languages {
-		data, err := s.publicSubs.get(r.Context(), s.publicSubs.search+subtitleSearchPath(query, identity, language))
-		var rows []publicSubtitle
-		if err != nil || json.Unmarshal(data, &rows) != nil {
+	for i, result := range results {
+		if result.failed {
 			failures++
 			continue
 		}
-		for _, row := range rows {
-			if int64(row.FileID) <= 0 || row.Language != language {
+		for _, row := range result.rows {
+			if int64(row.FileID) <= 0 || row.Language != languages[i] {
 				continue
 			}
 			if !matchesSubtitleIdentity(row, identity) {
@@ -274,6 +291,13 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 			all = append(all, row)
 		}
 	}
+	searchStatus := "ok"
+	if failures == len(languages) {
+		searchStatus = "error"
+	} else if failures > 0 {
+		searchStatus = "partial"
+	}
+	log.Printf("subtitle_search status=%s language_count=%d failed_languages=%d matched_rows=%d elapsed_ms=%d", searchStatus, len(languages), failures, len(all), time.Since(searchStarted).Milliseconds())
 	if failures == len(languages) {
 		catalogError(w, 502, "字幕服务暂时不可用，请稍后重试")
 		return

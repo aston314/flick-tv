@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -571,6 +572,7 @@ func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceRes
 	return result
 }
 func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity sourceIdentity) {
+	started := time.Now()
 	if s.fixture {
 		items := []magnetChoice{{Title: "预览资源 1080p WEB-DL", Quality: "1080p", Provider: "预览", Codec: "HEVC", Size: "1.2 GB", Seeders: 8, Magnet: "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10", Season: 1, Episode: 1}}
 		writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "fixture": true, "items": items, "providers": []providerStatus{{Name: "预览", Status: "ok", Count: 1}}})
@@ -586,11 +588,13 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	}
 	status, err := s.catalog.get(r.Context(), token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID)+"/external_ids", url.Values{}, &ids)
 	if err != nil {
+		log.Printf("torrent_search kind=%s status=error stage=tmdb_ids elapsed_ms=%d", identity.Kind, time.Since(started).Milliseconds())
 		catalogError(w, status, err.Error())
 		return
 	}
 	imdb := normalizeIMDB(ids.IMDB)
 	if imdb == "" {
+		log.Printf("torrent_search kind=%s status=unavailable stage=tmdb_ids elapsed_ms=%d", identity.Kind, time.Since(started).Milliseconds())
 		catalogError(w, 404, "该影片暂无 IMDb ID，无法匹配种子")
 		return
 	}
@@ -605,6 +609,11 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	if identity.Kind == "tv" && len(result.Items) > 0 {
 		result = s.validateSeriesSources(ctx, token, identity.TMDBID, result)
 	}
+	searchStatus := "ok"
+	if result.Partial {
+		searchStatus = "partial"
+	}
+	log.Printf("torrent_search kind=%s status=%s provider_count=%d item_count=%d partial=%t elapsed_ms=%d", identity.Kind, searchStatus, len(result.Providers), len(result.Items), result.Partial, time.Since(started).Milliseconds())
 	writeJSON(w, 200, map[string]interface{}{"identity": identity, "imdbId": imdb, "configured": true, "fixture": false, "items": result.Items, "providers": result.Providers, "partial": result.Partial, "total": result.Total})
 }
 

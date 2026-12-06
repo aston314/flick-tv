@@ -28,6 +28,18 @@ func TestOnlineProviderRegistryAndFixtureAreExplicit(t *testing.T) {
 	}
 }
 
+func TestVidrockTimeoutIsReportedAsTimeout(t *testing.T) {
+	s := newOnlineService()
+	s.base = "https://vidrock.example"
+	s.client.Transport = onlineRoundTrip(func(*http.Request) (*http.Response, error) {
+		return nil, context.DeadlineExceeded
+	})
+	_, err := s.resolve(context.Background(), sourceIdentity{Kind: "movie", TMDBID: 603})
+	if err == nil || !strings.Contains(err.Error(), "超时") {
+		t.Fatalf("timeout was not distinguished from a connection failure: %v", err)
+	}
+}
+
 func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 	s := newOnlineService()
 	s.sdkBase = "https://sdk.example"

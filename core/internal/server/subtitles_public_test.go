@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	product "tv.flick.local"
 )
 
@@ -50,6 +52,50 @@ func TestPublicSubtitleSearchUsesIMDBEpisodeAndLanguageWithoutKey(t *testing.T) 
 		t.Fatal("search results lack normalized language names", response.Body.String())
 	}
 }
+
+func TestPublicSubtitleSearchQueriesLanguagesConcurrently(t *testing.T) {
+	started := make(chan string, 4)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		language := r.URL.Path[strings.LastIndex(r.URL.Path, "sublanguageid-")+len("sublanguageid-"):]
+		started <- language
+		<-release
+		ids := map[string]int{"chi": 101, "eng": 102, "fre": 103, "spa": 104}
+		fmt.Fprintf(w, `[{"IDSubtitleFile":"%d","SubFileName":"Film.srt","SubLanguageID":%q,"MovieReleaseName":"Film"}]`, ids[language], language)
+	}))
+	defer func() {
+		releaseOnce.Do(func() { close(release) })
+		upstream.Close()
+	}()
+	s := New(product.Load(), "test", false, "")
+	s.publicSubs.search = upstream.URL
+	response := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		response <- send(t, s, "POST", "/api/subtitles/search", `{"query":"Film","languages":"chi,eng,fre,spa"}`)
+	}()
+	got := map[string]bool{}
+	for len(got) < 4 {
+		select {
+		case language := <-started:
+			got[language] = true
+		case <-time.After(2 * time.Second):
+			t.Fatalf("language requests were serialized; only started %v", got)
+		}
+	}
+	releaseOnce.Do(func() { close(release) })
+	result := <-response
+	if result.Code != http.StatusOK || len(got) != 4 {
+		t.Fatalf("unexpected subtitle search response: %d %s", result.Code, result.Body.String())
+	}
+	var body struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if json.Unmarshal(result.Body.Bytes(), &body) != nil || len(body.Items) != 4 {
+		t.Fatalf("all language results should be retained: %s", result.Body.String())
+	}
+}
+
 func TestSubtitleQueryEncodesTitleAndKeepsMovieOutOfEpisodeSearch(t *testing.T) {
 	if path := subtitleSearchPath("A/B & C", subtitleIdentity{Kind: "movie", Season: 1, Episode: 1}, "eng"); path != "/query-A%2FB%20&%20C/sublanguageid-eng" {
 		t.Fatal(path)

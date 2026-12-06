@@ -212,6 +212,14 @@ test('detail chrome resets on Back and unmount while list state is preserved',()
  c.view={provider:'disney',category:'popular',query:''};c.renderFilters();
  assert.match(root.panel.innerHTML,/data-provider="disney" aria-pressed="true"/);
  assert.match(root.panel.innerHTML,/热门电视剧/);assert.match(root.panel.innerHTML,/新上映剧集/);
+ const chinesePlatforms=[['tencent','腾讯视频','国产热播剧'],['iqiyi','爱奇艺','悬疑推理剧'],['youku','优酷','武侠仙侠'],['mango','芒果TV','湖南卫视综艺'],['bilibili','哔哩哔哩','B站独播动画']];
+ for(const [provider,label,category] of chinesePlatforms){
+  c.view={provider,category:'today',query:''};c.renderFilters();
+  assert.match(root.panel.innerHTML,new RegExp('data-provider="'+provider+'"[^>]*>'+label));
+  assert.match(root.panel.innerHTML,new RegExp(category));
+  assert.match(root.panel.innerHTML,/data-category="today"[^>]*aria-pressed="true"/);
+  assert.doesNotMatch(root.panel.innerHTML,/新上架/);
+ }
  c.kind='movie';c.view={provider:'all',category:'popular',query:''};
  c.renderFilters();
  assert.ok(root.panel.innerHTML.indexOf('data-category="trending"')<root.panel.innerHTML.indexOf('data-category="new"'));

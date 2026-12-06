@@ -138,6 +138,73 @@ func TestTVProviderAndSubcategoryAllowlist(t *testing.T) {
 	}
 }
 
+func TestChineseTVPlatformsMapToTMDBNetworksAndCategories(t *testing.T) {
+	tests := []struct {
+		provider, category, network, genre, language, keyword string
+		sort, votes, dateField                                string
+	}{
+		{"tencent", "today", "2007", "", "", "", "popularity.desc", "", "air_date"},
+		{"tencent", "animation", "2007", "16", "zh", "", "popularity.desc", "3", ""},
+		{"tencent", "exclusive", "2007", "", "zh", "", "popularity.desc", "10", ""},
+		{"tencent", "domestic_drama", "2007", "18", "zh", "", "popularity.desc", "", ""},
+		{"tencent", "period", "2007", "", "zh", "6152", "popularity.desc", "", ""},
+		{"tencent", "modern_drama", "2007", "18,35", "zh", "", "vote_average.desc", "20", ""},
+		{"tencent", "variety", "2007", "10764", "zh", "", "popularity.desc", "", ""},
+		{"iqiyi", "today", "1330", "", "", "", "popularity.desc", "", "air_date"},
+		{"iqiyi", "exclusive", "1330", "", "zh", "", "popularity.desc", "10", ""},
+		{"iqiyi", "mystery", "", "9648,80", "zh", "", "popularity.desc", "", ""},
+		{"iqiyi", "romance", "", "10749", "zh", "", "popularity.desc", "", ""},
+		{"iqiyi", "youth", "", "", "zh", "9840", "popularity.desc", "", ""},
+		{"iqiyi", "variety", "", "10764", "zh", "", "first_air_date.desc", "", "first_air_date"},
+		{"youku", "today", "1419", "", "", "", "popularity.desc", "", "air_date"},
+		{"youku", "exclusive", "1419", "", "zh", "", "first_air_date.desc", "5", "first_air_date"},
+		{"youku", "wuxia", "1419", "10759", "zh", "", "popularity.desc", "", ""},
+		{"youku", "period", "1419", "", "zh", "6152,158718", "popularity.desc", "", ""},
+		{"youku", "comedy", "1419", "35", "zh", "", "popularity.desc", "", ""},
+		{"youku", "documentary", "", "99", "zh", "", "popularity.desc", "10", ""},
+		{"mango", "today", "1631", "", "", "", "popularity.desc", "", "air_date"},
+		{"mango", "animation", "1631", "16", "zh", "", "popularity.desc", "3", ""},
+		{"mango", "exclusive", "1631", "", "zh", "", "popularity.desc", "10", ""},
+		{"mango", "variety", "1631", "10764", "zh", "", "popularity.desc", "", ""},
+		{"mango", "youth_romance", "", "18,10749", "zh", "", "first_air_date.desc", "", "first_air_date"},
+		{"mango", "reality", "", "10764", "zh", "4542", "popularity.desc", "", ""},
+		{"mango", "family", "", "10762,10764", "", "", "vote_average.desc", "5", ""},
+		{"bilibili", "today", "1605", "", "", "", "popularity.desc", "", "air_date"},
+		{"bilibili", "animation", "1605", "16", "zh", "", "popularity.desc", "3", ""},
+		{"bilibili", "bilibili_animation", "", "16", "zh|ja", "", "popularity.desc", "", ""},
+		{"bilibili", "chinese_animation", "", "16", "zh", "", "first_air_date.desc", "", "first_air_date"},
+		{"bilibili", "japanese_animation", "", "16", "ja", "", "popularity.desc", "", ""},
+		{"bilibili", "new_anime", "", "16", "", "", "first_air_date.desc", "10", "first_air_date"},
+		{"bilibili", "documentary", "", "99", "zh|en", "", "vote_average.desc", "10", ""},
+		{"bilibili", "technology", "", "99", "", "12554", "popularity.desc", "", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.provider+"/"+test.category, func(t *testing.T) {
+			if !validCatalogCategory("tv", test.provider, test.category) {
+				t.Fatalf("category %q was not allowed for %q", test.category, test.provider)
+			}
+			path, params := providerCatalog(test.provider, test.category, time.Date(2026, 12, 6, 0, 0, 0, 0, time.Local))
+			if path != "/discover/tv" || params.Get("with_networks") != test.network || params.Get("with_genres") != test.genre || params.Get("with_original_language") != test.language || params.Get("with_keywords") != test.keyword || params.Get("sort_by") != test.sort || params.Get("vote_count.gte") != test.votes {
+				t.Fatalf("unexpected TMDB query: %s?%s", path, params.Encode())
+			}
+			if test.dateField != "" && params.Get(test.dateField+".lte") == "" {
+				t.Fatalf("missing bounded date filter: %s?%s", path, params.Encode())
+			}
+		})
+	}
+	for _, test := range []struct{ provider, category string }{
+		{"tencent", "new"},
+		{"iqiyi", "top_rated"},
+		{"youku", "modern_drama"},
+		{"mango", "documentary"},
+		{"bilibili", "romance"},
+	} {
+		if validCatalogCategory("tv", test.provider, test.category) {
+			t.Errorf("unexpectedly accepted unsupported filter %s/%s", test.provider, test.category)
+		}
+	}
+}
+
 func TestTrendingCatalogUsesMovieDayAndTVWeekWithTruePagination(t *testing.T) {
 	calls := 0
 	key := strings.Repeat("b", 32)

@@ -318,9 +318,28 @@ func validCatalogCategory(kind, provider, category string) bool {
 		return category == "popular" || category == "new"
 	case "paramount":
 		return category == "original"
+	case "tencent":
+		return oneOf(category, "today", "animation", "exclusive", "domestic_drama", "period", "modern_drama", "variety")
+	case "iqiyi":
+		return oneOf(category, "today", "animation", "exclusive", "mystery", "romance", "youth", "variety")
+	case "youku":
+		return oneOf(category, "today", "animation", "exclusive", "wuxia", "period", "comedy", "documentary")
+	case "mango":
+		return oneOf(category, "today", "animation", "exclusive", "variety", "youth_romance", "reality", "family")
+	case "bilibili":
+		return oneOf(category, "today", "animation", "bilibili_animation", "chinese_animation", "japanese_animation", "new_anime", "documentary", "technology")
 	default:
 		return false
 	}
+}
+
+func oneOf(value string, choices ...string) bool {
+	for _, choice := range choices {
+		if value == choice {
+			return true
+		}
+	}
+	return false
 }
 
 func providerCatalog(provider, category string, now time.Time) (string, url.Values) {
@@ -343,14 +362,133 @@ func providerCatalog(provider, category string, now time.Time) (string, url.Valu
 		params.Set("with_networks", "4330")
 	case "disney":
 		params.Set("with_networks", "2739")
+	case "tencent":
+		params.Set("with_networks", "2007")
+	case "iqiyi":
+		params.Set("with_networks", "1330")
+	case "youku":
+		params.Set("with_networks", "1419")
+	case "mango":
+		params.Set("with_networks", "1631")
+	case "bilibili":
+		params.Set("with_networks", "1605")
+	}
+	today := now.Format("2006-01-02")
+	switch category {
+	case "today":
+		params.Set("air_date.gte", today)
+		params.Set("air_date.lte", today)
+	case "animation":
+		params.Set("with_genres", "16")
+		params.Set("with_original_language", "zh")
+		params.Set("vote_count.gte", "3")
+	case "bilibili_animation":
+		params.Del("with_networks")
+		params.Set("with_genres", "16")
+		params.Set("with_original_language", "zh|ja")
+	case "chinese_animation":
+		params.Del("with_networks")
+		params.Set("with_genres", "16")
+		params.Set("with_original_language", "zh")
+		params.Set("first_air_date.lte", today)
+		params.Set("sort_by", "first_air_date.desc")
+	case "japanese_animation":
+		params.Del("with_networks")
+		params.Set("with_genres", "16")
+		params.Set("with_original_language", "ja")
+	case "new_anime":
+		params.Del("with_networks")
+		params.Set("with_genres", "16")
+		params.Set("first_air_date.lte", today)
+		params.Set("sort_by", "first_air_date.desc")
+		params.Set("vote_count.gte", "10")
+	case "exclusive":
+		params.Set("with_original_language", "zh")
+		params.Set("vote_count.gte", "10")
+		if provider == "youku" {
+			params.Set("first_air_date.lte", today)
+			params.Set("sort_by", "first_air_date.desc")
+			params.Set("vote_count.gte", "5")
+		}
+	case "domestic_drama":
+		params.Set("with_genres", "18")
+		params.Set("with_original_language", "zh")
+	case "modern_drama":
+		params.Set("with_genres", "18,35")
+		params.Set("with_original_language", "zh")
+		params.Set("vote_count.gte", "20")
+		params.Set("sort_by", "vote_average.desc")
+	case "period":
+		params.Set("with_keywords", "6152")
+		params.Set("with_original_language", "zh")
+		if provider == "youku" {
+			params.Set("with_keywords", "6152,158718")
+		}
+	case "wuxia":
+		params.Set("with_genres", "10759")
+		params.Set("with_original_language", "zh")
+	case "variety":
+		params.Set("with_genres", "10764")
+		params.Set("with_original_language", "zh")
+		if provider == "iqiyi" {
+			params.Del("with_networks")
+			params.Set("first_air_date.lte", today)
+			params.Set("sort_by", "first_air_date.desc")
+		}
+	case "mystery":
+		params.Del("with_networks")
+		params.Set("with_genres", "9648,80")
+		params.Set("with_original_language", "zh")
+	case "romance":
+		params.Del("with_networks")
+		params.Set("with_genres", "10749")
+		params.Set("with_original_language", "zh")
+	case "youth":
+		params.Del("with_networks")
+		params.Set("with_keywords", "9840")
+		params.Set("with_original_language", "zh")
+	case "youth_romance":
+		params.Del("with_networks")
+		params.Set("with_genres", "18,10749")
+		params.Set("with_original_language", "zh")
+		params.Set("first_air_date.lte", today)
+		params.Set("sort_by", "first_air_date.desc")
+	case "reality":
+		params.Del("with_networks")
+		params.Set("with_genres", "10764")
+		params.Set("with_keywords", "4542")
+		params.Set("with_original_language", "zh")
+	case "family":
+		params.Del("with_networks")
+		params.Set("with_genres", "10762,10764")
+		params.Set("sort_by", "vote_average.desc")
+		params.Set("vote_count.gte", "5")
+	case "comedy":
+		params.Set("with_genres", "35")
+		params.Set("with_original_language", "zh")
+	case "documentary":
+		params.Del("with_networks")
+		params.Set("with_genres", "99")
+		params.Set("with_original_language", "zh")
+		if provider == "youku" {
+			params.Set("vote_count.gte", "10")
+		} else {
+			params.Set("with_original_language", "zh|en")
+			params.Set("sort_by", "vote_average.desc")
+			params.Set("vote_count.gte", "10")
+		}
+	case "technology":
+		params.Del("with_networks")
+		params.Set("with_genres", "99")
+		params.Set("with_keywords", "12554")
 	}
 	if category == "new" {
 		params.Set("sort_by", "first_air_date.desc")
-		params.Set("first_air_date.lte", now.Format("2006-01-02"))
+		params.Set("first_air_date.lte", today)
 		if provider != "netflix" {
 			params.Set("vote_count.gte", "5")
 		}
-	} else {
+	} else if params.Get("sort_by") == "" {
 		params.Set("sort_by", "popularity.desc")
 	}
 	return "/discover/tv", params

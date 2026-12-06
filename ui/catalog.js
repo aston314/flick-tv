@@ -7,13 +7,26 @@
     { id: 'prime', label: 'Prime Video' },
     { id: 'apple', label: 'Apple TV+' },
     { id: 'paramount', label: 'Paramount+' },
-    { id: 'disney', label: 'Disney+' }
+    { id: 'disney', label: 'Disney+' },
+    { id: 'tencent', label: '腾讯视频' },
+    { id: 'iqiyi', label: '爱奇艺' },
+    { id: 'youku', label: '优酷' },
+    { id: 'mango', label: '芒果TV' },
+    { id: 'bilibili', label: '哔哩哔哩' }
   ];
+  var CHINESE_TV_CATEGORIES = {
+    tencent: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '腾讯独播剧'], ['domestic_drama', '国产热播剧'], ['period', '古装剧'], ['modern_drama', '现代都市剧'], ['variety', '综艺节目']],
+    iqiyi: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '爱奇艺独播'], ['mystery', '悬疑推理剧'], ['romance', '甜宠爱情'], ['youth', '青春校园'], ['variety', '爱奇艺综艺']],
+    youku: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '优酷独播'], ['wuxia', '武侠仙侠'], ['period', '年代剧'], ['comedy', '喜剧小品'], ['documentary', '纪录片']],
+    mango: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '芒果独播'], ['variety', '湖南卫视综艺'], ['youth_romance', '青春偶像剧'], ['reality', '真人秀'], ['family', '亲子节目']],
+    bilibili: [['today', '今日播放'], ['animation', '热门国漫'], ['bilibili_animation', 'B站独播动画'], ['chinese_animation', '国创动画'], ['japanese_animation', '日本动画'], ['new_anime', '新番动画'], ['documentary', '纪录片'], ['technology', '科技数码']]
+  };
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
     if (provider === 'all') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
     if (provider === 'paramount') return [['original', '原创剧集']];
     if (provider === 'hbo') return [['popular', '热门电视剧'], ['new', 'HBO/Max 新剧集']];
+    if (CHINESE_TV_CATEGORIES[provider]) return CHINESE_TV_CATEGORIES[provider];
     return [['popular', '热门电视剧'], ['new', '新上映剧集']];
   }
   function dateKey(date) {
@@ -204,7 +217,8 @@
         v.query = '';
         v.searchDraft = ''; v.searchOpen = false;
         v.provider = this.getAttribute('data-provider');
-        v.category = v.provider === 'all' ? 'trending' : v.provider === 'paramount' ? 'original' : 'popular';
+        var providerCategories = categoryOptions(self.kind, v.provider);
+        v.category = v.provider === 'all' ? 'trending' : v.provider === 'paramount' ? 'original' : providerCategories[0][0];
         self.root.querySelector('.catalog-search input').value = '';
         self.syncSearch(); self.updateSearchClear(); self.finishSearchEditing();
         self.renderFilters();

@@ -37,13 +37,11 @@ import androidx.media3.exoplayer.audio.AudioCapabilities;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.effect.RgbAdjustment;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.Collections;
 
 /** Media3 video/audio only. Focus, controls and text captions stay in WebView. */
 @UnstableApi
@@ -198,12 +196,6 @@ final class NativeMedia3PlayerController {
             Log.i("FlickMedia3Audio", "pre-prepare volumePercent="+volumePercent+" playerVolume="+owner.getVolume()+" muted="+muted);
             emit("volume",Integer.toString(volumePercent));
             owner.setMediaItem(item.build(),Math.max(0,(long)(position*1000)));
-            if(options.optBoolean("hdr",false)){
-                float exposure=1.20f;
-                owner.setVideoEffects(Collections.singletonList(new RgbAdjustment.Builder()
-                        .setRedScale(exposure).setGreenScale(exposure).setBlueScale(exposure).build()));
-                Log.i("FlickMedia3Video", "PQ HDR exposure compensation enabled scale="+exposure);
-            }
             emit("preparing","");emit("chapters","[]");owner.prepare();owner.play();
             main.post(ticker);
         } catch(Exception error) {emit("failed","Media3 初始化失败："+error.getClass().getSimpleName());closePlayer();}

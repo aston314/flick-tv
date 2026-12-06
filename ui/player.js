@@ -56,6 +56,8 @@
   function iconMarkup(name) {
     var paths = {
       close: '<path d="m18 6-12 12M6 6l12 12"/>',
+      back: '<path d="M19 12H5m7 7-7-7 7-7"/>',
+      retryPlay: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/>',
       rewind: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 8v8m-2-2 2 2 2-2"/>',
       play: '<path d="m8 5 11 7-11 7z" fill="currentColor" stroke="none"/>',
       pause: '<path d="M8 5h3v14H8zM15 5h3v14h-3z" fill="currentColor" stroke="none"/>',
@@ -86,6 +88,9 @@
     var content = icon ? '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>' : text;
     return '<button type="button" class="player-button focusable' + (icon ? ' player-icon-button' : '') + '" data-focus="' + id + '" data-player-action="' + action + '" aria-label="' + safe + '" ' + (icon ? 'data-icon="' + icon + '"' : '') + ' ' + (extra || '') + '>' + content + '</button>';
   };
+  Player.prototype.errorActionButton = function (id, label, icon, action) {
+    return '<button type="button" class="player-button focusable player-error-action" data-focus="' + id + '" data-player-action="' + action + '" aria-label="' + label + '"><span class="player-error-action-content"><span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span class="player-error-action-label">' + label + '</span></span></button>';
+  };
   Player.prototype.open = function (item, queue) {
     var self = this, returnFocus = this.item ? this.returnFocus : this.options.currentFocus();
     if (item.torrentId && this.options.prepare) {
@@ -115,7 +120,7 @@
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
       '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading" data-player-subheading>' + this.options.escape(Model.videoSubheading(item.meta, this.videoResolution)) + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
-      '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p>' + b('player-retry', '重新播放', 'retry') + b('player-error-close', '返回', 'close') + '</div>' +
+      '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p><div class="player-error-actions">' + this.errorActionButton('player-retry', '重新播放', 'retryPlay', 'retry') + this.errorActionButton('player-error-close', '返回', 'back', 'close') + '</div></div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
       '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-preview" data-seek-preview aria-hidden="true" hidden></div><div class="player-seek-track" aria-hidden="true"><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
@@ -305,6 +310,10 @@
     }
     if (event === 'paused' || event === 'first-frame') this.save();
     this.render();
+    if (event === 'failed' && previous !== 'failed') {
+      this.showControls();
+      this.options.focus('player-retry');
+    }
     if (event === 'ended' && this.model.phase === 'ended' && previous !== 'ended') {
       if (this.repeat) { this.seek(0); this.toggle(); return; }
       this.save(true);

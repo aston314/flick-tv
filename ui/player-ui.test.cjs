@@ -47,6 +47,39 @@ test('icon controls retain accessible names and do not render text labels at res
   assert.doesNotMatch(html, /player-control-hint| title=/);
 });
 
+test('playback failure moves focus to a horizontal retry/back action row', () => {
+  const calls = [], player = Object.assign(Object.create(Player.prototype), {
+    item: { id: 'online-source' }, model: { phase: 'playing', position: 12 }, runtime: {},
+    clearScrub() {}, render() {}, showControls() {},
+    options: { focus: id => { calls.push(id); return true; } }
+  });
+  player.event('failed', '解码失败');
+  assert.equal(player.model.phase, 'failed');
+  assert.deepEqual(calls, ['player-retry']);
+  player.event('failed', '仍然失败');
+  assert.deepEqual(calls, ['player-retry'], 'repeated failure updates must not steal focus');
+
+  const retry = Player.prototype.errorActionButton.call(player, 'player-retry', '重新播放', 'retryPlay', 'retry');
+  const back = Player.prototype.errorActionButton.call(player, 'player-error-close', '返回', 'back', 'close');
+  for (const markup of [retry, back]) {
+    assert.match(markup, /class="player-button focusable player-error-action"/);
+    assert.match(markup, /<svg viewBox=/);
+  }
+  assert.match(retry, /aria-label="重新播放"[\s\S]*player-error-action-label">重新播放/);
+  assert.match(back, /aria-label="返回"[\s\S]*player-error-action-label">返回/);
+});
+
+test('playback failure actions move horizontally and keep focus bounded vertically', () => {
+  let focused = '';
+  const retry = { disabled: false, getAttribute: () => 'player-retry' };
+  const back = { disabled: false, getAttribute: () => 'player-error-close' };
+  const error = { contains: node => node === retry || node === back, querySelectorAll: () => [retry, back] };
+  const player = { root: { querySelector: selector => selector === '.player-error' ? error : null }, options: { focus: id => { focused = id; return true; } } };
+  Player.prototype.moveFocus.call(player, retry, 'right'); assert.equal(focused, 'player-error-close');
+  Player.prototype.moveFocus.call(player, back, 'left'); assert.equal(focused, 'player-retry');
+  Player.prototype.moveFocus.call(player, retry, 'down'); assert.equal(focused, 'player-retry');
+});
+
 test('the explicit playback focus route connects the timeline and control row', () => {
   let focused = '';
   const make = id => ({ disabled: false, offsetWidth: 1, offsetHeight: 1, getAttribute: () => id });

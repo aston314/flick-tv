@@ -39,6 +39,7 @@ test('TV episode list labels the selected source and only English catalogs offer
  assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="true"/);
  assert.match(h.body.innerHTML,/在线视频/);assert.match(h.body.innerHTML,/种子资源/);
  assert.doesNotMatch(h.body.innerHTML,/播放来源/);
+ assert.ok(h.body.innerHTML.indexOf('catalog-episode-source-modes') < h.body.innerHTML.indexOf('<h3>选集</h3>'),'playback mode appears above the episode heading');
  const modes=[{attrs:{'data-episode-playback-mode':'online','aria-pressed':'false'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}},{attrs:{'data-episode-playback-mode':'torrent','aria-pressed':'true'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}}];
  h.c.root.querySelectorAll=selector=>selector==='[data-episode-playback-mode]'?modes:[];
  h.c.setEpisodePlaybackMode('online');assert.equal(modes[0].attrs['aria-pressed'],'true');assert.equal(modes[1].attrs['aria-pressed'],'false');

@@ -36,14 +36,14 @@
     var self=this;
     while (this.metadataActive<2) {
       var item=null;
-      this.items.slice(0,this.metadataLimit).some(function (candidate) { if (!(candidate.score>0) && !self.metadataTried[candidate.id]) {item=candidate;return true;}return false; });
+      this.items.slice(0,this.metadataLimit).some(function (candidate) { if ((!(candidate.score>0) || !candidate.backdropThumbnailUrl) && !self.metadataTried[candidate.id]) {item=candidate;return true;}return false; });
       if (!item) return;
       this.metadataTried[item.id]=true;this.metadataActive+=1;
       (function (id,kind,tmdbId) {
         self.options.request('/api/catalog/'+kind+'/'+tmdbId,'GET',null,function(error,title) {
           self.metadataActive-=1;
           if (!error && title && title.kind===kind && Number(title.tmdbId)===Number(tmdbId)) {
-            self.items.forEach(function (entry) {if (entry.id!==id)return;entry.title=title.title;entry.originalTitle=title.originalTitle;entry.posterUrl=title.posterUrl;entry.year=title.year;entry.score=title.score;});
+            self.items.forEach(function (entry) {if (entry.id!==id)return;entry.title=title.title;entry.originalTitle=title.originalTitle;entry.posterUrl=title.posterUrl;entry.backdropThumbnailUrl=title.backdropThumbnailUrl;entry.year=title.year;entry.score=title.score;});
             self.publish();
           }
           self.enrich();

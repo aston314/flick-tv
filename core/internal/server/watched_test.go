@@ -53,7 +53,7 @@ func TestWatchedOnlyRecordsConfirmedPlaybackAndDeletionNeverTouchesMedia(t *test
 	}
 	save := func(id, kind string, position float64, started bool) {
 		t.Helper()
-		body, _ := json.Marshal(HistoryEntry{ID: id, Title: "标题", Position: position, Duration: 100, Started: started, SubtitleContext: &subtitleIdentity{Kind: kind, TMDBID: 42, DisplayTitle: "中文标题", Score: 8.2}})
+		body, _ := json.Marshal(HistoryEntry{ID: id, Title: "标题", Position: position, Duration: 100, Started: started, SubtitleContext: &subtitleIdentity{Kind: kind, TMDBID: 42, DisplayTitle: "中文标题", BackdropThumbnailURL: "https://image.tmdb.org/t/p/w780/backdrop.jpg", Score: 8.2}})
 		if w := send(t, s, "PUT", "/api/history", string(body)); w.Code != 200 {
 			t.Fatal(w.Body.String())
 		}
@@ -65,7 +65,7 @@ func TestWatchedOnlyRecordsConfirmedPlaybackAndDeletionNeverTouchesMedia(t *test
 	save("a:0", "movie", 0, true)
 	save("b:0", "tv", 5, true)
 	save("c:0", "movie", 6, true)
-	if len(s.state.Watched) != 2 || s.state.Watched["tmdb-movie-42"].Score != 8.2 {
+	if len(s.state.Watched) != 2 || s.state.Watched["tmdb-movie-42"].Score != 8.2 || s.state.Watched["tmdb-movie-42"].BackdropThumbnailURL != "https://image.tmdb.org/t/p/w780/backdrop.jpg" {
 		t.Fatalf("wrong titles: %+v", s.state.Watched)
 	}
 	w := send(t, s, "GET", "/api/library/watched", "")
@@ -120,9 +120,9 @@ func TestWatchedWriteFailuresAndLimitAreTransactional(t *testing.T) {
 func TestWatchedMetadataRefreshKeepsRecencyAndDoesNotRecordUnplayedDetails(t *testing.T) {
 	s := New(product.Load(), "metadata", false, "")
 	s.state.Watched = map[string]BrowseEntry{"tmdb-tv-42": {ID: "tmdb-tv-42", Kind: "tv", TMDBID: 42, Title: "旧名", UpdatedAt: 123}}
-	s.updateWatchedMetadata(catalogTitle{Kind: "tv", TMDBID: 42, Title: "中文名", Score: 8.5})
+	s.updateWatchedMetadata(catalogTitle{Kind: "tv", TMDBID: 42, Title: "中文名", BackdropThumbnail: "https://image.tmdb.org/t/p/w780/backdrop.jpg", Score: 8.5})
 	got := s.state.Watched["tmdb-tv-42"]
-	if got.Score != 8.5 || got.UpdatedAt != 123 {
+	if got.Score != 8.5 || got.BackdropThumbnailURL != "https://image.tmdb.org/t/p/w780/backdrop.jpg" || got.UpdatedAt != 123 {
 		t.Fatalf("%+v", got)
 	}
 	delete(s.state.Watched, "tmdb-tv-42")

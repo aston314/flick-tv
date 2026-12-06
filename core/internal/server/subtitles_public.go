@@ -31,17 +31,18 @@ import (
 const maxSubtitleBytes = 8 << 20
 
 type subtitleIdentity struct {
-	Kind         string  `json:"kind,omitempty"`
-	TMDBID       int     `json:"tmdbId,omitempty"`
-	IMDB         string  `json:"imdbId,omitempty"`
-	Title        string  `json:"title,omitempty"`
-	DisplayTitle string  `json:"displayTitle,omitempty"`
-	PosterURL    string  `json:"posterUrl,omitempty"`
-	Year         string  `json:"year,omitempty"`
-	Score        float64 `json:"score,omitempty"`
-	Season       int     `json:"season,omitempty"`
-	Episode      int     `json:"episode,omitempty"`
-	EpisodeName  string  `json:"episodeName,omitempty"`
+	Kind                 string  `json:"kind,omitempty"`
+	TMDBID               int     `json:"tmdbId,omitempty"`
+	IMDB                 string  `json:"imdbId,omitempty"`
+	Title                string  `json:"title,omitempty"`
+	DisplayTitle         string  `json:"displayTitle,omitempty"`
+	PosterURL            string  `json:"posterUrl,omitempty"`
+	BackdropThumbnailURL string  `json:"backdropThumbnailUrl,omitempty"`
+	Year                 string  `json:"year,omitempty"`
+	Score                float64 `json:"score,omitempty"`
+	Season               int     `json:"season,omitempty"`
+	Episode              int     `json:"episode,omitempty"`
+	EpisodeName          string  `json:"episodeName,omitempty"`
 }
 type publicSubtitleService struct {
 	search, download string

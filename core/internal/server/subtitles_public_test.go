@@ -202,7 +202,7 @@ func TestSubtitleIdentitySurvivesHistoryAndLibraryRestart(t *testing.T) {
 	if err := s.OpenState(dir); err != nil {
 		t.Fatal(err)
 	}
-	response := send(t, s, "PUT", "/api/history", `{"id":"sintel","title":"绝命毒师 · 第 1 季 · 第 2 集","position":2,"duration":6,"subtitleContext":{"kind":"tv","tmdbId":1396,"imdbId":"tt0903747","title":"Breaking Bad","displayTitle":"绝命毒师","posterUrl":"https://image.tmdb.org/t/p/w342/poster.jpg","year":"2008","season":1,"episode":2,"episodeName":"猫在袋里"}}`)
+	response := send(t, s, "PUT", "/api/history", `{"id":"sintel","title":"绝命毒师 · 第 1 季 · 第 2 集","position":2,"duration":6,"subtitleContext":{"kind":"tv","tmdbId":1396,"imdbId":"tt0903747","title":"Breaking Bad","displayTitle":"绝命毒师","posterUrl":"https://image.tmdb.org/t/p/w342/poster.jpg","backdropThumbnailUrl":"https://image.tmdb.org/t/p/w780/backdrop.jpg","year":"2008","season":1,"episode":2,"episodeName":"猫在袋里"}}`)
 	if response.Code != 200 {
 		t.Fatal(response.Body.String())
 	}
@@ -211,7 +211,7 @@ func TestSubtitleIdentitySurvivesHistoryAndLibraryRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = send(t, s, "GET", "/api/library", "")
-	for _, field := range []string{`"tmdbId":1396`, `"displayTitle":"绝命毒师"`, `"posterUrl":"https://image.tmdb.org/t/p/w342/poster.jpg"`, `"season":1`, `"episode":2`, `"episodeName":"猫在袋里"`} {
+	for _, field := range []string{`"tmdbId":1396`, `"displayTitle":"绝命毒师"`, `"posterUrl":"https://image.tmdb.org/t/p/w342/poster.jpg"`, `"backdropThumbnailUrl":"https://image.tmdb.org/t/p/w780/backdrop.jpg"`, `"season":1`, `"episode":2`, `"episodeName":"猫在袋里"`} {
 		if !strings.Contains(response.Body.String(), field) {
 			t.Fatalf("library lost TMDB playback metadata %s: %s", field, response.Body.String())
 		}

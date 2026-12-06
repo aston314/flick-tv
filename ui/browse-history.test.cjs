@@ -32,3 +32,9 @@ test('missing ratings hydrate with two metadata requests at a time and late repl
  assert.equal(c.items[0].score,8.8);assert.equal(c.items[0].updatedAt,456);
  requests[4].done(new Error('offline'));assert.equal(c.metadataActive,0);assert.equal(c.items.length,2);
 });
+test('watched title metadata fills a missing backdrop even when its rating is already known',()=>{
+ const {c,requests}=harness();c.options.enrich=true;c.items=[Object.assign(entry(12),{score:8.6})];c.enrich();
+ assert.equal(requests.length,1);assert.equal(requests[0].path,'/api/catalog/movie/12');
+ requests[0].done(null,{kind:'movie',tmdbId:12,title:'横幅影片',posterUrl:'poster',backdropThumbnailUrl:'backdrop',score:8.6});
+ assert.equal(c.items[0].backdropThumbnailUrl,'backdrop');assert.equal(c.items[0].score,8.6);
+});

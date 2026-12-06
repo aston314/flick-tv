@@ -46,7 +46,7 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 	var paths []string
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		paths = append(paths, r.URL.Path)
-		body := `{"ok":true,"streams":[{"url":"https://media.example/list","type":"mp4","label":"Hexa - alpha","headers":{"Referer":"https://hexa.su/","Origin":"https://hexa.su","X-Injected":"discard"}},{"url":"https://media.example/list","type":"hls"},{"url":"https://127.0.0.1/private","type":"hls"}]}`
+		body := `{"ok":true,"streams":[{"url":"https://media.example/list.m3u8","type":"mp4","label":"Hexa - alpha","headers":{"Referer":"https://hexa.su/","Origin":"https://hexa.su","X-Injected":"discard"}},{"url":"https://media.example/list.m3u8","type":"hls"},{"url":"https://127.0.0.1/private","type":"hls"}]}`
 		if r.URL.Host == "sdk.example" {
 			if r.URL.Path != "/api/hexa/tv/1396/2/3" {
 				t.Fatal(r.URL.Path)
@@ -65,7 +65,7 @@ func TestHexaEpisodeStreamsPreserveHeadersAndDetectMislabeledHLS(t *testing.T) {
 		t.Fatalf("%+v %v", result, err)
 	}
 	item := result.Items[0]
-	if item.Format != "hls" || item.MaxHeight != 1080 || item.Name != "alpha" || item.LangCode != "en" || item.Headers["X-Injected"] != "" || len(paths) != 2 {
+	if item.Format != "hls" || item.MaxHeight != 0 || item.Quality != "" || item.Name != "alpha" || item.LangCode != "" || item.Headers["X-Injected"] != "" || !strings.HasPrefix(item.Source, "/api/player/online/manifest/") || len(paths) != 1 || paths[0] != "/api/hexa/tv/1396/2/3" {
 		t.Fatalf("%+v %v", item, paths)
 	}
 }
@@ -87,12 +87,15 @@ func TestHexaOmitsCharlieAndSelectsAlphaByDefault(t *testing.T) {
 	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "alpha" || len(result.Lines) != 2 || result.Lines[0].Name != "alpha" || result.Lines[1].Name != "delta" {
 		t.Fatalf("default line: %+v err=%v", result, err)
 	}
-	if len(requested) != 2 || requested[1] != "media.example/alpha.m3u8" {
-		t.Fatalf("unexpected probes: %v", requested)
+	if len(requested) != 1 || requested[0] != "sdk.example/api/hexa/movie/603" {
+		t.Fatalf("resolution did extra manifest requests: %v", requested)
 	}
 	delta, err := s.resolveProvider(context.Background(), "hexa", identity, result.Lines[1].ID)
 	if err != nil || len(delta.Items) != 1 || delta.Items[0].Name != "delta" {
 		t.Fatalf("explicit delta selection: %+v err=%v", delta, err)
+	}
+	if len(requested) != 2 || requested[1] != "sdk.example/api/hexa/movie/603" {
+		t.Fatalf("line selection waited on a manifest probe: %v", requested)
 	}
 	for _, line := range delta.Lines {
 		if strings.EqualFold(line.Name, "charlie") {
@@ -248,17 +251,17 @@ func TestOriginalProvidersUseOneSelectedLineAndIndependentSavedSource(t *testing
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	result, err := s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "movie", TMDBID: 603})
-	if err != nil || len(result.Items) != 1 || len(result.Lines) != 2 || result.Items[0].Name != "alpha" || len(manifests) != 1 || manifests[0] != "/first.m3u8" {
+	if err != nil || len(result.Items) != 1 || len(result.Lines) != 2 || result.Items[0].Name != "alpha" || len(manifests) != 0 {
 		t.Fatal(result, manifests, err)
 	}
 	result, err = s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "movie", TMDBID: 603}, result.Lines[1].ID)
-	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "delta" || len(manifests) != 2 || manifests[1] != "/second.m3u8" {
+	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "delta" || len(manifests) != 0 {
 		t.Fatal(result, manifests, err)
 	}
 	if _, err = s.resolveProvider(context.Background(), "hexa", sourceIdentity{Kind: "movie", TMDBID: 603}, "missing"); err == nil {
 		t.Fatal("unknown line fell back")
 	}
-	if len(manifests) != 2 {
-		t.Fatal("probed another line instead")
+	if len(manifests) != 0 {
+		t.Fatal("resolution blocked on media manifest inspection")
 	}
 }

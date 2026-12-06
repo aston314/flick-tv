@@ -194,6 +194,7 @@ type catalogTitle struct {
 	Overview             string             `json:"overview"`
 	Poster               string             `json:"posterUrl"`
 	Backdrop             string             `json:"backdropUrl"`
+	BackdropThumbnail    string             `json:"backdropThumbnailUrl"`
 	Date                 string             `json:"date"`
 	Year                 string             `json:"year"`
 	Score                float64            `json:"score"`
@@ -273,7 +274,7 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	if tag, err := language.Parse(t.OriginalLanguage); err == nil && tag != language.Und {
 		langName = display.SimplifiedChinese.Tags().Name(tag)
 	}
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: englishTorrentCatalog(t.OriginalLanguage, uniqueCodes)}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: englishTorrentCatalog(t.OriginalLanguage, uniqueCodes)}
 }
 
 // Product entry policy, adapted from isEztvEnglishTv in the supplied web_5 (2).js.

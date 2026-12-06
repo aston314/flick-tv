@@ -32,6 +32,7 @@
       var last = item.members[0], context = last.subtitleContext || {}, snapshot = snapshots[item.id] || {};
       item.title = snapshot.title || context.displayTitle || context.title || last.title;
       item.posterUrl = snapshot.posterUrl || context.posterUrl || last.posterUrl || '';
+      item.backdropThumbnailUrl = snapshot.backdropThumbnailUrl || context.backdropThumbnailUrl || last.backdropThumbnailUrl || '';
       item.year = snapshot.year || context.year || last.year || '';
       item.score = snapshot.score || context.score || 0; item.latest = last;
       item.updatedAt = Number(last.updatedAt || 0);

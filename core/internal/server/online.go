@@ -13,6 +13,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -67,8 +69,12 @@ func (e *onlineConnectionFailure) Error() string {
 func (e *onlineConnectionFailure) Unwrap() error { return e.cause }
 
 func onlineConnectionError(provider string, err error) error {
+	return &onlineConnectionFailure{provider: provider, timeout: onlineRequestTimedOut(err), cause: err}
+}
+
+func onlineRequestTimedOut(err error) bool {
 	var networkError net.Error
-	return &onlineConnectionFailure{provider: provider, timeout: errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()), cause: err}
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout())
 }
 
 func logOnlineResolve(provider string, started time.Time, err error, items int) {
@@ -76,8 +82,7 @@ func logOnlineResolve(provider string, started time.Time, err error, items int) 
 	if err != nil {
 		status, code = "error", "upstream"
 		var failure *onlineConnectionFailure
-		var networkError net.Error
-		if errors.As(err, &failure) && failure.timeout || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+		if errors.As(err, &failure) && failure.timeout || onlineRequestTimedOut(err) {
 			code = "timeout"
 		} else if errors.Is(err, context.Canceled) {
 			code = "cancelled"
@@ -184,7 +189,7 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 		if err != nil {
 			invalid = true
 		} else {
-			result.Items = append(result.Items, onlinePlayback{ID: "Nova", Name: "Nova", Language: row.Language, LangCode: onlineLanguageCode(row.Language), Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: row.Type, Player: "media3"})
+			result.Items = append(result.Items, onlinePlayback{ID: "Nova", Name: "Nova", Language: row.Language, LangCode: onlineLanguageCode(row.Language), Source: media, Headers: map[string]string{"Referer": s.base + "/", "Origin": s.base, "User-Agent": onlineUserAgent, "Accept": "*/*"}, Format: inferOnlineFormat(media, row.Type), Player: "media3"})
 		}
 	}
 	if len(result.Items) == 0 {
@@ -200,6 +205,7 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 func (s *onlineService) resolveProvider(ctx context.Context, provider string, identity sourceIdentity, requestedLine ...string) (onlineSources, error) {
 	var result onlineSources
 	var err error
+	sourceStarted := time.Now()
 	switch provider {
 	case "vidrock":
 		result, err = s.resolve(ctx, identity)
@@ -208,6 +214,7 @@ func (s *onlineService) resolveProvider(ctx context.Context, provider string, id
 	default:
 		return result, errors.New("不支持的播放网站")
 	}
+	logOnlineResolvePhase(provider, "source", sourceStarted, err)
 	if err != nil {
 		return result, err
 	}
@@ -219,13 +226,42 @@ func (s *onlineService) resolveProvider(ctx context.Context, provider string, id
 	if err != nil {
 		return result, err
 	}
-	s.inspectQualities(ctx, result.Items)
 	for i := range result.Items {
 		if result.Items[i].Format == "hls" {
 			result.Items[i].Source = s.manifests.register(result.Items[i])
 		}
 	}
 	return result, nil
+}
+
+func logOnlineResolvePhase(provider, phase string, started time.Time, err error) {
+	status := "ok"
+	if err != nil {
+		status = "error"
+		if onlineRequestTimedOut(err) {
+			status = "timeout"
+		}
+	}
+	log.Printf("online_resolve_phase provider=%s phase=%s status=%s elapsed_ms=%d", provider, phase, status, time.Since(started).Milliseconds())
+}
+
+// Infer common playlist/container types from the resolved URL without making a
+// blocking metadata request. The upstream-declared type remains the fallback.
+func inferOnlineFormat(raw, declared string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return declared
+	}
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".m3u8":
+		return "hls"
+	case ".mpd":
+		return "dash"
+	case ".mp4", ".m4v":
+		return "mp4"
+	default:
+		return declared
+	}
 }
 
 func selectOnlinePlaybackLine(result onlineSources, requested string) (onlineSources, error) {

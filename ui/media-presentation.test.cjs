@@ -18,6 +18,23 @@ test('TMDB movie uses localized title and poster metadata', () => {
   assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w342/poster.jpg');
 });
 
+test('library art prefers the sized horizontal TMDB backdrop before portrait artwork', () => {
+  const item = {
+    posterUrl: '/api/posters?id=movie:0',
+    subtitleContext: {
+      kind: 'movie',
+      tmdbId: 123,
+      posterUrl: 'https://image.tmdb.org/t/p/w342/poster.jpg',
+      backdropThumbnailUrl: 'https://image.tmdb.org/t/p/w780/backdrop.jpg'
+    }
+  };
+  assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w780/backdrop.jpg');
+  delete item.subtitleContext.backdropThumbnailUrl;
+  assert.equal(presentation.poster(item), '/api/posters?id=movie:0');
+  delete item.posterUrl;
+  assert.equal(presentation.poster(item), 'https://image.tmdb.org/t/p/w342/poster.jpg');
+});
+
 test('TMDB episode keeps series grouping and season episode label', () => {
   const item = {
     title: 'Lanterns.S01E02.1080p.mkv',

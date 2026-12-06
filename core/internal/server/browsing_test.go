@@ -20,7 +20,7 @@ func TestBrowsingKeepsDistinctKindsRecencyAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, body := range []string{
-		`{"kind":"movie","tmdbId":42,"title":"电影","year":"2024","posterUrl":"https://image.tmdb.org/poster.jpg"}`,
+		`{"kind":"movie","tmdbId":42,"title":"电影","year":"2024","posterUrl":"https://image.tmdb.org/poster.jpg","backdropThumbnailUrl":"https://image.tmdb.org/t/p/w780/backdrop.jpg"}`,
 		`{"kind":"tv","tmdbId":42,"title":"剧集"}`,
 		`{"kind":"movie","tmdbId":42,"title":"更新的电影"}`,
 	} {
@@ -35,7 +35,7 @@ func TestBrowsingKeepsDistinctKindsRecencyAndRestart(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Items) != 2 || result.Items[0].ID != "tmdb-movie-42" || result.Items[0].Title != "更新的电影" || result.Items[1].Kind != "tv" {
+	if len(result.Items) != 2 || result.Items[0].ID != "tmdb-movie-42" || result.Items[0].Title != "更新的电影" || result.Items[0].BackdropThumbnailURL != "https://image.tmdb.org/t/p/w780/backdrop.jpg" || result.Items[1].Kind != "tv" {
 		t.Fatalf("%+v", result.Items)
 	}
 	restarted := New(product.Load(), "restart", false, "")
@@ -74,7 +74,7 @@ func TestBrowsingRemovalIsIndependentAndNeverStartsOrReleasesMedia(t *testing.T)
 
 func TestBrowsingInvalidInputLimitAndWriteFailure(t *testing.T) {
 	s := New(product.Load(), "limits", false, "")
-	for _, body := range []string{`{}`, `{"kind":"person","tmdbId":1,"title":"Name"}`, `{"kind":"tv","tmdbId":-1,"title":"Name"}`, `{"kind":"movie","tmdbId":1,"title":" "}`, `{"kind":"movie","tmdbId":1,"title":"Name","posterUrl":"file:///private/image"}`, `{"kind":"movie","tmdbId":1,"title":"Name","score":11}`} {
+	for _, body := range []string{`{}`, `{"kind":"person","tmdbId":1,"title":"Name"}`, `{"kind":"tv","tmdbId":-1,"title":"Name"}`, `{"kind":"movie","tmdbId":1,"title":" "}`, `{"kind":"movie","tmdbId":1,"title":"Name","posterUrl":"file:///private/image"}`, `{"kind":"movie","tmdbId":1,"title":"Name","backdropThumbnailUrl":"ftp://image.tmdb.org/w780/backdrop.jpg"}`, `{"kind":"movie","tmdbId":1,"title":"Name","score":11}`} {
 		if w := send(t, s, "PUT", "/api/library/browsed", body); w.Code != 400 {
 			t.Fatalf("accepted %s", body)
 		}

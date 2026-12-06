@@ -201,22 +201,24 @@ function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false
  const h=harness(),{c,focused}=h;
  const node=id=>({getAttribute:name=>name==='data-focus'?id:null});
  const actions={find:node('catalog-find'),online:tv?null:node('catalog-online'),watch:tv?node('catalog-watch'):null,back:node('catalog-back'),overview:overview?node('catalog-overview-toggle'):null};
- const group=(name,nodes)=>{const g={classList:{contains:value=>value===name},children:nodes};nodes.forEach(n=>{n.parentNode=g;});return g;};
+ const group=(name,nodes)=>{const g={classList:{contains:value=>value===name},children:nodes,querySelectorAll:()=>nodes};nodes.forEach(n=>{n.parentNode=g;});return g;};
  const people=group('catalog-cast-row',cast?[node('catalog-cast-0'),node('catalog-cast-1')]:[]);
+ const modeGroup=group('catalog-episode-source-modes',tv&&seasons?[node('catalog-episode-mode-online'),node('catalog-episode-mode-torrent')]:[]);
  const seasonGroup=group('catalog-seasons',seasons?[node('catalog-season-1'),node('catalog-season-2')]:[]);
  const episodeGroup=group('catalog-episode-grid',episodes?[1,2,3].map(n=>node('catalog-episode-'+n)):[]);
- const all=[...Object.values(actions).filter(Boolean),...people.children,...seasonGroup.children,...episodeGroup.children];
- c.detail={kind:tv?'tv':'movie'};c.root={contains:()=>true,querySelector(selector){
+ const all=[...Object.values(actions).filter(Boolean),...people.children,...modeGroup.children,...seasonGroup.children,...episodeGroup.children];
+ c.detail={kind:tv?'tv':'movie',torrentSearchAllowed:true};c.root={contains:()=>true,querySelector(selector){
   if(selector==='.catalog-cast-row .focusable')return people.children[0]||null;
+  if(selector==='.catalog-episode-source-modes [aria-pressed="true"]')return modeGroup.children[1]||null;
   if(selector==='.catalog-seasons [aria-pressed="true"]'||selector==='.catalog-seasons .focusable')return seasonGroup.children[0]||null;
   if(selector==='.catalog-episode-grid .focusable')return episodeGroup.children[0]||null;
   const match=selector.match(/^\[data-focus="([^"]+)"\]$/);return match?all.find(n=>n.getAttribute('data-focus')===match[1])||null:null;
  },querySelectorAll(selector){
-  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
+  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-source-modes .focusable'?modeGroup.children:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
  }};
  c.options.sidebar=()=>{throw new Error('Full-screen detail must never focus the hidden sidebar');};
  c.options.focus=id=>{focused.push(id);return true;};
- return {...h,actions,people:people.children,seasons:seasonGroup.children,episodes:episodeGroup.children};
+ return {...h,actions,people:people.children,modes:modeGroup.children,seasons:seasonGroup.children,episodes:episodeGroup.children};
 }
 
 test('full-screen movie actions connect to each actor and stay bounded at side edges',()=>{
@@ -232,15 +234,18 @@ test('full-screen movie actions connect to each actor and stay bounded at side e
  c.move(actions.back,'down');assert.equal(focused.at(-1),'catalog-online');
 });
 
-test('TV detail puts episodes before cast and restores the last episode after browsing actors',()=>{
- const {c,focused,actions,seasons,episodes,people}=detailFocusHarness();
- c.move(actions.watch,'down');assert.equal(focused.at(-1),'catalog-season-1');
+test('TV detail makes the episode source explicit before season/episode navigation',()=>{
+ const {c,focused,actions,modes,seasons,episodes,people}=detailFocusHarness();
+ c.move(actions.watch,'down');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
+ c.move(modes[1],'left');assert.equal(focused.at(-1),'catalog-episode-mode-online');
+ c.move(modes[0],'down');assert.equal(focused.at(-1),'catalog-season-1');
  c.move(seasons[0],'down');assert.equal(focused.at(-1),'catalog-episode-1');
  c.move(episodes[0],'right');assert.equal(focused.at(-1),'catalog-episode-2');
  c.move(episodes[2],'down');assert.equal(focused.at(-1),'catalog-cast-0');
  c.move(people[0],'up');assert.equal(focused.at(-1),'catalog-episode-3');
  c.move(episodes[0],'up');assert.equal(focused.at(-1),'catalog-season-1');
- c.move(seasons[0],'up');assert.equal(focused.at(-1),'catalog-watch');
+ c.move(seasons[0],'up');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
+ c.move(modes[1],'up');assert.equal(focused.at(-1),'catalog-watch');
  const count=focused.length;c.move(episodes[2],'left');c.move(seasons[0],'left');c.move(seasons[1],'right');assert.equal(focused.length,count);
 });
 
@@ -248,8 +253,9 @@ test('detail graph includes expandable overview and skips missing sections',()=>
  let h=detailFocusHarness({cast:false,overview:true});
  h.c.move(h.actions.find,'up');assert.equal(h.focused.at(-1),'catalog-overview-toggle');
  h.c.move(h.actions.overview,'down');assert.equal(h.focused.at(-1),'catalog-find');
- h.c.move(h.actions.find,'down');assert.equal(h.focused.at(-1),'catalog-season-1');
- h.c.move(h.seasons[0],'up');assert.equal(h.focused.at(-1),'catalog-find');
+ h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-episode-mode-torrent');
+ h.c.move(h.modes[1],'down');assert.equal(h.focused.at(-1),'catalog-season-1');
+ h.c.move(h.seasons[0],'up');assert.equal(h.focused.at(-1),'catalog-episode-mode-torrent');
  h.c.move(h.actions.overview,'up');assert.equal(h.focused.at(-1),'catalog-back');
  h=detailFocusHarness({seasons:false});
  h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-episode-1');

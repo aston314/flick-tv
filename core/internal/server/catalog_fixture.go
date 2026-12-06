@@ -63,6 +63,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 				title.TorrentSearchAllowed = englishTorrentCatalog(title.OriginalLanguage, title.CountryCodes)
 				if id == 157336 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
+					title.BackdropThumbnail = "https://image.tmdb.org/t/p/w780/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
 					title.Cast = []catalogPerson{
 						{ID: 10297, Name: "马修·麦康纳", Character: "Cooper", ProfilePath: "/lCySuYjhXix3FzQdS4oceDDrXKI.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/lCySuYjhXix3FzQdS4oceDDrXKI.jpg"},
 						{Name: "安妮·海瑟薇", Character: "Brand", ProfilePath: "/s6tflSD20MGz04ZR2R1lZvhmC4Y.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/s6tflSD20MGz04ZR2R1lZvhmC4Y.jpg"},
@@ -73,6 +74,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 				}
 				if id == 1396 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg"
+					title.BackdropThumbnail = "https://image.tmdb.org/t/p/w780/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg"
 					title.Cast = []catalogPerson{
 						{ID: 17419, Name: "布莱恩·克兰斯顿", Character: "Walter White", ProfilePath: "/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg"},
 						{Name: "亚伦·保尔", Character: "Jesse Pinkman", ProfilePath: "/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg", ProfileURL: "https://image.tmdb.org/t/p/w185/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg"},

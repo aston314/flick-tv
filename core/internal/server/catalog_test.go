@@ -20,7 +20,7 @@ func TestCatalogUsesNativeTMDBLanguageAndTruePageNumbers(t *testing.T) {
 			t.Errorf("wrong TMDB request path/language/authorization")
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		writeJSON(w, 200, map[string]interface{}{"page": page, "total_pages": 3, "total_results": 60, "results": []interface{}{map[string]interface{}{"id": 100 + page, "title": "片名", "original_title": "Original", "release_date": "2020-01-01", "poster_path": "/poster.jpg", "vote_average": 8.5}}})
+		writeJSON(w, 200, map[string]interface{}{"page": page, "total_pages": 3, "total_results": 60, "results": []interface{}{map[string]interface{}{"id": 100 + page, "title": "片名", "original_title": "Original", "release_date": "2020-01-01", "poster_path": "/poster.jpg", "backdrop_path": "/backdrop.jpg", "vote_average": 8.5}}})
 	}))
 	defer upstream.Close()
 	s := New(product.Load(), "test", false, "")
@@ -35,6 +35,9 @@ func TestCatalogUsesNativeTMDBLanguageAndTruePageNumbers(t *testing.T) {
 		}
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Page != page || !result.HasMore || len(result.Items) != 1 || result.Items[0].TMDBID != 100+page || result.Items[0].Year != "2020" {
 			t.Fatalf("bad page: %d %s", w.Code, w.Body.String())
+		}
+		if result.Items[0].Poster != "https://image.tmdb.org/t/p/w342/poster.jpg" || result.Items[0].BackdropThumbnail != "https://image.tmdb.org/t/p/w780/backdrop.jpg" {
+			t.Fatalf("poster/backdrop sizes = %q / %q", result.Items[0].Poster, result.Items[0].BackdropThumbnail)
 		}
 		if strings.Contains(w.Body.String(), "private-test-token") {
 			t.Fatal("credential exposed")
@@ -432,5 +435,12 @@ func TestCatalogCastPortraitsAreNormalizedAndBounded(t *testing.T) {
 	}
 	if len(normalizeTitle(title, "tv").Cast) != 12 {
 		t.Fatal("cast row must remain bounded")
+	}
+}
+
+func TestCatalogNormalizesSmallLandscapeBackdropForLibraryCards(t *testing.T) {
+	title := normalizeTitle(tmdbTitle{ID: 42, Title: "电影", Poster: "/poster.jpg", Backdrop: "/backdrop.jpg"}, "movie")
+	if title.Poster != "https://image.tmdb.org/t/p/w342/poster.jpg" || title.Backdrop != "https://image.tmdb.org/t/p/w1280/backdrop.jpg" || title.BackdropThumbnail != "https://image.tmdb.org/t/p/w780/backdrop.jpg" {
+		t.Fatalf("TMDB image variants = poster %q, backdrop %q, thumbnail %q", title.Poster, title.Backdrop, title.BackdropThumbnail)
 	}
 }

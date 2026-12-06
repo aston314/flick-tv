@@ -88,34 +88,37 @@ func onlineMasterHeight(body []byte, base string) int {
 	return maxHeight
 }
 
-func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback) {
+func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback) bool {
 	if item.Format != "hls" && item.Format != "mp4" {
-		return
+		return false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, item.Source, nil)
 	if err != nil {
-		return
+		return false
 	}
 	for name, value := range item.Headers {
 		req.Header.Set(name, value)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return
+		return onlineRequestTimedOut(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return
+		return false
 	}
 	// A mislabeled SDK MP4 may be HLS, but never read a real video body.
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "image/") {
-		return
+		return false
 	}
 	const limit = 512 * 1024
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(body) > limit || !bytes.HasPrefix(bytes.TrimSpace(body), []byte("#EXTM3U")) {
-		return
+	if err != nil {
+		return onlineRequestTimedOut(err)
+	}
+	if len(body) > limit || !bytes.HasPrefix(bytes.TrimSpace(body), []byte("#EXTM3U")) {
+		return false
 	}
 	item.Format = "hls"
 	for _, line := range strings.Split(string(body), "\n") {
@@ -148,11 +151,14 @@ func (s *onlineService) inspectQuality(ctx context.Context, item *onlinePlayback
 	if item.MaxHeight > 0 {
 		item.Quality = "最高 " + strconv.Itoa(item.MaxHeight) + "p"
 	}
+	return false
 }
 
-func (s *onlineService) inspectQualities(ctx context.Context, items []onlinePlayback) {
+func (s *onlineService) inspectQualities(ctx context.Context, items []onlinePlayback) int {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
+	var timeoutMu sync.Mutex
+	timeouts := 0
 	var wg sync.WaitGroup
 	jobs := make(chan int, len(items))
 	for i := range items {
@@ -167,11 +173,16 @@ func (s *onlineService) inspectQualities(ctx context.Context, items []onlinePlay
 				if ctx.Err() != nil {
 					return
 				}
-				s.inspectQuality(ctx, &items[i])
+				if s.inspectQuality(ctx, &items[i]) {
+					timeoutMu.Lock()
+					timeouts++
+					timeoutMu.Unlock()
+				}
 			}
 		}()
 	}
 	wg.Wait()
 	// Known quality first, preserving upstream order for ties and unknown entries.
 	sort.SliceStable(items, func(i, j int) bool { return items[i].MaxHeight > items[j].MaxHeight })
+	return timeouts
 }

@@ -72,7 +72,7 @@ func (s *onlineService) resolveHexa(ctx context.Context, identity sourceIdentity
 		if name == "" || len(name) > 80 {
 			name = "线路 " + strconv.Itoa(len(result.Items)+1)
 		}
-		item := onlinePlayback{ID: "hexa-" + strconv.Itoa(len(result.Items)), Name: name, Source: media, Headers: headers, Format: stream.Type, Player: "media3"}
+		item := onlinePlayback{ID: "hexa-" + strconv.Itoa(len(result.Items)), Name: name, Source: media, Headers: headers, Format: inferOnlineFormat(media, stream.Type), Player: "media3"}
 		result.Items = append(result.Items, item)
 		if strings.EqualFold(name, "alpha") {
 			result.DefaultLineID = item.ID

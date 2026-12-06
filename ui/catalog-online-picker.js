@@ -59,13 +59,15 @@
     var r = this.onlinePicker;
     if (!r) return;
     if (r.request && r.request.abort) r.request.abort();
-    r.request=null;r.provider=site;r.menu='';r.choices=[];r.lines=[];r.candidateId='';r.lineId='';
+    if(r.retryTimer){(window.clearTimeout||clearTimeout)(r.retryTimer);r.retryTimer=null;}
+    r.request=null;r.provider=site;r.menu='';r.choices=[];r.lines=[];r.candidateId='';r.lineId='';r.autoRetryCount=0;
     this.resolvePickerSource();
   };
   proto.resolvePickerSource = function (candidateId, lineId) {
     var c=this,r=this.onlinePicker;
     if (!r || !r.provider) return;
     if (r.request && r.request.abort) r.request.abort();
+    if ((candidateId != null && candidateId !== r.candidateId) || (lineId != null && lineId !== '' && lineId !== r.lineId)) r.autoRetryCount=0;
     var revision=++r.revision,body={provider:r.provider.id};
     Object.keys(this.onlineIdentity).forEach(function (key) { body[key]=c.onlineIdentity[key]; });
     if (candidateId) body.vodId=candidateId;
@@ -76,7 +78,18 @@
     r.request=this.options.request('/api/player/online','POST',body,function (error,result) {
       if (!valid(c,r) || revision !== r.revision) return;
       r.request=null;
-      if (error) { r.status='error';r.error=error.message || '暂时无法获取播放内容';c.renderOnlinePicker();return; }
+      if (error) {
+        var upstreamName={hexa:'Hexa',vidrock:'Vidrock'}[r.provider.id];
+        if (upstreamName && !r.autoRetryCount && error.status===502 && error.message==='请求超时：'+upstreamName+'，请重试') {
+          r.autoRetryCount=1;r.status='retrying';r.retryProviderName=r.provider.name || upstreamName;r.error='';c.renderOnlinePicker();
+          r.retryTimer=(window.setTimeout||setTimeout)(function(){
+            r.retryTimer=null;
+            if(valid(c,r)&&r.status==='retrying')c.resolvePickerSource(r.candidateId,r.lineId);
+          },300);
+          return;
+        }
+        r.status='error';r.error=error.message || '暂时无法获取播放内容';c.renderOnlinePicker();return;
+      }
       var items=result && Array.isArray(result.items) ? result.items : [];
       var choices=(result && result.candidates || items).filter(function (item) { return !!item.candidateId; });
       if (choices.length) r.choices=choices;
@@ -85,6 +98,7 @@
       r.candidateId=result && result.candidateId || candidateId || '';
       r.lineId=result && result.lineId || lineId || '';
       r.status=r.items.length?'ready':r.choices.length?'choices':'error';
+      r.autoRetryCount=0;
       if (r.status==='error') r.error='当前视频源暂无可播放内容，可以切换视频源';
       if (r.status==='choices' && !r.menu) { r.menu='candidate';r.menuReturn='regional-title'; }
       c.renderOnlinePicker();
@@ -96,6 +110,8 @@
     if (!r) return this.loadOnlineProviders();
     if (r.request || r.saving || this.onlineRequest) return;
     if (!r.provider) { this.loadOnlineProviders();return; }
+    if(r.retryTimer){(window.clearTimeout||clearTimeout)(r.retryTimer);r.retryTimer=null;}
+    r.autoRetryCount=0;
     this.resolvePickerSource(r.candidateId,r.lineId);
   };
   proto.openOnlineChoice = function (kind) {
@@ -161,7 +177,7 @@
       choicePanel.querySelector('[data-focus="regional-menu-close"]').onclick=function(){c.closeOnlineChoice();};
       Array.prototype.forEach.call(choicePanel.querySelectorAll('[data-regional-index]'),function(node){node.onclick=function(){c.chooseOnlineOption(Number(this.getAttribute('data-regional-index')));};});
     } else choicePanel.innerHTML='';
-    if(r.status==='loading') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>正在查找播放内容…</p></div>';
+    if(r.status==='loading'||r.status==='retrying') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>'+(r.status==='retrying'?this.e(r.retryProviderName || r.provider.name)+' 响应较慢，正在自动重试…':'正在查找播放内容…')+'</p></div>';
     else if(r.status==='error') result.innerHTML='<div class="regional-message"><strong>暂时无法获取</strong><p>'+this.e(r.error)+'</p>'+this.button('regional-retry',content(this,'refresh','重试'))+'</div>';
     else if(r.status==='choices') result.innerHTML='<div class="regional-message"><p>请选择匹配的片名或版本</p>'+this.button('regional-pick',content(this,'choose','选片'))+'</div>';
     else {
@@ -180,7 +196,7 @@
       var item=r.items[0],identity=c.onlineIdentity;
       c.onlineSelectionFocus='regional-play';
       var progress=r.progress&&Number(r.progress.duration)>0&&(Number(r.progress.position)>0||r.progress.completed)?r.progress:null;
-      c.options.playOnline({id:'online-'+identity.kind+'-'+identity.tmdbId+(identity.episode!=null?'-s'+identity.season+'-e'+identity.episode:''),title:c.detail.title,source:item.source,headers:item.headers,format:item.format,hdr:!!item.hdr,player:item.player,meta:r.provider.name+' · '+(item.lineName||item.name),posterUrl:c.detail.posterUrl,position:progress?Number(progress.position):0,duration:progress?Number(progress.duration):0,completed:!!(progress&&progress.completed),subtitleContext:c.onlineContext,onlinePlayback:{providerId:r.provider.id,providerName:r.provider.name,candidateId:r.candidateId||item.candidateId||'',lineId:r.lineId||item.lineId||'',lineName:item.lineName||item.name||'',languageCode:item.lang_bcp47||'',language:item.language||'',seasons:(c.detail.seasons||[]).map(function(season){return{season_number:Number(season.season_number)||0,name:season.name||'',episode_count:Number(season.episode_count)||0};})}});
+      c.options.playOnline({id:'online-'+identity.kind+'-'+identity.tmdbId+(identity.episode!=null?'-s'+identity.season+'-e'+identity.episode:''),title:c.detail.title,source:item.source,headers:item.headers,format:item.format,hdr:!!item.hdr,player:item.player,meta:r.provider.name+' · '+(item.lineName||item.name),posterUrl:c.detail.posterUrl,backdropThumbnailUrl:c.detail.backdropThumbnailUrl,position:progress?Number(progress.position):0,duration:progress?Number(progress.duration):0,completed:!!(progress&&progress.completed),subtitleContext:c.onlineContext,onlinePlayback:{providerId:r.provider.id,providerName:r.provider.name,candidateId:r.candidateId||item.candidateId||'',lineId:r.lineId||item.lineId||'',lineName:item.lineName||item.name||'',languageCode:item.lang_bcp47||'',language:item.language||'',seasons:(c.detail.seasons||[]).map(function(season){return{season_number:Number(season.season_number)||0,name:season.name||'',episode_count:Number(season.episode_count)||0};})}});
     };
     if(hadResultFocus)restore(this,primary(this,r));
     else if(hadChoiceFocus){if(!this.options.focus(current))restore(this,r.menu?'regional-menu-close':r.menuReturn);}
@@ -220,7 +236,7 @@
   proto.cancelOnline = function () {
     var r=this.onlinePicker;
     this.onlinePicker=null;
-    if(r){if(r.request&&r.request.abort)r.request.abort();if(r.saving&&r.saving.abort)r.saving.abort();if(r.progressRequest&&r.progressRequest.abort)r.progressRequest.abort();}
+    if(r){if(r.retryTimer)(window.clearTimeout||clearTimeout)(r.retryTimer);if(r.request&&r.request.abort)r.request.abort();if(r.saving&&r.saving.abort)r.saving.abort();if(r.progressRequest&&r.progressRequest.abort)r.progressRequest.abort();}
     return cancel.call(this);
   };
 })();

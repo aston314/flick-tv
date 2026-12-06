@@ -27,10 +27,29 @@ test('planned movies without a date say date pending and released movies keep bo
  assert.match(h.body.innerHTML,/data-focus="catalog-online"/);assert.match(h.body.innerHTML,/data-focus="catalog-find"/);assert.doesNotMatch(h.body.innerHTML,/尚未上映/);
 });
 
-test('non-English movie details keep online playback and never dispatch a torrent search',()=>{
+test('non-English movie details keep both online playback and torrent search actions',()=>{
  const {c,body,focused}=harness({kind:'movie',title:'千与千寻',torrentSearchAllowed:false,status:'Released'});c.renderDetail();
- assert.match(body.innerHTML,/data-focus="catalog-online"/);assert.doesNotMatch(body.innerHTML,/data-focus="catalog-find"/);assert.equal(focused.at(-1),'catalog-online');
- c.cancelOnline=()=>assert.fail('non-English title must not start torrent preparation');c.findSources();
+ assert.match(body.innerHTML,/data-focus="catalog-online"/);assert.match(body.innerHTML,/data-focus="catalog-find"/);assert.equal(focused.at(-1),'catalog-online');
+});
+test('TV episode list labels the selected source and only English catalogs offer both modes',()=>{
+ let h=harness({kind:'tv',title:'英语剧',tmdbId:1396,torrentSearchAllowed:true,seasons:[{season_number:1,name:'第一季'}]});
+ h.c.loadSeason=()=>{};h.c.renderDetail();
+ assert.match(h.body.innerHTML,/data-focus="catalog-watch"[^>]*>.*?选择剧集/);
+ assert.match(h.body.innerHTML,/data-episode-playback-mode="online" aria-pressed="false"/);
+ assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="true"/);
+ assert.match(h.body.innerHTML,/在线视频/);assert.match(h.body.innerHTML,/种子资源/);
+ const modes=[{attrs:{'data-episode-playback-mode':'online','aria-pressed':'false'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}},{attrs:{'data-episode-playback-mode':'torrent','aria-pressed':'true'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}}];
+ h.c.root.querySelectorAll=selector=>selector==='[data-episode-playback-mode]'?modes:[];
+ h.c.setEpisodePlaybackMode('online');assert.equal(modes[0].attrs['aria-pressed'],'true');assert.equal(modes[1].attrs['aria-pressed'],'false');
+ h=harness({kind:'tv',title:'非英语剧',tmdbId:93405,torrentSearchAllowed:false,seasons:[{season_number:1,name:'第一季'}]});h.c.loadSeason=()=>{};h.c.renderDetail();
+ assert.match(h.body.innerHTML,/catalog-episode-source-fixed">在线视频/);
+ assert.doesNotMatch(h.body.innerHTML,/data-episode-playback-mode="torrent"/);
+ assert.doesNotMatch(h.body.innerHTML,/catalog-episode-source-fixed">在线视频 · 国内视频源/);
+});
+test('non-English movie torrent action starts the normal movie source search',()=>{
+ const sources={innerHTML:''},close={onclick:null},online={onclick:null},started=[];
+ const c=Object.assign(Object.create(Catalog.prototype),{detail:{kind:'movie',title:'千与千寻',tmdbId:129,torrentSearchAllowed:false},active:true,generation:1,sourceGeneration:0,sourceOpen:false,sourceLayer:{hidden:true,innerHTML:'',querySelector(s){return s==='[data-focus="catalog-source-close"]'?close:s==='[data-focus="catalog-source-online"]'?online:s==='.catalog-sources'?sources:null;}},options:{currentFocus:()=> 'catalog-find',focus(){}},e:String,cancelOnline(){},startMovieSources(identity){started.push(identity);}});
+ c.findSources();assert.deepEqual(started,[{kind:'movie',tmdbId:129}]);
 });
 
 test('non-English TV episode clicks preserve season and episode while going directly online',()=>{
@@ -39,6 +58,13 @@ test('non-English TV episode clicks preserve season and episode while going dire
  Object.assign(c,{active:true,generation:1,seasonGeneration:0,sourceGeneration:0,pending:[],detail:{kind:'tv',tmdbId:93405,torrentSearchAllowed:false},root:{querySelector:()=>content,querySelectorAll:()=>[]},cancelOnline(){},closeSources(){},imageFallbacks(){},options:{escape:String,request(p,m,b,done){request={done};return request;}},playOnline:(identity)=>played.push(identity),findSources:()=>assert.fail('must not search torrent indexes')});
  c.loadSeason(2);request.done(null,{episodes:[{episode_number:3,name:'剧集三',air_date:'2020-01-01'}]});button.onclick();
  assert.deepEqual(played,[{kind:'tv',tmdbId:93405,season:2,episode:3}]);
+});
+test('English TV episode follows the source mode selected above the season list',()=>{
+ const played=[],seedSearch=[],content={innerHTML:'',querySelectorAll:()=>[button]},button={getAttribute:k=>({'data-episode':'4','data-episode-name':'剧集四'})[k]||null};let requestDone;
+ const c=Object.create(Catalog.prototype);
+ Object.assign(c,{active:true,generation:1,seasonGeneration:0,sourceGeneration:0,pending:[],detail:{kind:'tv',tmdbId:1396,torrentSearchAllowed:true},episodePlaybackMode:'online',root:{querySelector:()=>content,querySelectorAll:()=>[]},cancelOnline(){},closeSources(){},imageFallbacks(){},options:{escape:String,request(p,m,b,done){requestDone=done;return {path:p};}},playOnline:identity=>played.push(identity),findSources:()=>seedSearch.push(true)});
+ c.loadSeason(1);requestDone(null,{episodes:[{episode_number:4,name:'剧集四',air_date:'2000-01-01'}]});button.onclick();
+ assert.deepEqual(played,[{kind:'tv',tmdbId:1396,season:1,episode:4}]);assert.deepEqual(seedSearch,[]);
 });
 test('unreleased notice connects Down to cast and Up back from cast without hidden play buttons',()=>{
  const notice={getAttribute:()=> 'catalog-release-notice'},actor={getAttribute:()=> 'catalog-cast-0'};

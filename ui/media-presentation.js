@@ -41,7 +41,7 @@
   }
   function poster(item) {
     var identity = context(item);
-    return identity.posterUrl || item && item.posterUrl || '';
+    return identity.backdropThumbnailUrl || item && item.backdropThumbnailUrl || item && item.posterUrl || identity.posterUrl || '';
   }
   function groupKey(item) {
     var identity = context(item);

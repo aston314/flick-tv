@@ -15,15 +15,16 @@ const maxBrowseEntries = 500
 
 // BrowseEntry is a small title snapshot, independent of playable resources.
 type BrowseEntry struct {
-	ID            string  `json:"id"`
-	Kind          string  `json:"kind"`
-	TMDBID        int     `json:"tmdbId"`
-	Title         string  `json:"title"`
-	OriginalTitle string  `json:"originalTitle,omitempty"`
-	PosterURL     string  `json:"posterUrl,omitempty"`
-	Year          string  `json:"year,omitempty"`
-	Score         float64 `json:"score,omitempty"`
-	UpdatedAt     int64   `json:"updatedAt"`
+	ID                   string  `json:"id"`
+	Kind                 string  `json:"kind"`
+	TMDBID               int     `json:"tmdbId"`
+	Title                string  `json:"title"`
+	OriginalTitle        string  `json:"originalTitle,omitempty"`
+	PosterURL            string  `json:"posterUrl,omitempty"`
+	BackdropThumbnailURL string  `json:"backdropThumbnailUrl,omitempty"`
+	Year                 string  `json:"year,omitempty"`
+	Score                float64 `json:"score,omitempty"`
+	UpdatedAt            int64   `json:"updatedAt"`
 }
 
 func browseList(entries map[string]BrowseEntry) []BrowseEntry {
@@ -53,22 +54,42 @@ func (s *Server) browsed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var entry BrowseEntry
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&entry); err != nil || (entry.Kind != "movie" && entry.Kind != "tv") || entry.TMDBID < 1 || entry.TMDBID > 1<<31-1 || strings.TrimSpace(entry.Title) == "" || len(entry.Title) > 1024 || len(entry.OriginalTitle) > 1024 || len(entry.Year) > 16 || len(entry.PosterURL) > 2048 || math.IsNaN(entry.Score) || math.IsInf(entry.Score, 0) || entry.Score < 0 || entry.Score > 10 {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&entry); err != nil || (entry.Kind != "movie" && entry.Kind != "tv") || entry.TMDBID < 1 || entry.TMDBID > 1<<31-1 || strings.TrimSpace(entry.Title) == "" || len(entry.Title) > 1024 || len(entry.OriginalTitle) > 1024 || len(entry.Year) > 16 || len(entry.PosterURL) > 2048 || len(entry.BackdropThumbnailURL) > 2048 || math.IsNaN(entry.Score) || math.IsInf(entry.Score, 0) || entry.Score < 0 || entry.Score > 10 {
 		http.Error(w, "invalid browsed title", http.StatusBadRequest)
 		return
 	}
 	if entry.PosterURL != "" {
-		parsed, err := url.Parse(entry.PosterURL)
-		if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil {
+		if !validPublicImageURL(entry.PosterURL) {
 			http.Error(w, "invalid poster URL", http.StatusBadRequest)
 			return
 		}
+	}
+	if entry.BackdropThumbnailURL != "" && !validPublicImageURL(entry.BackdropThumbnailURL) {
+		http.Error(w, "invalid backdrop URL", http.StatusBadRequest)
+		return
 	}
 	entry.ID = fmt.Sprintf("tmdb-%s-%d", entry.Kind, entry.TMDBID)
 	entry.Title = strings.TrimSpace(entry.Title)
 	entry.UpdatedAt = time.Now().UnixMilli()
 	s.mu.Lock()
 	previous := s.state.Browsing
+	if saved, ok := previous[entry.ID]; ok {
+		if entry.OriginalTitle == "" {
+			entry.OriginalTitle = saved.OriginalTitle
+		}
+		if entry.PosterURL == "" {
+			entry.PosterURL = saved.PosterURL
+		}
+		if entry.BackdropThumbnailURL == "" {
+			entry.BackdropThumbnailURL = saved.BackdropThumbnailURL
+		}
+		if entry.Year == "" {
+			entry.Year = saved.Year
+		}
+		if entry.Score <= 0 {
+			entry.Score = saved.Score
+		}
+	}
 	next := make(map[string]BrowseEntry, len(previous)+1)
 	for id, saved := range previous {
 		next[id] = saved
@@ -93,6 +114,11 @@ func (s *Server) browsed(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, entry)
+}
+
+func validPublicImageURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.User == nil
 }
 
 func (s *Server) removeBrowsing(w http.ResponseWriter, ids []string) {

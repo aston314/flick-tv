@@ -30,6 +30,19 @@ test('version and line choices are explicit and a failed choice retries the same
  r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);assert.equal(requests[4].body.lineId,'1');assert.equal(requests[4].body.vodId,'42');
  requests[4].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[5].body,requests[4].body);c.refreshOnline();assert.equal(requests.length,6);
 });
+test('Hexa and Vidrock timeouts each get one visible automatic retry; later retries remain user controlled',async()=>{
+ for(const provider of [{id:'hexa',name:'Hexa'},{id:'vidrock',name:'Vidrock'}]){
+  const h=harness(true),c=h.c,r=c.onlinePicker;
+  h.requests[0].done(null,{providers:[provider],selectedProvider:provider.id});
+  const timeout=()=>{const error=Error('请求超时：'+provider.name+'，请重试');error.status=502;return error;};
+  h.requests[1].done(timeout());assert.equal(r.status,'retrying');assert.equal(r.retryProviderName,provider.name);
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.equal(h.requests.length,3);assert.deepEqual(h.requests[2].body,h.requests[1].body);
+  h.requests[2].done(timeout());assert.equal(r.status,'error');
+  await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,3);
+  c.refreshOnline();assert.equal(h.requests.length,4);assert.deepEqual(h.requests[3].body,h.requests[1].body);
+ }
+});
 test('closing cancels discovery, resolution and persistence; late replies cannot update another dialog',()=>{
  let h=harness();h.c.cancelOnline();assert.equal(h.requests[0].aborted,true);h.requests[0].done(null,{providers:sites});assert.equal(h.requests.length,1);
  h=harness();h.requests[0].done(null,{providers:sites});h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(1);h.c.cancelOnline();
@@ -70,12 +83,14 @@ test('loading copy stays only under the ring; choices and errors keep their usef
  c.renderOnlinePicker();
  assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);
  assert.match(nodes['.regional-result'].innerHTML,/正在查找播放内容/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
+ c.onlinePicker.status='retrying';c.onlinePicker.retryProviderName='Hexa';c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/Hexa 响应较慢，正在自动重试/);
  c.onlinePicker.status='choices';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'找到多个匹配结果，请选择片名 / 版本');
  c.onlinePicker.status='error';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'获取失败，可重试或切换视频源');
 });
 
 test('online progress is fetched by TMDB identity and passed through for resume on every line',()=>{
  const h=harness(true),c=h.c,r=c.onlinePicker,providers=[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'}];
+ c.detail.backdropThumbnailUrl='https://image.tmdb.org/t/p/w780/backdrop.jpg';
  h.requests[0].done(null,{providers,selectedProvider:'hexa'});
  h.requests[1].done(null,ready('delta'));r.items[0].hdr=true;
  const progressRequest=h.requests[2];assert.equal(progressRequest.path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
@@ -99,6 +114,7 @@ test('online progress is fetched by TMDB identity and passed through for resume 
   assert.equal(r.progress.position,350);
   Catalog.prototype.renderOnlinePicker.call(c);assert.match(result.innerHTML,/已观看 35%/);assert.match(result.innerHTML,/继续播放/);assert.match(result.innerHTML,/清晰度未知 · 可能无法播放/);
   nodes.play.onclick();assert.equal(played.position,350);assert.equal(played.duration,1000);assert.equal(played.completed,false);assert.equal(played.hdr,true);
+  assert.equal(played.backdropThumbnailUrl,'https://image.tmdb.org/t/p/w780/backdrop.jpg');
   assert.deepEqual({providerId:played.onlinePlayback.providerId,candidateId:played.onlinePlayback.candidateId,lineId:played.onlinePlayback.lineId,languageCode:played.onlinePlayback.languageCode},
    {providerId:'hexa',candidateId:'42',lineId:'delta',languageCode:''});
   assert.deepEqual(played.onlinePlayback.seasons,[{season_number:1,name:'第一季',episode_count:8},{season_number:2,name:'第二季',episode_count:6}]);

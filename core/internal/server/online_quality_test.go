@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -14,39 +13,26 @@ type onlineRoundTrip func(*http.Request) (*http.Response, error)
 
 func (fn onlineRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
 
-func TestOnlineQualityReadsOnlyMasterMetadataAndSkipsAtlas(t *testing.T) {
-	var mu sync.Mutex
+func TestOnlineResolutionReturnsBeforeQualityPreflight(t *testing.T) {
 	var paths []string
 	s := newOnlineService()
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
-		mu.Lock()
 		paths = append(paths, r.URL.Path)
-		mu.Unlock()
-		body := ""
-		switch r.URL.Path {
-		case "/api/movie/603":
-			body = `{"Atlas":{"url":"must-not-decode","type":"hls"},"Nova":{"url":"` + encodedOnlineURL("https://media.example/master.m3u8") + `","type":"hls","language":"English"},"Lyra":{"url":"` + encodedOnlineURL("https://media.example/movie720.m3u8") + `","type":"hls","language":"Hindi"}}`
-		case "/master.m3u8":
-			if r.Header.Get("Referer") != "https://vidrock.to/" || r.Header.Get("Origin") != "https://vidrock.to" {
-				t.Error("manifest lost headers")
-			}
-			body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n1080.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x720,BANDWIDTH=3000000\n720.m3u8\n"
-		case "/movie720.m3u8":
-			body = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nvideo.ts\n"
-		default:
-			t.Errorf("downloaded extra resource: %s", r.URL.Path)
+		if r.URL.Path != "/api/movie/603" {
+			t.Errorf("resolution unexpectedly probed media metadata: %s", r.URL.Path)
 		}
+		body := `{"Atlas":{"url":"must-not-decode","type":"hls"},"Nova":{"url":"` + encodedOnlineURL("https://media.example/master.m3u8") + `","type":"hls","language":"English"},"Lyra":{"url":"` + encodedOnlineURL("https://media.example/movie720.m3u8") + `","type":"hls","language":"Hindi"}}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})
 	result, err := s.resolveProvider(context.Background(), "vidrock", sourceIdentity{Kind: "movie", TMDBID: 603})
 	if err != nil || len(result.Items) != 1 {
 		t.Fatalf("resolve: %+v %v", result, err)
 	}
-	if result.Items[0].Quality != "最高 1080p" || result.Items[0].MaxHeight != 1080 || result.Items[0].LangCode != "en" {
-		t.Fatalf("missing quality: %+v", result.Items[0])
+	if result.Items[0].Quality != "" || result.Items[0].MaxHeight != 0 || result.Items[0].LangCode != "en" || !strings.HasPrefix(result.Items[0].Source, "/api/player/online/manifest/") {
+		t.Fatalf("resolution did not return a fast, playable HLS entry: %+v", result.Items[0])
 	}
-	if len(paths) != 2 {
-		t.Fatalf("extra network work: %v", paths)
+	if len(paths) != 1 || paths[0] != "/api/movie/603" {
+		t.Fatalf("resolution performed a blocking metadata probe: %v", paths)
 	}
 }
 
@@ -64,6 +50,19 @@ func TestOnlineMasterRejectsFakeAndUnsafeQualityEntries(t *testing.T) {
 	}
 	if got := onlineMasterHeight([]byte("#EXTM3U\r\n#EXT-X-STREAM-INF:RESOLUTION=3840x2160\r\n/v/4k.m3u8?token=test\r\n"), "https://media.example/master"); got != 2160 {
 		t.Fatal(got)
+	}
+}
+
+func TestOnlineFormatInferenceUsesURLWithoutWaitingForQualityProbe(t *testing.T) {
+	for _, test := range []struct{ raw, declared, want string }{
+		{"https://media.example/master.m3u8?token=secret", "mp4", "hls"},
+		{"https://media.example/manifest.mpd", "hls", "dash"},
+		{"https://media.example/movie.mp4?token=secret", "hls", "mp4"},
+		{"https://media.example/opaque?id=1", "hls", "hls"},
+	} {
+		if got := inferOnlineFormat(test.raw, test.declared); got != test.want {
+			t.Fatalf("inferOnlineFormat(%q, %q)=%q, want %q", test.raw, test.declared, got, test.want)
+		}
 	}
 }
 
@@ -102,7 +101,9 @@ func TestOnlineQualityInspectionCancelsAndKeepsPlayableSource(t *testing.T) {
 	items := []onlinePlayback{{Source: "https://media.example/master.m3u8", Format: "hls"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	s.inspectQualities(ctx, items)
+	if timeouts := s.inspectQualities(ctx, items); timeouts != 1 {
+		t.Fatalf("quality timeout count=%d, want 1", timeouts)
+	}
 	if len(started) != 1 || items[0].Source == "" || items[0].MaxHeight != 0 {
 		t.Fatal("metadata failure removed a playable source")
 	}

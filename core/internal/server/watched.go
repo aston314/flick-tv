@@ -40,9 +40,12 @@ func watchedTitle(entry HistoryEntry, fallback *subtitleIdentity, snapshot Brows
 	if title == "" {
 		return BrowseEntry{}, false
 	}
-	out := BrowseEntry{ID: fmt.Sprintf("tmdb-%s-%d", identity.Kind, identity.TMDBID), Kind: identity.Kind, TMDBID: identity.TMDBID, Title: title, OriginalTitle: identity.Title, PosterURL: identity.PosterURL, Year: identity.Year, Score: identity.Score, UpdatedAt: entry.UpdatedAt * 1000}
+	out := BrowseEntry{ID: fmt.Sprintf("tmdb-%s-%d", identity.Kind, identity.TMDBID), Kind: identity.Kind, TMDBID: identity.TMDBID, Title: title, OriginalTitle: identity.Title, PosterURL: identity.PosterURL, BackdropThumbnailURL: identity.BackdropThumbnailURL, Year: identity.Year, Score: identity.Score, UpdatedAt: entry.UpdatedAt * 1000}
 	if out.PosterURL == "" {
 		out.PosterURL = snapshot.PosterURL
+	}
+	if out.BackdropThumbnailURL == "" {
+		out.BackdropThumbnailURL = snapshot.BackdropThumbnailURL
 	}
 	if out.Year == "" {
 		out.Year = snapshot.Year
@@ -151,6 +154,9 @@ func (s *Server) updateWatchedMetadata(title catalogTitle) {
 	next.Title = title.Title
 	next.OriginalTitle = title.OriginalTitle
 	next.PosterURL = title.Poster
+	if title.BackdropThumbnail != "" {
+		next.BackdropThumbnailURL = title.BackdropThumbnail
+	}
 	next.Year = title.Year
 	next.Score = title.Score
 	if next == old {

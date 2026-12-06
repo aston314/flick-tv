@@ -496,6 +496,8 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-card.is-focused .card-body { background: transparent; }
 .library-grid .media-card { padding: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; text-align: left; }
 .library-grid .media-card:focus, .library-grid .media-card.is-focused { box-shadow: none; background: transparent; }
+.library-grid .library-title-poster { padding-bottom: 56.25%; }
+.library-grid .library-title-poster.has-backdrop img { object-fit: cover; }
 .library-grid .poster { border-radius: 13px; }
 .library-grid .media-card:focus .poster:before, .library-grid .media-card.is-focused .poster:before { content: ''; position: absolute; inset: 0; z-index: 2; border: 3px solid var(--cyan); border-radius: inherit; box-shadow: inset 0 0 0 2px var(--bg); pointer-events: none; }
 .library-grid .card-body { padding: 12px 2px; }
@@ -583,6 +585,11 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .recommendation-status { color: var(--muted); font-size: 14px; line-height: 1.8; }
 .recommendation-status .catalog-button { margin: 8px 0 0 14px; }
 .catalog-person:focus .catalog-person-name, .catalog-person.is-focused .catalog-person-name { color: var(--cyan); }
+.catalog-episode-source-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -8px 0 18px; }
+.catalog-episode-source-label { margin-right: 4px; color: var(--muted); font-size: 17px; }
+.catalog-episode-source-modes [data-episode-playback-mode] { min-height: 48px; padding: 8px 16px; border-radius: 999px; }
+.catalog-episode-source-modes [data-episode-playback-mode] .source-filter-icon { width: 21px; height: 21px; margin-right: 8px; }
+.catalog-episode-source-fixed { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 16px; border: 1px solid rgba(113,217,233,.35); border-radius: 999px; background: rgba(113,217,233,.1); color: var(--cyan); font-size: 18px; }
 .catalog-seasons { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: 6px; margin: -6px -6px 18px; }
 .catalog-seasons .catalog-button { flex: 0 0 auto; margin: 0 14px 4px 0; }
 .catalog-episode-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 5px; margin: -5px; }
@@ -633,6 +640,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-source-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--line); }
 .catalog-source-header > div { min-width: 0; margin-right: 24px; }
 .catalog-source-header h2 { margin: 0; font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catalog-source-mode { display: inline-flex; align-items: center; min-height: 28px; margin-top: 5px; padding: 2px 10px; border: 1px solid rgba(113,217,233,.3); border-radius: 99px; background: rgba(113,217,233,.08); color: var(--cyan); font-size: 14px; line-height: 20px; white-space: nowrap; }
 .catalog-source-header .catalog-button { flex-shrink: 0; }
 .source-header-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 

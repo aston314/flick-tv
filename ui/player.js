@@ -1114,7 +1114,7 @@
     } else if (name === 'subtitles') {
       title = '选择字幕';
       var embedded = this.subtitleTracks || [];
-      var embeddedBody = embedded.length ? '<div class="menu-divider"></div><p class="menu-note">种子内置字幕</p>' + embedded.map(function (track) {
+      var embeddedBody = embedded.length ? '<div class="menu-divider"></div><p class="menu-note">内置字幕</p>' + embedded.map(function (track) {
         var label = self.trackLabel(track);
         var action = (track.cached ? 'cached-subtitle-' : 'embedded-subtitle-') + track.id;
         var preview = window.FlickTrackLabels && window.FlickTrackLabels.preview ? window.FlickTrackLabels.preview(track,self.uiLocale()) : '';

@@ -322,12 +322,13 @@ test('remote interaction resets the hide timer without pinning controls forever'
 test('subtitle selection has no network request; download uses its own icon and menu', () => {
   const panel={hidden:true,innerHTML:''};let searches=0;
   const player=Object.assign(Object.create(Player.prototype),{
-    menu:'',menuGeneration:0,subtitleTracks:[],downloadedSubtitles:[],item:{title:'Sintel'},
+    menu:'',menuGeneration:0,subtitleTracks:[{id:1}],downloadedSubtitles:[],item:{title:'Sintel'},
     overlay:{visible:true,delay:0},root:{querySelector:()=>panel},
-    options:{escape:String,focus(){},preferences:()=>({subtitleSize:28,subtitleLanguages:'zh,en'})},
+    options:{escape:String,focus(){},preferences:()=>({subtitleSize:28,subtitleLanguages:'zh,en'})},trackLabel:()=> '英语',
     bindMenu(){},showControls(){},searchSubtitles(){searches++;}
   });
   player.showMenu('subtitles');assert.equal(searches,0);assert.doesNotMatch(panel.innerHTML,/subtitle-query/);
+  assert.match(panel.innerHTML,/内置字幕/);assert.doesNotMatch(panel.innerHTML,/种子内置字幕/);
   player.showMenu('subtitle-download');assert.equal(searches,1);assert.match(panel.innerHTML,/subtitle-query/);
   const selection=player.button('selection','选择字幕','subtitles'),download=player.button('download','下载字幕','subtitle-download');
   assert.match(selection,/data-icon="subtitles"/);assert.match(download,/data-icon="subtitleDownload"/);

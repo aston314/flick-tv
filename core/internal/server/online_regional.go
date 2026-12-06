@@ -1,7 +1,8 @@
 package server
 
-// Direct MacCMS metadata adapters adapted from WEB5_ONLINE_API_SOURCES and
-// parseWeb5OnlinePlaylists in the supplied web_5 (2).js. No proxy prefix.
+// MacCMS metadata adapters adapted from WEB5_ONLINE_API_SOURCES and
+// parseWeb5OnlinePlaylists in the supplied web_5 (2).js. Four fixed API
+// origins use the configured CF proxy; 佚名 remains direct.
 import (
 	"context"
 	"encoding/json"
@@ -19,15 +20,20 @@ import (
 
 var regionalOnlineProviders = []onlineProvider{{ID: "ffzy", Name: "非凡"}, {ID: "maoyan", Name: "佚名"}, {ID: "yzzy", Name: "优质"}, {ID: "lzi", Name: "量子"}, {ID: "rycj", Name: "如意"}}
 
-type regionalOnlineProvider struct{ Name, URL string }
+const regionalOnlineProxy = "https://cf.aston.rocks/"
+
+type regionalOnlineProvider struct {
+	Name, URL string
+	UseProxy  bool
+}
 
 func regionalProviderConfig() map[string]regionalOnlineProvider {
 	return map[string]regionalOnlineProvider{
-		"ffzy":   {"非凡", "https://cj.ffzyapi.com/api.php/provide/vod/"},
-		"maoyan": {"佚名", "https://api.maoyanapi.top/api.php/provide/vod/"},
-		"yzzy":   {"优质", "https://api.yzzy-api.com/inc/api_mac10.php"},
-		"lzi":    {"量子", "https://cj.lziapi.com/api.php/provide/vod/"},
-		"rycj":   {"如意", "https://cj.rycjapi.com/api.php/provide/vod/"},
+		"ffzy":   {Name: "非凡", URL: "https://cj.ffzyapi.com/api.php/provide/vod/", UseProxy: true},
+		"maoyan": {Name: "佚名", URL: "https://api.maoyanapi.top/api.php/provide/vod/"},
+		"yzzy":   {Name: "优质", URL: "https://api.yzzy-api.com/inc/api_mac10.php", UseProxy: true},
+		"lzi":    {Name: "量子", URL: "https://cj.lziapi.com/api.php/provide/vod/", UseProxy: true},
+		"rycj":   {Name: "如意", URL: "https://cj.rycjapi.com/api.php/provide/vod/", UseProxy: true},
 	}
 }
 
@@ -168,7 +174,12 @@ func (s *onlineService) regionalGet(ctx context.Context, p regionalOnlineProvide
 		return nil, errors.New("播放来源配置无效")
 	}
 	u.RawQuery = query.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	target := u.String()
+	requestURL := target
+	if p.UseProxy {
+		requestURL = regionalOnlineProxy + target
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
 		return nil, errors.New("无法创建播放搜索")
 	}

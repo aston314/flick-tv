@@ -143,9 +143,9 @@ torrents never exist. Manually added magnets and existing torrent history work
 as before.
 
 The adapter follows `WEB5_ONLINE_API_SOURCES` and the MacCMS playlist structure
-from the user-supplied `web_5 (2).js`, with its external proxy prefix removed:
+from the user-supplied `web_5 (2).js`:
 
-| Website | Direct metadata endpoint |
+| Website | Metadata API origin |
 | --- | --- |
 | 非凡 | `https://cj.ffzyapi.com/api.php/provide/vod/` |
 | 佚名 | `https://api.maoyanapi.top/api.php/provide/vod/` |
@@ -153,8 +153,12 @@ from the user-supplied `web_5 (2).js`, with its external proxy prefix removed:
 | 量子 | `https://cj.lziapi.com/api.php/provide/vod/` |
 | 如意 | `https://cj.rycjapi.com/api.php/provide/vod/` |
 
-Go requests these fixed origins directly using `ac=search&wd=...`, then
-`ac=detail&ids=...`. No external proxy prefix or proxy fallback is configured.
+Go requests 非凡、优质、量子 and 如意 through
+`https://cf.aston.rocks/` by prefixing their complete fixed API URL, using
+`ac=search&wd=...` and `ac=detail&ids=...`. 佚名 stays direct because it is
+reachable from the TV box. This proxy only carries API metadata requests; the
+returned HLS/MP4 playback URLs and CDN media remain direct. Targets are selected
+from the hardcoded provider registry, never supplied by the UI.
 Non-English TV episode selection goes directly to the picker with the requested
 season and episode. It requests only the saved website (first use: 非凡).
 The toolbar separates 选片, 视频源 and, when available, 线路. Opening these
@@ -179,13 +183,12 @@ local manifest lease for filtering 360p when higher variants exist, with direct
 CDN segment/audio/key requests. This on-device manifest processing is not an
 external proxy and does not relay video segments.
 
-Host direct probes found all five search APIs reachable. A real Go resolution
-of Squid Game S2E1 found Korean lines, and the 佚名 HLS master returned HTTP 200
-with an advertised maximum of 720p. The tested media URLs from the other four
-sites returned 403/404 on the host; these are unresolved source availability
-limits, and unknown quality is not proof of playability. No native playback or
-117 throughput claim follows from these probes. See
-[validation](validation/regional-online-direct.md).
+Earlier direct probes found all five API origins reachable from the host, but
+the TV box could not access four of them directly. The proxy addresses API
+reachability only; media manifests can still fail independently and an unknown
+quality label is not proof that a line plays. See the current
+[proxy validation](validation/regional-online-proxy.md) and historical
+[direct-source probe](validation/regional-online-direct.md).
 
 
 ## Enabled providers: Vidrock Nova and Hexa (2026-12-02)

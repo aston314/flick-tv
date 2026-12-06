@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	product "tv.flick.local"
 )
 
-func TestRegionalProvidersAreDirectAndSeparateFromExistingWebsites(t *testing.T) {
+func TestRegionalProviderRegistryIsSeparateFromExistingWebsites(t *testing.T) {
 	s := New(product.Load(), "test", true, "")
 	r := send(t, s, "GET", "/api/player/online/providers?group=regional", "")
 	for _, id := range []string{"ffzy", "maoyan", "yzzy", "lzi", "rycj"} {
@@ -32,6 +33,48 @@ func TestRegionalProvidersAreDirectAndSeparateFromExistingWebsites(t *testing.T)
 	}
 }
 
+func TestRegionalProxyRoutesAllButMaoyanThroughConfiguredCFProxy(t *testing.T) {
+	providers := regionalProviderConfig()
+	for _, id := range []string{"ffzy", "yzzy", "lzi", "rycj"} {
+		if !providers[id].UseProxy {
+			t.Fatalf("%s should use the CF proxy", id)
+		}
+	}
+	if providers["maoyan"].UseProxy {
+		t.Fatal("佚名 must remain direct")
+	}
+
+	s := newOnlineService()
+	var requested []string
+	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		requested = append(requested, r.URL.String())
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"list":[]}`))}, nil
+	})
+	query := url.Values{"ac": {"search"}, "wd": {"鱿鱼游戏"}}
+	for _, id := range []string{"ffzy", "maoyan", "yzzy", "lzi", "rycj"} {
+		if _, err := s.regionalGet(context.Background(), providers[id], query); err != nil {
+			t.Fatalf("%s request failed: %v", id, err)
+		}
+	}
+	if len(requested) != 5 {
+		t.Fatalf("got %d requests", len(requested))
+	}
+	for i, id := range []string{"ffzy", "maoyan", "yzzy", "lzi", "rycj"} {
+		target, err := url.Parse(providers[id].URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target.RawQuery = query.Encode()
+		want := target.String()
+		if providers[id].UseProxy {
+			want = regionalOnlineProxy + want
+		}
+		if requested[i] != want {
+			t.Fatalf("%s request = %q, want %q", id, requested[i], want)
+		}
+	}
+}
+
 func TestRegionalMatchingRejectsSpinoffsWrongSeasonsAndCommentary(t *testing.T) {
 	season, episode := 2, 1
 	identity := sourceIdentity{Kind: "tv", Season: &season, Episode: &episode}
@@ -48,7 +91,7 @@ func TestRegionalMatchingRejectsSpinoffsWrongSeasonsAndCommentary(t *testing.T) 
 
 func TestRegionalDirectSearchDetailAndSelectedEpisodeKeepOnlyPlayableURLs(t *testing.T) {
 	s := newOnlineService()
-	s.regional = map[string]regionalOnlineProvider{"test": {"测试", "https://api.example/vod"}}
+	s.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
 	var calls []string
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls = append(calls, r.URL.String())
@@ -83,7 +126,7 @@ func TestRegionalDirectSearchDetailAndSelectedEpisodeKeepOnlyPlayableURLs(t *tes
 
 func TestRegionalAmbiguityReturnsUserChoicesWithoutFetchingArbitraryFirstMatch(t *testing.T) {
 	s := newOnlineService()
-	s.regional = map[string]regionalOnlineProvider{"test": {"测试", "https://api.example/vod"}}
+	s.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
 	calls := 0
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -100,7 +143,7 @@ func TestRegionalAmbiguityReturnsUserChoicesWithoutFetchingArbitraryFirstMatch(t
 
 func TestRegionalMovieYearAndMissingEpisodeCannotSilentlyPlaySomethingElse(t *testing.T) {
 	s := newOnlineService()
-	s.regional = map[string]regionalOnlineProvider{"test": {"测试", "https://api.example/vod"}}
+	s.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"list":[{"vod_id":1,"vod_name":"活着","type_name":"剧情片","vod_year":"2020","vod_play_url":"正片$https://cdn.example/movie.mp4"}]}`))}, nil
 	})
@@ -149,7 +192,7 @@ func TestRegionalPreferencePersistsAndRejectsUnknownSources(t *testing.T) {
 
 func TestRegionalOnlySelectedLineIsInspectedAndReturned(t *testing.T) {
 	s := newOnlineService()
-	s.regional = map[string]regionalOnlineProvider{"test": {"测试", "https://api.example/vod"}}
+	s.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
 	var media []string
 	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		body := `{"list":[{"vod_id":1,"vod_name":"活着","type_name":"剧情片","vod_year":"1994","vod_play_from":"share$$$first$$$second","vod_play_url":"正片$https://cdn.example/share/1$$$正片$https://cdn.example/one.m3u8$$$正片$https://cdn.example/two.m3u8"}]}`

@@ -584,7 +584,6 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .recommendation-status .catalog-button { margin: 8px 0 0 14px; }
 .catalog-person:focus .catalog-person-name, .catalog-person.is-focused .catalog-person-name { color: var(--cyan); }
 .catalog-episode-source-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -8px 0 18px; }
-.catalog-episode-source-label { margin-right: 4px; color: var(--muted); font-size: 17px; }
 .catalog-episode-source-modes [data-episode-playback-mode] { min-height: 48px; padding: 8px 16px; border-radius: 999px; }
 .catalog-episode-source-modes [data-episode-playback-mode] .source-filter-icon { width: 21px; height: 21px; margin-right: 8px; }
 .catalog-episode-source-fixed { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 16px; border: 1px solid rgba(113,217,233,.35); border-radius: 999px; background: rgba(113,217,233,.1); color: var(--cyan); font-size: 18px; }

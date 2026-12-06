@@ -38,11 +38,13 @@ test('TV episode list labels the selected source and only English catalogs offer
  assert.match(h.body.innerHTML,/data-episode-playback-mode="online" aria-pressed="false"/);
  assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="true"/);
  assert.match(h.body.innerHTML,/在线视频/);assert.match(h.body.innerHTML,/种子资源/);
+ assert.doesNotMatch(h.body.innerHTML,/播放来源/);
  const modes=[{attrs:{'data-episode-playback-mode':'online','aria-pressed':'false'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}},{attrs:{'data-episode-playback-mode':'torrent','aria-pressed':'true'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}}];
  h.c.root.querySelectorAll=selector=>selector==='[data-episode-playback-mode]'?modes:[];
  h.c.setEpisodePlaybackMode('online');assert.equal(modes[0].attrs['aria-pressed'],'true');assert.equal(modes[1].attrs['aria-pressed'],'false');
  h=harness({kind:'tv',title:'非英语剧',tmdbId:93405,torrentSearchAllowed:false,seasons:[{season_number:1,name:'第一季'}]});h.c.loadSeason=()=>{};h.c.renderDetail();
  assert.match(h.body.innerHTML,/catalog-episode-source-fixed">在线视频/);
+ assert.doesNotMatch(h.body.innerHTML,/播放来源/);
  assert.doesNotMatch(h.body.innerHTML,/data-episode-playback-mode="torrent"/);
  assert.doesNotMatch(h.body.innerHTML,/catalog-episode-source-fixed">在线视频 · 国内视频源/);
 });

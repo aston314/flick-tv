@@ -40,7 +40,8 @@ test('TV details keep online and torrent choices for every language and remember
  assert.match(h.body.innerHTML,/在线视频/);assert.match(h.body.innerHTML,/种子资源/);
  assert.ok(h.body.innerHTML.indexOf('<h3>选集</h3>') < h.body.innerHTML.indexOf('catalog-episode-source-modes'));
  assert.ok(h.body.innerHTML.indexOf('catalog-episode-source-modes') < h.body.innerHTML.indexOf('catalog-episode-view-modes'));
- assert.match(h.body.innerHTML,/在线视频[^]*?\|[^]*?种子资源/);
+ assert.match(h.body.innerHTML,/在线视频[^]*?种子资源/);
+ assert.match(h.body.innerHTML,/<h3>选集<\/h3><div class="catalog-episode-controls">[\s\S]*catalog-episode-source-modes[\s\S]*<span class="catalog-episode-controls-divider"[^>]*>\|<\/span>[\s\S]*catalog-episode-view-modes/);
  const modes=[{attrs:{'data-episode-playback-mode':'online','aria-pressed':'false'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}},{attrs:{'data-episode-playback-mode':'torrent','aria-pressed':'true'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}}];
  h.c.root.querySelectorAll=selector=>selector==='[data-episode-playback-mode]'?modes:[];
  const saved={episodePlaybackMode:'torrent'},persisted=[];h.c.options.preferences=()=>saved;h.c.options.persistPreferences=()=>persisted.push(saved.episodePlaybackMode);

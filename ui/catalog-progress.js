@@ -40,10 +40,13 @@
         var track=node.querySelector('[data-episode-progress-track]'),fill=node.querySelector('[data-episode-progress-fill]'),label=node.querySelector('[data-episode-watch-status]');
         if(!track||!fill||!label)return;
         var has=entry && (entry.completed||Number(entry.position)>0) && node.getAttribute('data-upcoming')!=='true';
-        track.hidden=!has;label.hidden=!has;if(!has){fill.style.width='0%';label.textContent='';return;}
+        var baseLabel='第 '+node.getAttribute('data-episode')+' 集'+(node.getAttribute('data-upcoming')==='true'?'，尚未播出':'');
+        if(node.classList){node.classList.toggle('has-watch-progress',!!has);node.classList.toggle('is-completed',!!(has&&entry.completed));}
+        track.hidden=!has;label.hidden=!has;if(!has){fill.style.width='0%';label.textContent='';if(node.setAttribute)node.setAttribute('aria-label',baseLabel);return;}
         var percent=entry.completed?100:Math.max(0,Math.min(100,Number(entry.progress||0)*100));
         fill.style.width=percent+'%';
         label.textContent=entry.completed?'已看完':'已观看 '+Math.round(percent)+'% · '+Math.max(1,Math.floor(Number(entry.position)/60))+' 分钟';
+        if(node.setAttribute)node.setAttribute('aria-label',baseLabel+'，'+label.textContent);
       });
     }));
   };

@@ -27,6 +27,7 @@ type Preferences struct {
 	SubtitleDelay       float64                        `json:"subtitleDelay"`
 	SubtitleOrder       string                         `json:"subtitleOrder"`
 	EpisodePlaybackMode string                         `json:"episodePlaybackMode"`
+	EpisodeListMode     string                         `json:"episodeListMode"`
 	EpisodeTrims        map[string]EpisodeTrimSettings `json:"episodeTrims"`
 }
 
@@ -65,7 +66,7 @@ type diskState struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:    Preferences{SidebarMode: "expanded", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		Settings:    Preferences{SidebarMode: "expanded", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry), HiddenMedia: make(map[string]bool),
 	}
 }
@@ -131,6 +132,9 @@ func (s *Server) OpenState(dir string) error {
 	}
 	if s.state.Settings.EpisodePlaybackMode != "online" && s.state.Settings.EpisodePlaybackMode != "torrent" {
 		s.state.Settings.EpisodePlaybackMode = "torrent"
+	}
+	if s.state.Settings.EpisodeListMode != "cards" && s.state.Settings.EpisodeListMode != "compact" {
+		s.state.Settings.EpisodeListMode = "cards"
 	}
 	if s.state.Settings.EpisodeTrims == nil {
 		s.state.Settings.EpisodeTrims = map[string]EpisodeTrimSettings{}
@@ -286,6 +290,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid episode playback mode", http.StatusBadRequest)
 			return
 		}
+		if p.EpisodeListMode != "" && p.EpisodeListMode != "cards" && p.EpisodeListMode != "compact" {
+			http.Error(w, "invalid episode list mode", http.StatusBadRequest)
+			return
+		}
 		if p.SidebarMode != "" && p.SidebarMode != "icons" && p.SidebarMode != "expanded" {
 			http.Error(w, "invalid sidebar mode", http.StatusBadRequest)
 			return
@@ -303,6 +311,12 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			p.EpisodePlaybackMode = s.state.Settings.EpisodePlaybackMode
 			if p.EpisodePlaybackMode == "" {
 				p.EpisodePlaybackMode = "torrent"
+			}
+		}
+		if p.EpisodeListMode == "" {
+			p.EpisodeListMode = s.state.Settings.EpisodeListMode
+			if p.EpisodeListMode == "" {
+				p.EpisodeListMode = "cards"
 			}
 		}
 		if p.EpisodeTrims == nil {

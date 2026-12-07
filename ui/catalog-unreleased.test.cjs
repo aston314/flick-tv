@@ -48,6 +48,31 @@ test('TV details keep online and torrent choices for every language and remember
  assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="false"/);
  assert.doesNotMatch(h.body.innerHTML,/国内视频源/);
 });
+test('TV episode view toggles keep card layout by default and remember compact mode',()=>{
+ const h=harness({kind:'tv',title:'长篇剧集',tmdbId:93405,seasons:[{season_number:1,name:'第一季'}]});
+ const attrs=[
+  {'data-episode-view-mode':'cards','aria-pressed':'true'},
+  {'data-episode-view-mode':'compact','aria-pressed':'false'}
+ ];
+ const buttons=attrs.map(values=>({onclick:null,getAttribute:key=>values[key]||null,setAttribute:(key,value)=>{values[key]=value;}}));
+ const gridClasses={},grid={classList:{toggle:(name,on)=>{gridClasses[name]=on;}}},content={mode:'cards',setAttribute:(key,value)=>{if(key==='data-episode-list-mode')content.mode=value;},querySelector:()=>grid};
+ h.c.root.querySelector=selector=>selector==='.catalog-detail-body'?h.body:selector==='.catalog-episode-content'?content:null;
+ h.c.root.querySelectorAll=selector=>selector==='[data-episode-view-mode]'?buttons:[];
+ h.c.options.focus=()=>{};
+ const saved={episodePlaybackMode:'torrent',episodeListMode:'cards'},persisted=[];
+ h.c.options.preferences=()=>saved;h.c.options.persistPreferences=()=>persisted.push(saved.episodeListMode);
+ h.c.loadSeason=()=>{};h.c.renderDetail();
+ assert.match(h.body.innerHTML,/aria-label="海报列表"[^>]*aria-pressed="true"/);
+ assert.match(h.body.innerHTML,/aria-label="集数列表"[^>]*aria-pressed="false"/);
+ buttons[1].onclick();
+ assert.equal(saved.episodeListMode,'compact');assert.deepEqual(persisted,['compact']);
+ assert.equal(buttons[0].getAttribute('aria-pressed'),'false');assert.equal(buttons[1].getAttribute('aria-pressed'),'true');
+ assert.equal(content.mode,'compact');assert.equal(gridClasses['is-compact'],true);
+ const next=harness({kind:'tv',title:'另一部长篇剧集',tmdbId:1396,seasons:[{season_number:1,name:'第一季'}]});
+ next.c.options.preferences=()=>saved;next.c.loadSeason=()=>{};next.c.renderDetail();
+ assert.match(next.body.innerHTML,/aria-label="海报列表"[^>]*aria-pressed="false"/);
+ assert.match(next.body.innerHTML,/aria-label="集数列表"[^>]*aria-pressed="true"/);
+});
 test('non-English TV episodes follow the selected online or torrent mode',()=>{
  const content={innerHTML:'',querySelectorAll:()=>[button]},button={getAttribute:k=>({'data-episode':'3','data-episode-name':'剧集三'})[k]||null};let request;
  const calls=[];

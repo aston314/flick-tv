@@ -3,7 +3,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 VERSION=2026-09-17
-ABIS=${FLICK_TV_ABIS:-arm64-v8a,armeabi-v7a,x86_64}
+ABIS=${FLICK_TV_ABIS:-arm64-v8a,armeabi-v7a}
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/flick-mpv.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT
 for abi in $(printf '%s' "$ABIS" | tr ',' ' '); do

@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class StableReleaseTest(unittest.TestCase):
-    def test_packages_only_the_verified_signed_three_abi_apk(self):
+    def test_packages_only_the_verified_signed_arm_apk(self):
         product = json.loads((ROOT / "app.json").read_text())
+        self.assertEqual(product["abis"], ["arm64-v8a", "armeabi-v7a"])
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             apk = base / "release.apk"
@@ -37,13 +38,15 @@ class StableReleaseTest(unittest.TestCase):
             result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             release_apk = next(output.glob("*.apk"))
+            self.assertEqual(release_apk.name, f"flick-tv-{product['versionName']}-android-arm64-armv7.apk")
             update = json.loads((output / "update.json").read_text())
             self.assertEqual(release_apk.read_bytes(), apk.read_bytes())
             self.assertEqual(update["sha256"], hashlib.sha256(apk.read_bytes()).hexdigest())
+            self.assertEqual(update["abis"], ["arm64-v8a", "armeabi-v7a"])
             self.assertEqual(update["source_commit"], "release-test-commit")
 
             missing_abi = base / "missing-abi.txt"
-            missing_abi.write_text(valid.replace("'x86_64'", ""))
+            missing_abi.write_text(valid.replace(f"'{product['abis'][-1]}'", ""))
             missing_command = command.copy()
             missing_command[3] = str(base / "missing-abi-release")
             missing_command[7] = str(missing_abi)

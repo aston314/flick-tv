@@ -278,37 +278,40 @@ func TestEpisodeTrimSettingsAreBoundedByTMDBSeriesAndSurviveRestart(t *testing.T
 	}
 }
 
-func TestEpisodePlaybackModeIsRememberedAndLegacySettingsDoNotClearIt(t *testing.T) {
+func TestEpisodePreferencesAreRememberedAndLegacySettingsDoNotClearThem(t *testing.T) {
 	dir := t.TempDir()
 	s := New(product.Load(), "episode-playback-mode", true, "")
 	if err := s.OpenState(dir); err != nil {
 		t.Fatal(err)
 	}
-	if s.state.Settings.EpisodePlaybackMode != "torrent" {
-		t.Fatalf("default episode playback mode = %q", s.state.Settings.EpisodePlaybackMode)
+	if s.state.Settings.EpisodePlaybackMode != "torrent" || s.state.Settings.EpisodeListMode != "cards" {
+		t.Fatalf("default episode preferences = %+v", s.state.Settings)
 	}
 	base := `"sidebarMode":"expanded","seekStep":10,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":28,"subtitleDelay":0,"subtitleOrder":"original-first"`
-	if response := send(t, s, http.MethodPut, "/api/settings", `{`+base+`,"episodePlaybackMode":"online"}`); response.Code != http.StatusOK {
+	if response := send(t, s, http.MethodPut, "/api/settings", `{`+base+`,"episodePlaybackMode":"online","episodeListMode":"compact"}`); response.Code != http.StatusOK {
 		t.Fatalf("save playback mode: %d %s", response.Code, response.Body.String())
 	}
-	if s.state.Settings.EpisodePlaybackMode != "online" {
+	if s.state.Settings.EpisodePlaybackMode != "online" || s.state.Settings.EpisodeListMode != "compact" {
 		t.Fatalf("mode not saved: %+v", s.state.Settings)
 	}
 	if response := send(t, s, http.MethodPut, "/api/settings", `{`+base+`}`); response.Code != http.StatusOK {
 		t.Fatalf("legacy settings unexpectedly failed: %d %s", response.Code, response.Body.String())
 	}
-	if s.state.Settings.EpisodePlaybackMode != "online" {
-		t.Fatal("settings from an older client cleared the remembered playback mode")
+	if s.state.Settings.EpisodePlaybackMode != "online" || s.state.Settings.EpisodeListMode != "compact" {
+		t.Fatal("settings from an older client cleared remembered episode preferences")
 	}
 	if response := send(t, s, http.MethodPut, "/api/settings", `{`+base+`,"episodePlaybackMode":"invalid"}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("invalid playback mode accepted: %d", response.Code)
+	}
+	if response := send(t, s, http.MethodPut, "/api/settings", `{`+base+`,"episodeListMode":"invalid"}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid episode list mode accepted: %d", response.Code)
 	}
 	restarted := New(product.Load(), "episode-playback-mode-restarted", true, "")
 	if err := restarted.OpenState(dir); err != nil {
 		t.Fatal(err)
 	}
-	if restarted.state.Settings.EpisodePlaybackMode != "online" {
-		t.Fatalf("mode did not survive restart: %q", restarted.state.Settings.EpisodePlaybackMode)
+	if restarted.state.Settings.EpisodePlaybackMode != "online" || restarted.state.Settings.EpisodeListMode != "compact" {
+		t.Fatalf("episode preferences did not survive restart: %+v", restarted.state.Settings)
 	}
 }
 

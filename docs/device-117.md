@@ -2,8 +2,8 @@
 
 The first Android validation target is the SHIELD Android TV reachable as
 `192.168.2.117:5555`. It runs Android 11 and uses the `arm64-v8a` native
-libraries. The current `app.json`, Gradle build and GitHub Actions workflow
-therefore build only that ABI to keep the feedback loop short.
+libraries. The preview workflow builds only that ABI to keep the device
+feedback loop short; the stable Android APK includes both ARM ABIs.
 
 Tagged `vX.Y.Z-preview.N` builds publish a verified 117 prerelease. Download
 the exact APK and verify its checksum before installing:
@@ -30,7 +30,6 @@ non-debuggable release. The CI compares the APK certificate to the restored
 keystore, verifies package/version/ABI, and publishes the APK, channel manifest,
 and SHA256 checksums as a GitHub prerelease; APK artifacts are not duplicated.
 
-The full-platform line restores `arm64-v8a`, `armeabi-v7a` and `x86_64` in
-`app.json` and removes the single-ABI workflow override after the legal Sintel
-Torrent path, native first frame, seek, subtitle overlay and Back cleanup have
-been verified on 117.
+The stable Android APK includes `arm64-v8a` and `armeabi-v7a`; Android
+`x86_64` is excluded. The 117 preview remains arm64-only to keep the device
+feedback loop short. Desktop x86_64 builds are separate from Android ABIs.

@@ -5,7 +5,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 OUT="$ROOT/android/app/src/main/jniLibs"
-ABIS=${FLICK_TV_ABIS:-arm64-v8a,armeabi-v7a,x86_64}
+ABIS=${FLICK_TV_ABIS:-arm64-v8a,armeabi-v7a}
 case ",$ABIS," in
   *,arm64-v8a,*) mkdir -p "$OUT/arm64-v8a" ;;
 esac

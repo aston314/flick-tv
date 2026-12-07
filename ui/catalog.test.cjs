@@ -217,21 +217,23 @@ function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false
  const group=(name,nodes)=>{const g={classList:{contains:value=>value===name},children:nodes,querySelectorAll:()=>nodes};nodes.forEach(n=>{n.parentNode=g;});return g;};
  const people=group('catalog-cast-row',cast?[node('catalog-cast-0'),node('catalog-cast-1')]:[]);
  const modeGroup=group('catalog-episode-source-modes',tv&&seasons?[node('catalog-episode-mode-online'),node('catalog-episode-mode-torrent')]:[]);
+ const viewGroup=group('catalog-episode-view-modes',tv&&seasons?[node('catalog-episode-view-cards'),node('catalog-episode-view-compact')]:[]);
  const seasonGroup=group('catalog-seasons',seasons?[node('catalog-season-1'),node('catalog-season-2')]:[]);
  const episodeGroup=group('catalog-episode-grid',episodes?[1,2,3].map(n=>node('catalog-episode-'+n)):[]);
- const all=[...Object.values(actions).filter(Boolean),...people.children,...modeGroup.children,...seasonGroup.children,...episodeGroup.children];
+ const all=[...Object.values(actions).filter(Boolean),...people.children,...modeGroup.children,...viewGroup.children,...seasonGroup.children,...episodeGroup.children];
  c.detail={kind:tv?'tv':'movie',regionalOnlineSources:false};c.root={contains:()=>true,querySelector(selector){
   if(selector==='.catalog-cast-row .focusable')return people.children[0]||null;
   if(selector==='.catalog-episode-source-modes [aria-pressed="true"]')return modeGroup.children[1]||null;
+  if(selector==='.catalog-episode-view-modes [aria-pressed="true"]')return viewGroup.children[0]||null;
   if(selector==='.catalog-seasons [aria-pressed="true"]'||selector==='.catalog-seasons .focusable')return seasonGroup.children[0]||null;
   if(selector==='.catalog-episode-grid .focusable')return episodeGroup.children[0]||null;
   const match=selector.match(/^\[data-focus="([^"]+)"\]$/);return match?all.find(n=>n.getAttribute('data-focus')===match[1])||null:null;
  },querySelectorAll(selector){
-  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-source-modes .focusable'?modeGroup.children:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
+  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-source-modes .focusable'?modeGroup.children:selector==='.catalog-episode-view-modes .focusable'?viewGroup.children:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
  }};
  c.options.sidebar=()=>{throw new Error('Full-screen detail must never focus the hidden sidebar');};
  c.options.focus=id=>{focused.push(id);return true;};
- return {...h,actions,people:people.children,modes:modeGroup.children,seasons:seasonGroup.children,episodes:episodeGroup.children};
+ return {...h,actions,people:people.children,modes:modeGroup.children,views:viewGroup.children,seasons:seasonGroup.children,episodes:episodeGroup.children};
 }
 
 test('full-screen movie actions connect to each actor and stay bounded at side edges',()=>{
@@ -248,18 +250,34 @@ test('full-screen movie actions connect to each actor and stay bounded at side e
 });
 
 test('TV detail makes the episode source explicit before season/episode navigation',()=>{
- const {c,focused,actions,modes,seasons,episodes,people}=detailFocusHarness();
+ const {c,focused,actions,modes,views,seasons,episodes,people}=detailFocusHarness();
  c.move(actions.watch,'down');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(modes[1],'left');assert.equal(focused.at(-1),'catalog-episode-mode-online');
- c.move(modes[0],'down');assert.equal(focused.at(-1),'catalog-season-1');
+ c.move(modes[0],'down');assert.equal(focused.at(-1),'catalog-episode-view-cards');
+ c.move(views[0],'right');assert.equal(focused.at(-1),'catalog-episode-view-compact');
+ c.move(views[1],'down');assert.equal(focused.at(-1),'catalog-season-1');
  c.move(seasons[0],'down');assert.equal(focused.at(-1),'catalog-episode-1');
  c.move(episodes[0],'right');assert.equal(focused.at(-1),'catalog-episode-2');
  c.move(episodes[2],'down');assert.equal(focused.at(-1),'catalog-cast-0');
  c.move(people[0],'up');assert.equal(focused.at(-1),'catalog-episode-3');
  c.move(episodes[0],'up');assert.equal(focused.at(-1),'catalog-season-1');
- c.move(seasons[0],'up');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
+ c.move(seasons[0],'up');assert.equal(focused.at(-1),'catalog-episode-view-cards');
+ c.move(views[0],'up');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(modes[1],'up');assert.equal(focused.at(-1),'catalog-watch');
  const count=focused.length;c.move(episodes[2],'left');c.move(seasons[0],'left');c.move(seasons[1],'right');assert.equal(focused.length,count);
+});
+
+test('compact episode focus follows the rendered number of columns',()=>{
+ const {c,focused,episodes}=detailFocusHarness({cast:false});
+ const grid=episodes[0].parentNode;
+ grid.classList={contains:name=>name==='catalog-episode-grid'||name==='is-compact'};
+ episodes.splice(0,episodes.length,...Array.from({length:8},(_,index)=>({
+  getAttribute:name=>name==='data-focus'?'catalog-episode-'+(index+1):null,
+  getBoundingClientRect:()=>({top:Math.floor(index/3)*60}),parentNode:grid
+ })));
+ c.move(episodes[0],'down');assert.equal(focused.at(-1),'catalog-episode-4');
+ c.move(episodes[2],'down');assert.equal(focused.at(-1),'catalog-episode-6');
+ c.move(episodes[3],'up');assert.equal(focused.at(-1),'catalog-episode-1');
 });
 
 test('detail graph includes expandable overview and skips missing sections',()=>{
@@ -267,8 +285,9 @@ test('detail graph includes expandable overview and skips missing sections',()=>
  h.c.move(h.actions.find,'up');assert.equal(h.focused.at(-1),'catalog-overview-toggle');
  h.c.move(h.actions.overview,'down');assert.equal(h.focused.at(-1),'catalog-find');
  h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-episode-mode-torrent');
- h.c.move(h.modes[1],'down');assert.equal(h.focused.at(-1),'catalog-season-1');
- h.c.move(h.seasons[0],'up');assert.equal(h.focused.at(-1),'catalog-episode-mode-torrent');
+ h.c.move(h.modes[1],'down');assert.equal(h.focused.at(-1),'catalog-episode-view-cards');
+ h.c.move(h.views[0],'down');assert.equal(h.focused.at(-1),'catalog-season-1');
+ h.c.move(h.seasons[0],'up');assert.equal(h.focused.at(-1),'catalog-episode-view-cards');
  h.c.move(h.actions.overview,'up');assert.equal(h.focused.at(-1),'catalog-back');
  h=detailFocusHarness({seasons:false});
  h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-episode-1');
@@ -431,8 +450,8 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
  assert.match(container.innerHTML,/loading="lazy"/);
  assert.match(container.innerHTML,/future\.jpg/);
  assert.match(container.innerHTML,/尚未播出/);
- const visibleEpisodeText=container.innerHTML.replace(/<[^>]*>/g,'');
- assert.equal((visibleEpisodeText.match(/第 9 集/g)||[]).length,1);
+ assert.match(container.innerHTML,/<span class="episode-compact-number" aria-hidden="true">第 9 集<\/span>/);
+ assert.match(container.innerHTML,/<span class="episode-number">第 9 集<\/span>/);
  future.onclick.call(future);
  assert.deepEqual(requests,[]);
  assert.deepEqual(toasts,['该集尚未播出，暂不搜索播放资源']);

@@ -583,6 +583,12 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .recommendation-status { color: var(--muted); font-size: 14px; line-height: 1.8; }
 .recommendation-status .catalog-button { margin: 8px 0 0 14px; }
 .catalog-person:focus .catalog-person-name, .catalog-person.is-focused .catalog-person-name { color: var(--cyan); }
+.catalog-episode-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 0 0 18px; }
+.catalog-episode-heading h3 { flex: 0 0 auto; margin: 0; }
+.catalog-episode-view-modes { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 18px; }
+.catalog-episode-view-modes .catalog-button { display: inline-flex; align-items: center; justify-content: center; width: 48px; min-width: 48px; height: 48px; min-height: 48px; padding: 10px; margin: 0; border: 1px solid var(--line); border-radius: 11px; background: rgba(16,22,42,.84); color: var(--muted); }
+.catalog-episode-view-modes .catalog-button[aria-pressed="true"] { border-color: rgba(113,217,233,.45); background: var(--cyan); color: #090c18; }
+.episode-view-icon { display: block; width: 24px; height: 24px; }
 .catalog-episode-source-modes { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 24px; width: fit-content; max-width: 100%; padding: 0; margin: 0 0 18px; border: 0; border-radius: 0; background: transparent; }
 .catalog-episode-source-modes [data-episode-playback-mode], .catalog-episode-source-fixed { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 52px; padding: 10px 20px; border: 1px solid var(--line); border-radius: 11px; background: rgba(16,22,42,.84); color: var(--muted); font-size: 18px; line-height: 26px; font-weight: 600; white-space: nowrap; }
 .catalog-episode-source-modes [data-episode-playback-mode][aria-pressed="true"], .catalog-episode-source-fixed { background: var(--cyan); color: #090c18; }
@@ -591,11 +597,12 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-seasons { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: 6px; margin: -6px -6px 18px; }
 .catalog-seasons .catalog-button { flex: 0 0 auto; margin: 0 14px 4px 0; }
 .catalog-episode-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 5px; margin: -5px; }
-.catalog-episode-grid .catalog-button { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 112px; padding: 12px; text-align: left; }
+.catalog-episode-grid .catalog-button { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 112px; padding: 12px; text-align: left; }
 .catalog-episode-grid .catalog-button[aria-disabled="true"] { border-color: rgba(185,199,255,.16); background: rgba(16,22,42,.52); }
+.episode-compact-number { display: none; }
 .episode-thumb { position: relative; display: block; flex: 0 0 148px; width: 148px; height: 84px; overflow: hidden; border-radius: 8px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
 .episode-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.episode-progress-track { position: absolute; right: 0; bottom: 0; left: 0; margin-top: 0; }
+.episode-progress-track { position: absolute; z-index: 1; right: auto; bottom: 12px; left: 12px; width: 148px; margin-top: 0; }
 .episode-watch-status { display: block; margin-top: 7px; color: var(--cyan); font-size: 12px; }
 .episode-thumb-placeholder, .episode-thumb.image-missing:after { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
 .episode-thumb.image-missing:after { content: '暂无剧照'; }
@@ -612,6 +619,15 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-episode-grid .catalog-button:focus .episode-play, .catalog-episode-grid .catalog-button.is-focused .episode-play { color: var(--cyan); }
 .catalog-episode-grid .catalog-button:focus .episode-status-disc, .catalog-episode-grid .catalog-button.is-focused .episode-status-disc { opacity: .13; }
 .catalog-episode-grid .catalog-button[aria-disabled="true"] .episode-play { color: var(--gold); }
+.catalog-episode-grid.is-compact { grid-template-columns: repeat(auto-fill,minmax(84px,1fr)); gap: 18px; }
+.catalog-episode-grid.is-compact .catalog-button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 58px; padding: 8px 5px 12px; border-radius: 10px; text-align: center; }
+.catalog-episode-grid.is-compact .episode-compact-number { display: block; max-width: 100%; overflow: hidden; color: var(--text); font-size: 15px; line-height: 1.2; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.catalog-episode-grid.is-compact .episode-thumb, .catalog-episode-grid.is-compact .episode-copy, .catalog-episode-grid.is-compact .episode-play { display: none; }
+.catalog-episode-grid.is-compact .episode-progress-track { right: 8px; bottom: 5px; left: 8px; width: auto; height: 3px; }
+.catalog-episode-grid.is-compact .catalog-button.has-watch-progress .episode-compact-number { color: var(--cyan); }
+.catalog-episode-grid.is-compact .catalog-button.is-completed .episode-compact-number { color: var(--cyan); }
+.catalog-episode-grid.is-compact .catalog-button[aria-disabled="true"] { border-color: rgba(240,196,108,.3); background: rgba(240,196,108,.08); }
+.catalog-episode-grid.is-compact .catalog-button[aria-disabled="true"] .episode-compact-number { color: var(--gold); }
 .catalog-sources { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,22,42,.84); }
 .catalog-source-layer { z-index: 12; padding: 28px 32px; }
 .catalog-source-dialog { display: flex; flex-direction: column; width: 100%; max-width: 1400px; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: 0 20px 80px rgba(0,0,0,.5); }

@@ -8,7 +8,7 @@
   "desktopVersionCode": 1,
   "platform": "Android TV, macOS, Windows",
   "minSdk": 23,
-  "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
+  "abis": ["arm64-v8a", "armeabi-v7a"],
   "canvas": { "width": 1280, "height": 720 },
   "playerAdapter": "libmpv-android",
   "torrentAdapter": "flick-upstream-rust",

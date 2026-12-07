@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and name the exact signed universal Android APK from release CI."""
+"""Validate and name the exact signed ARM Android APK from release CI."""
 import argparse
 import hashlib
 import json
@@ -42,7 +42,7 @@ with zipfile.ZipFile(args.apk) as archive:
 certificate = hashlib.sha256(args.certificate.read_bytes()).hexdigest()
 assert "Signer #1 certificate SHA-256 digest: " + certificate in args.signature.read_text(), "APK signature differs from configured release key"
 args.output.mkdir(parents=True, exist_ok=False)
-name = f"flick-tv-{version}-android-universal.apk"
+name = f"flick-tv-{version}-android-arm64-armv7.apk"
 apk = args.output / name
 shutil.copyfile(args.apk, apk)
 digest = hashlib.sha256(apk.read_bytes()).hexdigest()

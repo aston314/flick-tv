@@ -261,11 +261,8 @@ jobs:
           umask 077
           release_keystore="$RUNNER_TEMP/flick-tv-release-keystore"
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$release_keystore"
-          keytool -list -v -keystore "$release_keystore" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" > "$RUNNER_TEMP/keystore-info.txt"
-          key_type="$(sed -n 's/^Keystore type: //p' "$RUNNER_TEMP/keystore-info.txt" | head -n 1 | tr -d '\r')"
-          case "$key_type" in JKS|PKCS12) ;; *) echo "Unsupported Android keystore type" >&2; exit 1 ;; esac
-          echo "ANDROID_RELEASE_KEYSTORE_TYPE=$key_type" >> "$GITHUB_ENV"
-          keytool -exportcert -keystore "$release_keystore" -storetype "$key_type" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" -file "$RUNNER_TEMP/release.cer"
+          keytool -list -keystore "$release_keystore" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" >/dev/null
+          keytool -exportcert -keystore "$release_keystore" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" -file "$RUNNER_TEMP/release.cer"
           echo "FLICK_TV_RELEASE_KEYSTORE=$release_keystore" >> "$GITHUB_ENV"
       - name: Install Android SDK and NDK
         run: |
@@ -340,9 +337,10 @@ jobs:
           test -d "$app/Contents/MacOS"
           mkdir -p "$app/Contents/MacOS/core"
           cp desktop/dist/core/* "$app/Contents/MacOS/core/"
-          for binary in "$app/Contents/MacOS/Flick" "$app/Contents/MacOS/core/flicktv" "$app/Contents/MacOS/core/flicktorrserver"; do
+          for binary in "$app/Contents/MacOS/core/flicktv" "$app/Contents/MacOS/core/flicktorrserver"; do
             lipo -archs "$binary" | grep -Fx 'x86_64 arm64'
             codesign --force --sign - "$binary"
+            codesign --verify --strict "$binary"
           done
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
@@ -386,6 +384,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Keep pinned TorrServer sources byte-identical on Windows
+        shell: bash
+        run: |
+          git config core.autocrlf false
+          git checkout -- torrent/upstream
       - name: Build Windows x64 Go sidecars
         shell: bash
         run: scripts/build_desktop_sidecars.sh

@@ -60,7 +60,8 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 					writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": episodes, "fixture": true})
 					return
 				}
-				title.TorrentSearchAllowed = englishTorrentCatalog(title.OriginalLanguage, title.CountryCodes)
+				title.TorrentSearchAllowed = true
+				title.RegionalOnlineSources = !englishTorrentCatalog(title.OriginalLanguage, title.CountryCodes)
 				if id == 157336 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
 					title.BackdropThumbnail = "https://image.tmdb.org/t/p/w780/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"

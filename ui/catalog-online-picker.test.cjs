@@ -4,7 +4,7 @@ const Catalog=window.FlickCatalog;
 const sites=[{id:'ffzy',name:'非凡'},{id:'maoyan',name:'佚名'},{id:'yzzy',name:'优质'},{id:'lzi',name:'量子'},{id:'rycj',name:'如意'}];
 function harness(english=false){
  const requests=[],focus=[],nodes={},layer={querySelector(s){return nodes[s]||(nodes[s]={innerHTML:'',classList:{add(){}}});}};
- const c=Object.create(Catalog.prototype);Object.assign(c,{active:true,sourceOpen:true,sourceMode:'online',onlineGeneration:1,detail:{torrentSearchAllowed:english},onlineIdentity:{kind:'tv',tmdbId:93405,season:2,episode:3},sourceLayer:layer,options:{escape:String,focus:id=>{focus.push(id);return true;},currentFocus:()=>focus.at(-1)||'',request(path,method,body,done){const r={path,method,body,done,abort(){this.aborted=true;}};requests.push(r);return r;}},renderOnlinePicker(){}});
+ const c=Object.create(Catalog.prototype);Object.assign(c,{active:true,sourceOpen:true,sourceMode:'online',onlineGeneration:1,detail:{regionalOnlineSources:!english},onlineIdentity:{kind:'tv',tmdbId:93405,season:2,episode:3},sourceLayer:layer,options:{escape:String,focus:id=>{focus.push(id);return true;},currentFocus:()=>focus.at(-1)||'',request(path,method,body,done){const r={path,method,body,done,abort(){this.aborted=true;}};requests.push(r);return r;}},renderOnlinePicker(){}});
  c.loadOnlineProviders();return{c,requests,focus};
 }
 const ready=(line='0')=>({candidateId:'42',lineId:line,lines:[{id:'0',name:'主线'},{id:'1',name:'备用线'}],items:[{id:'line',source:'https://cdn.example/one.m3u8'}]});
@@ -75,7 +75,7 @@ test('loading copy stays only under the ring; choices and errors keep their usef
   '[data-focus="source-refresh"]':{hidden:false,setAttribute(){}}
  };
  const c=Object.create(Catalog.prototype);Object.assign(c,{active:true,sourceOpen:true,sourceSuspended:false,sourceMode:'online',onlineGeneration:1,
-  detail:{title:'测试影片',torrentSearchAllowed:true},onlineIdentity:{kind:'movie',tmdbId:603},onlineContext:{},
+  detail:{title:'测试影片',regionalOnlineSources:false},onlineIdentity:{kind:'movie',tmdbId:603},onlineContext:{},
   onlinePicker:{detail:null,generation:1,group:'online',providers:[sites[0]],provider:sites[0],lines:[{id:'alpha',name:'alpha'}],lineId:'alpha',choices:[],items:[],status:'loading',menu:'',error:''},
   sourceLayer:{querySelector:s=>nodes[s]||null},options:{escape:String,currentFocus:()=>''},e:String,
   button:()=>'<button></button>'});

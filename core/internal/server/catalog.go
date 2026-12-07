@@ -187,30 +187,31 @@ type tmdbTitle struct {
 	} `json:"external_ids"`
 }
 type catalogTitle struct {
-	TMDBID               int                `json:"tmdbId"`
-	Kind                 string             `json:"kind"`
-	Title                string             `json:"title"`
-	OriginalTitle        string             `json:"originalTitle"`
-	Overview             string             `json:"overview"`
-	Poster               string             `json:"posterUrl"`
-	Backdrop             string             `json:"backdropUrl"`
-	BackdropThumbnail    string             `json:"backdropThumbnailUrl"`
-	Date                 string             `json:"date"`
-	Year                 string             `json:"year"`
-	Score                float64            `json:"score"`
-	Runtime              int                `json:"runtime"`
-	Status               string             `json:"status"`
-	Tagline              string             `json:"tagline"`
-	IMDB                 string             `json:"imdbId"`
-	Genres               []string           `json:"genres"`
-	OriginalLanguage     string             `json:"originalLanguage,omitempty"`
-	OriginalLanguageName string             `json:"originalLanguageName,omitempty"`
-	TorrentSearchAllowed bool               `json:"torrentSearchAllowed"`
-	CountryCodes         []string           `json:"countryCodes,omitempty"`
-	Countries            []string           `json:"countries,omitempty"`
-	Seasons              []catalogSeason    `json:"seasons,omitempty"`
-	Cast                 []catalogPerson    `json:"cast,omitempty"`
-	Collection           *catalogCollection `json:"collection,omitempty"`
+	TMDBID                int                `json:"tmdbId"`
+	Kind                  string             `json:"kind"`
+	Title                 string             `json:"title"`
+	OriginalTitle         string             `json:"originalTitle"`
+	Overview              string             `json:"overview"`
+	Poster                string             `json:"posterUrl"`
+	Backdrop              string             `json:"backdropUrl"`
+	BackdropThumbnail     string             `json:"backdropThumbnailUrl"`
+	Date                  string             `json:"date"`
+	Year                  string             `json:"year"`
+	Score                 float64            `json:"score"`
+	Runtime               int                `json:"runtime"`
+	Status                string             `json:"status"`
+	Tagline               string             `json:"tagline"`
+	IMDB                  string             `json:"imdbId"`
+	Genres                []string           `json:"genres"`
+	OriginalLanguage      string             `json:"originalLanguage,omitempty"`
+	OriginalLanguageName  string             `json:"originalLanguageName,omitempty"`
+	TorrentSearchAllowed  bool               `json:"torrentSearchAllowed"`
+	RegionalOnlineSources bool               `json:"regionalOnlineSources"`
+	CountryCodes          []string           `json:"countryCodes,omitempty"`
+	Countries             []string           `json:"countries,omitempty"`
+	Seasons               []catalogSeason    `json:"seasons,omitempty"`
+	Cast                  []catalogPerson    `json:"cast,omitempty"`
+	Collection            *catalogCollection `json:"collection,omitempty"`
 }
 
 func tmdbImage(path, size string) string {
@@ -274,7 +275,8 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	if tag, err := language.Parse(t.OriginalLanguage); err == nil && tag != language.Und {
 		langName = display.SimplifiedChinese.Tags().Name(tag)
 	}
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: englishTorrentCatalog(t.OriginalLanguage, uniqueCodes)}
+	englishCatalog := englishTorrentCatalog(t.OriginalLanguage, uniqueCodes)
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: !englishCatalog}
 }
 
 // Product entry policy, adapted from isEztvEnglishTv in the supplied web_5 (2).js.

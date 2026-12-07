@@ -27,17 +27,14 @@ func TestCatalogDetailsExposeOriginalLanguageAndCountriesAfterLocalizedGenres(t 
 			t.Fatal(w.Body.String())
 		}
 		if got.Kind == "tv" {
-			if !got.TorrentSearchAllowed {
-				t.Fatal("English TV lost torrent entry")
+			if !got.TorrentSearchAllowed || got.RegionalOnlineSources {
+				t.Fatal("English TV source capabilities are incorrect")
 			}
 			if got.OriginalLanguage != "en" || got.OriginalLanguageName != "英语" || len(got.Countries) != 2 || got.Countries[0] != "美国" || got.Countries[1] != "英国" {
 				t.Fatalf("%+v", got)
 			}
-		} else if got.OriginalLanguageName != "日语" || len(got.Countries) != 1 || got.Countries[0] != "日本" {
-			t.Fatalf("%+v", got)
-		}
-		if got.Kind == "movie" && got.TorrentSearchAllowed {
-			t.Fatal("Japanese film exposed torrent entry")
+		} else if got.OriginalLanguageName != "日语" || len(got.Countries) != 1 || got.Countries[0] != "日本" || !got.TorrentSearchAllowed || !got.RegionalOnlineSources {
+			t.Fatalf("Japanese movie must retain torrent availability and use the regional online sources: %+v", got)
 		}
 	}
 	empty := normalizeTitle(tmdbTitle{}, "movie")

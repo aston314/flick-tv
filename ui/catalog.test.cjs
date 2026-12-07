@@ -220,7 +220,7 @@ function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false
  const seasonGroup=group('catalog-seasons',seasons?[node('catalog-season-1'),node('catalog-season-2')]:[]);
  const episodeGroup=group('catalog-episode-grid',episodes?[1,2,3].map(n=>node('catalog-episode-'+n)):[]);
  const all=[...Object.values(actions).filter(Boolean),...people.children,...modeGroup.children,...seasonGroup.children,...episodeGroup.children];
- c.detail={kind:tv?'tv':'movie',torrentSearchAllowed:true};c.root={contains:()=>true,querySelector(selector){
+ c.detail={kind:tv?'tv':'movie',regionalOnlineSources:false};c.root={contains:()=>true,querySelector(selector){
   if(selector==='.catalog-cast-row .focusable')return people.children[0]||null;
   if(selector==='.catalog-episode-source-modes [aria-pressed="true"]')return modeGroup.children[1]||null;
   if(selector==='.catalog-seasons [aria-pressed="true"]'||selector==='.catalog-seasons .focusable')return seasonGroup.children[0]||null;

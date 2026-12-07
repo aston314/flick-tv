@@ -20,7 +20,7 @@
   function primary(c, r) { return r.items.length ? 'regional-play' : r.error ? 'regional-retry' : r.status === 'choices' ? 'regional-pick' : 'regional-provider'; }
   function restore(c, id) { if (!c.sourceSuspended) c.options.focus(id); }
   proto.loadOnlineProviders = function () {
-    var c = this, r = this.onlinePicker = {detail:this.detail,generation:this.onlineGeneration,group:this.detail.torrentSearchAllowed === false ? 'regional' : 'online',providers:[],items:[],choices:[],lines:[],status:'loading',menu:'',provider:null,revision:0,progress:null,progressRevision:0,progressLoaded:false};
+    var c = this, r = this.onlinePicker = {detail:this.detail,generation:this.onlineGeneration,group:this.detail.regionalOnlineSources === true ? 'regional' : 'online',providers:[],items:[],choices:[],lines:[],status:'loading',menu:'',provider:null,revision:0,progress:null,progressRevision:0,progressLoaded:false};
     this.sourceLayer.querySelector('.catalog-sources').innerHTML =
       '<div class="regional-toolbar">'+this.button('regional-title',content(this,'choose','选片'),'aria-haspopup="listbox"')+
       this.button('regional-provider',content(this,'site','视频源'),'aria-haspopup="listbox"')+

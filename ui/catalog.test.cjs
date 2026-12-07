@@ -420,6 +420,13 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  assert.match(results.innerHTML,/source-accent-2/);
  assert.match(results.innerHTML,/source-accent-neutral/);
  assert.doesNotMatch(results.innerHTML,/source-accent-3/);
+ assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">2160p<\/span>/);
+ assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">1080p<\/span>/);
+ assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">720p<\/span>/);
+ assert.doesNotMatch(results.innerHTML,/class="source-card-quality"[^>]*>(?:unknown|未知|其他)</i);
+ const unknownCard=results.innerHTML.match(/data-source="3"[^>]*>([\s\S]*?)<\/button>/);
+ assert.ok(unknownCard);assert.doesNotMatch(unknownCard[1],/source-card-quality/);
+ assert.doesNotMatch(results.innerHTML,/source-card-tags">[\s\S]{0,80}>1080p<\/span>/,'quality is not repeated among the small tags');
 });
 
 test('upcoming air dates stay visible but cannot start a source search',()=>{

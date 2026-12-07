@@ -218,6 +218,7 @@ function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false
  const people=group('catalog-cast-row',cast?[node('catalog-cast-0'),node('catalog-cast-1')]:[]);
  const modeGroup=group('catalog-episode-source-modes',tv&&seasons?[node('catalog-episode-mode-online'),node('catalog-episode-mode-torrent')]:[]);
  const viewGroup=group('catalog-episode-view-modes',tv&&seasons?[node('catalog-episode-view-cards'),node('catalog-episode-view-compact')]:[]);
+ const toolbar={classList:{contains:value=>value==='catalog-episode-heading'},querySelectorAll:()=>[...modeGroup.children,...viewGroup.children]};modeGroup.parentNode=toolbar;viewGroup.parentNode=toolbar;
  const seasonGroup=group('catalog-seasons',seasons?[node('catalog-season-1'),node('catalog-season-2')]:[]);
  const episodeGroup=group('catalog-episode-grid',episodes?[1,2,3].map(n=>node('catalog-episode-'+n)):[]);
  const all=[...Object.values(actions).filter(Boolean),...people.children,...modeGroup.children,...viewGroup.children,...seasonGroup.children,...episodeGroup.children];
@@ -229,7 +230,7 @@ function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false
   if(selector==='.catalog-episode-grid .focusable')return episodeGroup.children[0]||null;
   const match=selector.match(/^\[data-focus="([^"]+)"\]$/);return match?all.find(n=>n.getAttribute('data-focus')===match[1])||null:null;
  },querySelectorAll(selector){
-  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-source-modes .focusable'?modeGroup.children:selector==='.catalog-episode-view-modes .focusable'?viewGroup.children:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
+  return selector==='.catalog-detail-actions .focusable'?[actions.watch||actions.online,actions.find]:selector==='.catalog-episode-heading .focusable'?toolbar.querySelectorAll():selector==='.catalog-episode-source-modes .focusable'?modeGroup.children:selector==='.catalog-episode-view-modes .focusable'?viewGroup.children:selector==='.catalog-episode-grid .focusable'?episodeGroup.children:[];
  }};
  c.options.sidebar=()=>{throw new Error('Full-screen detail must never focus the hidden sidebar');};
  c.options.focus=id=>{focused.push(id);return true;};
@@ -253,8 +254,10 @@ test('TV detail makes the episode source explicit before season/episode navigati
  const {c,focused,actions,modes,views,seasons,episodes,people}=detailFocusHarness();
  c.move(actions.watch,'down');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(modes[1],'left');assert.equal(focused.at(-1),'catalog-episode-mode-online');
- c.move(modes[0],'down');assert.equal(focused.at(-1),'catalog-episode-view-cards');
+ c.move(modes[0],'right');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
+ c.move(modes[1],'right');assert.equal(focused.at(-1),'catalog-episode-view-cards');
  c.move(views[0],'right');assert.equal(focused.at(-1),'catalog-episode-view-compact');
+ c.move(views[0],'left');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(views[1],'down');assert.equal(focused.at(-1),'catalog-season-1');
  c.move(seasons[0],'down');assert.equal(focused.at(-1),'catalog-episode-1');
  c.move(episodes[0],'right');assert.equal(focused.at(-1),'catalog-episode-2');
@@ -285,7 +288,7 @@ test('detail graph includes expandable overview and skips missing sections',()=>
  h.c.move(h.actions.find,'up');assert.equal(h.focused.at(-1),'catalog-overview-toggle');
  h.c.move(h.actions.overview,'down');assert.equal(h.focused.at(-1),'catalog-find');
  h.c.move(h.actions.watch,'down');assert.equal(h.focused.at(-1),'catalog-episode-mode-torrent');
- h.c.move(h.modes[1],'down');assert.equal(h.focused.at(-1),'catalog-episode-view-cards');
+ h.c.move(h.modes[1],'down');assert.equal(h.focused.at(-1),'catalog-season-1');
  h.c.move(h.views[0],'down');assert.equal(h.focused.at(-1),'catalog-season-1');
  h.c.move(h.seasons[0],'up');assert.equal(h.focused.at(-1),'catalog-episode-view-cards');
  h.c.move(h.actions.overview,'up');assert.equal(h.focused.at(-1),'catalog-back');

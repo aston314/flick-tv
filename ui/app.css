@@ -583,10 +583,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .recommendation-status { color: var(--muted); font-size: 14px; line-height: 1.8; }
 .recommendation-status .catalog-button { margin: 8px 0 0 14px; }
 .catalog-person:focus .catalog-person-name, .catalog-person.is-focused .catalog-person-name { color: var(--cyan); }
-.catalog-episode-source-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
-.catalog-episode-source-modes [data-episode-playback-mode] { min-height: 48px; padding: 8px 16px; border-radius: 999px; }
+.catalog-episode-source-modes { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 15px; background: rgba(16,22,42,.82); }
+.catalog-episode-source-modes [data-episode-playback-mode], .catalog-episode-source-fixed { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 48px; padding: 8px 18px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 18px; line-height: 26px; font-weight: 600; white-space: nowrap; }
+.catalog-episode-source-modes [data-episode-playback-mode][aria-pressed="true"], .catalog-episode-source-fixed { background: var(--cyan); color: #090c18; }
 .catalog-episode-source-modes [data-episode-playback-mode] .source-filter-icon { width: 21px; height: 21px; margin-right: 8px; }
-.catalog-episode-source-fixed { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 16px; border: 1px solid rgba(113,217,233,.35); border-radius: 999px; background: rgba(113,217,233,.1); color: var(--cyan); font-size: 18px; }
 .catalog-seasons { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: 6px; margin: -6px -6px 18px; }
 .catalog-seasons .catalog-button { flex: 0 0 auto; margin: 0 14px 4px 0; }
 .catalog-episode-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 5px; margin: -5px; }

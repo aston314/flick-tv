@@ -44,6 +44,10 @@ test('TV episode list labels the selected source and only English catalogs offer
  const modes=[{attrs:{'data-episode-playback-mode':'online','aria-pressed':'false'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}},{attrs:{'data-episode-playback-mode':'torrent','aria-pressed':'true'},getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}}];
  h.c.root.querySelectorAll=selector=>selector==='[data-episode-playback-mode]'?modes:[];
  h.c.setEpisodePlaybackMode('online');assert.equal(modes[0].attrs['aria-pressed'],'true');assert.equal(modes[1].attrs['aria-pressed'],'false');
+ const saved={episodePlaybackMode:'torrent'},persisted=[];h.c.options.preferences=()=>saved;h.c.options.persistPreferences=()=>persisted.push(saved.episodePlaybackMode);h.c.setEpisodePlaybackMode('online');
+ assert.equal(saved.episodePlaybackMode,'online');assert.deepEqual(persisted,['online']);
+ h=harness({kind:'tv',title:'下次打开的英语剧',tmdbId:1396,torrentSearchAllowed:true,seasons:[{season_number:1,name:'第一季'}]});
+ h.c.options.preferences=()=>saved;h.c.loadSeason=()=>{};h.c.renderDetail();assert.match(h.body.innerHTML,/data-episode-playback-mode="online" aria-pressed="true"/);
  h=harness({kind:'tv',title:'非英语剧',tmdbId:93405,torrentSearchAllowed:false,seasons:[{season_number:1,name:'第一季'}]});h.c.loadSeason=()=>{};h.c.renderDetail();
  assert.match(h.body.innerHTML,/catalog-episode-source-fixed">在线视频/);
  assert.doesNotMatch(h.body.innerHTML,/播放来源/);

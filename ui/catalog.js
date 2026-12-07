@@ -518,7 +518,9 @@
     var self = this, t = this.detail, e = this.e.bind(this), b = this.button.bind(this), tv = t.kind === 'tv', hasSeasons = tv && (t.seasons || []).length > 0;
     this.episodeResume = null; this.pendingEpisodeOpen = null;
     var torrents=tv?t.torrentSearchAllowed!==false:true,upcoming = movieUpcoming(t), releaseDate = episodeUpcoming(t.date) ? t.date.split('-').map(function(value,index){return Number(value)+[' 年 ',' 月 ',' 日'][index];}).join('') : '';
-    this.episodePlaybackMode = torrents ? (this.episodePlaybackMode === 'online' ? 'online' : 'torrent') : 'online';
+    var savedPlaybackMode = this.options.preferences ? this.options.preferences().episodePlaybackMode : this.episodePlaybackMode;
+    if (savedPlaybackMode !== 'online' && savedPlaybackMode !== 'torrent') savedPlaybackMode = this.episodePlaybackMode;
+    this.episodePlaybackMode = torrents ? (savedPlaybackMode === 'online' ? 'online' : 'torrent') : 'online';
     var episodeSourceMarkup = !hasSeasons ? '' : torrents ? '<div class="catalog-episode-source-modes" role="group" aria-label="选择剧集播放方式">' + b('catalog-episode-mode-online',sourceFilterMarkup('play','在线视频',e),'data-episode-playback-mode="online" aria-pressed="'+(this.episodePlaybackMode==='online')+'"') + b('catalog-episode-mode-torrent',sourceFilterMarkup('magnet','种子资源',e),'data-episode-playback-mode="torrent" aria-pressed="'+(this.episodePlaybackMode==='torrent')+'"') + '</div>' : '<div class="catalog-episode-source-modes" role="group" aria-label="剧集播放方式"><span class="catalog-episode-source-fixed">在线视频</span></div>';
     var episodeAction='<span class="button-content">'+sourceFilterIcon('play')+'<span class="source-filter-label" data-episode-resume-label>'+e(this.episodeResumeLabel?this.episodeResumeLabel():'选择剧集')+'</span></span>';
     var actions = upcoming ? '<div class="catalog-release-notice focusable" data-focus="catalog-release-notice" tabindex="-1" role="note">' + sourceFilterIcon('season') + '<span class="catalog-release-copy"><strong>尚未上映</strong><span>' + (releaseDate ? '预计 ' + e(releaseDate) + '上映' : '上映日期待定') + '</span></span></div>' : (tv ? (hasSeasons ? b('catalog-watch',episodeAction,'aria-label="'+e(this.episodeResumeLabel?this.episodeResumeLabel():'选择剧集')+'"') : torrents ? '' : '<p class="menu-note focusable" data-focus="catalog-no-episodes" tabindex="-1">暂无可播放的选集</p>') : b('catalog-online',sourceFilterMarkup('play','在线播放',e))) + (torrents?b('catalog-find',sourceFilterMarkup('magnet',tv ? '查看剧集种子' : '查找种子资源',e)):'');
@@ -547,6 +549,8 @@
     if (!this.detail || this.detail.kind !== 'tv' || (mode !== 'online' && mode !== 'torrent')) return;
     if (mode === 'torrent' && this.detail.torrentSearchAllowed === false) return;
     this.episodePlaybackMode = mode;
+    var preferences=this.options.preferences&&this.options.preferences();
+    if(preferences&&preferences.episodePlaybackMode!==mode){preferences.episodePlaybackMode=mode;if(this.options.persistPreferences)this.options.persistPreferences();}
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-episode-playback-mode]'),function(button){button.setAttribute('aria-pressed',String(button.getAttribute('data-episode-playback-mode')===mode));});
   };
   Catalog.prototype.openEpisodeTarget = function (target, play) {

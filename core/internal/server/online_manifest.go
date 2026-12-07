@@ -24,6 +24,24 @@ type onlineManifestStore struct {
 	entries map[string]onlineManifestLease
 }
 
+func (s *onlineService) desktopMediaSource(source string) (string, map[string]string, bool) {
+	const prefix = "/api/player/online/manifest/"
+	if !strings.HasPrefix(source, prefix) {
+		return "", nil, false
+	}
+	id := strings.TrimPrefix(source, prefix)
+	if len(id) != 32 {
+		return "", nil, false
+	}
+	s.manifests.mu.Lock()
+	defer s.manifests.mu.Unlock()
+	lease, ok := s.manifests.entries[id]
+	if !ok || time.Since(lease.touched) > 6*time.Hour {
+		return "", nil, false
+	}
+	return lease.item.Source, lease.item.Headers, true
+}
+
 func newOnlineManifestStore() *onlineManifestStore {
 	return &onlineManifestStore{entries: map[string]onlineManifestLease{}}
 }

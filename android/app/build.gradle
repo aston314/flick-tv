@@ -23,6 +23,16 @@ android {
     }
     buildFeatures { buildConfig true }
     signingConfigs {
+        release {
+            def releaseKey = System.getenv("FLICK_TV_RELEASE_KEYSTORE")
+            if (releaseKey) {
+                storeFile file(releaseKey)
+                storeType System.getenv("ANDROID_RELEASE_KEYSTORE_TYPE")
+                storePassword System.getenv("ANDROID_RELEASE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+            }
+        }
         preview117 {
             def previewKey = System.getenv("FLICK_TV_PREVIEW_KEYSTORE")
             if (previewKey) {
@@ -40,7 +50,11 @@ android {
             versionNameSuffix devicePreview ? "-debug-117" : "-debug"
             if (devicePreview && System.getenv("FLICK_TV_PREVIEW_KEYSTORE")) signingConfig signingConfigs.preview117
         }
-        release { minifyEnabled false }
+        release {
+            minifyEnabled false
+            debuggable false
+            signingConfig signingConfigs.release
+        }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
 }

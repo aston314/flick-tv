@@ -34,6 +34,7 @@ type Server struct {
 	translation             *translationService
 	passive                 passiveSubtitleService
 	phoneInput              phoneInputService
+	desktopMedia            *desktopMedia
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -56,7 +57,7 @@ func New(cfg product.Config, instance string, fixture bool, transferURL string) 
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/desktop/media/")) {
 		if origin := r.Header.Get("Origin"); origin != "" {
 			parsed, err := url.Parse(origin)
 			if err != nil || parsed.Host != r.Host {
@@ -191,9 +192,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.online.serveManifest(w, r)
 	case r.URL.Path == "/api/player/online":
 		s.resolveOnline(w, r)
+	case r.URL.Path == "/api/player/desktop-media":
+		s.registerDesktopMedia(w, r)
+	case strings.HasPrefix(r.URL.Path, "/desktop/media/"):
+		if s.desktopMedia == nil {
+			http.NotFound(w, r)
+		} else {
+			s.desktopMedia.serve(w, r)
+		}
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// ConfigureDesktopMediaOrigin is called after binding the core's private
+// loopback listener. Android continues using its own native player bridges.
+func (s *Server) ConfigureDesktopMediaOrigin(origin string) {
+	s.desktopMedia = newDesktopMedia(origin, s.transfer)
+}
+
+func (s *Server) registerDesktopMedia(w http.ResponseWriter, r *http.Request) {
+	if s.desktopMedia == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.desktopMedia.register(w, r, func(source string) (string, map[string]string, bool) {
+		return s.online.desktopMediaSource(source)
+	})
 }
 
 func (s *Server) health(w http.ResponseWriter) {

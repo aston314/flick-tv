@@ -10,3 +10,4 @@ android/app/src/main/jniLibs/
 torrent/patched/
 node_modules/
 __pycache__/
+desktop/generated/

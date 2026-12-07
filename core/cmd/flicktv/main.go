@@ -14,6 +14,7 @@ import (
 	"time"
 
 	product "tv.flick.local"
+	"tv.flick.local/core/internal/parentwatch"
 	"tv.flick.local/core/internal/server"
 )
 
@@ -23,6 +24,8 @@ func main() {
 	fixture := flag.Bool("fixture", product.FixtureEnabled(), "serve deterministic data")
 	transferURL := flag.String("transfer-url", "", "loopback Flick Rust transfer sidecar URL")
 	stateDir := flag.String("state-dir", "", "private preferences and playback history directory")
+	parentPID := flag.Int("parent-pid", 0, "host PID; exit if it terminates")
+	desktop := flag.Bool("desktop", false, "enable desktop HTML5 media bridge")
 	flag.Parse()
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(*port))
@@ -34,6 +37,9 @@ func main() {
 	defer stop()
 
 	core := server.New(product.Load(), *instance, *fixture, *transferURL)
+	if *desktop {
+		core.ConfigureDesktopMediaOrigin("http://" + listener.Addr().String())
+	}
 	defer core.ClosePhoneInput()
 	if err := core.OpenState(*stateDir); err != nil {
 		log.Fatal(err)
@@ -49,6 +55,7 @@ func main() {
 		<-ctx.Done()
 		_ = httpServer.Close()
 	}()
+	go parentwatch.Watch(ctx, *parentPID, stop)
 	if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

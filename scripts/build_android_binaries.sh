@@ -49,14 +49,14 @@ build_go() {
 }
 
 case ",$ABIS," in
-  *,arm64-v8a,*) build_go arm64-v8a arm64 aarch64-linux-android35-clang ;;
+  *,arm64-v8a,*) build_go arm64-v8a arm64 aarch64-linux-android23-clang ;;
 esac
 case ",$ABIS," in
-  *,x86_64,*) build_go x86_64 amd64 x86_64-linux-android35-clang ;;
+  *,x86_64,*) build_go x86_64 amd64 x86_64-linux-android23-clang ;;
 esac
 case ",$ABIS," in
   *,armeabi-v7a,*)
-    GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$clang/armv7a-linux-androideabi35-clang" \
+    GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$clang/armv7a-linux-androideabi23-clang" \
       go build -buildmode=pie -trimpath -ldflags="$go_ldflags" \
       -o "$OUT/armeabi-v7a/libflicktv.so" ./core/cmd/flicktv
     chmod 0755 "$OUT/armeabi-v7a/libflicktv.so"

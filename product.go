@@ -1,6 +1,13 @@
 package flicktv
 
-import "os"
+import (
+	_ "embed"
+	"encoding/json"
+	"os"
+)
+
+//go:embed app.json
+var manifest []byte
 
 type Config struct {
 	ProductID      string `json:"productId"`
@@ -17,19 +24,15 @@ type Config struct {
 }
 
 func Load() Config {
-	return Config{
-		ProductID:      "flick-tv",
-		DisplayName:    "Flick",
-		ApplicationID:  "tv.flick.local",
-		VersionName:    "0.1.3",
-		VersionCode:    4,
-		CanvasWidth:    1280,
-		CanvasHeight:   720,
-		PlayerAdapter:  "libmpv-android",
-		TorrentAdapter: "flick-upstream-rust",
-		RemoteLibrary:  false,
-		LinkDownloads:  false,
+	var source struct {
+		Config
+		Canvas struct{ Width, Height int }
 	}
+	if err := json.Unmarshal(manifest, &source); err != nil {
+		panic(err)
+	}
+	source.CanvasWidth, source.CanvasHeight = source.Canvas.Width, source.Canvas.Height
+	return source.Config
 }
 
 func FixtureEnabled() bool {

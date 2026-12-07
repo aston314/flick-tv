@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#090c18">
   <title>Flick</title>
   <link rel="icon" href="/ui/assets/flick-mark.svg" type="image/svg+xml">
+  <script>window.FlickDesktop=!!(window.runtime&&window.go&&window.go.main&&window.go.main.App);if(window.FlickDesktop)document.write('<script src="/ui/vendor/hls.min.js"><\/script>');</script>
   <link rel="stylesheet" href="/ui/app.css">
   <link rel="stylesheet" href="/ui/catalog-person.css">
   <script src="/ui/startup.js"></script>
@@ -15,7 +16,7 @@
     <div id="startup" class="startup">
       <div class="startup-brand"><img class="startup-logo" src="/ui/assets/flick-mark.svg" alt="" width="112" height="112"><div class="startup-ring" aria-hidden="true"></div></div>
       <div class="startup-status">正在启动 Flick…</div>
-      <div class="startup-version">版本 0.1.3</div>
+      <div class="startup-version">版本 0.1.4</div>
       <button class="startup-retry" data-startup-retry hidden>重试</button>
     </div>
     <div id="app" class="app-shell" hidden>

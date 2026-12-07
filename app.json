@@ -3,15 +3,16 @@
   "displayName": "Flick",
   "applicationId": "tv.flick.local",
   "privateRepository": "aston314/flick-tv",
-  "versionName": "0.1.3",
-  "versionCode": 54,
-  "platform": "Android TV",
+  "versionName": "0.1.4",
+  "versionCode": 55,
+  "desktopVersionCode": 1,
+  "platform": "Android TV, macOS, Windows",
   "minSdk": 23,
-  "abis": ["arm64-v8a"],
+  "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
   "canvas": { "width": 1280, "height": 720 },
   "playerAdapter": "libmpv-android",
   "torrentAdapter": "flick-upstream-rust",
   "remoteLibrary": false,
   "linkDownloads": false,
-  "stage": "bootstrap"
+  "stage": "release"
 }

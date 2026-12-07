@@ -420,3 +420,15 @@ test('quality menu sorts native video formats and chooses a fixed track without 
 test('quality tier accounts for cropped movie images',()=>{
  assert.equal(Model.qualityLabel({width:1920,height:1000}),'1080p');assert.equal(Model.qualityLabel({width:1280,height:534}),'720p');assert.equal(Model.qualityLabel({width:640,height:266}),'360p');
 });
+
+test('desktop HLS quality selection uses parsed levels and the auto ladder',()=>{
+ const calls=[],player=Object.assign(Object.create(Player.prototype),{desktop:true,hls:{currentLevel:-1,levels:[{width:1920,height:1080,bitrate:5000000},{width:1280,height:720,bitrate:2400000}]},qualitySelection:-1,refreshQualityMenu(){calls.push(this.qualitySelection);},command(name,value){calls.push([name,value]);}});
+ assert.equal(Player.prototype.setDesktopQuality.call(player,0),true);
+ assert.equal(player.hls.currentLevel,0);
+ assert.equal(player.qualitySelection,0);
+ assert.deepEqual(calls,[0]);
+ assert.equal(Player.prototype.setDesktopQuality.call(player,-1),true);
+ assert.equal(player.hls.currentLevel,-1);
+ const web=Object.assign(Object.create(Player.prototype),{desktop:false,hls:null});
+ assert.equal(Player.prototype.setDesktopQuality.call(web,1),false);
+});

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Flick",
+  "outputfilename": "Flick",
+  "wailsjsdir": "generated",
+  "frontend:dir": "../ui",
+  "frontend:install": "",
+  "frontend:build": "",
+  "author": {"name": "Flick"},
+  "info": {"companyName": "Flick", "productName": "Flick", "productVersion": "0.1.4", "copyright": "Flick contributors", "comments": "TMDB media library and video player"}
+}

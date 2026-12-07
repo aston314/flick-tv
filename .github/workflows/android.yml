@@ -15,10 +15,7 @@ permissions:
   contents: read
 
 env:
-  # First device target: SHIELD Android TV at 192.168.2.117:5555.
-  # Restore the three configured ABIs when the full-platform line starts.
-  FLICK_TV_ABIS: arm64-v8a
-  FLICK_TV_ABI: arm64-v8a
+  # Build 117 previews separately; the stable release uses the full manifest ABI list.
   FLICK_TV_DEVICE_PREVIEW: ${{ inputs.device_preview || contains(github.ref_name, '-preview') }}
 
 concurrency:
@@ -66,6 +63,7 @@ jobs:
 
   android-debug:
     name: Android debug APK
+    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-preview.')
     runs-on: ubuntu-latest
     needs: [go-and-ui, torrserver]
     permissions:
@@ -98,7 +96,7 @@ jobs:
           keytool -exportcert -keystore "$preview_keystore" -storepass:env ANDROID_PREVIEW_KEYSTORE_PASSWORD -alias "$ANDROID_PREVIEW_KEY_ALIAS" -file "$RUNNER_TEMP/preview117.cer"
           echo "FLICK_TV_PREVIEW_KEYSTORE=$preview_keystore" >> "$GITHUB_ENV"
       - name: Check tagged preview identity
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && contains(github.ref_name, '-preview.')
         run: |
           git fetch origin main
           git merge-base --is-ancestor HEAD origin/main
@@ -138,6 +136,7 @@ jobs:
       - name: Build ABI binaries
         env:
           FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+          FLICK_TV_ABIS: arm64-v8a
         run: |
           ./scripts/fetch_mpv_android.sh
           ./scripts/build_android_binaries.sh
@@ -176,14 +175,14 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Verify signature, SHA256 and prepare preview release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && contains(github.ref_name, '-preview.')
         run: |
           apk_path=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk_path" > "$RUNNER_TEMP/apk-signature.txt"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$apk_path" > "$RUNNER_TEMP/apk-badging.txt"
           python3 scripts/package_preview_release.py "$apk_path" build/preview-release --tag "$GITHUB_REF_NAME" --badging "$RUNNER_TEMP/apk-badging.txt" --signature "$RUNNER_TEMP/apk-signature.txt" --certificate "$RUNNER_TEMP/preview117.cer"
       - name: Publish verified 117 prerelease
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && contains(github.ref_name, '-preview.')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -193,3 +192,267 @@ jobs:
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/flick-tv-preview117.p12"
+
+  release-init:
+    name: Start verified stable release draft
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    runs-on: ubuntu-latest
+    needs: [go-and-ui, torrserver]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag, manifest, and release secrets
+        env:
+          FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$FLICK_TMDB_TOKEN"
+          test -n "$ANDROID_RELEASE_KEYSTORE_BASE64"
+          test -n "$ANDROID_RELEASE_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_RELEASE_KEY_ALIAS"
+          test -n "$ANDROID_RELEASE_KEY_PASSWORD"
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import json, os
+          product = json.load(open('app.json'))
+          assert os.environ['GITHUB_REF_NAME'] == 'v' + product['versionName'], 'Stable tag/manifest version mismatch'
+          assert len(product['abis']) == 3, 'Stable Android release must contain all configured ABIs'
+          PY
+      - name: Create unpublished release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/$(python3 -c 'import json; print(json.load(open("app.json"))["versionName"])')-release.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Flick $GITHUB_REF_NAME" --notes-file "$notes"
+
+  android-release:
+    name: Signed universal Android release
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    runs-on: ubuntu-latest
+    needs: [release-init]
+    permissions:
+      contents: write
+    env:
+      FLICK_TV_ABIS: arm64-v8a,armeabi-v7a,x86_64
+      FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+      ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+      ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+      ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.7"
+          cache-dependency-path: torrent/engine/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Restore release signing key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$RELEASE_KEYSTORE_BASE64"
+          umask 077
+          release_keystore="$RUNNER_TEMP/flick-tv-release-keystore"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$release_keystore"
+          key_type="$(keytool -list -keystore "$release_keystore" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" | sed -n 's/^Keystore type: //p' | head -n 1)"
+          case "$key_type" in JKS|PKCS12) ;; *) echo "Unsupported Android keystore type" >&2; exit 1 ;; esac
+          echo "ANDROID_RELEASE_KEYSTORE_TYPE=$key_type" >> "$GITHUB_ENV"
+          keytool -exportcert -keystore "$release_keystore" -storetype "$key_type" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" -file "$RUNNER_TEMP/release.cer"
+          echo "FLICK_TV_RELEASE_KEYSTORE=$release_keystore" >> "$GITHUB_ENV"
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager_path="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager_path" ]; then sdkmanager_path="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"; fi
+          yes | "$sdkmanager_path" --licenses >/dev/null || true
+          "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.10.2"
+      - name: Build native libraries for all Android architectures
+        run: |
+          ./scripts/fetch_mpv_android.sh
+          ./scripts/build_android_binaries.sh
+      - name: Run Android playback unit tests
+        run: gradle -p android testReleaseUnitTest
+      - name: Build signed non-debuggable APK
+        run: gradle -p android assembleRelease
+      - name: Verify signing, package identity, and ABIs
+        run: |
+          apk_path=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk_path"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk_path" > "$RUNNER_TEMP/apk-signature.txt"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$apk_path" > "$RUNNER_TEMP/apk-badging.txt"
+          python3 scripts/package_android_release.py "$apk_path" build/android-release --tag "$GITHUB_REF_NAME" --badging "$RUNNER_TEMP/apk-badging.txt" --signature "$RUNNER_TEMP/apk-signature.txt" --certificate "$RUNNER_TEMP/release.cer"
+      - name: Add verified Android release assets to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" build/android-release/*
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/flick-tv-release-keystore"
+
+  desktop-macos-release:
+    name: macOS universal app and sidecars
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    runs-on: macos-15
+    needs: [release-init]
+    permissions:
+      contents: write
+    env:
+      CGO_ENABLED: 1
+      GOOS: darwin
+      FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.7"
+      - name: Build arm64 and x64 sidecars and combine them
+        run: |
+          GOARCH=arm64 OUTPUT_DIR="$RUNNER_TEMP/flick-arm64" scripts/build_desktop_sidecars.sh
+          GOARCH=amd64 OUTPUT_DIR="$RUNNER_TEMP/flick-amd64" scripts/build_desktop_sidecars.sh
+          mkdir -p desktop/dist/core
+          for name in flicktv flicktorrserver; do
+            lipo -create "$RUNNER_TEMP/flick-arm64/core/$name" "$RUNNER_TEMP/flick-amd64/core/$name" -output "desktop/dist/core/$name"
+            lipo -archs "desktop/dist/core/$name" | grep -Fx 'x86_64 arm64'
+            chmod 0755 "desktop/dist/core/$name"
+          done
+      - name: Build universal Wails application
+        working-directory: desktop
+        run: |
+          mkdir -p build/darwin
+          cp resources/appicon.png build/appicon.png
+          cp resources/darwin/Info.plist build/darwin/Info.plist
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+          "$(go env GOPATH)/bin/wails" build -clean -platform darwin/universal -o Flick -nosyncgomod -trimpath
+      - name: Stage and verify the universal app
+        run: |
+          app="desktop/build/bin/Flick.app"
+          test -d "$app/Contents/MacOS"
+          mkdir -p "$app/Contents/MacOS/core"
+          cp desktop/dist/core/* "$app/Contents/MacOS/core/"
+          for binary in "$app/Contents/MacOS/Flick" "$app/Contents/MacOS/core/flicktv" "$app/Contents/MacOS/core/flicktorrserver"; do
+            lipo -archs "$binary" | grep -Fx 'x86_64 arm64'
+            codesign --force --sign - "$binary"
+          done
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          rm -rf build/macos-package
+          mkdir -p build/macos-package
+          ditto -c -k --sequesterRsrc --keepParent "$app" "build/macos-package/Flick-$GITHUB_REF_NAME-macos-universal.zip"
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+          archive=pathlib.Path('build/macos-package') / f"Flick-{os.environ['GITHUB_REF_NAME']}-macos-universal.zip"
+          required={'Flick.app/Contents/MacOS/Flick','Flick.app/Contents/MacOS/core/flicktv','Flick.app/Contents/MacOS/core/flicktorrserver'}
+          with zipfile.ZipFile(archive) as package:
+              names=set(package.namelist())
+              assert required <= names, f"macOS archive is missing executables: {names}"
+              assert not package.testzip(), 'macOS archive CRC verification failed'
+              assert all('..' not in pathlib.PurePosixPath(name).parts for name in names), 'unsafe macOS archive path'
+          PY
+      - name: Add verified macOS package to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "build/macos-package/Flick-$GITHUB_REF_NAME-macos-universal.zip"
+
+  desktop-windows-release:
+    name: Windows x64 app and sidecars
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    runs-on: windows-latest
+    needs: [release-init]
+    permissions:
+      contents: write
+    env:
+      CGO_ENABLED: 0
+      GOOS: windows
+      GOARCH: amd64
+      OUTPUT_DIR: desktop/dist/windows
+      FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.7"
+      - name: Build Windows x64 Go sidecars
+        shell: bash
+        run: scripts/build_desktop_sidecars.sh
+      - name: Build Windows WebView2 application
+        shell: bash
+        working-directory: desktop
+        run: |
+          mkdir -p build
+          cp resources/appicon.png build/appicon.png
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+          wails_exe="$(cygpath -u "$(go env GOPATH)/bin/wails.exe")"
+          "$wails_exe" build -clean -platform windows/amd64 -webview2 error -o Flick.exe -nosyncgomod -trimpath
+      - name: Package and verify the complete Windows app
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'Flick-windows'
+          New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'core') | Out-Null
+          Copy-Item desktop/build/bin/Flick.exe $stage
+          Copy-Item desktop/dist/windows/core/flicktv.exe, desktop/dist/windows/core/flicktorrserver.exe (Join-Path $stage 'core')
+          foreach ($path in @((Join-Path $stage 'Flick.exe'), (Join-Path $stage 'core/flicktv.exe'), (Join-Path $stage 'core/flicktorrserver.exe'))) {
+            $stream = [System.IO.File]::OpenRead($path)
+            try { $header = New-Object byte[] 2; if ($stream.Read($header,0,2) -ne 2 -or $header[0] -ne 77 -or $header[1] -ne 90) { throw "Invalid PE executable: $path" } }
+            finally { $stream.Dispose() }
+          }
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $archive = "build/Flick-$env:GITHUB_REF_NAME-windows-x64.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $archive -CompressionLevel Optimal
+          $env:FLICK_PACKAGE = (Resolve-Path $archive).Path
+          python -c "import os,zipfile,pathlib; z=zipfile.ZipFile(os.environ['FLICK_PACKAGE']); names=set(z.namelist()); required={'Flick.exe','core/flicktv.exe','core/flicktorrserver.exe'}; assert required <= names, f'missing Windows files: {names}'; assert z.testzip() is None, 'Windows archive CRC failed'; assert all('..' not in pathlib.PurePosixPath(n).parts for n in names); assert all(z.read(n)[:2] == b'MZ' for n in required)"
+      - name: Add verified Windows package to draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "$(cygpath -u "build/Flick-$GITHUB_REF_NAME-windows-x64.zip")"
+
+  release-publish:
+    name: Publish releases and generate checksums
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    runs-on: ubuntu-latest
+    needs: [android-release, desktop-macos-release, desktop-windows-release]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download every verified draft asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --dir build/release-assets
+      - name: Verify assets and write desktop manifest plus SHA256SUMS
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          root=pathlib.Path('build/release-assets')
+          product=json.load(open('app.json'))
+          tag=os.environ['GITHUB_REF_NAME']
+          names={p.name for p in root.iterdir() if p.is_file()}
+          android=f"flick-tv-{product['versionName']}-android-universal.apk"
+          mac=f"Flick-{tag}-macos-universal.zip"
+          windows=f"Flick-{tag}-windows-x64.zip"
+          assert {android,'update.json',mac,windows} <= names, f"missing verified release assets: {names}"
+          platforms=[]
+          for platform,name in [('macos-universal',mac),('windows-amd64',windows)]:
+              digest=hashlib.sha256((root/name).read_bytes()).hexdigest()
+              platforms.append({'platform':platform,'file_name':name,'size':(root/name).stat().st_size,'sha256':digest,'download_url':f"https://github.com/{product['privateRepository']}/releases/download/{tag}/{name}"})
+          manifest={'schema':1,'product_id':product['productId'],'channel':'stable','version_code':product['desktopVersionCode'],'version_name':product['versionName'],'source_commit':os.environ['GITHUB_SHA'],'platforms':platforms}
+          (root/'update-desktop.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
+          checked=sorted(p for p in root.iterdir() if p.is_file())
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in checked))
+          PY
+      - name: Attach manifests/checksums and publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" build/release-assets/update-desktop.json build/release-assets/SHA256SUMS.txt
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

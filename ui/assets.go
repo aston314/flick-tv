@@ -13,7 +13,7 @@ var IndexHTML []byte
 //go:embed phone-input.html
 var PhoneInputHTML []byte
 
-//go:embed *.js *.css assets/* vendor/libass/* vendor/franc/*
+//go:embed *.js *.css assets/* vendor/libass/* vendor/franc/* vendor/hls.min.js vendor/HLS-LICENSE.txt
 var files embed.FS
 
 type AssetData struct {

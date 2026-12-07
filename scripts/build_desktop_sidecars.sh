@@ -4,6 +4,8 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 : "${GOOS:?GOOS is required}"
 : "${GOARCH:?GOARCH is required}"
 : "${OUTPUT_DIR:?OUTPUT_DIR is required}"
+PYTHON_BIN=${PYTHON:-python3}
+"$PYTHON_BIN" "$ROOT/scripts/prepare_torrserver.py" >/dev/null
 mkdir -p "$OUTPUT_DIR/core"
 case "$GOOS" in windows) suffix=.exe ;; *) suffix= ;; esac
 LD_FLAGS='-s -w'

@@ -261,7 +261,8 @@ jobs:
           umask 077
           release_keystore="$RUNNER_TEMP/flick-tv-release-keystore"
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$release_keystore"
-          key_type="$(keytool -list -keystore "$release_keystore" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" | sed -n 's/^Keystore type: //p' | head -n 1)"
+          keytool -list -v -keystore "$release_keystore" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" > "$RUNNER_TEMP/keystore-info.txt"
+          key_type="$(sed -n 's/^Keystore type: //p' "$RUNNER_TEMP/keystore-info.txt" | head -n 1 | tr -d '\r')"
           case "$key_type" in JKS|PKCS12) ;; *) echo "Unsupported Android keystore type" >&2; exit 1 ;; esac
           echo "ANDROID_RELEASE_KEYSTORE_TYPE=$key_type" >> "$GITHUB_ENV"
           keytool -exportcert -keystore "$release_keystore" -storetype "$key_type" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" -file "$RUNNER_TEMP/release.cer"
@@ -375,12 +376,16 @@ jobs:
       GOOS: windows
       GOARCH: amd64
       OUTPUT_DIR: desktop/dist/windows
+      PYTHON: python
       FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.7"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Build Windows x64 Go sidecars
         shell: bash
         run: scripts/build_desktop_sidecars.sh

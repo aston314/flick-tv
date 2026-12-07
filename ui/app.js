@@ -958,7 +958,14 @@
     return focusNode(window.FlickFocusModel.nearest(bounds, candidates, direction));
   }
   function navItems() { return focusables(document.getElementById('nav')); }
-  function focusNav(page) { return focus('nav-' + page, document.getElementById('nav')); }
+  function focusNav(page) {
+    // When settings focus leaves the content column, return its scroll surface
+    // to the beginning so the page heading and first setting remain visible.
+    // Right from the sidebar still restores the remembered setting; focusNode's
+    // reveal() then brings that row back into view.
+    if (state.page === 'settings' && content.scrollTop > 0) content.scrollTop = 0;
+    return focus('nav-' + page, document.getElementById('nav'));
+  }
   function moveNav(current, direction) {
     var nav = navItems(), index = focusIndex(nav, current);
     if (direction === 'up' || direction === 'down') {
@@ -1097,6 +1104,7 @@
     if (direction === 'left') focusNav('settings');
     else if (direction === 'up' || direction === 'down') {
       var next = window.FlickFocusModel.adjacent(index,rows.length,direction);
+      if (direction === 'up' && (next === 0 || (next < 0 && index === 0))) content.scrollTop = 0;
       if (next >= 0) focusNode(rows[next]);
       else if (direction === 'up' && index === 0) focusNav('settings');
     }

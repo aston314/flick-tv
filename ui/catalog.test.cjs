@@ -246,6 +246,8 @@ test('download button keeps its card anchor when the shared focus style is appli
  assert.ok(focused,'download focus override exists');
  assert.ok(action&&shell,'download control and card shell styles exist');
  assert.match(shell[1],/display:\s*flex/);
+ assert.match(action[1],/background:\s*rgba\(21,29,54,/,'idle download control uses the shared navy panel palette');
+ assert.match(action[1],/border:\s*1px solid rgba\(185,199,255,/);
  assert.match(action[1],/z-index:\s*4/);
  assert.match(focused[1],/position:\s*absolute/);
  assert.match(focused[1],/right:\s*10px/);

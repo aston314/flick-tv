@@ -140,6 +140,18 @@ h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .settings-choice[data-save-state="saved"] .settings-choice-feedback { color: var(--cyan); }
 .settings-choice[data-save-state="error"] .settings-choice-feedback { color: var(--danger); }
 .settings-choice svg { flex: 0 0 var(--control-icon-size); width: var(--control-icon-size); height: var(--control-icon-size); margin-left: var(--control-gap); fill: none; stroke: var(--muted); stroke-width: 2; }
+.settings-help { margin: 14px 0 4px; color: var(--muted); font-size: 15px; line-height: 1.55; }
+.downloader-config { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.downloader-field { display: flex; align-items: center; gap: 20px; min-height: 66px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); }
+.downloader-field > span { flex: 0 0 210px; color: var(--text); font-size: 17px; font-weight: 600; }
+.downloader-field input { flex: 1; min-width: 0; height: 44px; padding: 7px 12px; border: 1px solid rgba(185,199,255,.16); border-radius: 8px; background: rgba(8,12,26,.7); color: var(--text); font-size: 16px; }
+.downloader-field input::placeholder { color: var(--subtle); }
+.downloader-field input:focus, .downloader-field input.is-focused { border-color: var(--cyan); outline: 2px solid rgba(113,217,233,.55); }
+.downloader-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.downloader-actions .catalog-button { margin: 0; }
+.downloader-status { min-height: 24px; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.55; }
+.downloader-status.is-error { color: var(--danger); }
+.downloader-config[hidden] { display: none; }
 .settings-persistence-error { display: flex; max-width: 920px; align-items: center; margin-top: 18px; padding: 14px 18px; border: 1px solid rgba(255,137,155,.35); border-radius: 12px; background: rgba(83,31,48,.25); color: #ffb2be; font-size: 16px; }
 .settings-persistence-error > span { flex: 1; min-width: 0; margin-right: 18px; }
 .settings-persistence-error .player-button { flex: 0 0 auto; min-height: 48px; padding: 9px 16px; font-size: 17px; }
@@ -699,7 +711,12 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-group-heading strong { font-size: 18px; }
 .source-group-heading > span { margin-left: 12px; color: var(--muted); font-size: 12px; }
 .source-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 4px; margin: -4px; }
-.source-card { position: relative; min-width: 0; min-height: 142px; padding: 18px 16px 16px 22px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: rgba(27,36,64,.58); cursor: pointer; }
+.source-card-shell { position: relative; min-width: 0; }
+.source-card { display: block; width: 100%; position: relative; min-width: 0; min-height: 142px; padding: 18px 16px 58px 22px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: rgba(27,36,64,.58); cursor: pointer; }
+.source-card-download { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: inline-flex; min-width: 94px; min-height: 38px; align-items: center; justify-content: center; gap: 7px; padding: 5px 11px; border: 1px solid rgba(113,217,233,.2); border-radius: 9px; background: rgba(9,12,24,.78); color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; }
+.source-card-download svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.source-card-download:focus, .source-card-download.is-focused { position: absolute; right: 10px; bottom: 10px; z-index: 4; color: var(--cyan); background: rgba(113,217,233,.12); }
+.source-card-download:disabled { opacity: .65; cursor: progress; }
 .source-card:before { content: ''; position: absolute; left: 8px; top: 18px; bottom: 18px; width: 3px; border-radius: 8px; background: var(--cyan); }
 .source-accent-1:before { background: var(--violet); }.source-accent-2:before { background: #76bda4; }.source-accent-3:before { background: var(--gold); }.source-accent-neutral:before { background: var(--muted); }
 .source-card-copy { display: block; min-width: 0; }

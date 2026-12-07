@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 global.window = { setTimeout, requestAnimationFrame: fn => fn(), FlickFocusModel: require('./focus-model'), FlickSourceModel: require('./source-model') };
 require('./catalog.js');
 const Catalog = window.FlickCatalog;
@@ -208,6 +209,42 @@ test('TV resource filters follow both visual rows and return from cards to the l
  c.move(filters[7],'down');assert.equal(focused.at(-1),'source-card-1');
  c.move(cards[0],'up');assert.equal(focused.at(-1),'source-release');
  c.move(cards[1],'up');assert.equal(focused.at(-1),'source-sort');
+});
+
+test('torrent cards keep direct playback and add an adjacent download action with predictable D-pad movement',()=>{
+ const {c,focused}=harness();
+ function control(id,left,top,download){return{parentNode:null,hasAttribute:name=>download&&name==='data-source-download',getAttribute:name=>name==='data-focus'?id:null,getBoundingClientRect:()=>({left,top,width:180,height:52})};}
+ function shell(index,left,top){
+  const play=control('catalog-source-'+index,left,top,false),download=control('catalog-download-'+index,left+110,top+90,true);
+  const wrapper={classList:{contains:name=>name==='source-card-shell'},parentNode:null,querySelector(selector){return selector==='[data-source-download]'?download:selector==='[data-source]'?play:null;}};
+  play.parentNode=wrapper;download.parentNode=wrapper;return{wrapper,play,download};
+ }
+ const first=shell(0,0,200),second=shell(1,240,200),third=shell(2,0,380),grid={classList:{contains:name=>name==='source-grid'},children:[first.wrapper,second.wrapper,third.wrapper]};
+ grid.children.forEach(node=>node.parentNode=grid);
+ const scope={contains:()=>true,querySelector:()=>null,querySelectorAll:selector=>selector==='.source-grid'?[grid]:[]};
+ Object.assign(c,{sourceOpen:true,sourceMode:'torrent',sourceLayer:scope});
+ c.move(first.play,'right');assert.equal(focused.at(-1),'catalog-download-0');
+ c.move(first.download,'left');assert.equal(focused.at(-1),'catalog-source-0');
+ c.move(first.download,'right');assert.equal(focused.at(-1),'catalog-source-1');
+ c.move(first.download,'down');assert.equal(focused.at(-1),'catalog-download-2');
+});
+
+test('downloading a seed submits its magnet without invoking playback',()=>{
+ const {c}=harness(),events=[];let submitted;
+ Object.assign(c,{options:{downloadMagnet(magnet,done){submitted=magnet;events.push('submit');done(null,{client:'aria2'});},toast(message){events.push(message);}}});
+ const button={innerHTML:'download mark',busy:null,getAttribute(){return this.busy;},setAttribute(name,value){if(name==='aria-busy')this.busy=value;},removeAttribute(name){if(name==='aria-busy')this.busy=null;}};
+ c.downloadSourceItem({magnet:'magnet:?xt=urn:btih:download'},button);
+ assert.equal(submitted,'magnet:?xt=urn:btih:download');assert.equal(button.busy,null);assert.equal(button.innerHTML,'download mark');
+ assert.deepEqual(events,['submit','已提交到Aria2']);
+});
+
+test('download button keeps its card anchor when the shared focus style is applied',()=>{
+ const css=fs.readFileSync(require.resolve('./app.css'),'utf8');
+ const focused=css.match(/\.source-card-download:focus,\s*\.source-card-download\.is-focused\s*\{([^}]+)\}/);
+ assert.ok(focused,'download focus override exists');
+ assert.match(focused[1],/position:\s*absolute/);
+ assert.match(focused[1],/right:\s*10px/);
+ assert.match(focused[1],/bottom:\s*10px/);
 });
 
 function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false,tv=true}={}) {

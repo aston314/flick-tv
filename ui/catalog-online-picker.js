@@ -163,7 +163,9 @@
     var selectedLine=r.lines.filter(function(v){return v.id===r.lineId;})[0];
     line.innerHTML=content(this,'line','线路'+(selectedLine?' '+selectedLine.name:''));
     var status=scope.querySelector('.regional-status');
-    status.textContent=r.status==='choices'?'找到多个匹配结果，请选择片名 / 版本':r.status==='error'?'获取失败，可重试或切换视频源':'';
+    // The centered error panel already carries the failure and retry action.
+    // Keep the status row only for non-error guidance such as ambiguous matches.
+    status.textContent=r.status==='choices'?'找到多个匹配结果，请选择片名 / 版本':'';
     status.hidden=!status.textContent;
     ['candidate','provider','line'].forEach(function(kind){scope.querySelector('[data-focus="regional-'+(kind==='candidate'?'title':kind)+'"]').setAttribute('aria-expanded',String(r.menu===kind));});
     choicePanel.hidden=!r.menu;result.hidden=!!r.menu;

@@ -2,7 +2,7 @@
   'use strict';
   var Selection = window.FlickSelection;
   var Loading = window.FlickLoading;
-  var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
+  var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
   var scrollRegions = ['settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
@@ -155,6 +155,7 @@
       player.resize();
     },
     playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); },
+    downloadMagnet: function (magnet, done) { request('/api/downloaders/add','POST',{magnet:magnet},done); },
     playOnline: function (item) { catalog.suspendSources(); player.open(item, [item]); }
   });
   document.querySelector('[data-focus="catalog-search-toggle"]').onclick = function () { catalog.toggleSearch(); };
@@ -800,7 +801,18 @@
       sizes.push([p.subtitleSize, '自定义 · ' + p.subtitleSize]);
       sizes.sort(function (a, b) { return a[0] - b[0]; });
     }
-    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section></div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
+    var client = p.downloadClient || 'none', cfg = state.downloaders || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
+    var secretConfigured = isQB ? cfg.passwordConfigured : cfg.tokenConfigured;
+    var downloadConfigMarkup = '<section class="settings-card downloader-settings" aria-labelledby="settings-downloader-title"><h2 id="settings-downloader-title">种子下载</h2><div class="settings-list">' +
+      select('setting-download-client','downloadClient','下载器',[['none','暂不配置'],['qbittorrent','qBittorrent'],['aria2','Aria2']],client) +
+      '<p class="settings-help">Flick 只提交磁力链接；下载任务和播放由下载器及外部播放器处理。</p>' +
+      '<div class="downloader-config"' + (client === 'none' ? ' hidden' : '') + '>' +
+      '<label class="downloader-field"><span>' + (isAria ? 'Aria2 RPC 地址' : 'qBittorrent Web UI 地址') + '</span><input type="url" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="' + (isAria ? 'http://192.168.1.20:6800/jsonrpc' : 'http://192.168.1.20:8080') + '" value="' + escape(cfg.endpoint || '') + '"></label>' +
+      (isQB ? '<label class="downloader-field"><span>账号</span><input type="text" class="focusable downloader-input" data-focus="downloader-username" autocomplete="off" value="' + escape(cfg.username || '') + '"></label><label class="downloader-field"><span>密码</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.passwordConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : isAria ? '<label class="downloader-field"><span>RPC 密钥</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.tokenConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : '') +
+      '<label class="downloader-field"><span>下载目录（可选）</span><input type="text" class="focusable downloader-input" data-focus="downloader-directory" autocomplete="off" placeholder="留空使用下载器默认目录" value="' + escape(cfg.directory || '') + '"></label>' +
+      '<div class="downloader-actions">' + button('downloader-test','测试连接','test-downloader') + (secretConfigured ? button('downloader-clear-auth','清除认证信息','clear-downloader-auth') : '') + '</div>' +
+      '<p class="downloader-status" data-downloader-status role="status" aria-live="polite">' + escape(state.downloaderStatus || (client === 'none' ? '请选择并配置一个下载器。' : '下载器设置会在离开输入框后自动保存。')) + '</p></div></div></section>';
+    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section>' + downloadConfigMarkup + '</div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Object.keys(choices).forEach(function (id) {
       var choice = document.getElementById(id), definition = choices[id];
       choice.onclick = function () { openSettingChoices(choice, definition.label, definition.values, definition.field); };
@@ -809,7 +821,73 @@
       focus(state.lastSettingFocus || 'setting-languages', content);
       preferenceStore.retry();
     };
+    bindDownloaderSettings();
     updateSettingsFeedback();
+  }
+  function bindDownloaderSettings() {
+    var endpoint = content.querySelector('[data-focus="downloader-endpoint"]');
+    var username = content.querySelector('[data-focus="downloader-username"]');
+    var secret = content.querySelector('[data-focus="downloader-secret"]');
+    var directory = content.querySelector('[data-focus="downloader-directory"]');
+    function status(text, failed) {
+      state.downloaderStatus = text;
+      var node = content.querySelector('[data-downloader-status]');
+      if (node) { node.textContent = text; node.classList.toggle('is-error', !!failed); }
+    }
+    function save(fields, done) {
+      state.downloaderQueue.push({fields:fields,done:done,status:status});
+      runDownloaderConfigQueue();
+    }
+    if (endpoint) endpoint.onchange = function () { save({endpoint:this.value}); };
+    if (username) username.onchange = function () { save({username:this.value}); };
+    if (directory) directory.onchange = function () { save({directory:this.value}); };
+    if (secret) secret.onchange = function () {
+      var value=this.value;
+      if (!value) return;
+      var payload = state.preferences.downloadClient === 'aria2' ? {token:value} : {password:value};
+      save(payload, function (error) {
+        if (error || !secret) return;
+        secret.value=''; secret.placeholder='已配置；留空保持不变';
+      });
+    };
+    var test = content.querySelector('[data-action="test-downloader"]');
+    if (test) test.onclick = function () {
+      if (state.preferences.downloadClient === 'none') { status('先选择 qBittorrent 或 Aria2。',true); return; }
+      var fields = {};
+      if (endpoint) fields.endpoint=endpoint.value;
+      if (username) fields.username=username.value;
+      if (directory) fields.directory=directory.value;
+      if (secret && secret.value) fields[state.preferences.downloadClient === 'aria2' ? 'token' : 'password']=secret.value;
+      save(fields,function (saveError) {
+        if (saveError) return;
+        if (secret) { secret.value=''; secret.placeholder='已配置；留空保持不变'; }
+        test.disabled=true; Loading.set(test,'正在连接…',true);
+        request('/api/downloaders/test','POST',{},function(error,result){
+          test.disabled=false; Loading.set(test,'测试连接',false);
+          status(error ? '连接失败：'+error.message : '连接成功 · '+(state.preferences.downloadClient==='aria2'?'Aria2 ':'qBittorrent ')+(result&&result.version||''),!!error);
+        });
+      });
+    };
+    var clearAuth = content.querySelector('[data-action="clear-downloader-auth"]');
+    if (clearAuth) clearAuth.onclick = function () {
+      save({clearAuth:true},function(error){
+        if(error)return;
+        state.downloaderStatus='';
+        renderSettings();
+        focus('downloader-endpoint',content);
+      });
+    };
+  }
+  function runDownloaderConfigQueue() {
+    if (state.downloaderSaving || !state.downloaderQueue.length) return;
+    var operation=state.downloaderQueue.shift();state.downloaderSaving=true;operation.status('正在保存下载器设置…');
+    request('/api/downloaders/config','PUT',operation.fields,function(error,result){
+      state.downloaderSaving=false;
+      if(error)operation.status('保存失败：'+error.message,true);
+      else{state.downloaders=result||state.downloaders;operation.status('下载器设置已保存。');}
+      if(operation.done)operation.done(error||null);
+      runDownloaderConfigQueue();
+    });
   }
   function updateSettingsFeedback() {
     if (!preferenceStore) return;
@@ -849,6 +927,11 @@
         if (changed) {
           state.preferences[field] = values[index][0];
           state.lastSettingFocus = choice.getAttribute('data-focus');
+          if (field === 'downloadClient') {
+            state.downloaderStatus = '';
+            renderSettings();
+            focus('setting-download-client', content);
+          }
           preferenceStore.save();
         }
       };
@@ -1117,6 +1200,9 @@
     if (editing && node && node.id === 'torrent-input' && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       move(event.key === 'ArrowDown' ? 'down' : 'up'); event.preventDefault(); return;
     }
+    if (editing && node && node.classList && node.classList.contains('downloader-input') && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      move(event.key === 'ArrowDown' ? 'down' : 'up'); event.preventDefault(); return;
+    }
     if (editing && event.key !== 'Escape') return;
     if (event.key === 'Escape' || event.key === 'Backspace') { if (back()) event.preventDefault(); return; }
     var code = { ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 23, ' ': 32 }[event.key];
@@ -1154,6 +1240,7 @@
     request('/api/settings', 'GET', null, function (error, settings) {
       if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
       state.preferences = settings.preferences; state.keyConfigured = settings.keyConfigured;
+      state.downloaders = settings.downloaders || {};
       preferenceStore.load(state.preferences);
       applySidebarMode(state.preferences.sidebarMode);
       request('/api/capabilities', 'GET', null, function (error, caps) {

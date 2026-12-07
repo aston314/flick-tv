@@ -814,14 +814,33 @@
         var quality = String(item.quality || '').trim();
         if (/^(unknown|other|n\/?a|未标注|未知|其他|清晰度未知)$/i.test(quality)) quality = '';
         var tags = [item.pack ? '合集' : '',item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });
-        return '<button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + '" data-focus="catalog-source-' + (self.movieSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + self.e(meta) + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button>';
+        return '<div class="source-card-shell" data-source-shell="' + i + '"><button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + '" data-focus="catalog-source-' + (self.movieSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + self.e(meta) + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button><button type="button" class="source-card-download focusable" data-focus="catalog-download-' + i + '" data-source-download="' + i + '" aria-label="下载此种子"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>下载</span></button></div>';
       }).join('') + '</div></section>';
     }).join('') || (data.loading ? '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">有结果后即可选择播放</p></div>' : '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>');
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
       var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
       self.playSourceItem(selected,this.getAttribute('data-focus'));
     }; });
+    Array.prototype.forEach.call(sources.querySelectorAll('[data-source-download]'),function (button) { button.onclick = function () {
+      var selected = self.visibleSources[Number(this.getAttribute('data-source-download'))];
+      self.downloadSourceItem(selected,this);
+    }; });
     if (this.paintSourceProgress) this.paintSourceProgress();
+  };
+  Catalog.prototype.downloadSourceItem = function (selected, button) {
+    if (!selected || !selected.magnet || !this.options.downloadMagnet) {
+      if (this.options.toast) this.options.toast('此结果没有可提交的磁力链接');
+      return;
+    }
+    if(button.getAttribute&&button.getAttribute('aria-busy')==='true')return;
+    var self=this, original=button.innerHTML;
+    if(button.setAttribute)button.setAttribute('aria-busy','true');
+    button.innerHTML='<span>正在提交…</span>';
+    this.options.downloadMagnet(selected.magnet,function(error,result){
+      if(button.removeAttribute)button.removeAttribute('aria-busy');
+      button.innerHTML=original;
+      if(self.options.toast)self.options.toast(error?'下载任务提交失败：'+error.message:'已提交到'+(result&&result.client==='aria2'?'Aria2':'qBittorrent'));
+    });
   };
   Catalog.prototype.playSourceItem = function (selected, returnFocus) {
     if (!selected || !this.options.playMagnet || !this.detail) return;
@@ -861,6 +880,10 @@
     var self = this;
     function focusNode(node) { return node && self.options.focus(node.getAttribute('data-focus')); }
     function parentClass(node,name) { while (node && node !== scope) { if (node.classList && node.classList.contains(name)) return node; node = node.parentNode; } return null; }
+    function sourceControl(shell,download) {
+      if (!shell || !shell.querySelector) return shell;
+      return shell.querySelector(download?'[data-source-download]':'[data-source]') || shell.querySelector('.source-card') || shell;
+    }
     if (this.person && !this.sourceOpen && this.movePerson) return this.movePerson(current,direction);
     if (this.sourceOpen && this.sourceMode === 'online' && this.moveOnline(current,direction)) return true;
     var tvHomeRail=parentClass(current,'tv-home-rail');
@@ -903,19 +926,22 @@
         if(resumeTargets.length)focusNode(resumeTargets[Math.min(toolbarIndex%4,resumeTargets.length-1)]);
         else {
           var firstSources = scope.querySelector('.source-results .source-grid')||scope.querySelector('.source-grid');
-          if (firstSources && firstSources.children.length) focusNode(firstSources.children[Math.min(toolbarIndex % 4 < 2 ? 0 : 1,firstSources.children.length - 1)]);
+          if (firstSources && firstSources.children.length) focusNode(sourceControl(firstSources.children[Math.min(toolbarIndex % 4 < 2 ? 0 : 1,firstSources.children.length - 1)],false));
         }
       }
       return true;
     }
     var sourceGrid = parentClass(current,'source-grid');
     if (sourceGrid) {
-      var sourceCards = sourceGrid.children, sourceIndex = Array.prototype.indexOf.call(sourceCards,current);
+      var sourceCards = sourceGrid.children, sourceShell = parentClass(current,'source-card-shell') || current;
+      var sourceIndex = Array.prototype.indexOf.call(sourceCards,sourceShell), downloadAction=!!(current.hasAttribute&&current.hasAttribute('data-source-download'));
+      if(direction==='left'&&downloadAction){focusNode(sourceControl(sourceShell,false));return true;}
+      if(direction==='right'&&!downloadAction&&sourceShell.querySelector){var ownDownload=sourceShell.querySelector('[data-source-download]');if(ownDownload){focusNode(ownDownload);return true;}}
       var sourceNext = window.FlickFocusModel.grid(sourceIndex,sourceCards.length,2,direction);
-      if (sourceNext >= 0) focusNode(sourceCards[sourceNext]);
+      if (sourceNext >= 0) focusNode(sourceControl(sourceCards[sourceNext],downloadAction&&(direction==='up'||direction==='down')));
       else if (direction === 'up' || direction === 'down') {
         var grids = scope.querySelectorAll('.source-grid'), gridIndex = Array.prototype.indexOf.call(grids,sourceGrid), nextGrid = grids[gridIndex + (direction === 'up' ? -1 : 1)];
-        if (nextGrid) focusNode(nextGrid.children[direction === 'up' ? Math.max(0,nextGrid.children.length - 2 + sourceIndex % 2) : Math.min(sourceIndex % 2,nextGrid.children.length - 1)] || nextGrid.children[0]);
+        if (nextGrid) focusNode(sourceControl(nextGrid.children[direction === 'up' ? Math.max(0,nextGrid.children.length - 2 + sourceIndex % 2) : Math.min(sourceIndex % 2,nextGrid.children.length - 1)] || nextGrid.children[0],downloadAction));
         else if (direction === 'up') {
           var quickSection=scope.querySelector('[data-source-resume-section]'),quickRow=scope.querySelector('.source-resume-row');
           var quickItems=quickSection&&!quickSection.hidden&&quickRow?Array.prototype.slice.call(quickRow.querySelectorAll('.source-resume-item')).map(function(node){return{value:node,rect:node.getBoundingClientRect()};}):[];
@@ -943,7 +969,7 @@
         else this.options.focus('source-refresh');
       }else if(direction==='down'){
         var firstGrid=scope.querySelector('.source-results .source-grid')||scope.querySelector('.source-grid');
-        if(firstGrid&&firstGrid.children.length)focusNode(firstGrid.children[0]);
+        if(firstGrid&&firstGrid.children.length)focusNode(sourceControl(firstGrid.children[0],false));
       }
       return true;
     }

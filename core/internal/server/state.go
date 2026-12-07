@@ -18,6 +18,7 @@ import (
 
 type Preferences struct {
 	SidebarMode         string                         `json:"sidebarMode"`
+	DownloadClient      string                         `json:"downloadClient"`
 	SeekStep            int                            `json:"seekStep"`
 	AutoNext            bool                           `json:"autoNext"`
 	Resume              bool                           `json:"resume"`
@@ -54,6 +55,7 @@ type diskState struct {
 	RegionalOnlineProvider string                      `json:"regionalOnlineProvider,omitempty"`
 	OnlineProvider         string                      `json:"onlineProvider,omitempty"`
 	Settings               Preferences                 `json:"settings"`
+	Downloaders            downloaderSettings          `json:"downloaders,omitempty"`
 	SubtitleKey            string                      `json:"subtitleKey"`
 	TMDBToken              string                      `json:"tmdbToken,omitempty"`
 	History                map[string]HistoryEntry     `json:"history"`
@@ -66,7 +68,7 @@ type diskState struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:    Preferences{SidebarMode: "expanded", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		Settings:    Preferences{SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry), HiddenMedia: make(map[string]bool),
 	}
 }
@@ -129,6 +131,9 @@ func (s *Server) OpenState(dir string) error {
 	}
 	if s.state.Settings.SidebarMode != "icons" && s.state.Settings.SidebarMode != "expanded" {
 		s.state.Settings.SidebarMode = "expanded"
+	}
+	if s.state.Settings.DownloadClient != "qbittorrent" && s.state.Settings.DownloadClient != "aria2" {
+		s.state.Settings.DownloadClient = "none"
 	}
 	if s.state.Settings.EpisodePlaybackMode != "online" && s.state.Settings.EpisodePlaybackMode != "torrent" {
 		s.state.Settings.EpisodePlaybackMode = "torrent"
@@ -298,6 +303,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid sidebar mode", http.StatusBadRequest)
 			return
 		}
+		if p.DownloadClient != "" && p.DownloadClient != "none" && p.DownloadClient != "qbittorrent" && p.DownloadClient != "aria2" {
+			http.Error(w, "invalid download client", http.StatusBadRequest)
+			return
+		}
 		if err := validateEpisodeTrims(p.EpisodeTrims); err != nil {
 			http.Error(w, "invalid episode skip settings", http.StatusBadRequest)
 			return
@@ -306,6 +315,12 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		previous := s.state
 		if p.SidebarMode == "" {
 			p.SidebarMode = s.state.Settings.SidebarMode
+		}
+		if p.DownloadClient == "" {
+			p.DownloadClient = s.state.Settings.DownloadClient
+			if p.DownloadClient == "" {
+				p.DownloadClient = "none"
+			}
 		}
 		if p.EpisodePlaybackMode == "" {
 			p.EpisodePlaybackMode = s.state.Settings.EpisodePlaybackMode
@@ -339,7 +354,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "keyConfigured": s.state.SubtitleKey != "", "fixture": s.fixture && s.transfer == ""})
+	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "keyConfigured": s.state.SubtitleKey != "", "downloaders": s.state.Downloaders.public(), "fixture": s.fixture && s.transfer == ""})
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

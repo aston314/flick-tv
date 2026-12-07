@@ -64,7 +64,7 @@ test('registry failure stays retryable and save failure keeps the current websit
  assert.equal(h.c.onlinePicker.provider.id,'ffzy');assert.equal(h.c.onlinePicker.menu,'provider');assert.equal(h.requests.length,3);assert.equal(h.requests[1].aborted,undefined);
 });
 
-test('loading copy stays only under the ring; choices and errors keep their useful status text',()=>{
+test('loading copy stays under the ring and duplicate error status is hidden',()=>{
  const nodes={
   '.regional-choice':{hidden:true,innerHTML:'',querySelector(){return null;},querySelectorAll(){return[];}},
   '.regional-result':{hidden:false,innerHTML:'',querySelector(){return null;}},
@@ -78,14 +78,16 @@ test('loading copy stays only under the ring; choices and errors keep their usef
   detail:{title:'测试影片',regionalOnlineSources:false},onlineIdentity:{kind:'movie',tmdbId:603},onlineContext:{},
   onlinePicker:{detail:null,generation:1,group:'online',providers:[sites[0]],provider:sites[0],lines:[{id:'alpha',name:'alpha'}],lineId:'alpha',choices:[],items:[],status:'loading',menu:'',error:''},
   sourceLayer:{querySelector:s=>nodes[s]||null},options:{escape:String,currentFocus:()=>''},e:String,
-  button:()=>'<button></button>'});
+  button:id=>'<button data-focus="'+id+'"></button>'});
  c.onlinePicker.detail=c.detail;
  c.renderOnlinePicker();
  assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);
  assert.match(nodes['.regional-result'].innerHTML,/正在查找播放内容/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
  c.onlinePicker.status='retrying';c.onlinePicker.retryProviderName='Hexa';c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/Hexa 响应较慢，正在自动重试/);
  c.onlinePicker.status='choices';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'找到多个匹配结果，请选择片名 / 版本');
- c.onlinePicker.status='error';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'获取失败，可重试或切换视频源');
+ c.onlinePicker.status='error';c.onlinePicker.error='线路暂时不可用';c.renderOnlinePicker();
+ assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);
+ assert.match(nodes['.regional-result'].innerHTML,/暂时无法获取/);assert.match(nodes['.regional-result'].innerHTML,/线路暂时不可用/);assert.match(nodes['.regional-result'].innerHTML,/regional-retry/);
 });
 
 test('online progress is fetched by TMDB identity and passed through for resume on every line',()=>{

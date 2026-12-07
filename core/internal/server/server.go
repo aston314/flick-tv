@@ -90,6 +90,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveCatalog(w, r)
 	case r.URL.Path == "/api/settings":
 		s.settings(w, r)
+	case r.URL.Path == "/api/downloaders/config":
+		s.downloaderConfigAPI(w, r)
+	case r.URL.Path == "/api/downloaders/test":
+		s.testDownloaderAPI(w, r)
+	case r.URL.Path == "/api/downloaders/add":
+		s.addDownloaderTaskAPI(w, r)
 	case r.URL.Path == "/api/history":
 		s.history(w, r)
 	case r.URL.Path == "/api/posters":

@@ -396,6 +396,8 @@ jobs:
               path=root/'torrent/upstream'/name
               path.parent.mkdir(parents=True,exist_ok=True)
               path.write_bytes(subprocess.check_output(['git','show',f'HEAD:torrent/upstream/{name}']))
+          for path in (root/'torrent/patches').glob('*.patch'):
+              path.write_bytes(subprocess.check_output(['git','show',f'HEAD:{path.as_posix()}']))
           PY
           python scripts/verify_torrserver.py
       - name: Build Windows x64 Go sidecars

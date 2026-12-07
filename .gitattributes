@@ -1,2 +1,3 @@
-# This vendored upstream snapshot is hash-verified before build; preserve its exact bytes on Windows.
+# This vendored upstream snapshot and patch set must retain exact bytes on Windows.
 torrent/upstream/** -text
+torrent/patches/** -text

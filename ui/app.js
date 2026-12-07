@@ -228,6 +228,7 @@
       savingHistory = false; if (error) toast('播放进度保存失败'); drainHistory();
       if (!error && !savingHistory && catalog) {
         if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
+        if (!player.item && catalog.detail && catalog.refreshEpisodeResume) catalog.refreshEpisodeResume();
         browsing.loaded = false;
         if (!player.item && state.page === 'library') browsing.load(true);
         if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.sourceMode === 'online' && catalog.refreshOnlineProgress) catalog.refreshOnlineProgress();

@@ -35,6 +35,7 @@ test('TV episode list labels the selected source and only English catalogs offer
  let h=harness({kind:'tv',title:'英语剧',tmdbId:1396,torrentSearchAllowed:true,seasons:[{season_number:1,name:'第一季'}]});
  h.c.loadSeason=()=>{};h.c.renderDetail();
  assert.match(h.body.innerHTML,/data-focus="catalog-watch"[^>]*>.*?选择剧集/);
+ assert.match(h.body.innerHTML,/data-episode-resume-label/);
  assert.match(h.body.innerHTML,/data-episode-playback-mode="online" aria-pressed="false"/);
  assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="true"/);
  assert.match(h.body.innerHTML,/在线视频/);assert.match(h.body.innerHTML,/种子资源/);

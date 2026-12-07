@@ -1,6 +1,32 @@
 (function(){
   'use strict';
   var Catalog=window.FlickCatalog;
+  Catalog.prototype.episodeResumeLabel=function(){
+    var item=this.episodeResume,detail=this.detail;
+    if(!item)return '选择剧集';
+    var seasons=detail&&detail.seasons||[],seasonCount=seasons.filter(function(season){return Number(season.season_number)>0;}).length;
+    var location=(seasonCount>1?'第 '+item.season+' 季':'')+'第 '+item.episode+' 集';
+    return (item.completed?'重新观看 · ':'继续观看 · ')+location;
+  };
+  Catalog.prototype.refreshEpisodeResume=function(){
+    var self=this,detail=this.detail;
+    if(!this.active||!detail||detail.kind!=='tv'||!detail.tmdbId)return;
+    var generation=this.generation,revision=(this.episodeResumeRevision||0)+1;this.episodeResumeRevision=revision;
+    var path='/api/catalog/tv/'+detail.tmdbId+'/progress'+(detail.imdbId?'?imdbId='+encodeURIComponent(detail.imdbId):'');
+    this.pending.push(this.options.request(path,'GET',null,function(error,result){
+      if(error||!result||self.detail!==detail||self.generation!==generation||self.episodeResumeRevision!==revision)return;
+      var latest=result.latest;
+      self.episodeResume=latest&&Number(latest.episode)>0&&Number(latest.season)>=0?{
+        season:Number(latest.season),episode:Number(latest.episode),position:Number(latest.position)||0,duration:Number(latest.duration)||0,
+        progress:Number(latest.progress)||0,completed:!!latest.completed,updatedAt:Number(latest.updatedAt)||0
+      }:null;
+      var button=self.root.querySelector('[data-focus="catalog-watch"]');
+      if(!button)return;
+      var label=button.querySelector('[data-episode-resume-label]');
+      if(label)label.textContent=self.episodeResumeLabel();
+      button.setAttribute('aria-label',self.episodeResumeLabel());
+    }));
+  };
   Catalog.prototype.refreshEpisodeProgress=function(){
     var self=this,detail=this.detail,season=this.root.querySelector('.catalog-seasons [aria-pressed="true"]');
     if(!this.active || !detail || detail.kind!=='tv' || !season)return;

@@ -38,3 +38,25 @@ func TestEpisodeProgressUsesLatestSameSeriesHistoryAndLegacyIMDb(t *testing.T) {
 		}
 	}
 }
+
+func TestEpisodeProgressWithoutSeasonReturnsLatestPlayedEpisodeAcrossSeasons(t *testing.T) {
+	s := New(product.Load(), "test", false, "")
+	identity := func(season, episode int) *subtitleIdentity {
+		return &subtitleIdentity{Kind: "tv", TMDBID: 1396, IMDB: "tt0903747", Season: season, Episode: episode}
+	}
+	s.state.History = map[string]HistoryEntry{
+		"old":       {SubtitleContext: identity(1, 6), Position: 600, Duration: 1200, UpdatedAt: 10},
+		"latest":    {SubtitleContext: identity(3, 2), Position: 1100, Duration: 1200, UpdatedAt: 20},
+		"unrelated": {SubtitleContext: &subtitleIdentity{Kind: "tv", TMDBID: 99, Season: 8, Episode: 4}, Position: 100, Duration: 200, UpdatedAt: 30},
+	}
+	w := send(t, s, "GET", "/api/catalog/tv/1396/progress?imdbId=tt0903747", "")
+	var result struct {
+		Latest *catalogEpisodeProgress `json:"latest"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String(), err)
+	}
+	if result.Latest == nil || result.Latest.Season != 3 || result.Latest.Episode != 2 || result.Latest.Progress != 1100.0/1200.0 {
+		t.Fatalf("wrong resume target: %+v", result.Latest)
+	}
+}

@@ -11,3 +11,6 @@ torrent/patched/
 node_modules/
 __pycache__/
 desktop/generated/
+desktop/dist/
+torrent/dist/
+torrent/engine/desktop/

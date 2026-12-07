@@ -7,6 +7,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 PYTHON_BIN=${PYTHON:-python3}
 "$PYTHON_BIN" "$ROOT/scripts/prepare_torrserver.py" >/dev/null
 mkdir -p "$OUTPUT_DIR/core"
+OUTPUT_DIR=$(CDPATH= cd -- "$OUTPUT_DIR" && pwd)
 case "$GOOS" in windows) suffix=.exe ;; *) suffix= ;; esac
 LD_FLAGS='-s -w'
 if [ -n "${FLICK_TMDB_TOKEN:-}" ]; then

@@ -600,7 +600,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-episode-grid .catalog-button { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 112px; padding: 12px; text-align: left; }
 .catalog-episode-grid .catalog-button[aria-disabled="true"] { border-color: rgba(185,199,255,.16); background: rgba(16,22,42,.52); }
 .catalog-episode-grid .catalog-button[data-air-date-unknown="true"] { border-color: rgba(155,140,255,.34); background: rgba(155,140,255,.075); }
-.catalog-episode-grid .catalog-button[data-air-date-unknown="true"] .episode-number, .catalog-episode-grid .catalog-button[data-air-date-unknown="true"] .episode-copy small { color: var(--violet); }
+.catalog-episode-grid .catalog-button[data-air-date-unknown="true"] .episode-number, .catalog-episode-grid .catalog-button[data-air-date-unknown="true"] .episode-copy small, .catalog-episode-grid .catalog-button[data-air-date-unknown="true"] .episode-play { color: var(--violet); }
 .episode-compact-number { display: none; }
 .episode-thumb { position: relative; display: block; flex: 0 0 148px; width: 148px; height: 84px; overflow: hidden; border-radius: 8px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
 .episode-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -621,6 +621,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-episode-grid .catalog-button:focus .episode-play, .catalog-episode-grid .catalog-button.is-focused .episode-play { color: var(--cyan); }
 .catalog-episode-grid .catalog-button:focus .episode-status-disc, .catalog-episode-grid .catalog-button.is-focused .episode-status-disc { opacity: .13; }
 .catalog-episode-grid .catalog-button[aria-disabled="true"] .episode-play { color: var(--gold); }
+.catalog-episode-grid .catalog-button[aria-disabled="true"][data-air-date-unknown="true"] .episode-play { color: var(--violet); }
 .catalog-episode-grid.is-compact { grid-template-columns: repeat(auto-fill,minmax(84px,1fr)); gap: 18px; }
 .catalog-episode-grid.is-compact .catalog-button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 58px; padding: 10px 5px; border-radius: 10px; text-align: center; }
 .catalog-episode-grid.is-compact .episode-compact-number { display: block; max-width: 100%; overflow: hidden; color: var(--text); font-size: 15px; line-height: 1.2; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }

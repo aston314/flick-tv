@@ -620,7 +620,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-episode-grid .catalog-button:focus .episode-status-disc, .catalog-episode-grid .catalog-button.is-focused .episode-status-disc { opacity: .13; }
 .catalog-episode-grid .catalog-button[aria-disabled="true"] .episode-play { color: var(--gold); }
 .catalog-episode-grid.is-compact { grid-template-columns: repeat(auto-fill,minmax(84px,1fr)); gap: 18px; }
-.catalog-episode-grid.is-compact .catalog-button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 58px; padding: 8px 5px 12px; border-radius: 10px; text-align: center; }
+.catalog-episode-grid.is-compact .catalog-button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 58px; padding: 10px 5px; border-radius: 10px; text-align: center; }
 .catalog-episode-grid.is-compact .episode-compact-number { display: block; max-width: 100%; overflow: hidden; color: var(--text); font-size: 15px; line-height: 1.2; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .catalog-episode-grid.is-compact .episode-thumb, .catalog-episode-grid.is-compact .episode-copy, .catalog-episode-grid.is-compact .episode-play { display: none; }
 .catalog-episode-grid.is-compact .episode-progress-track { right: 8px; bottom: 5px; left: 8px; width: auto; height: 3px; }

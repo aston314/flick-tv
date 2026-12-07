@@ -138,6 +138,7 @@
   var catalog = new window.FlickCatalog(content, {
     columns: posterColumns,
     sourceLayer: document.getElementById('catalog-source-layer'),
+    preferences: function () { return state.preferences; },
     preferences: function () { return state.preferences; }, persistPreferences: function () { preferenceStore.save(); },
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     sidebar: function () { focusNav(state.page); },

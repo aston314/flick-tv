@@ -241,7 +241,12 @@ test('downloading a seed submits its magnet without invoking playback',()=>{
 test('download button keeps its card anchor when the shared focus style is applied',()=>{
  const css=fs.readFileSync(require.resolve('./app.css'),'utf8');
  const focused=css.match(/\.source-card-download:focus,\s*\.source-card-download\.is-focused\s*\{([^}]+)\}/);
+ const action=css.match(/\.source-card-download\s*\{([^}]+)\}/);
+ const shell=css.match(/\.source-card-shell\s*\{([^}]+)\}/);
  assert.ok(focused,'download focus override exists');
+ assert.ok(action&&shell,'download control and card shell styles exist');
+ assert.match(shell[1],/display:\s*flex/);
+ assert.match(action[1],/z-index:\s*4/);
  assert.match(focused[1],/position:\s*absolute/);
  assert.match(focused[1],/right:\s*10px/);
  assert.match(focused[1],/bottom:\s*10px/);
@@ -466,6 +471,9 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  assert.ok(unknownCard);assert.doesNotMatch(unknownCard[1],/source-card-quality/);
  assert.doesNotMatch(unknownCard[0],/has-quality/);
  assert.doesNotMatch(results.innerHTML,/source-card-tags">[\s\S]{0,80}>1080p<\/span>/,'quality is not repeated among the small tags');
+ assert.doesNotMatch(results.innerHTML,/data-source-download=/,'downloader actions are hidden until a client is configured');
+ c.options.preferences=()=>({downloadClient:'aria2'});c.updateSources();
+ assert.equal((results.innerHTML.match(/data-source-download=/g)||[]).length,4,'configured download client exposes one action per result');
 });
 
 test('upcoming air dates stay visible but cannot start a source search',()=>{

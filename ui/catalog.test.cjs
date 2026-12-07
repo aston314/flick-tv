@@ -243,12 +243,17 @@ test('download button keeps its card anchor when the shared focus style is appli
  const focused=css.match(/\.source-card-download:focus,\s*\.source-card-download\.is-focused\s*\{([^}]+)\}/);
  const action=css.match(/\.source-card-download\s*\{([^}]+)\}/);
  const shell=css.match(/\.source-card-shell\s*\{([^}]+)\}/);
+ const compactCard=css.match(/\.source-card\s*\{([^}]+)\}/);
+ const actionCard=css.match(/\.source-card-shell\.has-download\s*>\s*\.source-card\s*\{([^}]+)\}/);
  assert.ok(focused,'download focus override exists');
  assert.ok(action&&shell,'download control and card shell styles exist');
  assert.match(shell[1],/display:\s*flex/);
  assert.match(action[1],/background:\s*rgba\(21,29,54,/,'idle download control uses the shared navy panel palette');
  assert.match(action[1],/border:\s*1px solid rgba\(185,199,255,/);
  assert.match(action[1],/z-index:\s*4/);
+ assert.ok(compactCard&&actionCard,'compact and download-action card spacing are defined separately');
+ assert.match(compactCard[1],/padding:\s*18px 16px 16px 22px/);
+ assert.match(actionCard[1],/padding-bottom:\s*58px/);
  assert.match(focused[1],/position:\s*absolute/);
  assert.match(focused[1],/right:\s*10px/);
  assert.match(focused[1],/bottom:\s*10px/);
@@ -474,8 +479,10 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  assert.doesNotMatch(unknownCard[0],/has-quality/);
  assert.doesNotMatch(results.innerHTML,/source-card-tags">[\s\S]{0,80}>1080p<\/span>/,'quality is not repeated among the small tags');
  assert.doesNotMatch(results.innerHTML,/data-source-download=/,'downloader actions are hidden until a client is configured');
+ assert.doesNotMatch(results.innerHTML,/source-card-shell has-download/,'unconfigured cards do not reserve a download-action region');
  c.options.preferences=()=>({downloadClient:'aria2'});c.updateSources();
  assert.equal((results.innerHTML.match(/data-source-download=/g)||[]).length,4,'configured download client exposes one action per result');
+ assert.equal((results.innerHTML.match(/source-card-shell has-download/g)||[]).length,4,'configured cards reserve space for their download action');
 });
 
 test('upcoming air dates stay visible but cannot start a source search',()=>{

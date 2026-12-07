@@ -26,7 +26,8 @@ class StableReleaseTest(unittest.TestCase):
             badging = base / "badging.txt"
             signature = base / "signature.txt"
             valid = (f"package: name='{product['applicationId']}' versionCode='{product['versionCode']}' versionName='{product['versionName']}'\n"
-                     f"sdkVersion:'{product['minSdk']}'\nnative-code: '{','.join(product['abis'])}'\n")
+                     f"sdkVersion:'{product['minSdk']}'\n"
+                     + "native-code: " + " ".join(f"'{abi}'" for abi in product["abis"]) + "\n")
             badging.write_text(valid)
             digest = hashlib.sha256(certificate.read_bytes()).hexdigest()
             signature.write_text(f"Signer #1 certificate SHA-256 digest: {digest}\n")
@@ -42,7 +43,7 @@ class StableReleaseTest(unittest.TestCase):
             self.assertEqual(update["source_commit"], "release-test-commit")
 
             missing_abi = base / "missing-abi.txt"
-            missing_abi.write_text(valid.replace(",x86_64", ""))
+            missing_abi.write_text(valid.replace("'x86_64'", ""))
             missing_command = command.copy()
             missing_command[3] = str(base / "missing-abi-release")
             missing_command[7] = str(missing_abi)

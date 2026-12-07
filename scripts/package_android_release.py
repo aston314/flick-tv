@@ -25,8 +25,15 @@ assert re.search(r"package: name='" + re.escape(product["applicationId"]) + r"' 
 assert "sdkVersion:'" + str(product["minSdk"]) + "'" in badging, "APK minimum SDK mismatch"
 assert "application-debuggable" not in badging, "Release APK is debuggable"
 abis = product["abis"]
-expected = "native-code: '" + ",".join(abis) + "'"
-assert expected in badging, f"APK does not contain all configured ABIs: expected {expected!r}"
+reported_abis = {
+    abi.strip()
+    for line in badging.splitlines()
+    if line.startswith("native-code:")
+    for group in re.findall(r"'([^']+)'", line)
+    for abi in re.split(r"[,\s]+", group)
+    if abi.strip()
+}
+assert set(abis) <= reported_abis, f"APK does not contain all configured ABIs: expected={abis!r}, reported={sorted(reported_abis)!r}"
 with zipfile.ZipFile(args.apk) as archive:
     entries = set(archive.namelist())
     for abi in abis:

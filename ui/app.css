@@ -703,11 +703,11 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-card:before { content: ''; position: absolute; left: 8px; top: 18px; bottom: 18px; width: 3px; border-radius: 8px; background: var(--cyan); }
 .source-accent-1:before { background: var(--violet); }.source-accent-2:before { background: #76bda4; }.source-accent-3:before { background: var(--gold); }.source-accent-neutral:before { background: var(--muted); }
 .source-card-copy { display: block; min-width: 0; }
-.source-card.has-quality .source-card-copy { width: calc(100% - 116px); }
-.source-card-quality { position: absolute; top: 50%; right: 18px; max-width: 112px; overflow: hidden; color: rgba(210,220,244,.38); font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.045em; text-align: right; text-overflow: clip; white-space: nowrap; transform: translateY(-50%); pointer-events: none; }
+.source-card-meta-row { display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; }
+.source-card-quality { display: block; flex: 0 0 auto; max-width: 112px; overflow: hidden; color: rgba(210,220,244,.38); font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.045em; text-align: right; text-overflow: clip; white-space: nowrap; pointer-events: none; }
 .source-card:focus .source-card-quality, .source-card.is-focused .source-card-quality { color: rgba(210,220,244,.52); }
 .source-card-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 16px; line-height: 1.5; font-weight: 600; overflow-wrap: break-word; word-break: break-word; }
-.source-card-meta { display: block; margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.source-card-meta { display: block; flex: 1 1 auto; min-width: 0; margin-top: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .source-card-tags { display: flex; flex-wrap: wrap; margin-top: 11px; }
 .source-card-tags > span { padding: 3px 6px; margin: 0 6px 4px 0; border: 1px solid rgba(185,199,255,.13); border-radius: 5px; background: rgba(185,199,255,.06); color: #c9d2e9; font-size: 11px; line-height: 1.2; }
 .source-card-progress { display: block; margin-top: 12px; }

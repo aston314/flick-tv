@@ -420,7 +420,7 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  assert.match(results.innerHTML,/source-accent-2/);
  assert.match(results.innerHTML,/source-accent-neutral/);
  assert.doesNotMatch(results.innerHTML,/source-accent-3/);
- assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">2160p<\/span>/);
+ assert.match(results.innerHTML,/class="source-card-meta-row"><span class="source-card-meta">[\s\S]*?<\/span><span class="source-card-quality" aria-hidden="true">2160p<\/span>/);
  assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">1080p<\/span>/);
  assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">720p<\/span>/);
  assert.doesNotMatch(results.innerHTML,/class="source-card-quality"[^>]*>(?:unknown|未知|其他)</i);

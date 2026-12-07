@@ -90,6 +90,7 @@ test('regional online source dialog still offers switching to torrent resources'
  const {readFileSync}=require('node:fs'),text=readFileSync(require('node:path').join(__dirname,'catalog.js'),'utf8');
  assert.match(text,/catalog-source-torrents[\s\S]{0,160}种子资源/);
  assert.doesNotMatch(text,/t\.torrentSearchAllowed!==false\?this\.button\('catalog-source-torrents'/);
+ assert.doesNotMatch(text,/<span class="catalog-source-mode">在线视频<\/span>/);
 });
 test('unreleased notice connects Down to cast and Up back from cast without hidden play buttons',()=>{
  const notice={getAttribute:()=> 'catalog-release-notice'},actor={getAttribute:()=> 'catalog-cast-0'};

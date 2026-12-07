@@ -428,7 +428,8 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
 
  const future={getAttribute:name=>({ 'data-episode':'9','data-episode-name':'未来的一集','data-upcoming':'true' })[name]||null};
  const aired={getAttribute:name=>({ 'data-episode':'1','data-episode-name':'已经播出','data-upcoming':null })[name]||null};
- const container={innerHTML:'',querySelectorAll:selector=>selector==='[data-episode]'?[future,aired]:[]};
+ const dateUnknown={getAttribute:name=>({ 'data-episode':'2','data-episode-name':'时间未定','data-air-date-unknown':'true' })[name]||null};
+ const container={innerHTML:'',querySelectorAll:selector=>selector==='[data-episode]'?[future,aired,dateUnknown]:[]};
  const requests=[],toasts=[];
  let seasonDone;
  const c=Object.create(Catalog.prototype);
@@ -445,16 +446,22 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
  c.loadSeason(1);
  seasonDone(null,{episodes:[
   {episode_number:9,name:'第 9 集',air_date:'2999-01-02',runtime:45,stillUrl:'https://image.tmdb.org/t/p/w300/future.jpg'},
-  {episode_number:1,name:'已经播出',air_date:'2000-01-01',runtime:45}
+  {episode_number:1,name:'已经播出',air_date:'2000-01-01',runtime:45},
+  {episode_number:2,name:'时间未定',air_date:'',runtime:45}
  ]});
  assert.match(container.innerHTML,/loading="lazy"/);
  assert.match(container.innerHTML,/future\.jpg/);
  assert.match(container.innerHTML,/尚未播出/);
  assert.match(container.innerHTML,/<span class="episode-compact-number" aria-hidden="true">第 9 集<\/span>/);
  assert.match(container.innerHTML,/<span class="episode-number">第 9 集<\/span>/);
+ assert.match(container.innerHTML,/aria-label="第 2 集，播出时间未定"[^>]*data-air-date-unknown="true"/);
+ assert.match(container.innerHTML,/data-air-date-unknown="true"><span class="episode-compact-number"/);
+ assert.doesNotMatch(container.innerHTML,/data-upcoming="true" data-air-date-unknown="true"/);
  future.onclick.call(future);
  assert.deepEqual(requests,[]);
  assert.deepEqual(toasts,['该集尚未播出，暂不搜索播放资源']);
  aired.onclick.call(aired);
  assert.deepEqual(requests,['sources']);
+ dateUnknown.onclick.call(dateUnknown);
+ assert.deepEqual(requests,['sources','sources'],'unknown air date remains playable');
 });

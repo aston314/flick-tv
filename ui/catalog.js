@@ -630,12 +630,14 @@
       if(container.setAttribute)container.setAttribute('data-episode-list-mode',self.episodeListMode==='compact'?'compact':'cards');
       container.innerHTML = episodes.length ? '<div class="catalog-episode-grid' + (self.episodeListMode==='compact'?' is-compact':'') + '">' + episodes.map(function (ep) {
         var episodeNumber = Number(ep.episode_number) || 0, upcoming = episodeUpcoming(ep.air_date), stillUrl = ep.stillUrl || '';
+        var airDateUnknown = !String(ep.air_date || '').trim();
         var image = stillUrl ? '<img loading="lazy" alt="" src="' + self.e(stillUrl) + '">' : '<span class="episode-thumb-placeholder">暂无剧照</span>';
         var label = String(ep.name || '').trim(), episodeLabel = '第 ' + episodeNumber + ' 集';
         if (label === episodeLabel || label === '第' + episodeNumber + '集') label = '';
-        var metadata = [ep.air_date || '播出时间未定', ep.runtime ? ep.runtime + ' 分钟' : ''].filter(function (value) { return !!value; }).join(' · ');
+        var metadata = [airDateUnknown ? '播出时间未定' : ep.air_date, ep.runtime ? ep.runtime + ' 分钟' : ''].filter(function (value) { return !!value; }).join(' · ');
         var upcomingAttrs = upcoming ? ' aria-disabled="true" data-upcoming="true"' : '';
-        return self.button('catalog-episode-' + episodeNumber,'<span class="episode-compact-number" aria-hidden="true">' + episodeLabel + '</span><span class="episode-thumb">' + image + '</span><span class="episode-copy"><strong><span class="episode-number">' + episodeLabel + '</span>' + self.e(label) + '</strong><small>' + self.e(metadata) + '</small><span class="episode-watch-status" data-episode-watch-status hidden></span>' + (upcoming ? '<span class="episode-upcoming-label">尚未播出</span>' : '') + '</span>' + episodeStatusIcon(upcoming) + '<span class="progress-track episode-progress-track" data-episode-progress-track hidden><span class="progress-value" data-episode-progress-fill></span></span>','aria-label="' + episodeLabel + (upcoming ? '，尚未播出' : '') + '" data-episode="' + episodeNumber + '" data-episode-name="' + self.e(label || '') + '"' + upcomingAttrs);
+        var unknownAttrs = airDateUnknown ? ' data-air-date-unknown="true"' : '';
+        return self.button('catalog-episode-' + episodeNumber,'<span class="episode-compact-number" aria-hidden="true">' + episodeLabel + '</span><span class="episode-thumb">' + image + '</span><span class="episode-copy"><strong><span class="episode-number">' + episodeLabel + '</span>' + self.e(label) + '</strong><small>' + self.e(metadata) + '</small><span class="episode-watch-status" data-episode-watch-status hidden></span>' + (upcoming ? '<span class="episode-upcoming-label">尚未播出</span>' : '') + '</span>' + episodeStatusIcon(upcoming) + '<span class="progress-track episode-progress-track" data-episode-progress-track hidden><span class="progress-value" data-episode-progress-fill></span></span>','aria-label="' + episodeLabel + (airDateUnknown ? '，播出时间未定' : upcoming ? '，尚未播出' : '') + '" data-episode="' + episodeNumber + '" data-episode-name="' + self.e(label || '') + '"' + upcomingAttrs + unknownAttrs);
       }).join('') + '</div>' : '<p class="menu-note">本季暂无单集信息。</p>';
       self.imageFallbacks(container);
       Array.prototype.forEach.call(container.querySelectorAll('[data-episode]'),function (button) { button.onclick = function () {

@@ -491,7 +491,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-card { padding: 0; text-align: left; overflow: visible; border: 0; border-radius: 0; background: transparent; }
 .catalog-card.focusable:focus, .catalog-card.focusable.is-focused { transform: none; border-color: transparent; background: transparent; box-shadow: none; }
 .catalog-poster { position: relative; height: 0; padding-bottom: 150%; margin-bottom: 8px; overflow: hidden; border-radius: 13px; background: linear-gradient(145deg,#202b49,#151d36 70%,#28254b); }
-.catalog-poster img { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.catalog-poster img { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .catalog-card:focus .catalog-poster:after, .catalog-card.is-focused .catalog-poster:after { content: ''; position: absolute; inset: 0; border: 5px solid var(--cyan); border-radius: inherit; box-shadow: inset 0 0 0 2px var(--bg), 0 0 18px rgba(113,217,233,.32); pointer-events: none; }
 .catalog-poster-placeholder, .catalog-poster.image-missing:after { position: absolute; top: 50%; left: 0; right: 0; text-align: center; font-size: 36px; color: rgba(155,140,255,.4); transform: translateY(-50%); }
 .catalog-poster.image-missing:after { content: '✦'; }

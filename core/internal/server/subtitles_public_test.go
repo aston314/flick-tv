@@ -178,8 +178,9 @@ func TestPublicSubtitleDownloadDecodesGzipCachesTextAndRejectsHTML(t *testing.T)
 		t.Fatal(err)
 	}
 	s.publicSubs.download = upstream.URL + "/"
+	const fingerprint = "0123456789abcdef"
 	for _, cached := range []bool{false, true} {
-		response := send(t, s, "POST", "/api/subtitles/download", `{"fileId":42,"language":"zh"}`)
+		response := send(t, s, "POST", "/api/subtitles/download", `{"fileId":42,"language":"zh","torrentFingerprint":"`+fingerprint+`"}`)
 		var result map[string]interface{}
 		_ = json.Unmarshal(response.Body.Bytes(), &result)
 		if response.Code != 200 || result["cached"] != cached || !strings.Contains(fmt.Sprint(result["text"]), "中文字幕") {
@@ -188,6 +189,9 @@ func TestPublicSubtitleDownloadDecodesGzipCachesTextAndRejectsHTML(t *testing.T)
 	}
 	if calls != 1 {
 		t.Fatal("cache downloaded again", calls)
+	}
+	if !s.isPreviousSubtitleChoice(fingerprint, publicSubtitle{FileID: 42, Language: "chi"}) {
+		t.Fatal("successful download was not remembered for the selected video file")
 	}
 	if response := send(t, s, "POST", "/api/subtitles/download", `{"fileId":43}`); response.Code != 502 {
 		t.Fatal(response.Code, response.Body.String())

@@ -9,8 +9,9 @@ const Player = window.FlickPlayer;
 
 test('subtitle download keeps focus, suppresses duplicate clicks, cancels on leaving and ignores late results',()=>{
  const calls=[],label={_html:'原始语言',get innerHTML(){return this._html;},set innerHTML(v){this._html=v;},get textContent(){return this._html;},set textContent(v){this._html=v;},setAttribute(){},removeAttribute(){}},attrs={},button={disabled:false,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelector:()=>label},other={disabled:false};let applied=0;
- const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},root:{querySelectorAll:()=>[button,other]},options:{request:(p,m,b,done)=>{const r={done,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},useDownloadedSubtitle(){applied++;return true;}});
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},subtitleSearchFingerprint:'0123456789abcdef',root:{querySelectorAll:()=>[button,other]},options:{request:(p,m,b,done)=>{const r={done,body:b,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},useDownloadedSubtitle(){applied++;return true;}});
  player.downloadSubtitle({fileId:42},button);player.downloadSubtitle({fileId:42},button);
+ assert.equal(calls[0].body.torrentFingerprint,'0123456789abcdef');
  assert.equal(calls.length,1);assert.equal(button.disabled,false);assert.equal(other.disabled,true);assert.equal(attrs['aria-busy'],'true');assert.match(label.innerHTML,/loading-spinner-small/);
  calls[0].done(new Error('字幕下载超时，请重试'));
  assert.equal(other.disabled,false);assert.equal(player.subtitleDownloadRequest,null);assert.match(label.textContent,/超时/);
@@ -22,14 +23,30 @@ test('subtitle download keeps focus, suppresses duplicate clicks, cancels on lea
 test('new subtitle searches and closing cancel busy state and reject superseded results',()=>{
  const calls=[],attrs={},results={innerHTML:'',setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelectorAll:()=>[]};
  const panel={querySelector:s=>s==='.subtitle-results'?results:null};
- const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const r={done,abort(){this.aborted=true;}};calls.push(r);return r;}}});
- player.searchSubtitles();assert.match(results.innerHTML,/loading-spinner-small/);assert.equal(attrs['aria-busy'],'true');
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',torrentId:'a'.repeat(40),index:2},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const r={done,body:b,abort(){this.aborted=true;}};calls.push(r);return r;}}});
+ player.searchSubtitles();assert.equal(calls[0].body.torrentId,'a'.repeat(40));assert.equal(calls[0].body.index,2);assert.match(results.innerHTML,/loading-spinner-small/);assert.equal(attrs['aria-busy'],'true');
  player.searchSubtitles();assert.equal(calls[0].aborted,true);
  calls[0].done(null,{items:[]});assert.match(results.innerHTML,/loading-spinner-small/);assert.equal(attrs['aria-busy'],'true');
  calls[1].done(new Error('网络超时'));assert.match(results.innerHTML,/网络超时/);assert.doesNotMatch(results.innerHTML,/loading-spinner/);assert.equal(attrs['aria-busy'],undefined);
  player.searchSubtitles();calls[2].done(null,{items:[]});assert.match(results.innerHTML,/0 个结果/);assert.equal(attrs['aria-busy'],undefined);
  player.searchSubtitles();player.cancelSubtitleDownload();assert.equal(calls[3].aborted,true);assert.equal(results.innerHTML,'');assert.equal(attrs['aria-busy'],undefined);
  calls[3].done(new Error('迟到错误'));assert.equal(results.innerHTML,'');
+});
+
+test('subtitle search carries the local file fingerprint and labels a remembered selection',()=>{
+ const calls=[],results={innerHTML:'',setAttribute(){},removeAttribute(){},querySelectorAll:()=>[]},panel={querySelector:s=>s==='.subtitle-results'?results:null};
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',torrentId:'a'.repeat(40),index:0},options:{escape:String,preferences:()=>({subtitleLanguages:'zh'}),request(p,m,b,done){const call={done,body:b,abort(){}};calls.push(call);return call;}}});
+ player.root={querySelector:()=>panel};
+ player.searchSubtitles();
+ assert.equal(calls[0].body.torrentId,'a'.repeat(40));
+ calls[0].done(null,{items:[{fileId:4,release:'Remembered',language:'zh',previousTorrentChoice:true}],matchMode:'imdb',torrentFingerprint:'0123456789abcdef'});
+ assert.equal(player.subtitleSearchFingerprint,'0123456789abcdef');
+ assert.match(results.innerHTML,/已置顶此文件上次选择/);
+ assert.match(results.innerHTML,/此文件上次选择/);
+ player.searchSubtitles();
+ calls[1].done(null,{items:[{fileId:8,release:'Same file',language:'zh',hashMatch:true}],matchMode:'fingerprint',torrentFingerprint:'0123456789abcdef'});
+ assert.match(results.innerHTML,/已按当前视频文件指纹筛选/);
+ assert.match(results.innerHTML,/文件指纹一致/);
 });
 
 test('torrent opens prepare first and creates no native or HTML playback until ready',()=>{

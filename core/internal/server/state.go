@@ -57,7 +57,6 @@ type diskState struct {
 	Settings               Preferences                   `json:"settings"`
 	Downloaders            downloaderSettings            `json:"downloaders,omitempty"`
 	DownloaderProfiles     map[string]downloaderSettings `json:"downloaderProfiles,omitempty"`
-	SubtitleKey            string                        `json:"subtitleKey"`
 	TMDBToken              string                        `json:"tmdbToken,omitempty"`
 	History                map[string]HistoryEntry       `json:"history"`
 	HiddenMedia            map[string]bool               `json:"hiddenMedia,omitempty"`
@@ -65,12 +64,25 @@ type diskState struct {
 	MediaTitles            map[string]subtitleIdentity   `json:"mediaTitles,omitempty"`
 	Watched                map[string]BrowseEntry        `json:"watched,omitempty"`
 	WatchedSchema          int                           `json:"watchedSchema,omitempty"`
+	SubtitleFileChoices    map[string]SubtitleFileChoice `json:"subtitleFileChoices,omitempty"`
+}
+
+type SubtitleFileChoice struct {
+	FileID          uint64 `json:"fileId"`
+	FileName        string `json:"fileName,omitempty"`
+	Language        string `json:"language,omitempty"`
+	Release         string `json:"release,omitempty"`
+	Downloads       uint64 `json:"downloads,omitempty"`
+	HearingImpaired bool   `json:"hearingImpaired,omitempty"`
+	UpdatedAt       int64  `json:"updatedAt"`
 }
 
 func defaultState() diskState {
 	return diskState{
-		Settings:    Preferences{SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
-		SubtitleKey: os.Getenv("FLICK_OPENSUBTITLES_KEY"), History: make(map[string]HistoryEntry), HiddenMedia: make(map[string]bool),
+		Settings:            Preferences{SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		History:             make(map[string]HistoryEntry),
+		HiddenMedia:         make(map[string]bool),
+		SubtitleFileChoices: make(map[string]SubtitleFileChoice),
 	}
 }
 
@@ -122,6 +134,9 @@ func (s *Server) OpenState(dir string) error {
 	}
 	if s.state.MediaTitles == nil {
 		s.state.MediaTitles = make(map[string]subtitleIdentity)
+	}
+	if s.state.SubtitleFileChoices == nil {
+		s.state.SubtitleFileChoices = make(map[string]SubtitleFileChoice)
 	}
 	for id, entry := range s.state.History {
 		if entry.SubtitleContext != nil && entry.SubtitleContext.TMDBID > 0 {
@@ -277,7 +292,6 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPut {
 		var body struct {
 			Preferences
-			APIKey *string `json:"apiKey"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&body); err != nil {
 			http.Error(w, "invalid preferences", http.StatusBadRequest)
@@ -342,9 +356,6 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			p.EpisodeTrims = s.state.Settings.EpisodeTrims
 		}
 		s.state.Settings = p
-		if body.APIKey != nil {
-			s.state.SubtitleKey = *body.APIKey
-		}
 		if err := s.saveStateLocked(); err != nil {
 			s.state = previous
 			s.mu.Unlock()
@@ -358,7 +369,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "keyConfigured": s.state.SubtitleKey != "", "downloaders": s.state.DownloaderProfiles[s.state.Settings.DownloadClient].public(), "downloaderProfiles": s.state.publicDownloaderProfiles(), "fixture": s.fixture && s.transfer == ""})
+	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "downloaders": s.state.DownloaderProfiles[s.state.Settings.DownloadClient].public(), "downloaderProfiles": s.state.publicDownloaderProfiles(), "fixture": s.fixture && s.transfer == ""})
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

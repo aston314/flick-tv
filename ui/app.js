@@ -2,7 +2,7 @@
   'use strict';
   var Selection = window.FlickSelection;
   var Loading = window.FlickLoading;
-  var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', keyConfigured: false, dialog: false, busy: false, resolveGeneration: 0 };
+  var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
   var scrollRegions = ['settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
@@ -118,8 +118,7 @@
     if (!focus(oldFocus,content) && oldFocus.indexOf('card-') === 0) focus('library-browsing',content);
   }});
   var preferenceStore = new window.FlickPreferences.Store({
-    request: request, get: function () { return state.preferences; }, update: updateSettingsFeedback,
-    confirm: function (response) { state.keyConfigured = response.keyConfigured; }
+    request: request, get: function () { return state.preferences; }, update: updateSettingsFeedback
   });
   var player = new window.FlickPlayer(document.getElementById('player-layer'), {
     request: request, focus: focusPlayerTarget, escape: escape, toast: toast,
@@ -1332,7 +1331,7 @@
     fit();
     request('/api/settings', 'GET', null, function (error, settings) {
       if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
-      state.preferences = settings.preferences; state.keyConfigured = settings.keyConfigured;
+      state.preferences = settings.preferences;
       state.downloaders = settings.downloaderProfiles || {};
       preferenceStore.load(state.preferences);
       applySidebarMode(state.preferences.sidebarMode);

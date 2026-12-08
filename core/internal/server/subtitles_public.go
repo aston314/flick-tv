@@ -1,8 +1,8 @@
 package server
 
-// Public subtitle adapter follows Downloads/subtitles.js: legacy OpenSubtitles
-// search, then Stremio's UTF-8 download by ID. The upstream Rust v1 client stays
-// intact, while the application does not require a personal subtitle API key.
+// Public subtitle adapter preserves the existing legacy OpenSubtitles search
+// and Stremio UTF-8 download flow. Torrent fingerprints are computed locally
+// and used only to filter/annotate returned rows; they are never sent upstream.
 import (
 	"bytes"
 	"compress/gzip"
@@ -61,6 +61,7 @@ type publicSubtitle struct {
 	FileName   string       `json:"SubFileName"`
 	Language   string       `json:"SubLanguageID"`
 	Release    string       `json:"MovieReleaseName"`
+	MovieHash  string       `json:"MovieHash"`
 	Downloads  sourceNumber `json:"SubDownloadsCnt"`
 	Hearing    string       `json:"SubHearingImpaired"`
 	Match      string       `json:"MatchedBy"`
@@ -223,6 +224,8 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 	var payload struct {
 		Query, Title, Languages string
 		Context                 subtitleIdentity `json:"subtitleContext"`
+		Fingerprint             string           `json:"torrentFingerprint"`
+		FingerprintReason       string           `json:"hashFallbackReason"`
 	}
 	data, _ := json.Marshal(body)
 	_ = json.Unmarshal(data, &payload)
@@ -240,6 +243,9 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 	if query == "" && normalizeIMDB(identity.IMDB) == "" {
 		catalogError(w, 400, "请输入片名")
 		return
+	}
+	if !validSubtitleFileHash(payload.Fingerprint) {
+		payload.Fingerprint = ""
 	}
 	if len(query) > 512 || identity.Season < 0 || identity.Season > 1000 || identity.Episode < 0 || identity.Episode > 10000 {
 		catalogError(w, 400, "字幕搜索条件无效")
@@ -303,11 +309,33 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 		catalogError(w, 502, "字幕服务暂时不可用，请稍后重试")
 		return
 	}
+	fingerprintMatched := false
+	fingerprintMatchedLanguages := make(map[string]bool)
+	if payload.Fingerprint != "" {
+		for _, row := range all {
+			if subtitleHashMatches(row.MovieHash, payload.Fingerprint) {
+				fingerprintMatchedLanguages[row.Language] = true
+				fingerprintMatched = true
+			}
+		}
+		filtered := make([]publicSubtitle, 0, len(all))
+		for _, row := range all {
+			if subtitleHashMatches(row.MovieHash, payload.Fingerprint) || !fingerprintMatchedLanguages[row.Language] {
+				filtered = append(filtered, row)
+			}
+		}
+		all = filtered
+	}
 	priority := map[string]int{}
 	for i, language := range languages {
 		priority[language] = i
 	}
 	sort.SliceStable(all, func(i, j int) bool {
+		iPreferred := s.isPreviousSubtitleChoice(payload.Fingerprint, all[i])
+		jPreferred := s.isPreviousSubtitleChoice(payload.Fingerprint, all[j])
+		if iPreferred != jPreferred {
+			return iPreferred
+		}
 		if priority[all[i].Language] != priority[all[j].Language] {
 			return priority[all[i].Language] < priority[all[j].Language]
 		}
@@ -318,6 +346,7 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 	})
 	items := []map[string]interface{}{}
 	seen := map[sourceNumber]bool{}
+	previousChoices := s.previousSubtitleFileChoices(payload.Fingerprint)
 	for _, row := range all {
 		if seen[row.FileID] {
 			continue
@@ -325,17 +354,64 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 		seen[row.FileID] = true
 		locale, _ := body["locale"].(string)
 		meta := subtitlemeta.Describe(subtitlemeta.Input{ID: uint64(row.FileID), Language: row.Language, Codec: strings.TrimPrefix(filepath.Ext(row.FileName), "."), SDH: row.Hearing == "1"}, locale)
-		items = append(items, map[string]interface{}{"fileId": row.FileID, "fileName": row.FileName, "language": subtitleLanguage(row.Language), "release": row.Release, "downloads": row.Downloads, "hashMatch": strings.Contains(row.Match, "moviehash"), "hearingImpaired": row.Hearing == "1", "provider": "opensubtitles-public", "track": meta})
+		items = append(items, map[string]interface{}{"fileId": row.FileID, "fileName": row.FileName, "language": subtitleLanguage(row.Language), "release": row.Release, "downloads": row.Downloads, "hashMatch": subtitleHashMatches(row.MovieHash, payload.Fingerprint) || strings.Contains(row.Match, "moviehash"), "previousTorrentChoice": s.isPreviousSubtitleChoice(payload.Fingerprint, row), "hearingImpaired": row.Hearing == "1", "provider": "opensubtitles-public", "track": meta})
 		if len(items) >= 60 {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]interface{}{"items": items, "query": query, "matchMode": map[bool]string{true: "imdb", false: "title"}[normalizeIMDB(identity.IMDB) != ""], "partial": failures > 0})
+	for _, language := range languages {
+		if fingerprintMatchedLanguages[language] {
+			continue
+		}
+		choice, ok := previousChoices[language]
+		if !ok || choice.FileID == 0 || seen[sourceNumber(choice.FileID)] {
+			continue
+		}
+		fileName := choice.FileName
+		if fileName == "" {
+			fileName = strconv.FormatUint(choice.FileID, 10) + ".srt"
+		}
+		locale, _ := body["locale"].(string)
+		meta := subtitlemeta.Describe(subtitlemeta.Input{
+			ID: uint64(choice.FileID), Language: language,
+			Codec: strings.TrimPrefix(filepath.Ext(fileName), "."), SDH: choice.HearingImpaired,
+		}, locale)
+		remembered := map[string]interface{}{
+			"fileId": choice.FileID, "fileName": fileName, "language": subtitleLanguage(language),
+			"release": choice.Release, "downloads": choice.Downloads, "hashMatch": false,
+			"previousTorrentChoice": true, "hearingImpaired": choice.HearingImpaired,
+			"provider": "opensubtitles-public", "track": meta,
+		}
+		items = append([]map[string]interface{}{remembered}, items...)
+		seen[sourceNumber(choice.FileID)] = true
+	}
+	matchMode := map[bool]string{true: "imdb", false: "title"}[normalizeIMDB(identity.IMDB) != ""]
+	if fingerprintMatched {
+		matchMode = "fingerprint"
+	}
+	response := map[string]interface{}{"items": items, "query": query, "matchMode": matchMode, "partial": failures > 0}
+	if payload.Fingerprint != "" {
+		response["torrentFingerprint"] = payload.Fingerprint
+		if fingerprintMatched {
+			response["fingerprintMode"] = "matched"
+		} else {
+			response["fingerprintMode"] = "no-match"
+		}
+	}
+	if payload.FingerprintReason != "" {
+		response["hashFallbackReason"] = payload.FingerprintReason
+	}
+	writeJSON(w, 200, response)
 }
 func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, body map[string]interface{}) {
 	var payload struct {
-		FileID   uint64 `json:"fileId"`
-		Language string `json:"language"`
+		FileID             uint64 `json:"fileId"`
+		Language           string `json:"language"`
+		TorrentFingerprint string `json:"torrentFingerprint"`
+		FileName           string `json:"fileName"`
+		Release            string `json:"release"`
+		Downloads          uint64 `json:"downloads"`
+		HearingImpaired    bool   `json:"hearingImpaired"`
 	}
 	raw, _ := json.Marshal(body)
 	if json.Unmarshal(raw, &payload) != nil || payload.FileID == 0 {
@@ -365,6 +441,10 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 					value["cached"] = true
 					value["language"] = payload.Language
 					value["downloadAttempts"] = 0
+					s.rememberSubtitleFileChoice(payload.TorrentFingerprint, SubtitleFileChoice{
+						FileID: payload.FileID, FileName: payload.FileName, Language: payload.Language,
+						Release: payload.Release, Downloads: payload.Downloads, HearingImpaired: payload.HearingImpaired,
+					})
 					writeJSON(w, 200, value)
 					return
 				}
@@ -412,6 +492,10 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 			trimSubtitleCache(cacheDir)
 		}
 	}
+	s.rememberSubtitleFileChoice(payload.TorrentFingerprint, SubtitleFileChoice{
+		FileID: payload.FileID, FileName: payload.FileName, Language: payload.Language,
+		Release: payload.Release, Downloads: payload.Downloads, HearingImpaired: payload.HearingImpaired,
+	})
 	writeJSON(w, 200, value)
 }
 func trimSubtitleCache(dir string) {

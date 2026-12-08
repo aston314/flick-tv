@@ -30,6 +30,10 @@ flick-upstream = { package = "flick", path = "../patches/flick", default-feature
 [target.'cfg(target_os = "android")'.dependencies]
 rustls-platform-verifier = { version = "=0.7.1", features = ["standalone-android"] }
 
+[dev-dependencies]
+tempfile = "3"
+librqbit = { path = "../patches/librqbit", default-features = false, features = ["rust-tls"] }
+
 [patch.crates-io]
 rustls-platform-verifier = { path = "../compat/rustls-platform-verifier" }
 librqbit = { path = "../patches/librqbit" }

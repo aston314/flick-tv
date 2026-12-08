@@ -1,151 +1,203 @@
-//! HTTP adaptation only. Search, sorting, saving and the hash algorithm belong
-//! to the pinned upstream module; never hash sparse/unverified torrent bytes.
-use super::{ApiError, AppState};
+//! Local torrent-file identity used to remember a subtitle choice for the
+//! same exact file. This endpoint does not contact any subtitle provider.
+use super::AppState;
 use anyhow::{Context, Result, ensure};
 use axum::{Json, extract::State};
-use flick_upstream::subtitles::{Client, SubtitleResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{io::{Seek, SeekFrom, Write}, path::PathBuf, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{
+    io::{Seek, SeekFrom, Write},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SearchRequest {
-    #[serde(default)] query: String,
-    #[serde(default)] title: String,
-    #[serde(default)] hash: Option<String>,
-    #[serde(default)] languages: String,
-    #[serde(default)] api_key: String,
-    #[serde(default)] torrent_id: Option<String>,
-    #[serde(default)] index: usize,
+pub(super) struct FingerprintRequest {
+    torrent_id: String,
+    #[serde(default)]
+    index: usize,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct DownloadRequest {
-    #[serde(alias = "file_id")] file_id: u64,
-    #[serde(alias = "file_name")] file_name: String,
-    language: String,
-    #[serde(default)] release: String,
-    #[serde(default)] downloads: u64,
-    #[serde(default, alias = "hash_match")] hash_match: bool,
-    #[serde(default, alias = "hearing_impaired")] hearing_impaired: bool,
-    #[serde(alias = "video_stem")] video_stem: String,
-    #[serde(default)] api_key: String,
-}
-
-pub(super) async fn search(State(state): State<Arc<AppState>>, Json(body): Json<SearchRequest>) -> Result<Json<Value>, ApiError> {
-    let key = if body.api_key.is_empty() { &state.subtitle_key } else { &body.api_key };
-    let client = Client::new(key)?;
-    let query = if body.query.trim().is_empty() {
-        flick_upstream::subtitles::query_from_title(&body.title)
-    } else { body.query.trim().to_owned() };
-    ApiError::require(!query.is_empty() || body.hash.is_some(), "Enter a video title")?;
-    let hash = match (body.hash, body.torrent_id) {
-        (Some(hash), _) => Some(hash),
-        (None, Some(id)) => verified_hash(&state, &id, body.index).await,
-        _ => None,
-    };
-    let languages = if body.languages.is_empty() { "zh,en" } else { &body.languages };
-    let results = client.search(&query, hash.as_deref(), languages).await?;
-    let items = results.into_iter().map(|r| json!({
-        "fileId":r.file_id,"fileName":r.file_name,"language":r.language,
-        "release":r.release,"downloads":r.downloads,"hashMatch":r.hash_match,
-        "hearingImpaired":r.hearing_impaired,
-    })).collect::<Vec<_>>();
-    Ok(Json(json!({"items":items,"query":query,"matchMode":if hash.is_some() {"hash"} else {"title"}})))
-}
-
-pub(super) async fn download(State(state): State<Arc<AppState>>, Json(body): Json<DownloadRequest>) -> Result<Json<Value>, ApiError> {
-    ApiError::require(body.file_id>0, "Invalid subtitle file")?;
-    let _download_guard = state.subtitle_download.lock().await;
-    let cache_dir = state.subtitle_dir.join("cache");
-    let cached = cache_dir.join(format!("{}.json",body.file_id));
-    if let Ok(bytes) = tokio::fs::read(&cached).await {
-        if let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) {
-            value["cached"]=json!(true);
-            return Ok(Json(value));
-        }
+pub(super) async fn fingerprint(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<FingerprintRequest>,
+) -> Json<Value> {
+    match verified_fingerprint(&state, &body.torrent_id, body.index).await {
+        Some((hash, size)) => Json(json!({
+            "hash": hash,
+            "size": size,
+            "matchMode": "local-file"
+        })),
+        None => Json(json!({"matchMode":"unavailable"})),
     }
-    let key = if body.api_key.is_empty() { &state.subtitle_key } else { &body.api_key };
-    let client = Client::new(key)?;
-    let result = SubtitleResult {file_id:body.file_id,file_name:body.file_name,language:body.language,
-        release:body.release,downloads:body.downloads,hash_match:body.hash_match,hearing_impaired:body.hearing_impaired};
-    let subtitle = client.download(&result).await?;
-    let folder = state.subtitle_dir.clone();
-    let stem = body.video_stem;
-    let path = tokio::task::spawn_blocking(move || subtitle.save(&folder,&stem)).await??;
-    let bytes = tokio::fs::read(&path).await?;
-    let text = decode(&bytes)?;
-    let value = json!({"fileName":path.file_name().unwrap_or_default().to_string_lossy(),
-        "extension":path.extension().unwrap_or_default().to_string_lossy(),
-        "language":result.language,"text":text,"cached":false});
-    tokio::fs::create_dir_all(&cache_dir).await?;
-    // Cache the decoded file rather than the expiring download link. Reopening
-    // the same result must not spend another OpenSubtitles download quota.
-    let temp = cached.with_extension(format!("{}.tmp",nonce()));
-    tokio::fs::write(&temp,serde_json::to_vec(&value)?).await?;
-    tokio::fs::rename(&temp,&cached).await?;
-    Ok(Json(value))
 }
 
-fn decode(bytes: &[u8]) -> Result<String> {
-    ensure!(!bytes.contains(&0) || bytes.starts_with(&[0xff,0xfe]) || bytes.starts_with(&[0xfe,0xff]), "Bitmap subtitles require image extraction; choose SRT, VTT or ASS");
-    if let Ok(text)=std::str::from_utf8(bytes) { return Ok(text.trim_start_matches('\u{feff}').to_owned()); }
-    let mut detector=chardetng::EncodingDetector::new();detector.feed(bytes,true);
-    let encoding=encoding_rs::Encoding::for_bom(bytes).map(|v|v.0).unwrap_or_else(||detector.guess(None,true));
-    let (text,_,errors)=encoding.decode(bytes);
-    ensure!(!errors,"Could not decode subtitle text");
-    Ok(text.into_owned())
+async fn verified_fingerprint(state: &AppState, id: &str, index: usize) -> Option<(String, u64)> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let key = format!("{id}:{index}");
+    if let Some(value) = state.hashes.lock().await.get(&key) {
+        return Some(value.clone());
+    }
+
+    let stream = tokio::time::timeout_at(deadline, state.session.open_stream(id, index))
+        .await
+        .ok()?
+        .ok()?;
+    let mut stream = stream.into_blocking(&tokio::runtime::Handle::current());
+    let _cancel_on_drop = CancelRead(stream.canceller());
+    let folder = state.subtitle_dir.clone();
+    let work = tokio::task::spawn_blocking(move || -> Result<(String, u64)> {
+        let size = stream.len();
+        ensure!(size >= 65_536, "Video too small for file fingerprint");
+        std::fs::create_dir_all(&folder)?;
+        let probe = Probe(folder.join(format!("fingerprint-{}.tmp", nonce())));
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&probe.0)?;
+        file.set_len(size)?;
+        for offset in [0, size - 65_536] {
+            stream.seek(offset)?;
+            let mut data = vec![0; 65_536];
+            let mut read = 0;
+            while read < data.len() {
+                let count = stream.read(&mut data[read..])?;
+                ensure!(count > 0, "Unexpected end of video");
+                read += count;
+            }
+            file.seek(SeekFrom::Start(offset))?;
+            file.write_all(&data)?;
+        }
+        file.flush()?;
+        let hash = flick_upstream::subtitles::movie_hash(&probe.0)
+            .context("Identify selected torrent file")?;
+        Ok((hash, size))
+    });
+    let outcome = tokio::time::timeout_at(deadline, work).await;
+    let fingerprint = outcome.ok()?.ok()?.ok()?;
+    state.hashes.lock().await.insert(key, fingerprint.clone());
+    Some(fingerprint)
 }
 
 struct Probe(PathBuf);
-impl Drop for Probe { fn drop(&mut self) { let _=std::fs::remove_file(&self.0); } }
-struct CancelRead(tokio_util::sync::CancellationToken);
-impl Drop for CancelRead { fn drop(&mut self) { self.0.cancel(); } }
-fn nonce() -> u128 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() }
+impl Drop for Probe {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
-async fn verified_hash(state: &AppState,id: &str,index: usize) -> Option<String> {
-    let deadline=tokio::time::Instant::now()+Duration::from_secs(2);
-    let key=format!("{id}:{index}");
-    if let Some(hash)=state.hashes.lock().await.get(&key) { return Some(hash.clone()); }
-    let stream=tokio::time::timeout_at(deadline,state.session.open_stream(id,index)).await.ok()?.ok()?;
-    let mut stream=stream.into_blocking(&tokio::runtime::Handle::current());
-    let _cancel_on_drop=CancelRead(stream.canceller());
-    let folder=state.subtitle_dir.clone();
-    let work=tokio::task::spawn_blocking(move || -> Result<String> {
-        let size=stream.len();
-        ensure!(size>=65536,"Video too small for hash");
-        std::fs::create_dir_all(&folder)?;
-        let probe=Probe(folder.join(format!("hash-{}.tmp",nonce())));
-        let mut file=std::fs::OpenOptions::new().create_new(true).read(true).write(true).open(&probe.0)?;
-        file.set_len(size)?;
-        for offset in [0,size-65536] {
-            stream.seek(offset)?;
-            let mut data=vec![0;65536];let mut n=0;
-            while n<data.len() { let read=stream.read(&mut data[n..])?;ensure!(read>0,"Unexpected end of video");n+=read; }
-            file.seek(SeekFrom::Start(offset))?;file.write_all(&data)?;
-        }
-        file.flush()?;
-        // Delegate the actual OpenSubtitles hash algorithm to upstream.
-        flick_upstream::subtitles::movie_hash(&probe.0).context("Identify video")
-    });
-    let outcome=tokio::time::timeout_at(deadline,work).await;
-    let hash=outcome.ok()?.ok()?.ok()?;
-    state.hashes.lock().await.insert(key,hash.clone());
-    Some(hash)
+struct CancelRead(tokio_util::sync::CancellationToken);
+impl Drop for CancelRead {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+fn nonce() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn webview_download_contract_accepts_camel_case() {
-        let request:DownloadRequest=serde_json::from_value(json!({"fileId":42,"fileName":"Movie.zh.srt","language":"zh","videoStem":"Movie","hashMatch":true})).unwrap();
-        assert_eq!(request.file_id,42);assert!(request.hash_match);
-    }
-    #[test] fn decodes_bom_and_chinese_legacy_text() {
-        assert_eq!(decode(b"\xef\xbb\xbfHello").unwrap(),"Hello");
-        assert_eq!(decode(&[0xff,0xfe,0x2d,0x4e,0x87,0x65]).unwrap(),"中文");
-        assert!(decode(b"\x00bitmap").is_err());
+    use flick_upstream::torrent::{TorrentInput, TransferConfig, TransferSession};
+    use librqbit::{AddTorrent, AddTorrentOptions, ListenerOptions, Session, SessionOptions};
+    use std::{collections::HashMap, net::SocketAddr};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fingerprints_the_selected_file_from_a_verified_torrent_stream() -> Result<()> {
+        const PIECE_BYTES: usize = 64 * 1024;
+        let root = tempfile::tempdir()?;
+        let seed_dir = root.path().join("seed");
+        std::fs::create_dir(&seed_dir)?;
+        let video_path = seed_dir.join("hash-fixture.mkv");
+        let bytes = (0..512 * 1024)
+            .map(|index| ((index * 37 + index / 101) % 251) as u8)
+            .collect::<Vec<_>>();
+        std::fs::write(&video_path, &bytes)?;
+        let torrent = librqbit::create_torrent(
+            &video_path,
+            librqbit::CreateTorrentOptions {
+                piece_length: Some(PIECE_BYTES as u32),
+                ..Default::default()
+            },
+            &librqbit::spawn_utils::BlockingSpawner::new(1),
+        )
+        .await?;
+        let torrent_bytes = torrent.as_bytes()?.to_vec();
+        let seed = Session::new_with_opts(
+            seed_dir.clone(),
+            SessionOptions {
+                dht: None,
+                listen: Some(ListenerOptions {
+                    listen_addr: ([127, 0, 0, 1], 0).into(),
+                    ..Default::default()
+                }),
+                disable_local_service_discovery: true,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let seed_handle = seed
+            .add_torrent(
+                AddTorrent::from_bytes(torrent_bytes.clone()),
+                Some(AddTorrentOptions {
+                    output_folder: Some(seed_dir.to_string_lossy().into_owned()),
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await?
+            .into_handle()
+            .context("Missing local seed torrent")?;
+        tokio::time::timeout(Duration::from_secs(10), seed_handle.wait_until_completed()).await??;
+        let peer: SocketAddr = seed.listen_addr().context("Missing local seed listener")?;
+
+        let receiver = TransferSession::start(TransferConfig::local(
+            root.path().join("receiver"),
+            root.path().join("receiver-state"),
+        ))
+        .await?;
+        let resolved = receiver
+            .resolve(
+                TorrentInput::Bytes(torrent_bytes),
+                vec![peer],
+                Duration::from_secs(10),
+            )
+            .await?;
+        let id = receiver.download(&resolved, Some(vec![0])).await?;
+        receiver.resume(&id, vec![peer]).await?;
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            receiver.wait_for_completion(&id, Duration::from_secs(20)),
+        )
+        .await??;
+
+        let state = AppState {
+            session: Arc::new(receiver),
+            instance_id: "hash-test".to_owned(),
+            subtitle_dir: root.path().join("subtitles"),
+            resolved: tokio::sync::Mutex::new(HashMap::new()),
+            hashes: tokio::sync::Mutex::new(HashMap::new()),
+        };
+        let (actual, size) = verified_fingerprint(&state, &id, 0)
+            .await
+            .context("Could not fingerprint the selected verified torrent file")?;
+        let expected = flick_upstream::subtitles::movie_hash(&video_path)?;
+        assert_eq!(actual, expected);
+        assert_eq!(size, bytes.len() as u64);
+        assert_eq!(
+            state.hashes.lock().await.get(&format!("{id}:0")),
+            Some(&(expected, bytes.len() as u64))
+        );
+        state.session.shutdown().await;
+        seed.stop().await;
+        Ok(())
     }
 }

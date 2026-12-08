@@ -23,14 +23,14 @@ func send(t *testing.T, s *Server, method, path, body string) *httptest.Response
 	s.ServeHTTP(w, r)
 	return w
 }
-func TestPreferencesAndHistorySurviveCoreRestartWithoutExposingKey(t *testing.T) {
+func TestPreferencesAndHistorySurviveCoreRestartWithoutSubtitleAPIKey(t *testing.T) {
 	dir := t.TempDir()
 	s := New(product.Load(), "one", true, "")
 	if err := s.OpenState(dir); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"seekStep":15,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":28,"subtitleDelay":0.1,"subtitleOrder":"translation-first","apiKey":"test-private-value"}`
-	if w := send(t, s, "PUT", "/api/settings", body); w.Code != 200 || strings.Contains(w.Body.String(), "test-private-value") {
+	body := `{"seekStep":15,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":28,"subtitleDelay":0.1,"subtitleOrder":"translation-first"}`
+	if w := send(t, s, "PUT", "/api/settings", body); w.Code != 200 || strings.Contains(w.Body.String(), "apiKey") {
 		t.Fatalf("settings response: %d %s", w.Code, w.Body.String())
 	}
 	progress := `{"id":"sintel","title":"Sintel","position":2.5,"duration":6,"completed":false}`
@@ -41,7 +41,7 @@ func TestPreferencesAndHistorySurviveCoreRestartWithoutExposingKey(t *testing.T)
 	if err := restarted.OpenState(dir); err != nil {
 		t.Fatal(err)
 	}
-	if restarted.state.SubtitleKey != "test-private-value" || restarted.state.Settings.SeekStep != 15 || restarted.state.Settings.SubtitleOrder != "translation-first" {
+	if restarted.state.Settings.SeekStep != 15 || restarted.state.Settings.SubtitleOrder != "translation-first" {
 		t.Fatal("lost preferences")
 	}
 	if restarted.state.History["sintel"].Position != 2.5 {
@@ -55,8 +55,8 @@ func TestPreferencesAndHistorySurviveCoreRestartWithoutExposingKey(t *testing.T)
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("state permissions", err)
 	}
-	if w := send(t, restarted, "GET", "/api/settings", ""); strings.Contains(w.Body.String(), "test-private-value") {
-		t.Fatal("key exposed")
+	if w := send(t, restarted, "GET", "/api/settings", ""); strings.Contains(w.Body.String(), "keyConfigured") {
+		t.Fatal("obsolete subtitle API key setting is still exposed")
 	}
 }
 

@@ -44,11 +44,9 @@ struct Args {
 struct AppState {
     session: Arc<TransferSession>,
     instance_id: String,
-    subtitle_key: String,
     subtitle_dir: PathBuf,
     resolved: tokio::sync::Mutex<HashMap<String, flick_upstream::torrent::ResolvedTorrent>>,
-    hashes: tokio::sync::Mutex<HashMap<String, String>>,
-    subtitle_download: tokio::sync::Mutex<()>,
+    hashes: tokio::sync::Mutex<HashMap<String, (String, u64)>>,
 }
 
 #[derive(Deserialize)]
@@ -109,11 +107,9 @@ async fn main() -> Result<()> {
     let state = Arc::new(AppState {
         session: Arc::new(session),
         instance_id: args.instance_id.clone(),
-        subtitle_key: std::env::var("FLICK_OPENSUBTITLES_KEY").unwrap_or_default(),
         subtitle_dir,
         resolved: tokio::sync::Mutex::new(HashMap::new()),
         hashes: tokio::sync::Mutex::new(HashMap::new()),
-        subtitle_download: tokio::sync::Mutex::new(()),
     });
 
     let router = Router::new()
@@ -124,8 +120,7 @@ async fn main() -> Result<()> {
         .route("/v1/torrents/release-all", post(release_all_playback))
         .route("/v1/torrents/{id}/media", get(media))
         .route("/v1/library", get(library))
-        .route("/v1/subtitles/search", post(subtitles_api::search))
-        .route("/v1/subtitles/download", post(subtitles_api::download))
+        .route("/v1/subtitles/fingerprint", post(subtitles_api::fingerprint))
         .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port)).await?;

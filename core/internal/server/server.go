@@ -759,6 +759,9 @@ func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string
 		return
 	}
 	if action == "search" {
+		if fallbackReason := s.addTorrentSubtitleFingerprint(r, body); fallbackReason != "" {
+			body["hashFallbackReason"] = fallbackReason
+		}
 		s.publicSubtitleSearch(w, r, body)
 	} else {
 		s.publicSubtitleDownload(w, r, body)

@@ -52,7 +52,7 @@
   function preparationPoster(item) {
     var identity = context(item);
     var source = identity.posterUrl || item && item.posterUrl || '';
-    return String(source).replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i, '$1w780$2');
+    return String(source).replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i, '$1w500$2');
   }
   function groupKey(item) {
     var identity = context(item);

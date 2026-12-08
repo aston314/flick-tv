@@ -265,7 +265,7 @@ test('download button keeps its card anchor when the shared focus style is appli
  assert.match(action[1],/border:\s*1px solid rgba\(185,199,255,/);
  assert.match(action[1],/z-index:\s*4/);
  assert.ok(compactCard&&actionCard,'compact and download-action card spacing are defined separately');
- assert.match(compactCard[1],/padding:\s*18px 16px 16px 22px/);
+ assert.match(compactCard[1],/padding:\s*18px 16px 16px;/);
  assert.match(actionCard[1],/padding-bottom:\s*58px/);
  assert.match(focused[1],/position:\s*absolute/);
  assert.match(focused[1],/right:\s*10px/);

@@ -46,14 +46,14 @@ test('recently watched and all-media cards prefer portrait poster artwork', () =
   assert.equal(presentation.portraitPoster(item), 'https://image.tmdb.org/t/p/w342/context-poster.jpg');
 });
 
-test('playback preparation prefers the TMDB poster and requests a moderate image size', () => {
+test('playback preparation prefers the TMDB poster and requests a compact image size', () => {
   const item = {
     posterUrl: '/api/posters?id=movie:0',
     subtitleContext: {
       posterUrl: 'https://image.tmdb.org/t/p/w342/poster.jpg'
     }
   };
-  assert.equal(presentation.preparationPoster(item), 'https://image.tmdb.org/t/p/w500/poster.jpg');
+  assert.equal(presentation.preparationPoster(item), 'https://image.tmdb.org/t/p/w300/poster.jpg');
 });
 
 test('playback preparation keeps non-TMDB poster URLs and upgrades TMDB sizes', () => {
@@ -63,7 +63,7 @@ test('playback preparation keeps non-TMDB poster URLs and upgrades TMDB sizes', 
   );
   assert.equal(
     presentation.preparationPoster({ subtitleContext: { posterUrl: 'https://image.tmdb.org/t/p/w780/poster.jpg' } }),
-    'https://image.tmdb.org/t/p/w500/poster.jpg'
+    'https://image.tmdb.org/t/p/w300/poster.jpg'
   );
 });
 

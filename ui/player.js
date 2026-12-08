@@ -197,7 +197,7 @@
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
       '<div class="player-frame-cover"' + (this.needsFrameCover(item) ? '' : ' hidden') + ' aria-hidden="true"></div>' +
-      '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading" data-player-subheading>' + this.options.escape(Model.videoSubheading(item.meta, this.videoResolution)) + '</span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
+      '<div class="player-header"><div><strong>' + this.options.escape(mediaTitle) + '</strong><span class="player-subheading"><span data-player-subheading>' + this.options.escape(Model.videoSubheading(item.meta, this.videoResolution)) + '</span><span class="player-stream-stats" data-player-stream-stats hidden></span></span></div>' + (this.android ? '' : b('player-close', '返回', 'close')) + '</div>' +
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p><div class="player-error-actions">' + this.errorActionButton('player-retry', '重新播放', 'retryPlay', 'retry') + this.errorActionButton('player-error-close', '返回', 'back', 'close') + '</div></div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
@@ -778,6 +778,18 @@
   };
   Player.prototype.event = function (event, detail) {
     if (!this.item) return;
+    if (event === 'buffer-status') {
+      try {
+        var sample = JSON.parse(detail || '{}'), stats = this.streamStats;
+        if (stats && !this.scrub && !this.seekPending && typeof sample.positionSeconds === 'number' && Math.abs(sample.positionSeconds - this.model.position) < 3) {
+          stats.buffer = typeof sample.bufferSeconds === 'number' && isFinite(sample.bufferSeconds) && sample.bufferSeconds >= 0 ? sample.bufferSeconds : null;
+          stats.bufferAt = Date.now();
+          this.paintStreamStats();
+        }
+      } catch (_) {}
+      return;
+    }
+    if (event === 'seeking' || event === 'paused' || event === 'ended' || event === 'failed') this.resetStreamStats();
     if (event === 'poster') {
       try { var poster = JSON.parse(detail); this.posterSaved = true; this.item.posterUrl = poster.posterUrl; this.options.poster(this.item.id, poster.posterUrl); } catch (_) {}
       return;
@@ -900,6 +912,7 @@
     this.paintTimeline();
     this.root.querySelector('[data-loop-label]').textContent = this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB);
     this.root.querySelector('[data-subtitle-name]').textContent = this.subtitleName;
+    this.paintStreamStats();
     if (m.phase === 'failed' || m.phase === 'ended' || m.paused) this.showControls();
   };
   Player.prototype.updateVideoResolution = function (width, height) {
@@ -907,6 +920,67 @@
     var subheading = this.root.querySelector('[data-player-subheading]');
     var current = this.root.querySelector('[data-quality-current]'); if (current) current.textContent = this.videoResolution || '等待画面';
     if (subheading) subheading.textContent = Model.videoSubheading(this.item && this.item.meta, this.videoResolution);
+  };
+  Player.prototype.resetStreamStats = function () {
+    var stats = this.streamStats;
+    this.streamStats = null;
+    if (stats && stats.request && stats.request.abort) stats.request.abort();
+    this.paintStreamStats();
+  };
+  Player.prototype.paintStreamStats = function () {
+    if (!this.root || !this.root.querySelector) return;
+    var node = this.root.querySelector('[data-player-stream-stats]');
+    if (!node) return;
+    var stats = this.streamStats, now = Date.now(), model = this.model;
+    var speedKnown = stats && stats.speed != null && now - stats.speedAt < 3000;
+    var bufferKnown = stats && stats.buffer != null && now - stats.bufferAt < 3000;
+    node.hidden = !this.item || !this.item.torrentId || model.paused || model.phase === 'failed' || model.phase === 'ended' || !!this.scrub || !!this.seekPending || !speedKnown && !bufferKnown;
+    if (node.hidden) return;
+    var speed = speedKnown ? formatRate(stats.speed) : '—';
+    var text = ' · 下载 ' + speed + ' · 缓冲 ' + (bufferKnown ? formatTime(stats.buffer) : '—');
+    if (node.textContent !== text) node.textContent = text;
+    // Zero download speed can mean the cache is full. Only the actual playback
+    // state and measured forward buffer determine the colour.
+    var tone = model.firstFrame && model.phase === 'buffering' ? 'stalled' : !bufferKnown ? '' : stats.buffer >= 15 ? 'good' : 'low';
+    if (node.getAttribute('data-tone') !== tone) node.setAttribute('data-tone', tone);
+  };
+  Player.prototype.pollStreamStats = function (now) {
+    var item = this.item, model = this.model;
+    if (!item || !item.torrentId || model.paused || model.phase === 'failed' || model.phase === 'ended' || this.scrub || this.seekPending || this.hiddenControls || document.hidden) {
+      if (this.streamStats) this.resetStreamStats();
+      return;
+    }
+    var stats = this.streamStats;
+    if (!stats) stats = this.streamStats = { speed: null, buffer: null, lastPoll: 0, speedAt: 0, bufferAt: 0, request: null };
+    if (stats.lastPoll && now - stats.lastPoll < 1000) return;
+    stats.lastPoll = now;
+    if (this.native) this.command('buffer-status', {});
+    else if (this.video) {
+      stats.buffer = null;
+      var ranges = this.video.buffered, position = this.video.currentTime;
+      if (ranges && this.video.readyState >= 1) {
+        stats.buffer = 0;
+        for (var i = 0; i < ranges.length; i += 1) {
+          if (position >= ranges.start(i) && position < ranges.end(i)) { stats.buffer = ranges.end(i) - position; break; }
+        }
+      }
+      stats.bufferAt = now;
+    }
+    this.paintStreamStats();
+    if (stats.request || !this.options.request) return;
+    var self = this, session = this.session, pending = { abort: function () {} };
+    stats.request = pending;
+    var xhr = this.options.request('/api/torrent/' + encodeURIComponent(item.torrentId) + '/stats?index=' + encodeURIComponent(item.index), 'GET', null, function (error, value) {
+      if (self.session !== session || self.item !== item || self.streamStats !== stats || stats.request !== pending) return;
+      stats.request = null;
+      if (!error && value && value.torrentId === item.torrentId && Number(value.fileIndex) === Number(item.index) && typeof value.downloadBytesPerSecond === 'number' && isFinite(value.downloadBytesPerSecond) && value.downloadBytesPerSecond >= 0) {
+        stats.speed = value.downloadBytesPerSecond;
+        stats.speedAt = Date.now();
+      } else stats.speed = null;
+      self.paintStreamStats();
+    });
+    if (xhr) xhr.timeout = 2000;
+    pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };
   };
   Player.prototype.seekPosition = function () { return this.seekPending ? this.seekPending.position : this.model.position; };
   Player.prototype.paintTimeline = function () {
@@ -1110,6 +1184,7 @@
   Player.prototype.tick = function () {
     if (!this.item) return;
     var now = Date.now(), m = this.model;
+    this.pollStreamStats(now);
     if (this.trackLocale !== this.uiLocale()) { this.trackLocale = this.uiLocale(); this.passivePollAt = 0; this.normalizeNativeTracks(); this.refreshSubtitleMenu(); }
     if(!this.scrub)this.pollEmbedded();
     if (this.seekFeedback && !this.seekPending && this.seekFeedback.until <= now) { this.seekFeedback = null; this.paintTimeline(); }
@@ -1180,6 +1255,7 @@
   };
   Player.prototype.close = function (switching, nextItem) {
     var previous = this.item;
+    this.resetStreamStats();
     this.cancelSubtitleDownload();
     if (this.episodeResolveRequest && this.episodeResolveRequest.abort) this.episodeResolveRequest.abort(); this.episodeResolveRequest = null;
     if (this.episodeListRequest && this.episodeListRequest.abort) this.episodeListRequest.abort(); this.episodeListRequest = null;
@@ -2119,6 +2195,11 @@
   function formatTime(seconds) {
     var n = Math.max(0, Math.floor(Number(seconds) || 0)), h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), s = n % 60;
     return (h ? h + ':' : '') + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function formatRate(bytes) {
+    var value = Math.max(0, Number(bytes) || 0), units = ['B/s', 'KB/s', 'MB/s', 'GB/s'], index = 0;
+    while (value >= 1000 && index < units.length - 1) { value /= 1000; index += 1; }
+    return (index ? value.toFixed(1) : Math.round(value)) + ' ' + units[index];
   }
   window.FlickPlayer = Player;
 }());

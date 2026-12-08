@@ -408,6 +408,7 @@ final class NativeMedia3PlayerController {
         try {
             Object value=new org.json.JSONTokener(json).nextValue();
             if("pause".equals(name)){if(Boolean.TRUE.equals(value))player.pause();else player.play();}
+            else if("buffer-status".equals(name))emit("buffer-status",new JSONObject().put("bufferSeconds",Math.max(0,player.getTotalBufferedDuration())/1000d).put("positionSeconds",player.getCurrentPosition()/1000d).toString());
             else if("seek".equals(name))seek(((Number)value).doubleValue());
             else if("speed".equals(name)){float rate=(float)Math.max(.25,Math.min(3,((Number)value).doubleValue()));player.setPlaybackSpeed(rate);emit("speed",Float.toString(rate));}
             else if("volume".equals(name)){setVolumePercent((int)Math.round(((Number)value).doubleValue()),"web-control");}

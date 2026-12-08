@@ -34,6 +34,14 @@ can otherwise read/write that pointer concurrently. It retains the upstream
 cache object and scheduling policy, and skips readahead while no cache has
 been published. The seeded playback race test exercises this startup boundary.
 
+The fifth patch exposes the existing download-rate counter under its existing
+lock. The player's `/v1/torrents/{hash}/stats?index=N` endpoint reads only the
+active selected file's size and that counter. It does not enumerate pieces,
+files or cache ranges, open readers, activate torrents, or change priorities.
+The UI samples it at most once per second while the playback controls are
+visible. Forward buffer time comes from the player, not total torrent/cache
+bytes; unavailable buffer measurements remain unknown.
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote

@@ -232,6 +232,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .player-header { display: flex; align-items: flex-start; justify-content: space-between; pointer-events: auto; padding: 26px 32px 52px; }
 .player-header strong { max-width: 740px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 25px; }
 .player-subheading { display: block; color: #c5c9d5; margin-top: 6px; font-size: 13px; }
+.player-stream-stats { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.player-stream-stats[data-tone="good"] { color: #93dfb0; }
+.player-stream-stats[data-tone="low"] { color: #f0cf88; }
+.player-stream-stats[data-tone="stalled"] { color: #ff9aab; }
 .player-actions { padding: 40px 30px 24px; gap: 12px; }
 .player-controls { gap: 8px; }
 .player-controls .player-button { padding: 11px 13px; font-size: 14px; background: rgba(30,33,46,.86); border-color: rgba(255,255,255,.22); }
@@ -550,7 +554,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(90deg,#10162a 0,transparent 80%); }
 .catalog-detail-identity { position: relative; z-index: 1; display: flex; align-items: flex-start; width: 100%; }
 .catalog-detail-poster { position: relative; flex: 0 0 180px; width: 180px; height: 270px; overflow: hidden; border-radius: 12px; background: #202b49; box-shadow: 0 10px 24px rgba(0,0,0,.25); }
-.catalog-detail-poster img { width: 100%; height: 100%; object-fit: contain; }
+.catalog-detail-poster img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .catalog-detail-poster > span { display: block; margin-top: 115px; text-align: center; font-size: 38px; color: var(--violet); }
 .catalog-detail-copy { position: relative; flex: 1; min-width: 0; margin-left: 24px; }
 .catalog-type { font-size: 12px; color: var(--cyan); }

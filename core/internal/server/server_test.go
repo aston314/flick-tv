@@ -149,6 +149,21 @@ func TestPreparationControlForwardsIndexIdentityAndCancellation(t *testing.T) {
 	}
 }
 
+func TestPlaybackStatsProxiesOnlyTheRequestedFile(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/v1/torrents/hash/stats" || r.URL.Query().Get("index") != "2" {
+			t.Errorf("stats must not list all transfers: %s %s", r.Method, r.URL)
+		}
+		writeJSON(w, 200, map[string]any{"torrentId": "hash", "fileIndex": 2, "downloadBytesPerSecond": 6800000})
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, upstream.URL)
+	got := send(t, s, "GET", "/api/torrent/hash/stats?index=2", "")
+	if got.Code != 200 || !strings.Contains(got.Body.String(), `"downloadBytesPerSecond":6800000`) {
+		t.Fatalf("unexpected stats response: %d %s", got.Code, got.Body)
+	}
+}
+
 func TestTorrentReleaseRejectsPathInjection(t *testing.T) {
 	s := New(product.Load(), "test", false, "http://127.0.0.1:43210")
 	recorder := httptest.NewRecorder()

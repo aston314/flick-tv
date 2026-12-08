@@ -264,7 +264,7 @@
   }
   function videoSubheading(meta, resolution) {
     var parts = [];
-    if (meta) parts.push(String(meta));
+    if (meta) parts.push(String(meta).replace(/^Torrent\s*·\s*/i, '大小 '));
     if (resolution) parts.push('视频 ' + resolution);
     return parts.join(' · ');
   }

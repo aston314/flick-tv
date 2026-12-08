@@ -128,6 +128,10 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.prepare(w, r)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/stats") && strings.HasPrefix(r.URL.Path, "/v1/torrents/") {
+		e.playbackStats(w, r)
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
@@ -403,7 +407,7 @@ func (e *engine) libraryItems() []map[string]any {
 			if !containsIndex(v.Selected, f.Index) {
 				continue
 			}
-			item := map[string]any{"id": fmt.Sprintf("%s:%d", v.Hash, f.Index), "title": f.Title, "torrentId": v.Hash, "index": f.Index, "query": f.Title, "position": 0, "duration": 0, "progress": 0, "meta": fmt.Sprintf("Torrent · %.1f MB", float64(f.Length)/1e6)}
+			item := map[string]any{"id": fmt.Sprintf("%s:%d", v.Hash, f.Index), "title": f.Title, "torrentId": v.Hash, "index": f.Index, "query": f.Title, "position": 0, "duration": 0, "progress": 0, "meta": fmt.Sprintf("大小 %.1f MB", float64(f.Length)/1e6)}
 			addEpisode(item, f.Path)
 			items = append(items, item)
 		}

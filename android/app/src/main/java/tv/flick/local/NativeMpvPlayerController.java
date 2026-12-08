@@ -207,6 +207,18 @@ final class NativeMpvPlayerController {
                 else if ("mute".equals(name) || "pause".equals(name)) MPVLib.setPropertyBoolean(name, (Boolean)value);
                 else if ("audio".equals(name)) { MPVLib.setPropertyInt("aid", ((Number)value).intValue()); publishMetadata(); }
                 else if ("subtitle-buffer".equals(name)) publishSubtitleBuffer();
+                else if ("buffer-status".equals(name)) {
+                    // Read once on demand; do not observe per-packet cache events.
+                    try {
+                        Double seconds = MPVLib.getPropertyDouble("demuxer-cache-duration");
+                        Double position = MPVLib.getPropertyDouble("time-pos");
+                        JSONObject status = new JSONObject();
+                        if (seconds != null && !Double.isNaN(seconds) && !Double.isInfinite(seconds) && seconds >= 0)
+                            status.put("bufferSeconds", seconds);
+                        if (position != null) status.put("positionSeconds", position);
+                        emit("buffer-status", status.toString());
+                    } catch (Exception ignored) { /* Optional telemetry must not interrupt playback. */ }
+                }
                 else if ("subtitle".equals(name)) {
                     JSONObject selection = value instanceof JSONObject ? (JSONObject)value : new JSONObject().put("id", ((Number)value).intValue()).put("image", false);
                     int id = selection.getInt("id");

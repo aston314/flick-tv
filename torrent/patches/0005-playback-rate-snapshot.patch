@@ -1,0 +1,14 @@
+diff --git a/torr/playbackrate.go b/torr/playbackrate.go
+new file mode 100644
+--- /dev/null
++++ b/torr/playbackrate.go
+@@ -0,0 +1,9 @@
++package torr
++
++// PlaybackDownloadRate reads the existing rate counter without enumerating
++// files, pieces, cache ranges, or peers and never starts a download.
++func (t *Torrent) PlaybackDownloadRate() float64 {
++	t.muTorrent.Lock()
++	defer t.muTorrent.Unlock()
++	return t.DownloadSpeed
++}

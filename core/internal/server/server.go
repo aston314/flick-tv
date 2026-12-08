@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -120,6 +121,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.proxyTransfer(w, r, "/v1/torrents")
 	case r.URL.Path == "/api/torrent/remove":
 		s.removeTorrents(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/torrent/") && strings.HasSuffix(r.URL.Path, "/stats"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/torrent/"), "/stats")
+		if id == "" || strings.Contains(id, "/") || r.Method != http.MethodGet {
+			http.Error(w, "invalid stats request", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+		defer cancel()
+		s.proxyTransfer(w, r.WithContext(ctx), "/v1/torrents/"+url.PathEscape(id)+"/stats")
 	case strings.HasPrefix(r.URL.Path, "/api/torrent/") && strings.HasSuffix(r.URL.Path, "/prepare"):
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/torrent/"), "/prepare")
 		if id == "" || strings.Contains(id, "/") {

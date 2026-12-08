@@ -30,12 +30,76 @@ func (c downloaderSettings) public() map[string]any {
 	}
 }
 
+func (d *diskState) migrateDownloaders() bool {
+	if d.DownloaderProfiles == nil {
+		d.DownloaderProfiles = make(map[string]downloaderSettings)
+	}
+	legacy := d.Downloaders
+	if legacy == (downloaderSettings{}) {
+		return false
+	}
+	client := d.Settings.DownloadClient
+	// The old shared form could leave Aria2's endpoint selected as qBittorrent.
+	if endpoint, err := url.Parse(legacy.Endpoint); err == nil && strings.TrimRight(endpoint.Path, "/") == "/jsonrpc" {
+		client = "aria2"
+	}
+	if client != "aria2" && client != "qbittorrent" {
+		if legacy.Token != "" && legacy.Password == "" && legacy.Username == "" {
+			client = "aria2"
+		} else {
+			client = "qbittorrent"
+		}
+	}
+	if _, exists := d.DownloaderProfiles[client]; !exists {
+		profile := legacy
+		if client == "aria2" {
+			profile.Username, profile.Password = "", ""
+		} else {
+			profile.Token = ""
+		}
+		d.DownloaderProfiles[client] = profile
+	}
+	// Preserve credentials belonging to the other client without copying an
+	// endpoint or directory whose previous owner can no longer be recovered.
+	other := "aria2"
+	credentials := downloaderSettings{Token: legacy.Token}
+	if client == "aria2" {
+		other = "qbittorrent"
+		credentials = downloaderSettings{Username: legacy.Username, Password: legacy.Password}
+	}
+	if _, exists := d.DownloaderProfiles[other]; !exists && credentials != (downloaderSettings{}) {
+		d.DownloaderProfiles[other] = credentials
+	}
+	d.Downloaders = downloaderSettings{}
+	return true
+}
+
+func (d diskState) publicDownloaderProfiles() map[string]any {
+	profiles := make(map[string]any)
+	for _, client := range []string{"aria2", "qbittorrent"} {
+		profiles[client] = d.DownloaderProfiles[client].public()
+	}
+	return profiles
+}
+
+func downloaderClient(r *http.Request, selected string) string {
+	if client := r.URL.Query().Get("client"); client != "" {
+		return client
+	}
+	return selected
+}
+
 func (s *Server) downloaderConfigAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		s.mu.RLock()
-		config := s.state.Downloaders.public()
+		client := downloaderClient(r, s.state.Settings.DownloadClient)
+		config := s.state.DownloaderProfiles[client].public()
 		s.mu.RUnlock()
+		if client != "aria2" && client != "qbittorrent" && client != "none" {
+			downloaderError(w, http.StatusBadRequest, "不支持的下载器")
+			return
+		}
 		writeJSON(w, http.StatusOK, config)
 	case http.MethodPut:
 		var input struct {
@@ -51,7 +115,13 @@ func (s *Server) downloaderConfigAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Lock()
-		previous := s.state.Downloaders
+		client := downloaderClient(r, s.state.Settings.DownloadClient)
+		if client != "aria2" && client != "qbittorrent" {
+			s.mu.Unlock()
+			downloaderError(w, http.StatusBadRequest, "请先选择下载器")
+			return
+		}
+		previous := s.state.DownloaderProfiles[client]
 		if input.Endpoint != nil {
 			endpoint := strings.TrimSpace(*input.Endpoint)
 			if endpoint != "" {
@@ -82,15 +152,25 @@ func (s *Server) downloaderConfigAPI(w http.ResponseWriter, r *http.Request) {
 		if input.Directory != nil {
 			previous.Directory = strings.TrimSpace(*input.Directory)
 		}
+		if client == "aria2" {
+			previous.Username, previous.Password = "", ""
+		} else {
+			previous.Token = ""
+		}
 		if len(previous.Username) > 256 || len(previous.Password) > 1024 || len(previous.Token) > 1024 || len(previous.Directory) > 2048 {
 			s.mu.Unlock()
 			downloaderError(w, http.StatusBadRequest, "下载器设置长度超出限制")
 			return
 		}
-		old := s.state.Downloaders
-		s.state.Downloaders = previous
+		old := s.state.DownloaderProfiles
+		profiles := make(map[string]downloaderSettings, len(old)+1)
+		for key, value := range old {
+			profiles[key] = value
+		}
+		profiles[client] = previous
+		s.state.DownloaderProfiles = profiles
 		if err := s.saveStateLocked(); err != nil {
-			s.state.Downloaders = old
+			s.state.DownloaderProfiles = old
 			s.mu.Unlock()
 			downloaderError(w, http.StatusInternalServerError, "下载器设置未能保存")
 			return
@@ -113,7 +193,8 @@ func validateDownloaderEndpoint(raw string) (string, error) {
 func (s *Server) configuredDownloader() (string, downloaderSettings) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.state.Settings.DownloadClient, s.state.Downloaders
+	client := s.state.Settings.DownloadClient
+	return client, s.state.DownloaderProfiles[client]
 }
 
 func (s *Server) testDownloaderAPI(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +202,10 @@ func (s *Server) testDownloaderAPI(w http.ResponseWriter, r *http.Request) {
 		downloaderError(w, http.StatusMethodNotAllowed, "需要使用 POST")
 		return
 	}
-	client, config := s.configuredDownloader()
+	s.mu.RLock()
+	client := downloaderClient(r, s.state.Settings.DownloadClient)
+	config := s.state.DownloaderProfiles[client]
+	s.mu.RUnlock()
 	version, err := testDownloader(r.Context(), client, config)
 	if err != nil {
 		downloaderError(w, http.StatusBadGateway, err.Error())

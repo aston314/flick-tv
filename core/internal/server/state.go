@@ -52,18 +52,19 @@ type HistoryEntry struct {
 }
 
 type diskState struct {
-	RegionalOnlineProvider string                      `json:"regionalOnlineProvider,omitempty"`
-	OnlineProvider         string                      `json:"onlineProvider,omitempty"`
-	Settings               Preferences                 `json:"settings"`
-	Downloaders            downloaderSettings          `json:"downloaders,omitempty"`
-	SubtitleKey            string                      `json:"subtitleKey"`
-	TMDBToken              string                      `json:"tmdbToken,omitempty"`
-	History                map[string]HistoryEntry     `json:"history"`
-	HiddenMedia            map[string]bool             `json:"hiddenMedia,omitempty"`
-	Browsing               map[string]BrowseEntry      `json:"browsing,omitempty"`
-	MediaTitles            map[string]subtitleIdentity `json:"mediaTitles,omitempty"`
-	Watched                map[string]BrowseEntry      `json:"watched,omitempty"`
-	WatchedSchema          int                         `json:"watchedSchema,omitempty"`
+	RegionalOnlineProvider string                        `json:"regionalOnlineProvider,omitempty"`
+	OnlineProvider         string                        `json:"onlineProvider,omitempty"`
+	Settings               Preferences                   `json:"settings"`
+	Downloaders            downloaderSettings            `json:"downloaders,omitempty"`
+	DownloaderProfiles     map[string]downloaderSettings `json:"downloaderProfiles,omitempty"`
+	SubtitleKey            string                        `json:"subtitleKey"`
+	TMDBToken              string                        `json:"tmdbToken,omitempty"`
+	History                map[string]HistoryEntry       `json:"history"`
+	HiddenMedia            map[string]bool               `json:"hiddenMedia,omitempty"`
+	Browsing               map[string]BrowseEntry        `json:"browsing,omitempty"`
+	MediaTitles            map[string]subtitleIdentity   `json:"mediaTitles,omitempty"`
+	Watched                map[string]BrowseEntry        `json:"watched,omitempty"`
+	WatchedSchema          int                           `json:"watchedSchema,omitempty"`
 }
 
 func defaultState() diskState {
@@ -135,6 +136,7 @@ func (s *Server) OpenState(dir string) error {
 	if s.state.Settings.DownloadClient != "qbittorrent" && s.state.Settings.DownloadClient != "aria2" {
 		s.state.Settings.DownloadClient = "none"
 	}
+	downloadersMigrated := s.state.migrateDownloaders()
 	if s.state.Settings.EpisodePlaybackMode != "online" && s.state.Settings.EpisodePlaybackMode != "torrent" {
 		s.state.Settings.EpisodePlaybackMode = "torrent"
 	}
@@ -148,10 +150,12 @@ func (s *Server) OpenState(dir string) error {
 	if s.state.Watched == nil {
 		s.state.Watched = make(map[string]BrowseEntry)
 	}
-	if s.state.WatchedSchema < 1 {
-		s.migrateWatched()
+	if s.state.WatchedSchema < 1 || downloadersMigrated {
+		if s.state.WatchedSchema < 1 {
+			s.migrateWatched()
+		}
 		if err := s.saveStateLocked(); err != nil {
-			return fmt.Errorf("migrate watched history: %w", err)
+			return fmt.Errorf("migrate application state: %w", err)
 		}
 	}
 	pruneLanguageHints(dir)
@@ -354,7 +358,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "keyConfigured": s.state.SubtitleKey != "", "downloaders": s.state.Downloaders.public(), "fixture": s.fixture && s.transfer == ""})
+	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "keyConfigured": s.state.SubtitleKey != "", "downloaders": s.state.DownloaderProfiles[s.state.Settings.DownloadClient].public(), "downloaderProfiles": s.state.publicDownloaderProfiles(), "fixture": s.fixture && s.transfer == ""})
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

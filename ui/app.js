@@ -811,7 +811,7 @@
       sizes.push([p.subtitleSize, '自定义 · ' + p.subtitleSize]);
       sizes.sort(function (a, b) { return a[0] - b[0]; });
     }
-    var client = p.downloadClient || 'none', cfg = state.downloaders || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
+    var client = p.downloadClient || 'none', cfg = state.downloaders[client] || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
     var secretConfigured = isQB ? cfg.passwordConfigured : cfg.tokenConfigured;
     var ariaAddress = aria2Address(cfg.endpoint);
     var endpointMarkup = isAria ? '<label class="downloader-field"><span>Aria2 IP 地址</span><span class="downloader-endpoint"><span>http://</span><input type="text" inputmode="decimal" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="192.168.1.20" value="' + escape(ariaAddress.ip) + '"><span>/jsonrpc</span></span></label><label class="downloader-field"><span>Aria2 端口</span><input type="number" inputmode="numeric" min="1" max="65535" class="focusable downloader-input downloader-port" data-focus="downloader-port" aria-label="Aria2 端口" value="' + escape(ariaAddress.port) + '"></label>' : '<label class="downloader-field"><span>qBittorrent Web UI 地址</span><input type="url" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="http://192.168.1.20:8080" value="' + escape(cfg.endpoint || '') + '"></label>';
@@ -845,12 +845,14 @@
     return 'http://' + value + ':' + port + '/jsonrpc';
   }
   function bindDownloaderSettings() {
+    var client = state.preferences.downloadClient;
     var endpoint = content.querySelector('[data-focus="downloader-endpoint"]');
     var port = content.querySelector('[data-focus="downloader-port"]');
     var username = content.querySelector('[data-focus="downloader-username"]');
     var secret = content.querySelector('[data-focus="downloader-secret"]');
     var directory = content.querySelector('[data-focus="downloader-directory"]');
     function status(text, failed) {
+      if (state.preferences.downloadClient !== client) return;
       state.downloaderStatus = text;
       var node = content.querySelector('[data-downloader-status]');
       if (node) {
@@ -860,16 +862,16 @@
       }
     }
     function save(fields, done) {
-      state.downloaderQueue.push({fields:fields,done:done,status:status});
+      state.downloaderQueue.push({client:client,fields:fields,done:done,status:status});
       runDownloaderConfigQueue();
     }
     if (endpoint) endpoint.onchange = function () {
-      var value = downloaderEndpointValue(state.preferences.downloadClient,this.value,port && port.value);
+      var value = downloaderEndpointValue(client,this.value,port && port.value);
       if (value === null) { status('请输入有效的 Aria2 IPv4 地址。',true); return; }
       save({endpoint:value});
     };
     if (port) port.onchange = function () {
-      var value = downloaderEndpointValue(state.preferences.downloadClient,endpoint && endpoint.value,this.value);
+      var value = downloaderEndpointValue(client,endpoint && endpoint.value,this.value);
       if (value === null) { status('请输入有效的 Aria2 IPv4 地址和端口。',true); return; }
       save({endpoint:value});
     };
@@ -878,7 +880,7 @@
     if (secret) secret.onchange = function () {
       var value=this.value;
       if (!value) return;
-      var payload = state.preferences.downloadClient === 'aria2' ? {token:value} : {password:value};
+      var payload = client === 'aria2' ? {token:value} : {password:value};
       save(payload, function (error) {
         if (error || !secret) return;
         secret.value=''; secret.placeholder='已配置；留空保持不变';
@@ -887,26 +889,25 @@
     var test = content.querySelector('[data-action="test-downloader"]');
     var scan = content.querySelector('[data-action="scan-downloader"]');
     if (scan) scan.onclick = function () {
-      var client = state.preferences.downloadClient;
       if (client !== 'qbittorrent' && client !== 'aria2') { status('请先选择 qBittorrent 或 Aria2。',true); focus('setting-download-client',content); return; }
       if (preferenceStore.status('downloadClient') === 'saving' || preferenceStore.confirmed.downloadClient !== client) { status('下载器选择正在保存，请稍候再扫码。'); return; }
-      var cfg = state.downloaders || {}, initial;
+      var cfg = state.downloaders[client] || {}, initial;
       if (client === 'aria2') initial = {ip:endpoint && endpoint.value || '',port:Number(port && port.value) || 6800,directory:directory && directory.value || '',secretConfigured:!!cfg.tokenConfigured};
       else initial = {endpoint:endpoint && endpoint.value || '',username:username && username.value || '',directory:directory && directory.value || '',secretConfigured:!!cfg.passwordConfigured};
       openPhoneInput('downloader-' + client,'downloader-scan',function(value){ applyPhoneDownloaderConfig('downloader-' + client,value); },initial);
     };
     if (test) test.onclick = function () {
       if (test.getAttribute('aria-busy') === 'true') return;
-      if (state.preferences.downloadClient === 'none') { status('先选择 qBittorrent 或 Aria2。',true); return; }
+      if (client === 'none') { status('先选择 qBittorrent 或 Aria2。',true); return; }
       var fields = {};
       if (endpoint) {
-        fields.endpoint=downloaderEndpointValue(state.preferences.downloadClient,endpoint.value,port && port.value);
+        fields.endpoint=downloaderEndpointValue(client,endpoint.value,port && port.value);
         if (fields.endpoint === null) { status('请输入有效的 Aria2 IPv4 地址和端口。',true); return; }
       }
       if (username) fields.username=username.value;
       if (directory) fields.directory=directory.value;
-      if (secret && secret.value) fields[state.preferences.downloadClient === 'aria2' ? 'token' : 'password']=secret.value;
-      var clientName = state.preferences.downloadClient === 'aria2' ? 'Aria2' : 'qBittorrent';
+      if (secret && secret.value) fields[client === 'aria2' ? 'token' : 'password']=secret.value;
+      var clientName = client === 'aria2' ? 'Aria2' : 'qBittorrent';
       test.setAttribute('aria-disabled','true'); Loading.set(test,'正在保存…',true);
       status('正在保存下载器配置…');
       save(fields,function (saveError) {
@@ -914,7 +915,7 @@
         if (secret) { secret.value=''; secret.placeholder='已配置；留空保持不变'; }
         Loading.set(test,'正在测试…',true);
         status('配置已保存，正在测试与' + clientName + '的连接…');
-        request('/api/downloaders/test','POST',{},function(error,result){
+        request('/api/downloaders/test?client=' + encodeURIComponent(client),'POST',{},function(error,result){
           test.removeAttribute('aria-disabled'); Loading.set(test,'测试连接',false);
           status(error ? '连接失败：'+error.message : '连接成功 · '+clientName+' '+(result&&result.version||''),!!error);
         });
@@ -923,7 +924,7 @@
     var clearAuth = content.querySelector('[data-action="clear-downloader-auth"]');
     if (clearAuth) clearAuth.onclick = function () {
       save({clearAuth:true},function(error){
-        if(error)return;
+        if(error || state.page !== 'settings' || state.preferences.downloadClient !== client)return;
         state.downloaderStatus='';
         renderSettings();
         focus('downloader-endpoint',content);
@@ -935,6 +936,7 @@
     var config;
     try { config = JSON.parse(raw); } catch (_) { config = null; }
     function status(text, failed) {
+      if (state.preferences.downloadClient !== client) return;
       state.downloaderStatus = text;
       var node = content.querySelector('[data-downloader-status]');
       if (node) { node.textContent = text; node.classList.toggle('is-error',!!failed); }
@@ -945,12 +947,12 @@
       fields.username = config.username || '';
       if (config.password) fields.password = config.password;
     } else if (config.token) fields.token = config.token;
-    state.downloaderQueue.push({fields:fields,status:status,done:function(error){
+    state.downloaderQueue.push({client:client,fields:fields,status:status,done:function(error){
       if(error)return;
       status('配置已保存，正在测试连接…');
-      request('/api/downloaders/test','POST',{},function(testError,testResult){
+      request('/api/downloaders/test?client=' + encodeURIComponent(client),'POST',{},function(testError,testResult){
         status(testError ? '配置已保存，连接失败：'+testError.message : '配置已保存 · 连接成功 · '+(client==='aria2'?'Aria2 ':'qBittorrent ')+(testResult&&testResult.version||''),!!testError);
-        if (state.page === 'settings') { renderSettings(); focus('downloader-scan',content); }
+        if (state.page === 'settings' && state.preferences.downloadClient === client) { renderSettings(); focus('downloader-scan',content); }
       });
     }});
     runDownloaderConfigQueue();
@@ -958,10 +960,10 @@
   function runDownloaderConfigQueue() {
     if (state.downloaderSaving || !state.downloaderQueue.length) return;
     var operation=state.downloaderQueue.shift();state.downloaderSaving=true;operation.status('正在保存下载器设置…');
-    request('/api/downloaders/config','PUT',operation.fields,function(error,result){
+    request('/api/downloaders/config?client=' + encodeURIComponent(operation.client),'PUT',operation.fields,function(error,result){
       state.downloaderSaving=false;
       if(error)operation.status('保存失败：'+error.message,true);
-      else{state.downloaders=result||state.downloaders;operation.status('下载器设置已保存。');}
+      else{if(result)state.downloaders[operation.client]=result;operation.status('下载器设置已保存。');}
       if(operation.done)operation.done(error||null);
       runDownloaderConfigQueue();
     });
@@ -1331,7 +1333,7 @@
     request('/api/settings', 'GET', null, function (error, settings) {
       if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
       state.preferences = settings.preferences; state.keyConfigured = settings.keyConfigured;
-      state.downloaders = settings.downloaders || {};
+      state.downloaders = settings.downloaderProfiles || {};
       preferenceStore.load(state.preferences);
       applySidebarMode(state.preferences.sidebarMode);
       request('/api/capabilities', 'GET', null, function (error, caps) {

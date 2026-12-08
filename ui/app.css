@@ -472,10 +472,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-preview-label { display: block; margin-bottom: 16px; color: var(--muted); font-size: 12px; }
 .catalog-grid { grid-template-columns: repeat(5,minmax(0,1fr)); padding: 5px 5px 20px; margin: 0 -5px; gap: 18px; }
 .catalog-grid[data-focus-columns="6"] { grid-template-columns: repeat(6,minmax(0,1fr)); }
-.catalog-tv-home-section { min-height: 340px; margin: 12px 0 30px; }
+.catalog-tv-home-section { min-height: 340px; margin: 12px 0; }
 .catalog-tv-home-section > header { margin: 0 0 5px; }
 .catalog-tv-home-section h2, .catalog-tv-section-heading h2 { margin: 0; font-size: 22px; line-height: 1.35; }
-.catalog-tv-home-section .tv-home-rail { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 8px 7px 14px; margin: 0 -7px; gap: 17px; scrollbar-width: none; }
+.catalog-tv-home-section .tv-home-rail { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 8px 7px 6px; margin: 0 -7px; gap: 17px; scrollbar-width: none; }
 .catalog-tv-home-section .tv-home-rail::-webkit-scrollbar { display: none; }
 .catalog-tv-home-section .tv-home-rail > .catalog-card { flex: 0 0 166px; width: 166px; }
 .catalog-tv-home-content { min-height: 35px; }

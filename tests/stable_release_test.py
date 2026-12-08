@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 import zipfile
 
@@ -44,6 +46,27 @@ class StableReleaseTest(unittest.TestCase):
             self.assertEqual(update["sha256"], hashlib.sha256(apk.read_bytes()).hexdigest())
             self.assertEqual(update["abis"], ["arm64-v8a", "armeabi-v7a"])
             self.assertEqual(update["source_commit"], "release-test-commit")
+
+            # Run the real publication step against the Android packager's output.
+            # A filename mismatch must fail here rather than after all CI builds.
+            assets = base / "build/release-assets"
+            shutil.copytree(output, assets)
+            (base / "app.json").write_text(json.dumps(product))
+            tag = "v" + product["versionName"]
+            for name in (f"Flick-{tag}-macos-universal.zip", f"Flick-{tag}-windows-x64.zip"):
+                (assets / name).write_bytes(b"desktop package verified by its build job")
+            workflow = (ROOT / ".github/workflows/android.yml").read_text()
+            step = workflow.split("- name: Verify assets and write desktop manifest plus SHA256SUMS", 1)[1]
+            script = textwrap.dedent(step.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+            published = subprocess.run(["python3", "-c", script], cwd=base,
+                                       env=dict(env, GITHUB_REF_NAME=tag), capture_output=True, text=True)
+            self.assertEqual(published.returncode, 0, published.stderr)
+            desktop = json.loads((assets / "update-desktop.json").read_text())
+            self.assertEqual(desktop["version_code"], product["desktopVersionCode"])
+            self.assertEqual(desktop["source_commit"], "release-test-commit")
+            for line in (assets / "SHA256SUMS.txt").read_text().splitlines():
+                digest, name = line.split("  ", 1)
+                self.assertEqual(digest, hashlib.sha256((assets / name).read_bytes()).hexdigest())
 
             missing_abi = base / "missing-abi.txt"
             missing_abi.write_text(valid.replace(f"'{product['abis'][-1]}'", ""))

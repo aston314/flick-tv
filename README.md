@@ -104,5 +104,5 @@ Official release packages are built from one stable Git tag by GitHub Actions:
 a single Android APK for ARM devices (`arm64-v8a`, `armeabi-v7a`), a macOS
 universal app (Intel + Apple Silicon), and a Windows x64 app. Desktop packages
 include the Go service and TorrServer sidecar and store state under the current
-user's Flick configuration directory. See [release notes](docs/releases/0.1.4-release.md)
+user's Flick configuration directory. See [release notes](docs/releases/0.1.5-release.md)
 for platform playback limits and signing status.

@@ -456,7 +456,7 @@ jobs:
           product=json.load(open('app.json'))
           tag=os.environ['GITHUB_REF_NAME']
           names={p.name for p in root.iterdir() if p.is_file()}
-          android=f"flick-tv-{product['versionName']}-android-universal.apk"
+          android=f"flick-tv-{product['versionName']}-android-arm64-armv7.apk"
           mac=f"Flick-{tag}-macos-universal.zip"
           windows=f"Flick-{tag}-windows-x64.zip"
           assert {android,'update.json',mac,windows} <= names, f"missing verified release assets: {names}"

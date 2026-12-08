@@ -12,6 +12,14 @@ test('phone input polls, previews one received value and consumes it only on app
  assert.equal(updates.at(-1).phase,'received');assert.equal(updates.at(-1).session.value,'三体');
  assert.deepEqual(c.take(),{kind:'movie',value:'三体'});assert.equal(requests.at(-1).method,'DELETE');assert.equal(timers.size,0);assert.equal(c.take(),null);
 });
+test('downloader QR submission returns the whole JSON configuration intact to the TV',()=>{
+ const h=harness(),{c,requests}=h;c.open('downloader-aria2',{ip:'192.168.1.25',port:8111,directory:'/media',secretConfigured:true});
+ assert.deepEqual(requests[0].body,{kind:'downloader-aria2',initial:{ip:'192.168.1.25',port:8111,directory:'/media',secretConfigured:true}});
+ requests[0].done(null,{...h.session(),kind:'downloader-aria2'});h.advance();
+ const value='{"endpoint":"http://192.168.1.25:6800/jsonrpc","token":"secret","directory":"/media"}';
+ requests[1].done(null,{...h.session('current',value),kind:'downloader-aria2'});
+ assert.deepEqual(c.take(),{kind:'downloader-aria2',value});
+});
 test('closing during create or poll cancels the exact session and ignores stale responses',()=>{
  const h=harness(),{c,requests,updates}=h;c.open('movie');const create=requests[0];c.close();const count=updates.length;
  create.done(null,h.session('old'));assert.equal(updates.length,count);assert.match(requests.at(-1).path,/old$/);assert.equal(requests.at(-1).method,'DELETE');

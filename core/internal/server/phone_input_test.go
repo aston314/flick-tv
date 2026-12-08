@@ -57,7 +57,7 @@ func TestPhoneInputReturnsExactScopedValueOnce(t *testing.T) {
 			}
 			body, _ := io.ReadAll(page.Body)
 			page.Body.Close()
-			if page.StatusCode != 200 || !strings.Contains(string(body), `kind:"`+kind+`"`) {
+			if page.StatusCode != 200 || !strings.Contains(string(body), `kind="`+kind+`"`) {
 				t.Fatalf("phone page is not scoped: %d %s", page.StatusCode, body)
 			}
 			if got := postPhone(t, session.URL, "other-field", "三体"); got != 400 {
@@ -77,6 +77,96 @@ func TestPhoneInputReturnsExactScopedValueOnce(t *testing.T) {
 			var received phoneInputSession
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &received) != nil || received.Value != value || received.Kind != kind {
 				t.Fatalf("value changed: %s", w.Body.String())
+			}
+		})
+	}
+}
+
+func TestPhoneInputSubmitsCompleteDownloaderConfiguration(t *testing.T) {
+	t.Run("qBittorrent", func(t *testing.T) {
+		s := phoneTestServer(t)
+		session := createPhoneSession(t, s, "downloader-qbittorrent")
+		page, err := http.Get(session.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pageBody, _ := io.ReadAll(page.Body)
+		page.Body.Close()
+		if !strings.Contains(string(pageBody), "qBittorrent Web UI 地址") || !strings.Contains(string(pageBody), "下载目录") {
+			t.Fatal("qBittorrent phone form is missing configuration fields")
+		}
+		value := `{"endpoint":"http://192.168.1.20:8080/","username":"aston","password":"secret","directory":"/downloads"}`
+		if got := postPhone(t, session.URL, "downloader-qbittorrent", value); got != http.StatusOK {
+			t.Fatal("complete qBittorrent configuration rejected", got)
+		}
+		w := send(t, s, "GET", "/api/phone-input/"+session.ID, "")
+		var received phoneInputSession
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &received) != nil || !strings.Contains(received.Value, `"endpoint":"http://192.168.1.20:8080"`) || !strings.Contains(received.Value, `"password":"secret"`) {
+			t.Fatalf("qBittorrent configuration did not return intact: %s", w.Body.String())
+		}
+	})
+	t.Run("Aria2 builds fixed RPC suffix from IP", func(t *testing.T) {
+		s := phoneTestServer(t)
+		session := createPhoneSession(t, s, "downloader-aria2")
+		page, err := http.Get(session.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pageBody, _ := io.ReadAll(page.Body)
+		page.Body.Close()
+		if !strings.Contains(string(pageBody), `id="port"`) || !strings.Contains(string(pageBody), `value="6800"`) || !strings.Contains(string(pageBody), "/jsonrpc") || !strings.Contains(string(pageBody), "Aria2 RPC 地址") {
+			t.Fatal("Aria2 phone form does not show the default port and fixed RPC path")
+		}
+		value := `{"ip":"192.168.1.25","port":8111,"token":"rpc-secret","directory":"/media"}`
+		if got := postPhone(t, session.URL, "downloader-aria2", value); got != http.StatusOK {
+			t.Fatal("complete Aria2 configuration rejected", got)
+		}
+		w := send(t, s, "GET", "/api/phone-input/"+session.ID, "")
+		var received phoneInputSession
+		var config downloaderSettings
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &received) != nil || json.Unmarshal([]byte(received.Value), &config) != nil {
+			t.Fatalf("Aria2 configuration was not returned: %s", w.Body.String())
+		}
+		if config.Endpoint != "http://192.168.1.25:8111/jsonrpc" || config.Token != "rpc-secret" || config.Directory != "/media" {
+			t.Fatalf("Aria2 IP was not combined with the fixed suffix: %#v", config)
+		}
+		defaulted, err := validatePhoneDownloaderConfig("downloader-aria2", `{"ip":"192.168.1.25"}`)
+		if err != nil || !strings.Contains(defaulted, `"endpoint":"http://192.168.1.25:6800/jsonrpc"`) {
+			t.Fatalf("Aria2 default port was not applied: %s, %v", defaulted, err)
+		}
+	})
+	t.Run("Aria2 phone form is prefilled without transferring secrets", func(t *testing.T) {
+		s := phoneTestServer(t)
+		w := send(t, s, "POST", "/api/phone-input", `{"kind":"downloader-aria2","initial":{"ip":"192.168.1.30","port":7210,"directory":"/downloads","secretConfigured":true}}`)
+		var session phoneInputSession
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &session) != nil {
+			t.Fatalf("cannot create prefilled session: %d %s", w.Code, w.Body.String())
+		}
+		page, err := http.Get(session.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pageBody, _ := io.ReadAll(page.Body)
+		page.Body.Close()
+		if !strings.Contains(string(pageBody), `value="192.168.1.30"`) || !strings.Contains(string(pageBody), `value="7210"`) || !strings.Contains(string(pageBody), `value="/downloads"`) || !strings.Contains(string(pageBody), "已配置；留空保持不变") {
+			t.Fatal("phone form did not restore non-secret Aria2 settings")
+		}
+		if strings.Contains(session.URL, "secret") || strings.Contains(string(pageBody), "rpc-secret") {
+			t.Fatal("phone form exposed a saved RPC secret")
+		}
+	})
+	for _, tc := range []struct{ name, kind, value string }{
+		{"invalid Aria2 IP", "downloader-aria2", `{"ip":"192.168.1.999","token":"x"}`},
+		{"invalid Aria2 port", "downloader-aria2", `{"ip":"192.168.1.20","port":70000}`},
+		{"missing qBittorrent address", "downloader-qbittorrent", `{"username":"user"}`},
+		{"unknown downloader field", "downloader-aria2", `{"ip":"192.168.1.20","port":7000,"extra":true}`},
+		{"trailing JSON object", "downloader-aria2", `{"ip":"192.168.1.20"}{"token":"x"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := phoneTestServer(t)
+			session := createPhoneSession(t, s, tc.kind)
+			if got := postPhone(t, session.URL, tc.kind, tc.value); got != http.StatusBadRequest {
+				t.Fatalf("invalid complete configuration accepted: %d", got)
 			}
 		})
 	}

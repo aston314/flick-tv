@@ -165,23 +165,24 @@
     try { return window.FlickTVApp && window.FlickTVApp.lanAddress ? window.FlickTVApp.lanAddress() : ''; } catch (_) { return ''; }
   } });
 
-  function openPhoneInput(kind, returnFocus, apply) {
+  function openPhoneInput(kind, returnFocus, apply, initial) {
     if (state.busy) return;
     if (state.phoneInput) closeDialog();
     catalog.finishSearchEditing();
-    var title = kind === 'torrent' ? '扫码添加' : '扫码搜索' + (kind === 'tv' ? '电视剧' : '电影');
+    var isDownloader = kind.indexOf('downloader-') === 0;
+    var title = isDownloader ? '扫码配置下载器' : kind === 'torrent' ? '扫码添加' : '扫码搜索' + (kind === 'tv' ? '电视剧' : '电影');
     state.dialogReturnFocus = returnFocus; state.dialog = true;
-    state.phoneInput = { kind: kind, apply: apply, returnFocus: returnFocus, phase: '', id: '' };
+    state.phoneInput = { kind: kind, apply: apply, returnFocus: returnFocus, initial: initial || null, phase: '', id: '' };
     dialog.hidden = false;
-    dialog.innerHTML = '<section class="dialog-card phone-input-card" role="dialog" aria-modal="true" aria-labelledby="phone-input-title"><h2 id="phone-input-title">' + title + '</h2><div class="phone-input-body"><div class="phone-input-code"><div class="loading-spinner" data-phone-spinner></div><img data-phone-qr alt="手机输入二维码" hidden></div><div class="phone-input-copy"><p>手机与电视连接同一局域网<br>扫码后，在手机上' + (kind === 'torrent' ? '粘贴磁力链接' : '输入片名') + '</p><p class="phone-input-status" data-phone-status role="status">正在生成二维码…</p><p class="phone-input-preview" data-phone-preview hidden></p></div></div><div class="dialog-actions">' + button('phone-cancel', '取消', 'phone-cancel') + button('phone-refresh', '刷新二维码', 'phone-refresh') + '<button class="player-button focusable" data-focus="phone-apply" data-action="phone-apply" disabled>' + (kind === 'torrent' ? '选择视频' : '搜索') + '</button></div></section>';
+    dialog.innerHTML = '<section class="dialog-card phone-input-card" role="dialog" aria-modal="true" aria-labelledby="phone-input-title"><h2 id="phone-input-title">' + title + '</h2><div class="phone-input-body"><div class="phone-input-code"><div class="loading-spinner" data-phone-spinner></div><img data-phone-qr alt="手机输入二维码" hidden></div><div class="phone-input-copy"><p>手机与电视连接同一局域网<br>' + (isDownloader ? '扫码后，在手机填写完整配置并提交' : '扫码后，在手机上' + (kind === 'torrent' ? '粘贴磁力链接' : '输入片名')) + '</p><p class="phone-input-status" data-phone-status role="status">正在生成二维码…</p><p class="phone-input-preview" data-phone-preview hidden></p></div></div><div class="dialog-actions">' + button('phone-cancel', '取消', 'phone-cancel') + button('phone-refresh', '刷新二维码', 'phone-refresh') + '<button class="player-button focusable" data-focus="phone-apply" data-action="phone-apply" disabled>' + (isDownloader ? '保存并测试' : kind === 'torrent' ? '选择视频' : '搜索') + '</button></div></section>';
     dialog.querySelector('[data-action="phone-cancel"]').onclick = closeDialog;
-    dialog.querySelector('[data-action="phone-refresh"]').onclick = function () { phoneInput.open(kind); focus('phone-refresh', dialog); };
+    dialog.querySelector('[data-action="phone-refresh"]').onclick = function () { phoneInput.open(kind,initial); focus('phone-refresh', dialog); };
     dialog.querySelector('[data-action="phone-apply"]').onclick = function () {
       var result = phoneInput.take(), current = state.phoneInput;
       if (!result || !current || result.kind !== current.kind) return;
       closeDialog(current.returnFocus); current.apply(result.value);
     };
-    phoneInput.open(kind); focus('phone-cancel', dialog);
+    phoneInput.open(kind,initial); focus('phone-cancel', dialog);
   }
   function updatePhoneInput(update) {
     var current = state.phoneInput; if (!current) return;
@@ -195,8 +196,9 @@
       current.id = session.id; img.src = '/api/phone-input/' + session.id + '/qr';
       img.onerror = function () { if (state.phoneInput === current) { img.hidden = true; status.textContent = '二维码暂时无法显示，请刷新'; } };
     }
-    status.textContent = update.phase === 'creating' ? '正在生成二维码…' : update.phase === 'error' ? update.error || '暂时无法连接，请刷新二维码' : update.phase === 'expired' ? '二维码已过期，请刷新' : received ? '已收到，请确认后' + (current.kind === 'torrent' ? '选择视频' : '搜索') : '等待手机输入 · ' + Math.floor(update.seconds / 60) + ':' + (update.seconds % 60 < 10 ? '0' : '') + update.seconds % 60;
-    preview.hidden = !received; preview.textContent = received ? session.value : '';
+    var isDownloader = current.kind.indexOf('downloader-') === 0;
+    status.textContent = update.phase === 'creating' ? '正在生成二维码…' : update.phase === 'error' ? update.error || '暂时无法连接，请刷新二维码' : update.phase === 'expired' ? '二维码已过期，请刷新' : received ? isDownloader ? '配置已收到，按确认保存并测试。' : '已收到，请确认后' + (current.kind === 'torrent' ? '选择视频' : '搜索') : (isDownloader ? '等待手机提交完整配置 · ' : '等待手机输入 · ') + Math.floor(update.seconds / 60) + ':' + (update.seconds % 60 < 10 ? '0' : '') + update.seconds % 60;
+    preview.hidden = !received; preview.textContent = received ? isDownloader ? '整份配置已接收，密码和密钥不会显示在电视画面上。' : session.value : '';
     apply.disabled = !received;
     if (received && current.phase !== 'received') focus('phone-apply', dialog);
     else if (!received && wasApply) focus('phone-refresh', dialog);
@@ -792,6 +794,13 @@
   }
   function renderSettings() {
     var p = state.preferences, choices = {};
+    function aria2Address(endpointValue) {
+      var match = String(endpointValue || '').match(/^https?:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?(?:\/jsonrpc)?\/?$/i);
+      if (!match) return {ip:'',port:6800};
+      var parts = match[1].split('.');
+      var port = match[2] ? Number(match[2]) : 6800;
+      return parts.every(function (part) { return Number(part) >= 0 && Number(part) <= 255; }) && port >= 1 && port <= 65535 ? {ip:match[1],port:port} : {ip:'',port:6800};
+    }
     function select(id, field, label, values, current) {
       choices[id] = { field: field, label: label, values: values };
       var selected = values.filter(function (v) { return String(v[0]) === String(current); })[0] || values[0];
@@ -804,14 +813,16 @@
     }
     var client = p.downloadClient || 'none', cfg = state.downloaders || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
     var secretConfigured = isQB ? cfg.passwordConfigured : cfg.tokenConfigured;
+    var ariaAddress = aria2Address(cfg.endpoint);
+    var endpointMarkup = isAria ? '<label class="downloader-field"><span>Aria2 地址</span><span class="downloader-endpoint"><span>http://</span><input type="text" inputmode="decimal" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="192.168.1.20" value="' + escape(ariaAddress.ip) + '"><span>:</span><input type="number" inputmode="numeric" min="1" max="65535" class="focusable downloader-input downloader-port" data-focus="downloader-port" aria-label="Aria2 端口" value="' + escape(ariaAddress.port) + '"><span>/jsonrpc</span></span></label>' : '<label class="downloader-field"><span>qBittorrent Web UI 地址</span><input type="url" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="http://192.168.1.20:8080" value="' + escape(cfg.endpoint || '') + '"></label>';
     var downloadConfigMarkup = '<section class="settings-card downloader-settings" aria-labelledby="settings-downloader-title"><h2 id="settings-downloader-title">种子下载</h2><div class="settings-list">' +
       select('setting-download-client','downloadClient','下载器',[['none','暂不配置'],['qbittorrent','qBittorrent'],['aria2','Aria2']],client) +
       '<p class="settings-help">Flick 只提交磁力链接；下载任务和播放由下载器及外部播放器处理。</p>' +
       '<div class="downloader-config"' + (client === 'none' ? ' hidden' : '') + '>' +
-      '<label class="downloader-field"><span>' + (isAria ? 'Aria2 RPC 地址' : 'qBittorrent Web UI 地址') + '</span><input type="url" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="' + (isAria ? 'http://192.168.1.20:6800/jsonrpc' : 'http://192.168.1.20:8080') + '" value="' + escape(cfg.endpoint || '') + '"></label>' +
+      endpointMarkup +
       (isQB ? '<label class="downloader-field"><span>账号</span><input type="text" class="focusable downloader-input" data-focus="downloader-username" autocomplete="off" value="' + escape(cfg.username || '') + '"></label><label class="downloader-field"><span>密码</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.passwordConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : isAria ? '<label class="downloader-field"><span>RPC 密钥</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.tokenConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : '') +
       '<label class="downloader-field"><span>下载目录（可选）</span><input type="text" class="focusable downloader-input" data-focus="downloader-directory" autocomplete="off" placeholder="留空使用下载器默认目录" value="' + escape(cfg.directory || '') + '"></label>' +
-      '<div class="downloader-actions">' + button('downloader-test','测试连接','test-downloader') + (secretConfigured ? button('downloader-clear-auth','清除认证信息','clear-downloader-auth') : '') + '</div>' +
+      '<div class="downloader-actions">' + button('downloader-scan','扫码配置','scan-downloader') + button('downloader-test','测试连接','test-downloader') + (secretConfigured ? button('downloader-clear-auth','清除认证信息','clear-downloader-auth') : '') + '</div><p class="settings-help">扫码后可在手机一次填写全部配置并回传电视；Aria2 只需填写 IP。</p>' +
       '<p class="downloader-status" data-downloader-status role="status" aria-live="polite">' + escape(state.downloaderStatus || (client === 'none' ? '请选择并配置一个下载器。' : '下载器设置会在离开输入框后自动保存。')) + '</p></div></div></section>';
     content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section>' + downloadConfigMarkup + '</div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Object.keys(choices).forEach(function (id) {
@@ -825,8 +836,17 @@
     bindDownloaderSettings();
     updateSettingsFeedback();
   }
+  function downloaderEndpointValue(client, raw) {
+    var value = String(raw || '').trim();
+    if (client !== 'aria2') return value;
+    var parts = value.split('.');
+    var port = Number(arguments.length > 2 ? arguments[2] : 6800);
+    if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) || !parts.every(function (part) { return Number(part) >= 0 && Number(part) <= 255; }) || !isFinite(port) || Math.floor(port) !== port || port < 1 || port > 65535) return null;
+    return 'http://' + value + ':' + port + '/jsonrpc';
+  }
   function bindDownloaderSettings() {
     var endpoint = content.querySelector('[data-focus="downloader-endpoint"]');
+    var port = content.querySelector('[data-focus="downloader-port"]');
     var username = content.querySelector('[data-focus="downloader-username"]');
     var secret = content.querySelector('[data-focus="downloader-secret"]');
     var directory = content.querySelector('[data-focus="downloader-directory"]');
@@ -839,7 +859,16 @@
       state.downloaderQueue.push({fields:fields,done:done,status:status});
       runDownloaderConfigQueue();
     }
-    if (endpoint) endpoint.onchange = function () { save({endpoint:this.value}); };
+    if (endpoint) endpoint.onchange = function () {
+      var value = downloaderEndpointValue(state.preferences.downloadClient,this.value,port && port.value);
+      if (value === null) { status('请输入有效的 Aria2 IPv4 地址。',true); return; }
+      save({endpoint:value});
+    };
+    if (port) port.onchange = function () {
+      var value = downloaderEndpointValue(state.preferences.downloadClient,endpoint && endpoint.value,this.value);
+      if (value === null) { status('请输入有效的 Aria2 IPv4 地址和端口。',true); return; }
+      save({endpoint:value});
+    };
     if (username) username.onchange = function () { save({username:this.value}); };
     if (directory) directory.onchange = function () { save({directory:this.value}); };
     if (secret) secret.onchange = function () {
@@ -852,10 +881,23 @@
       });
     };
     var test = content.querySelector('[data-action="test-downloader"]');
+    var scan = content.querySelector('[data-action="scan-downloader"]');
+    if (scan) scan.onclick = function () {
+      var client = state.preferences.downloadClient;
+      if (client !== 'qbittorrent' && client !== 'aria2') { status('请先选择 qBittorrent 或 Aria2。',true); focus('setting-download-client',content); return; }
+      if (preferenceStore.status('downloadClient') === 'saving' || preferenceStore.confirmed.downloadClient !== client) { status('下载器选择正在保存，请稍候再扫码。'); return; }
+      var cfg = state.downloaders || {}, initial;
+      if (client === 'aria2') initial = {ip:endpoint && endpoint.value || '',port:Number(port && port.value) || 6800,directory:directory && directory.value || '',secretConfigured:!!cfg.tokenConfigured};
+      else initial = {endpoint:endpoint && endpoint.value || '',username:username && username.value || '',directory:directory && directory.value || '',secretConfigured:!!cfg.passwordConfigured};
+      openPhoneInput('downloader-' + client,'downloader-scan',function(value){ applyPhoneDownloaderConfig('downloader-' + client,value); },initial);
+    };
     if (test) test.onclick = function () {
       if (state.preferences.downloadClient === 'none') { status('先选择 qBittorrent 或 Aria2。',true); return; }
       var fields = {};
-      if (endpoint) fields.endpoint=endpoint.value;
+      if (endpoint) {
+        fields.endpoint=downloaderEndpointValue(state.preferences.downloadClient,endpoint.value,port && port.value);
+        if (fields.endpoint === null) { status('请输入有效的 Aria2 IPv4 地址和端口。',true); return; }
+      }
       if (username) fields.username=username.value;
       if (directory) fields.directory=directory.value;
       if (secret && secret.value) fields[state.preferences.downloadClient === 'aria2' ? 'token' : 'password']=secret.value;
@@ -878,6 +920,31 @@
         focus('downloader-endpoint',content);
       });
     };
+  }
+  function applyPhoneDownloaderConfig(kind, raw) {
+    var client = kind === 'downloader-qbittorrent' ? 'qbittorrent' : kind === 'downloader-aria2' ? 'aria2' : '';
+    var config;
+    try { config = JSON.parse(raw); } catch (_) { config = null; }
+    function status(text, failed) {
+      state.downloaderStatus = text;
+      var node = content.querySelector('[data-downloader-status]');
+      if (node) { node.textContent = text; node.classList.toggle('is-error',!!failed); }
+    }
+    if (!client || !config || state.preferences.downloadClient !== client || typeof config.endpoint !== 'string') { status('配置未能读取，请重新扫码提交。',true); return; }
+    var fields = { endpoint:config.endpoint, directory:config.directory || '' };
+    if (client === 'qbittorrent') {
+      fields.username = config.username || '';
+      if (config.password) fields.password = config.password;
+    } else if (config.token) fields.token = config.token;
+    state.downloaderQueue.push({fields:fields,status:status,done:function(error){
+      if(error)return;
+      status('配置已保存，正在测试连接…');
+      request('/api/downloaders/test','POST',{},function(testError,testResult){
+        status(testError ? '配置已保存，连接失败：'+testError.message : '配置已保存 · 连接成功 · '+(client==='aria2'?'Aria2 ':'qBittorrent ')+(testResult&&testResult.version||''),!!testError);
+        if (state.page === 'settings') { renderSettings(); focus('downloader-scan',content); }
+      });
+    }});
+    runDownloaderConfigQueue();
   }
   function runDownloaderConfigQueue() {
     if (state.downloaderSaving || !state.downloaderQueue.length) return;
@@ -959,11 +1026,14 @@
   }
   function navItems() { return focusables(document.getElementById('nav')); }
   function focusNav(page) {
-    // When settings focus leaves the content column, return its scroll surface
-    // to the beginning so the page heading and first setting remain visible.
-    // Right from the sidebar still restores the remembered setting; focusNode's
-    // reveal() then brings that row back into view.
-    if (state.page === 'settings' && content.scrollTop > 0) content.scrollTop = 0;
+    // Returning from a lower settings control should also reset the remembered
+    // content target. Otherwise Right from the sidebar restores that lower row
+    // and scrolls the page back down, hiding the settings heading again.
+    if (state.page === 'settings') {
+      content.scrollTop = 0;
+      var firstSetting = focusables(content)[0];
+      if (firstSetting) contentFocus.settings = firstSetting.getAttribute('data-focus');
+    }
     return focus('nav-' + page, document.getElementById('nav'));
   }
   function moveNav(current, direction) {

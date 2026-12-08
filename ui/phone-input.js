@@ -3,7 +3,7 @@
   'use strict';
   function Controller(options) {
     this.options = options; this.generation = 0; this.session = null; this.timer = null; this.pollRequest = null;
-    this.creating = false; this.pendingKind = '';
+    this.creating = false; this.pendingKind = ''; this.initial = null; this.pendingInitial = null;
     this.setTimer = options.setTimeout || root.setTimeout.bind(root);
     this.clearTimer = options.clearTimeout || root.clearTimeout.bind(root);
     this.now = options.now || function () { return Date.now(); };
@@ -11,6 +11,7 @@
   Controller.prototype.close = function () {
     this.generation += 1;
     this.pendingKind = '';
+    this.initial = null; this.pendingInitial = null;
     if (this.timer != null) this.clearTimer(this.timer);
     this.timer = null;
     if (this.pollRequest && this.pollRequest.abort) this.pollRequest.abort();
@@ -18,17 +19,19 @@
     if (this.session) this.options.request('/api/phone-input/' + this.session.id, 'DELETE', null, function () {});
     this.session = null;
   };
-  Controller.prototype.open = function (kind) {
+  Controller.prototype.open = function (kind, initial) {
     this.close();
     this.pendingKind = kind;
+    this.initial = initial || null; this.pendingInitial = this.initial;
     this.options.update({ phase: 'creating' });
     this.createNext();
   };
   Controller.prototype.createNext = function () {
     if (this.creating || !this.pendingKind) return;
-    var self = this, generation = this.generation, kind = this.pendingKind;
-    this.pendingKind = ''; this.creating = true;
+    var self = this, generation = this.generation, kind = this.pendingKind, initial = this.pendingInitial;
+    this.pendingKind = ''; this.pendingInitial = null; this.creating = true;
     var payload = { kind: kind }, address = this.options.lanAddress && this.options.lanAddress();
+    if (initial) payload.initial = initial;
     if (address) payload.lanAddress = address;
     this.options.request('/api/phone-input', 'POST', payload, function (error, session) {
       self.creating = false;

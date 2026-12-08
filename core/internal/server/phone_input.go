@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -30,12 +31,23 @@ type phoneInputService struct {
 }
 
 type phoneInputSession struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	URL       string    `json:"url"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	MaxLength int       `json:"maxLength"`
-	Value     string    `json:"value,omitempty"`
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind"`
+	URL       string            `json:"url"`
+	ExpiresAt time.Time         `json:"expiresAt"`
+	MaxLength int               `json:"maxLength"`
+	Initial   phoneInputInitial `json:"initial,omitempty"`
+	Value     string            `json:"value,omitempty"`
+}
+
+// Initial contains only non-secret values copied to the phone form.
+type phoneInputInitial struct {
+	Endpoint         string `json:"endpoint,omitempty"`
+	IP               string `json:"ip,omitempty"`
+	Port             int    `json:"port,omitempty"`
+	Username         string `json:"username,omitempty"`
+	Directory        string `json:"directory,omitempty"`
+	SecretConfigured bool   `json:"secretConfigured,omitempty"`
 }
 
 var phoneInputPage = template.Must(template.New("phone-input").Parse(string(ui.PhoneInputHTML)))
@@ -46,8 +58,107 @@ func phoneInputLimit(kind string) int {
 		return 128
 	case "torrent":
 		return 16384
+	case "downloader-qbittorrent", "downloader-aria2":
+		return 8192
 	}
 	return 0
+}
+
+func validatePhoneDownloaderConfig(kind, raw string) (string, error) {
+	var input struct {
+		Endpoint  string `json:"endpoint"`
+		IP        string `json:"ip"`
+		Port      int    `json:"port"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+		Token     string `json:"token"`
+		Directory string `json:"directory"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return "", fmt.Errorf("配置内容无效，请检查后重新提交")
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return "", fmt.Errorf("配置内容无效，请检查后重新提交")
+	}
+	input.Username = strings.TrimSpace(input.Username)
+	if len(input.Username) > 256 || len(input.Password) > 1024 || len(input.Token) > 1024 || len(input.Directory) > 2048 {
+		return "", fmt.Errorf("配置内容过长，请检查后重新提交")
+	}
+	input.Directory = strings.TrimSpace(input.Directory)
+	switch kind {
+	case "downloader-qbittorrent":
+		endpoint, err := validateDownloaderEndpoint(strings.TrimSpace(input.Endpoint))
+		if err != nil {
+			return "", fmt.Errorf("请输入有效的 qBittorrent Web UI 地址")
+		}
+		input.Endpoint = endpoint
+		input.IP = ""
+		input.Token = ""
+	case "downloader-aria2":
+		ip := net.ParseIP(strings.TrimSpace(input.IP))
+		if ip == nil || ip.To4() == nil {
+			return "", fmt.Errorf("请输入有效的 Aria2 IPv4 地址")
+		}
+		if input.Port == 0 {
+			input.Port = 6800
+		}
+		if input.Port < 1 || input.Port > 65535 {
+			return "", fmt.Errorf("Aria2 端口必须在 1 到 65535 之间")
+		}
+		input.Endpoint = "http://" + ip.To4().String() + ":" + strconv.Itoa(input.Port) + "/jsonrpc"
+		input.IP = ""
+		input.Port = 0
+		input.Username = ""
+		input.Password = ""
+	default:
+		return "", fmt.Errorf("不支持的下载器配置")
+	}
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return "", fmt.Errorf("配置内容无效，请重新提交")
+	}
+	return string(encoded), nil
+}
+
+func sanitizePhoneInputInitial(kind string, initial phoneInputInitial) (phoneInputInitial, error) {
+	if len(initial.Username) > 256 || len(initial.Directory) > 2048 {
+		return phoneInputInitial{}, fmt.Errorf("已有下载器配置超出长度限制")
+	}
+	initial.Username = strings.TrimSpace(initial.Username)
+	initial.Directory = strings.TrimSpace(initial.Directory)
+	switch kind {
+	case "downloader-qbittorrent":
+		if initial.Endpoint != "" {
+			endpoint, err := validateDownloaderEndpoint(initial.Endpoint)
+			if err != nil {
+				return phoneInputInitial{}, fmt.Errorf("已有 qBittorrent 地址无效")
+			}
+			initial.Endpoint = endpoint
+		}
+		initial.IP = ""
+		initial.Port = 0
+	case "downloader-aria2":
+		if initial.IP != "" {
+			ip := net.ParseIP(strings.TrimSpace(initial.IP))
+			if ip == nil || ip.To4() == nil {
+				return phoneInputInitial{}, fmt.Errorf("已有 Aria2 IP 地址无效")
+			}
+			initial.IP = ip.To4().String()
+		}
+		if initial.Port == 0 {
+			initial.Port = 6800
+		}
+		if initial.Port < 1 || initial.Port > 65535 {
+			return phoneInputInitial{}, fmt.Errorf("已有 Aria2 端口无效")
+		}
+		initial.Endpoint = ""
+		initial.Username = ""
+	default:
+		return phoneInputInitial{}, nil
+	}
+	return initial, nil
 }
 
 func phoneInputIP() (string, error) {
@@ -89,6 +200,15 @@ func (s *Server) ClosePhoneInput() {
 }
 
 func (p *phoneInputService) create(kind, hostHint string) (phoneInputSession, error) {
+	return p.createWithInitial(kind, hostHint, phoneInputInitial{})
+}
+
+func (p *phoneInputService) createWithInitial(kind, hostHint string, initial phoneInputInitial) (phoneInputSession, error) {
+	var err error
+	initial, err = sanitizePhoneInputInitial(kind, initial)
+	if err != nil {
+		return phoneInputSession{}, err
+	}
 	findHost := p.findHost
 	if findHost == nil {
 		findHost = phoneInputIP
@@ -123,7 +243,7 @@ func (p *phoneInputService) create(kind, hostHint string) (phoneInputSession, er
 	session := phoneInputSession{
 		ID: id, Kind: kind,
 		URL:       "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/input/" + id,
-		ExpiresAt: time.Now().Add(phoneInputTTL), MaxLength: phoneInputLimit(kind),
+		ExpiresAt: time.Now().Add(phoneInputTTL), MaxLength: phoneInputLimit(kind), Initial: initial,
 	}
 	p.current = &session
 	p.server = &http.Server{Handler: http.HandlerFunc(p.servePhone), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
@@ -157,14 +277,15 @@ func (s *Server) phoneInputAPI(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/phone-input")
 	if path == "" && r.Method == http.MethodPost {
 		var body struct {
-			Kind       string `json:"kind"`
-			LANAddress string `json:"lanAddress"`
+			Kind       string            `json:"kind"`
+			LANAddress string            `json:"lanAddress"`
+			Initial    phoneInputInitial `json:"initial"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || phoneInputLimit(body.Kind) == 0 {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body) != nil || phoneInputLimit(body.Kind) == 0 {
 			catalogError(w, 400, "请选择有效的手机输入类型")
 			return
 		}
-		session, err := s.phoneInput.create(body.Kind, body.LANAddress)
+		session, err := s.phoneInput.createWithInitial(body.Kind, body.LANAddress, body.Initial)
 		if err != nil {
 			catalogError(w, 503, err.Error())
 			return
@@ -248,7 +369,14 @@ func (p *phoneInputService) servePhone(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "请粘贴 magnet 链接或 HTTPS .torrent 地址")
 		return
 	}
-	if session.Kind != "torrent" && len(value) > 400 {
+	if session.Kind == "downloader-qbittorrent" || session.Kind == "downloader-aria2" {
+		validated, err := validatePhoneDownloaderConfig(session.Kind, value)
+		if err != nil {
+			catalogError(w, 400, err.Error())
+			return
+		}
+		value = validated
+	} else if session.Kind != "torrent" && len(value) > 400 {
 		catalogError(w, 400, "片名过长，请缩短后重试")
 		return
 	}

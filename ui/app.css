@@ -146,7 +146,12 @@ h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .downloader-field > span { flex: 0 0 210px; color: var(--text); font-size: 17px; font-weight: 600; }
 .downloader-field input { flex: 1; min-width: 0; height: 44px; padding: 7px 12px; border: 1px solid rgba(185,199,255,.16); border-radius: 8px; background: rgba(8,12,26,.7); color: var(--text); font-size: 16px; }
 .downloader-field input::placeholder { color: var(--subtle); }
-.downloader-field input:focus, .downloader-field input.is-focused { border-color: var(--cyan); outline: 2px solid rgba(113,217,233,.55); }
+.downloader-endpoint { display: flex; flex: 1; min-width: 0; height: 44px; align-items: center; gap: 5px; padding: 0 10px; border: 1px solid rgba(185,199,255,.16); border-radius: 8px; background: rgba(8,12,26,.7); color: var(--muted); font-size: 16px; white-space: nowrap; }
+.downloader-field > .downloader-endpoint { flex: 1; }
+.downloader-endpoint input { flex: 1; min-width: 0; height: 40px; padding: 5px 2px; border: 0; outline: 0; background: transparent; color: var(--text); }
+.downloader-endpoint input.downloader-port { flex: 0 0 86px; text-align: center; }
+.downloader-endpoint:focus-within { border-color: var(--cyan); outline: 2px solid rgba(113,217,233,.55); }
+.downloader-field > input:focus, .downloader-field > input.is-focused { border-color: var(--cyan); outline: 2px solid rgba(113,217,233,.55); }
 .downloader-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .downloader-actions .catalog-button { margin: 0; }
 .downloader-status { min-height: 24px; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.55; }

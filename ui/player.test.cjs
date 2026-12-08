@@ -50,6 +50,113 @@ test('online episode queues sort a season, keep the current source and never aut
   assert.equal(M.cleanEpisodeName('S01E02',2),'');
   assert.equal(M.cleanEpisodeName('真正的集名',2),'真正的集名');
 });
+test('torrent episode files are ordered by season and episode numbers instead of title strings',()=>{
+  const current={id:'hash:4',torrentId:'hash',index:4,title:'Show.S01E02.1080p.mkv',season:1,episode:2,subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:2}};
+  const built=M.torrentEpisodeQueue(current,[
+    {id:'hash:10',torrentId:'hash',index:10,title:'Show.S01E10.1080p.mkv',season:1,episode:10,subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:10}},
+    current,
+    {id:'hash:1',torrentId:'hash',index:1,title:'Show.S01E01.1080p.mkv',season:1,episode:1,subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1}}
+  ],1);
+  assert.deepEqual(built.map(item=>item.episode),[1,2,10]);
+  assert.equal(M.next(built,current.id).episode,10);
+  assert.equal(built.torrentEpisodeQueue,true);
+  assert.deepEqual(M.torrentEpisodeInfo({relative_path:'Show/Season 2/03 - Episode.mkv'},2),{season:2,episode:3});
+});
+test('torrent file names override a stale inherited episode identity from the selected magnet',()=>{
+  const current={id:'hash:4',torrentId:'hash',index:4,title:'Show.S01E04.mkv',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:4}};
+  const inherited={id:'hash:2',torrentId:'hash',index:2,title:'Show.S01E02.mkv',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:4}};
+  const built=M.torrentEpisodeQueue(current,[current,inherited],1);
+  assert.deepEqual(built.map(item=>item.episode),[2,4]);
+  assert.equal(inherited.subtitleContext.episode,2);
+});
+test('torrent episode picker merges actual season-pack files with missing episodes as magnet targets',()=>{
+  const current={id:'hash:1',torrentId:'hash',index:1,title:'Show.S01E01.mkv',season:1,episode:1,torrentRelease:{title:'Show.S01E01.1080p-GROUP'},subtitleContext:{kind:'tv',tmdbId:42,displayTitle:'测试剧',season:1,episode:1}};
+  const local=[current,{id:'hash:3',torrentId:'hash',index:3,title:'Show.S01E03.mkv',season:1,episode:3,subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:3}}];
+  const built=M.torrentEpisodeCatalogQueue(current,1,[
+    {episode_number:1,name:'第一集',air_date:'2026-01-01'},
+    {episode_number:2,name:'第二集',air_date:'2026-01-08'},
+    {episode_number:3,name:'第三集',air_date:'2026-01-15'}
+  ],local,new Date(2026,11,8));
+  assert.deepEqual(built.choices.map(item=>item.onlineEpisodeNumber),[1,2,3]);
+  assert.deepEqual(built.queue.map(item=>item.onlineEpisodeNumber),[1,2,3]);
+  assert.equal(built.choices[0],current);
+  assert.equal(built.choices[1].torrentEpisodeTarget,true);
+  assert.equal(built.choices[1].torrentId,undefined);
+  assert.equal(built.choices[2],local[1]);
+});
+test('torrent episode menu renders selectable seasons and episodes without an online playback route',()=>{
+  const current={id:'hash:1',torrentId:'hash',title:'Show.S01E01.mkv',subtitleContext:{kind:'tv',tmdbId:42,displayTitle:'测试剧',season:1,episode:1}};
+  const queue=M.torrentEpisodeQueue(current,[current],1);
+  const player=Object.assign(Object.create(Player.prototype),{
+    item:current,queue,episodeMenuSeason:1,torrentSeasons:[{season_number:1,episode_count:8},{season_number:2,episode_count:6}],
+    episodeMenuChoices:[current,{id:'torrent-tv-42-s1-e2',title:'测试剧 · S01E02',onlineEpisodeNumber:2,torrentEpisodeSeason:1,torrentEpisodeNumber:2,torrentEpisodeTarget:true,subtitleContext:{season:1,episode:2}}],
+    episodeMenuLoading:false,episodeMenuError:'',model:{position:0,duration:0,phase:'playing'},options:{escape:String}
+  });
+  assert.equal(player.isEpisodePlayback(),true);
+  const html=player.episodeMenuBody();
+  assert.match(html,/data-episode-season="2"/);
+  assert.match(html,/data-episode-choice="1"/);
+  assert.match(html,/第 1 季/);
+});
+test('torrent season choices load the same per-episode resume history used by online playback',()=>{
+  const requests=[];
+  const current={id:'hash:1',torrentId:'hash',index:1,title:'Show.S01E01.mkv',season:1,episode:1,subtitleContext:{kind:'tv',tmdbId:42,imdbId:'tt1234567',season:1,episode:1}};
+  const queue=M.torrentEpisodeQueue(current,[current],1);
+  const player=Object.assign(Object.create(Player.prototype),{
+    item:current,queue,session:6,episodeMenuSeason:1,episodeQueueCache:{},episodeMenuChoices:[current],episodeMenuQueue:queue,
+    episodeMenuLoading:false,episodeMenuError:'',episodeListRevision:0,episodeResolveRevision:0,
+    options:{request(path,method,body,done){const request={path,method,body,done,abort(){this.aborted=true;}};requests.push(request);return request;}},
+    updateNextButton(){},advanceAfterEpisodeLoad(){},checkEpisodeTrim(){return false;}
+  });
+  player.loadEpisodeSeason(1,false,true);
+  assert.equal(requests[0].path,'/api/catalog/tv/42/season/1');
+  requests[0].done(null,{episodes:[{episode_number:1,air_date:'2026-01-01'},{episode_number:2,name:'第二集',air_date:'2026-01-08'}]});
+  assert.equal(requests[1].path,'/api/catalog/tv/42/progress?season=1&imdbId=tt1234567');
+  requests[1].done(null,{episodes:{'2':{position:300,duration:900,completed:false}}});
+  assert.equal(player.episodeQueueCache[1].progressLoaded,true);
+  assert.equal(player.episodeMenuChoices[1].position,300);
+  assert.equal(player.episodeMenuChoices[1].duration,900);
+});
+test('torrent next-episode candidates require the exact episode and prefer matching release group and quality',()=>{
+  const ranked=M.rankTorrentEpisode({filename:'Show.S01E01.1080p.WEB-DL-RlsGroup.mkv'},[
+    {season:1,episode:2,magnet:'wrong',filename:'Show.S01E03.1080p-RlsGroup'},
+    {season:1,episode:2,magnet:'720',filename:'Show.S01E02.720p-Other',seeders:50},
+    {season:1,episode:2,magnet:'same',filename:'Show.S01E02.1080p-RlsGroup',seeders:1},
+    {season:1,episode:2,magnet:'pack',filename:'Show.S01.PACK.1080p-RlsGroup',pack:true}
+  ],1,2);
+  assert.deepEqual(ranked.map(item=>item.magnet),['same','720']);
+});
+test('torrent autoplay discovers the next aired episode and verifies the magnet file before switching',()=>{
+  const requests=[],opened=[],messages=[];
+  const item={id:'hash-a:0',torrentId:'hash-a',index:0,title:'Show.S01E01.1080p-GROUP.mkv',season:1,episode:1,torrentRelease:{filename:'Show.S01E01.1080p-GROUP.mkv'},subtitleContext:{kind:'tv',tmdbId:42,displayTitle:'测试剧',season:1,episode:1}};
+  const queue=M.torrentEpisodeQueue(item,[item],1);
+  const player=Object.assign(Object.create(Player.prototype),{
+    item,queue,session:3,episodeResolveRevision:0,episodeResolvePending:false,model:{phase:'ended',paused:false},render(){},open(next,nextQueue){opened.push({next,nextQueue});},
+    options:{request(path,method,body,done){const request={path,method,body,done,abort(){this.aborted=true;}};requests.push(request);return request;},toast:message=>messages.push(message)}
+  });
+  assert.equal(player.advanceTorrentEpisode(true),true);
+  assert.equal(requests[0].path,'/api/catalog/tv/42/season/1');
+  requests[0].done(null,{episodes:[{episode_number:1,air_date:'2026-01-01'},{episode_number:2,name:'第二集',air_date:'2026-01-08'}]});
+  assert.equal(requests[1].path,'/api/catalog/tv/42/progress?season=1');
+  requests[1].done(null,{episodes:{'2':{position:240,duration:900,completed:false}}});
+  assert.equal(requests[2].path,'/api/catalog/sources');
+  requests[2].done(null,{items:[{season:1,episode:2,magnet:'magnet:next',filename:'Show.S01E02.1080p-GROUP',quality:'1080p',seeders:3}]});
+  assert.equal(requests[3].path,'/api/torrent/resolve');
+  requests[3].done(null,{files:[{index:4,relative_path:'Show.S01E02.1080p-GROUP.mkv',length:1000}]});
+  assert.equal(requests[4].path,'/api/torrent/start');
+  assert.deepEqual(requests[4].body.files,[4]);
+  requests[4].done(null,{infohash:'hash-b'});
+  assert.equal(requests[5].path,'/api/library');
+  requests[5].done(null,{items:[{id:'hash-b:4',torrentId:'hash-b',index:4,title:'Show.S01E02.1080p-GROUP.mkv'}]});
+  assert.equal(opened.length,1);
+  assert.equal(opened[0].next.subtitleContext.episode,2);
+  assert.equal(opened[0].next.subtitleContext.episodeName,'第二集');
+  assert.equal(opened[0].next.position,240);
+  assert.equal(opened[0].next.duration,900);
+  assert.equal(opened[0].next.torrentRelease.filename,'Show.S01E02.1080p-GROUP');
+  assert.equal(opened[0].nextQueue.torrentEpisodeQueue,true);
+  assert.deepEqual(messages,[]);
+});
 test('automatic season advance skips future seasons and starts at the first unplayed episode',()=>{
   const today=new Date(2026,11,6,12);
   const seasons=[{season_number:2,episode_count:8,air_date:'2026-11-01'},{season_number:3,episode_count:8,air_date:'2027-01-01'},{season_number:4,episode_count:0,air_date:'2025-01-01'}];

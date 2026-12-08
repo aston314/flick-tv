@@ -691,11 +691,19 @@
     var resumeAt = state.preferences.resume ? window.FlickPlayerModel.resume(Number(item.position)||0,Number(item.duration)||0,item.completed) : 0;
     var resumeTime = Math.floor(resumeAt/60) + ':' + (Math.floor(resumeAt%60)<10?'0':'') + Math.floor(resumeAt%60);
     state.preparing = item; state.preparingDirect = false; state.dialog = true; state.busy = true; state.dialogReturnFocus = returnTarget || state.focused;
-    var art = item.posterUrl || (item.subtitleContext || {}).posterUrl;
+    var art = window.FlickMediaPresentation.preparationPoster(item);
+    var identity = item.subtitleContext || {};
+    var prepareTitle = identity.displayTitle || identity.title || item.title || '未知影片';
+    var prepareSeason = Number(item.season || identity.season) || 0;
+    var prepareEpisode = Number(item.episode || identity.episode) || 0;
+    var isSeries = identity.kind === 'tv' || !!item.series;
+    var prepareMetadata = isSeries && prepareSeason > 0 && prepareEpisode > 0
+      ? '第 ' + prepareSeason + ' 季 · 第 ' + prepareEpisode + ' 集'
+      : identity.year || (isSeries ? '剧集资源' : '影片资源');
     dialog.hidden = false;
-    dialog.innerHTML = '<section class="dialog-card playback-prepare-card" role="dialog" aria-modal="true" aria-labelledby="prepare-title">' +
-      '<div class="prepare-art"' + (art ? ' style="background-image:url(&quot;' + escape(art) + '&quot;)"' : '') + '><div class="prepare-art-shade"></div>' + (art ? '' : '<span class="prepare-art-mark" aria-hidden="true">✦</span>') + '<div class="prepare-film"><span>即将播放</span><h2 id="prepare-title">' + escape((item.subtitleContext || {}).displayTitle || (item.subtitleContext || {}).title || item.title) + '</h2><p>' + escape(item.series ? '第 ' + item.season + ' 季 · 第 ' + item.episode + ' 集' : (item.subtitleContext || {}).year || '影片资源') + '</p></div></div>' +
-      '<div class="prepare-body"><div class="prepare-ring" data-prepare-ring role="progressbar" aria-label="起播缓冲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="prepare-ring-track" cx="60" cy="60" r="52"/><circle class="prepare-ring-fill" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg><div class="prepare-percentage"><strong data-prepare-percent>···</strong><span>起播缓冲</span></div></div><h3 data-prepare-heading>正在准备播放</h3><p class="prepare-caption" data-prepare-caption>正在连接资源，画面即将开始</p><div class="prepare-stats"><div><span>已缓冲</span><strong data-prepare-bytes>—</strong></div><div><span>接收速度</span><strong data-prepare-speed>—</strong></div><div><span>资源连接</span><strong data-prepare-peers>—</strong></div></div><p class="prepare-error" data-prepare-error hidden></p><div class="dialog-actions prepare-actions">' + button('prepare-now', '立即播放', 'play-now') + button('prepare-cancel', '取消播放', 'cancel') + '<button class="player-button focusable prepare-retry" data-focus="prepare-retry" data-action="retry" hidden>重新准备</button></div></div></section>';
+    dialog.innerHTML = '<section class="dialog-card playback-prepare-card" role="dialog" aria-modal="true" aria-labelledby="prepare-heading">' +
+      '<div class="prepare-art"' + (art ? ' style="background-image:url(&quot;' + escape(art) + '&quot;)"' : '') + '><div class="prepare-art-shade"></div>' + (art ? '' : '<span class="prepare-art-mark" aria-hidden="true">✦</span>') + '<div class="prepare-film"><p>' + escape(prepareMetadata) + '</p></div></div>' +
+      '<div class="prepare-body"><div class="prepare-ring" data-prepare-ring role="progressbar" aria-label="起播缓冲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="prepare-ring-track" cx="60" cy="60" r="52"/><circle class="prepare-ring-fill" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg><div class="prepare-percentage"><strong data-prepare-percent>···</strong><span>起播缓冲</span></div></div><h3 class="prepare-heading" id="prepare-heading"><strong class="prepare-heading-title" title="' + escape(prepareTitle) + '">' + escape(prepareTitle) + '</strong><span class="prepare-heading-separator" aria-hidden="true"> · </span><span class="prepare-heading-status" data-prepare-heading>正在连接播放资源</span></h3><p class="prepare-caption" data-prepare-caption>缓冲完成后自动播放，也可以选择立即播放</p><div class="prepare-stats"><div><span>已缓冲</span><strong data-prepare-bytes>—</strong></div><div><span>接收速度</span><strong data-prepare-speed>—</strong></div><div><span>资源连接</span><strong data-prepare-peers>—</strong></div></div><p class="prepare-error" data-prepare-error hidden></p><div class="dialog-actions prepare-actions">' + button('prepare-now', '立即播放', 'play-now') + button('prepare-cancel', '取消播放', 'cancel') + '<button class="player-button focusable prepare-retry" data-focus="prepare-retry" data-action="retry" hidden>重新准备</button></div></div></section>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
     dialog.querySelector('[data-action="retry"]').onclick = function () { preparePlayback(item, queue, ready, returnTarget); };
     dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; Loading.set(this,'正在进入…',true); dialog.querySelector('[data-prepare-heading]').textContent = '正在打开播放器'; preparation.playNow(); };
@@ -710,7 +718,7 @@
       ring.classList.toggle('is-failed', failed);
       ring.querySelector('.prepare-ring-fill').style.strokeDashoffset = 326.73 * (1 - progress / 100);
       dialog.querySelector('[data-prepare-percent]').textContent = failed ? '!' : progress ? Math.floor(progress) + '%' : '···';
-      dialog.querySelector('[data-prepare-heading]').textContent = failed ? '暂时无法开始播放' : state.preparingDirect ? '正在打开播放器' : resumeAt>0 ? (status.stage==='locating' ? '正在定位上次观看位置' : '正在准备继续观看') : progress ? '正在准备精彩画面' : '正在连接播放资源';
+      dialog.querySelector('[data-prepare-heading]').textContent = failed ? '暂时无法开始播放' : state.preparingDirect ? '正在打开播放器' : resumeAt>0 ? (status.stage==='locating' ? '正在定位上次观看位置' : '正在准备继续观看') : progress ? '正在准备画面' : '正在连接播放资源';
       dialog.querySelector('[data-prepare-caption]').textContent = failed ? '可以重新准备，或返回选择其他资源' : resumeAt>0 ? '从 ' + resumeTime + ' 继续 · ' + (status.stage==='locating' ? '正在定位播放位置' : '准备好后自动播放，也可立即播放') : '缓冲完成后自动播放，也可以选择立即播放';
       dialog.querySelector('[data-prepare-bytes]').textContent = bytes(status.bufferedBytes || 0) + (status.targetBytes ? ' / ' + bytes(status.targetBytes) : '');
       dialog.querySelector('[data-prepare-speed]').textContent = bytes(status.downloadBytesPerSecond || 0) + '/s';
@@ -742,9 +750,22 @@
       state.busy = false;
       if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; var ring=dialog.querySelector('.loading-spinner');if(ring)ring.hidden=true;return; }
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
+      var requestedSeason = Number(subtitleContext && subtitleContext.season) || 0;
+      var parsedEpisodes = videos.map(function (file) {
+        return { index: Number(file.index), info: window.FlickPlayerModel.torrentEpisodeInfo(file, requestedSeason) };
+      });
+      var episodeByFileIndex = {};
+      parsedEpisodes.forEach(function (entry) { episodeByFileIndex[entry.index] = entry.info; });
+      var packedEpisodes = parsedEpisodes.filter(function (entry) { return entry.info.season === requestedSeason && entry.info.episode > 0; });
+      var packedEpisodeNumbers = {};
+      packedEpisodes.forEach(function (entry) { packedEpisodeNumbers[entry.info.episode] = true; });
+      var isSeasonPack = subtitleContext && subtitleContext.kind === 'tv' && requestedSeason > 0 && Object.keys(packedEpisodeNumbers).length > 1;
+      var initiallySelected = {};
+      if (isSeasonPack) packedEpisodes.forEach(function (entry) { initiallySelected[entry.index] = true; });
       if (videos.length !== 1) {
-        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>勾选想看的视频，可按顺序连续观看。</p><div class="file-choices">' + videos.map(function (file, index) {
-          return '<label class="file-choice"><span class="file-selection-control"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (index === 0 ? 'checked' : '') + '>'+Selection.icon()+'</span><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
+        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>' + (isSeasonPack ? '已识别为第 ' + requestedSeason + ' 季合集，默认选中该季各集，可取消不想加入连续播放的集。' : '勾选想看的视频，可按顺序连续观看。') + '</p><div class="file-choices">' + videos.map(function (file, index) {
+          var selected = isSeasonPack ? !!initiallySelected[Number(file.index)] : index === 0;
+          return '<label class="file-choice"><span class="file-selection-control"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (selected ? 'checked' : '') + '>'+Selection.icon()+'</span><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
         }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
         dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
       } else {
@@ -767,15 +788,36 @@
             if (subtitleContext) queue.forEach(function (item) {
               item.subtitleContext = Object.assign({},subtitleContext);
               if (item.subtitleContext.kind === 'tv') {
-                item.subtitleContext.season = item.season || subtitleContext.season;
-                item.subtitleContext.episode = item.episode || subtitleContext.episode;
+                var parsedEpisode = episodeByFileIndex[Number(item.index)] || window.FlickPlayerModel.torrentEpisodeInfo(item, subtitleContext.season);
+                var episodeSeason = Number(parsedEpisode.season) || Number(item.season) || Number(subtitleContext.season) || 0;
+                var episodeNumber = Number(parsedEpisode.episode) || Number(item.episode) || (selected.length === 1 ? Number(subtitleContext.episode) : 0);
+                item.season = episodeSeason; item.episode = episodeNumber;
+                item.torrentEpisodeSeason = episodeSeason; item.torrentEpisodeNumber = episodeNumber;
+                if (episodeSeason) item.subtitleContext.season = episodeSeason;
+                if (episodeNumber) item.subtitleContext.episode = episodeNumber;
+                else delete item.subtitleContext.episode;
                 if ((subtitleContext.season && item.subtitleContext.season !== subtitleContext.season) ||
                     (subtitleContext.episode && item.subtitleContext.episode !== subtitleContext.episode)) item.subtitleContext.episodeName = '';
               }
+              if (subtitleContext.torrentRelease) item.torrentRelease = Object.assign({}, subtitleContext.torrentRelease);
             });
             if (!queue.length) { selectionFailure('未能加载选定的视频，请重试'); return; }
+            queue.sort(function (a, b) {
+              return (Number(a.season || (a.subtitleContext || {}).season) || 0) - (Number(b.season || (b.subtitleContext || {}).season) || 0) ||
+                (Number(a.episode || (a.subtitleContext || {}).episode) || 0) - (Number(b.episode || (b.subtitleContext || {}).episode) || 0) ||
+                String(a.title || '').localeCompare(String(b.title || ''));
+            });
+            queue.torrentEpisodeQueue = queue.length > 0 && queue.every(function (item) {
+              return item.subtitleContext && item.subtitleContext.kind === 'tv' && Number(item.torrentEpisodeSeason) === Number(subtitleContext && subtitleContext.season) && Number(item.torrentEpisodeNumber) > 0;
+            });
+            queue.torrentEpisodeSeason = Number(subtitleContext && subtitleContext.season) || 0;
+            queue.torrentEpisodeChoices = queue;
+            var initialItem = queue.filter(function (item) {
+              return Number(item.torrentEpisodeSeason) === Number(subtitleContext && subtitleContext.season) &&
+                Number(item.torrentEpisodeNumber) === Number(subtitleContext && subtitleContext.episode);
+            })[0] || queue[0];
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
-            player.open(queue[0], queue);
+            player.open(initialItem, queue);
           });
         });
       }

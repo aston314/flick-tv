@@ -46,6 +46,27 @@ test('recently watched and all-media cards prefer portrait poster artwork', () =
   assert.equal(presentation.portraitPoster(item), 'https://image.tmdb.org/t/p/w342/context-poster.jpg');
 });
 
+test('playback preparation prefers the TMDB poster and requests a larger image', () => {
+  const item = {
+    posterUrl: '/api/posters?id=movie:0',
+    subtitleContext: {
+      posterUrl: 'https://image.tmdb.org/t/p/w342/poster.jpg'
+    }
+  };
+  assert.equal(presentation.preparationPoster(item), 'https://image.tmdb.org/t/p/w780/poster.jpg');
+});
+
+test('playback preparation keeps non-TMDB poster URLs and upgrades TMDB sizes', () => {
+  assert.equal(
+    presentation.preparationPoster({ posterUrl: '/api/posters?id=movie:0' }),
+    '/api/posters?id=movie:0'
+  );
+  assert.equal(
+    presentation.preparationPoster({ subtitleContext: { posterUrl: 'https://image.tmdb.org/t/p/w780/poster.jpg' } }),
+    'https://image.tmdb.org/t/p/w780/poster.jpg'
+  );
+});
+
 test('TMDB episode keeps series grouping and season episode label', () => {
   const item = {
     title: 'Lanterns.S01E02.1080p.mkv',

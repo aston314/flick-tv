@@ -853,7 +853,8 @@
       title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,backdropThumbnailUrl:t.backdropThumbnailUrl,year:t.year,score:t.score,
       season:selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
       episode:selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,
-      episodeName:(this.selectedEpisode || {}).episodeName || ''
+      episodeName:(this.selectedEpisode || {}).episodeName || '',
+      torrentRelease:{title:selected.title || '',filename:selected.filename || selected.title || '',quality:selected.quality || '',provider:selected.provider || '',season:Number(selected.season)||0,episode:Number(selected.episode)||0}
     });
   };
   Catalog.prototype.back = function () {

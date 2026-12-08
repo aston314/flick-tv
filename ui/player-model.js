@@ -131,6 +131,121 @@
     for (var i = 0; i < (queue || []).length; i += 1) if (!queue[i].upcoming && !queue[i].completed) return queue[i];
     return null;
   }
+  function torrentEpisodeInfo(value, fallbackSeason) {
+    var text = String(value && (value.relative_path || value.path || value.title || value.name) || value || '');
+    var match = /(?:^|[^a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?:$|[^0-9])/i.exec(text) ||
+      /(?:^|[^0-9])(\d{1,2})x(\d{2,3})(?:$|[^0-9])/i.exec(text);
+    if (match) return { season: Number(match[1]) || 0, episode: Number(match[2]) || 0 };
+    var folder = /(?:^|[\\/])(?:season|s)[ ._-]*(\d{1,3})[\\/](?:episode|ep|e)?[ ._-]*(\d{1,3})(?:\D|$)/i.exec(text);
+    if (folder) return { season: Number(folder[1]) || 0, episode: Number(folder[2]) || 0 };
+    return { season: Number(fallbackSeason) || 0, episode: 0 };
+  }
+  function torrentEpisodeQueue(current, items, season) {
+    var choices = (items || []).filter(function (item) {
+      var identity = item && item.subtitleContext || {};
+      var parsed = torrentEpisodeInfo(item, Number(item && item.torrentEpisodeSeason || item && item.season) || 0);
+      var itemSeason = Number(item && item.torrentEpisodeSeason) || parsed.season || Number(item && item.season || identity.season) || 0;
+      var itemEpisode = Number(item && item.torrentEpisodeNumber) || parsed.episode || Number(item && item.episode || identity.episode) || 0;
+      if (!itemSeason && item.id === (current && current.id)) itemSeason = Number(season) || 0;
+      if (!itemEpisode && item.id === (current && current.id)) itemEpisode = Number((current.subtitleContext || {}).episode) || 0;
+      if (itemSeason !== Number(season) || itemEpisode < 1) return false;
+      item.season = itemSeason;
+      item.episode = itemEpisode;
+      item.torrentEpisodeNumber = itemEpisode;
+      item.torrentEpisodeSeason = itemSeason;
+      item.subtitleContext = item.subtitleContext || {};
+      item.subtitleContext.season = itemSeason;
+      item.subtitleContext.episode = itemEpisode;
+      return true;
+    });
+    choices.sort(function (a, b) {
+      return Number(a.torrentEpisodeNumber) - Number(b.torrentEpisodeNumber) ||
+        String(a.title || '').localeCompare(String(b.title || ''));
+    });
+    var unique = [], seen = {};
+    choices.forEach(function (item) {
+      var number = Number(item.torrentEpisodeNumber);
+      if (seen[number]) return;
+      seen[number] = true;
+      unique.push(item);
+    });
+    unique.torrentEpisodeQueue = true;
+    unique.torrentEpisodeSeason = Number(season) || 0;
+    unique.torrentEpisodeChoices = unique;
+    return unique;
+  }
+  function torrentEpisodeCatalogQueue(current, season, episodes, localQueue, now) {
+    var identity = current && current.subtitleContext || {}, tmdbId = Number(identity.tmdbId) || 0;
+    var local = torrentEpisodeQueue(current, (localQueue || []).slice(), season), byEpisode = {};
+    local.forEach(function (item) { byEpisode[Number(item.torrentEpisodeNumber)] = item; });
+    var choices = [], queue = [], seen = {};
+    (episodes || []).forEach(function (episode) {
+      var number = Number(episode && episode.episode_number) || 0;
+      if (number < 1 || seen[number]) return;
+      seen[number] = true;
+      var item = byEpisode[number];
+      if (!item) {
+        item = {};
+        Object.keys(current || {}).forEach(function (key) { item[key] = current[key]; });
+        item.id = 'torrent-tv-' + tmdbId + '-s' + season + '-e' + number;
+        item.title = (identity.displayTitle || current.title || '剧集') + ' · S' + (Number(season) < 10 ? '0' : '') + Number(season) + 'E' + (number < 10 ? '0' : '') + number;
+        delete item.torrentId;
+        delete item.index;
+        delete item.source;
+        delete item.position;
+        delete item.duration;
+        delete item.completed;
+        item.position = 0; item.duration = 0; item.completed = false;
+        item.torrentEpisodeTarget = true;
+        item.torrentEpisodeSeason = Number(season);
+        item.torrentEpisodeNumber = number;
+        item.subtitleContext = {};
+        Object.keys(identity).forEach(function (key) { item.subtitleContext[key] = identity[key]; });
+        item.subtitleContext.season = Number(season);
+        item.subtitleContext.episode = number;
+      }
+      item.onlineEpisodeNumber = number;
+      item.onlineEpisodeSeason = Number(season);
+      item.onlineEpisodeName = cleanEpisodeName(episode.name, number);
+      item.upcoming = episodeUpcoming(episode.air_date, now);
+      choices.push(item);
+      if (!item.upcoming) queue.push(item);
+    });
+    choices.sort(function (a, b) { return Number(a.onlineEpisodeNumber) - Number(b.onlineEpisodeNumber); });
+    queue.sort(function (a, b) { return Number(a.onlineEpisodeNumber) - Number(b.onlineEpisodeNumber); });
+    queue.torrentEpisodeQueue = true;
+    queue.torrentEpisodeSeason = Number(season) || 0;
+    queue.torrentEpisodeChoices = choices;
+    return { choices: choices, queue: queue };
+  }
+  function torrentReleaseGroup(value) {
+    var text = String(value || '').replace(/\.[a-z0-9]{2,5}(?:[?#].*)?$/i, '').trim();
+    var match = /-([a-z0-9][a-z0-9._-]{1,40})$/.exec(text);
+    return match ? match[1].toLowerCase().replace(/[._-]+/g, '') : '';
+  }
+  function torrentQuality(value) {
+    var match = /(?:2160|1080|720|576|480|360)p|4k|uhd/i.exec(String(value || ''));
+    return match ? (match[0].toLowerCase() === '4k' || match[0].toLowerCase() === 'uhd' ? '2160p' : match[0].toLowerCase()) : '';
+  }
+  function rankTorrentEpisode(currentRelease, candidates, season, episode) {
+    var currentName = currentRelease && [currentRelease.filename, currentRelease.title, currentRelease.name].filter(Boolean).join(' ');
+    var currentGroup = torrentReleaseGroup(currentName);
+    var currentQuality = torrentQuality([currentRelease && currentRelease.quality, currentName].filter(Boolean).join(' '));
+    return (candidates || []).filter(function (item) {
+      if (Number(item.season) !== Number(season) || Number(item.episode) !== Number(episode) || item.pack || !item.magnet) return false;
+      var parsed = torrentEpisodeInfo(item.filename || item.title, season);
+      return !parsed.episode || parsed.season === Number(season) && parsed.episode === Number(episode);
+    }).map(function (item) {
+      var name = [item.filename, item.title].filter(Boolean).join(' ');
+      var group = torrentReleaseGroup(name);
+      var quality = torrentQuality([item.quality, name].filter(Boolean).join(' '));
+      item._episodeMatchScore = (currentGroup && group === currentGroup ? 4 : 0) + (currentQuality && quality === currentQuality ? 2 : 0);
+      return item;
+    }).sort(function (a, b) {
+      return b._episodeMatchScore - a._episodeMatchScore ||
+        (Number(b.seeders) || 0) - (Number(a.seeders) || 0);
+    });
+  }
   function resume(position, duration, completed) { return completed || !isFinite(position) || position < 0 || (duration > 0 && position >= duration - 1) ? 0 : position; }
   function formatResolution(width, height) {
     width = Number(width); height = Number(height);
@@ -195,5 +310,5 @@
     var id = Number(identity && identity.tmdbId);
     return !!(identity && identity.kind === 'tv' && isFinite(id) && id > 0 && Math.floor(id) === id);
   }
-  return { create: create, reduce: reduce, next: next, resume: resume, languageKey: languageKey, sameLanguage: sameLanguage, episodeUpcoming: episodeUpcoming, cleanEpisodeName: cleanEpisodeName, episodeQueue: episodeQueue, nextEpisodeSeason: nextEpisodeSeason, firstUnwatchedEpisode: firstUnwatchedEpisode, normalizeEpisodeTrim: normalizeEpisodeTrim, episodeTrim: episodeTrim, episodeTrimMarkers: episodeTrimMarkers, episodeIntroSkipTarget: episodeIntroSkipTarget, shouldSkipEpisodeOutro: shouldSkipEpisodeOutro, isTMDBSeries: isTMDBSeries, formatResolution: formatResolution, qualityLabel: qualityLabel, videoSubheading: videoSubheading };
+  return { create: create, reduce: reduce, next: next, resume: resume, languageKey: languageKey, sameLanguage: sameLanguage, episodeUpcoming: episodeUpcoming, cleanEpisodeName: cleanEpisodeName, episodeQueue: episodeQueue, nextEpisodeSeason: nextEpisodeSeason, firstUnwatchedEpisode: firstUnwatchedEpisode, torrentEpisodeInfo: torrentEpisodeInfo, torrentEpisodeQueue: torrentEpisodeQueue, torrentEpisodeCatalogQueue: torrentEpisodeCatalogQueue, rankTorrentEpisode: rankTorrentEpisode, normalizeEpisodeTrim: normalizeEpisodeTrim, episodeTrim: episodeTrim, episodeTrimMarkers: episodeTrimMarkers, episodeIntroSkipTarget: episodeIntroSkipTarget, shouldSkipEpisodeOutro: shouldSkipEpisodeOutro, isTMDBSeries: isTMDBSeries, formatResolution: formatResolution, qualityLabel: qualityLabel, videoSubheading: videoSubheading };
 }));

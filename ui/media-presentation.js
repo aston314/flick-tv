@@ -49,6 +49,11 @@
     var identity = context(item), latest = item && item.latest || {};
     return item && item.posterUrl || latest.posterUrl || identity.posterUrl || '';
   }
+  function preparationPoster(item) {
+    var identity = context(item);
+    var source = identity.posterUrl || item && item.posterUrl || '';
+    return String(source).replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i, '$1w780$2');
+  }
   function groupKey(item) {
     var identity = context(item);
     if (identity.tmdbId && identity.kind === 'tv') return 'tmdb-tv-' + identity.tmdbId;
@@ -64,6 +69,7 @@
     episodeLabel: episodeLabel,
     poster: poster,
     portraitPoster: portraitPoster,
+    preparationPoster: preparationPoster,
     groupKey: groupKey,
     groupTitle: groupTitle
   };

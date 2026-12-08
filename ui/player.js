@@ -19,6 +19,7 @@
     this.scrub = null; this.seekPending = null; this.seekFeedback = null; this.stopScrub = null;
     this.episodeResolveRequest = null; this.episodeListRequest = null; this.episodeProgressRequest = null;
     this.episodeListRevision = 0; this.episodeResolveRevision = 0; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = [];
+    this.torrentSeriesRequest = null; this.torrentSeriesRevision = 0; this.torrentSeasons = [];
     this.episodeMenuLoading = false; this.episodeMenuError = ''; this.episodeResolvePending = false; this.episodeAdvancePending = null;
     this.trimIntroPending = false; this.trimIntroHandled = false; this.trimOutroHandled = false; this.trimOutroArmed = false;
     this.historyAt = 0; this.subtitleName = ''; this.videoResolution = ''; this.audioTracks = []; this.videoTracks = []; this.qualitySelection = -1; this.subtitleTracks = []; this.chapters = []; this.externalSubtitleActive = false; this.activeImageSubtitleId = null;
@@ -159,6 +160,7 @@
     var self = this;
     this.close(true, item); this.returnFocus = returnFocus; this.item = item; this.queue = queue || [item];
     this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = [];
+    this.torrentSeasons = [];
     this.episodeMenuLoading = false; this.episodeMenuError = ''; this.episodeResolvePending = false; this.episodeAdvancePending = null;
     var subtitleContext = item.subtitleContext || {}, route = item.onlinePlayback || null;
     this.trimSeriesId = Model.isTMDBSeries(subtitleContext) ? String(Number(subtitleContext.tmdbId)) : '';
@@ -172,6 +174,12 @@
         this.episodeMenuChoices = savedChoices; this.episodeMenuQueue = this.queue;
       } else this.queue = [item];
     } else if (route && subtitleContext.kind === 'movie') this.queue = [item];
+    else if (item.torrentId && subtitleContext.kind === 'tv' && this.queue.torrentEpisodeQueue) {
+      var torrentSeasonQueue = Model.torrentEpisodeQueue(item, this.queue, this.episodeMenuSeason);
+      this.queue = torrentSeasonQueue;
+      this.episodeQueueCache[this.episodeMenuSeason] = { choices: torrentSeasonQueue, queue: torrentSeasonQueue, progressLoaded: true };
+      this.episodeMenuChoices = torrentSeasonQueue; this.episodeMenuQueue = torrentSeasonQueue;
+    }
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
     this.audioTracks = []; this.videoTracks = []; this.qualitySelection = -1; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.videoResolution = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
@@ -196,7 +204,7 @@
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
       '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-preview" data-seek-preview aria-hidden="true" hidden></div><div class="player-seek-track" aria-hidden="true"><span class="player-trim-intro" data-trim-intro></span><span class="player-trim-outro" data-trim-outro></span><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
       '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
-      b('player-next', '下一集', 'next') + (this.isOnlineEpisodePlayback() ? b('player-episodes', '选集', 'episodes') : '') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId && (!this.desktop || item.format === 'hls') ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-translation', '字幕翻译', 'subtitle-translation') + (this.trimSeriesId ? b('player-episode-trim', '片头片尾', 'episode-trim') : '') + b('player-more', '更多', 'more') + (this.native ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
+      b('player-next', '下一集', 'next') + (this.isEpisodePlayback() ? b('player-episodes', '选集', 'episodes') : '') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId && (!this.desktop || item.format === 'hls') ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-translation', '字幕翻译', 'subtitle-translation') + (this.trimSeriesId ? b('player-episode-trim', '片头片尾', 'episode-trim') : '') + b('player-more', '更多', 'more') + (this.native ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
       '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
     this.root.hidden = false; this.root.classList.toggle('native-player-active', this.native);
     document.documentElement.classList.toggle('native-playing', this.native);
@@ -234,6 +242,8 @@
         this.loadEpisodeProgress(this.episodeMenuSeason, activeEpisodeCache, item, this.session, this.episodeListRevision);
       }
     }
+    if (item.torrentId && subtitleContext.kind === 'tv' && this.queue.torrentEpisodeQueue) this.loadEpisodeSeason(this.episodeMenuSeason, false, true);
+    if (item.torrentId && subtitleContext.kind === 'tv' && this.queue.torrentEpisodeQueue) this.loadTorrentSeasons();
     if (route && subtitleContext.kind === 'movie') this.episodeMenuChoices = [item];
     this.paintEpisodeTrimMarkers();
     if (!source) { this.event('failed', '没有可播放的视频，请先选择 Torrent 中的视频文件'); return; }
@@ -272,9 +282,12 @@
     var context = this.item && this.item.subtitleContext || {};
     return !!(this.item && this.item.onlinePlayback && context.kind === 'tv' && Number(context.tmdbId) > 0 && Number(context.season) >= 0 && Number(context.episode) > 0);
   };
+  Player.prototype.isEpisodePlayback = function () {
+    return this.isOnlineEpisodePlayback() || !!(this.item && this.item.torrentId && this.queue && this.queue.torrentEpisodeQueue && this.item.subtitleContext && this.item.subtitleContext.kind === 'tv');
+  };
   Player.prototype.updateNextButton = function () {
     var button = this.root && this.root.querySelector('[data-player-action="next"]');
-    if (button) button.disabled = !Model.next(this.queue || [], this.item && this.item.id) && this.nextEpisodeSeason((this.item && this.item.subtitleContext || {}).season) == null;
+    if (button) button.disabled = !Model.next(this.queue || [], this.item && this.item.id) && !this.isOnlineEpisodePlayback() && !(this.isEpisodePlayback() && this.options.request);
   };
   Player.prototype.isTMDBSeries = function () {
     return !!(this.item && Model.isTMDBSeries(this.item.subtitleContext || {}));
@@ -348,7 +361,7 @@
     if (position < settings.outroStartSeconds) {
       this.trimOutroArmed = true; this.trimOutroHandled = false; return false;
     }
-    var next = Model.next(this.queue || [], this.item.id) || this.nextEpisodeSeason((this.item.subtitleContext || {}).season) != null;
+    var next = Model.next(this.queue || [], this.item.id) || this.nextEpisodeSeason((this.item.subtitleContext || {}).season) != null || this.isEpisodePlayback() && !this.isOnlineEpisodePlayback() && !!this.options.request;
     if (this.trimOutroHandled || model.phase !== 'playing' || !next || this.repeat || !Model.shouldSkipEpisodeOutro(settings, previousPosition, position, duration, { playing: true, hasNext: true, scrubbing: !!this.scrub, armed: this.trimOutroArmed })) return false;
     this.trimOutroHandled = true; this.save(true); return this.advanceEpisode(true);
   };
@@ -368,15 +381,142 @@
   Player.prototype.advanceEpisode = function (automatic) {
     if (!this.item || this.episodeAdvancePending || this.episodeResolvePending) return false;
     var next = Model.next(this.queue || [], this.item.id);
-    if (!this.isOnlineEpisodePlayback()) return !!(next && this.selectQueueItem(next, this.queue, automatic));
+    if (!this.isOnlineEpisodePlayback()) {
+      if (next) return !!this.selectQueueItem(next, this.queue, automatic);
+      if (this.isEpisodePlayback() && this.item.torrentId) return this.advanceTorrentEpisode(automatic);
+      return false;
+    }
     var season = Number(this.item.subtitleContext.season);
     if (!next && this.queue.onlineEpisodeQueue && this.nextEpisodeSeason(season) == null) return false;
     this.episodeAdvancePending = { season: season, automatic: !!automatic, ended: this.model.phase === 'ended' };
     this.loadEpisodeSeason(season, false);
     return true;
   };
+  Player.prototype.advanceTorrentEpisode = function (automatic, requestedItem) {
+    var context = this.item && this.item.subtitleContext || {};
+    if (!this.isEpisodePlayback() || !context.tmdbId || context.season == null || !context.episode || !this.options.request || this.episodeResolvePending) return false;
+    var self = this, owner = this.item, session = this.session, revision = this.episodeResolveRevision = (this.episodeResolveRevision || 0) + 1;
+    var wasPlaying = !automatic && !this.model.paused && (this.model.phase === 'playing' || this.model.phase === 'buffering');
+    var pending = { abort: function () {}, wasPlaying: wasPlaying };
+    this.episodeResolveRequest = pending; this.episodeResolvePending = true;
+    if (wasPlaying) this.pause();
+    this.render();
+    function current() { return self.session === session && self.item === owner && self.episodeResolveRequest === pending && revision === self.episodeResolveRevision; }
+    function done(error, message) {
+      if (!current()) return;
+      self.episodeResolveRequest = null; self.episodeResolvePending = false; self.render();
+      if (error && self.options.toast) self.options.toast((automatic ? '下一集未能自动播放：' : '无法切换到下一集：') + (message || error.message || '暂时无法找到匹配的种子'));
+      else if (message && !automatic && self.options.toast) self.options.toast(message);
+      if (wasPlaying && self.model.phase === 'paused') self.toggle();
+    }
+    function request(path, method, body, callback) {
+      if (!current()) return;
+      var xhr = self.options.request(path, method, body, function (error, result) {
+        if (current()) callback(error, result);
+      });
+      pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };
+    }
+    function chooseTarget(season, episodes) {
+      var currentSeason = Number(context.season), currentEpisode = Number(context.episode);
+      var found = (episodes || []).filter(function (episode) {
+        var number = Number(episode.episode_number) || 0;
+        return number > 0 && (season > currentSeason || number > currentEpisode) && !Model.episodeUpcoming(episode.air_date);
+      }).sort(function (a, b) { return Number(a.episode_number) - Number(b.episode_number); })[0];
+      return found ? { season: season, episode: Number(found.episode_number), name: Model.cleanEpisodeName(found.name, found.episode_number) } : null;
+    }
+    function findTarget() {
+      if (requestedItem) {
+        findMagnet({
+          season: Number(requestedItem.torrentEpisodeSeason != null ? requestedItem.torrentEpisodeSeason : requestedItem.onlineEpisodeSeason != null ? requestedItem.onlineEpisodeSeason : (requestedItem.subtitleContext || {}).season),
+          episode: Number(requestedItem.torrentEpisodeNumber || requestedItem.onlineEpisodeNumber || (requestedItem.subtitleContext || {}).episode),
+          name: requestedItem.onlineEpisodeName || (requestedItem.subtitleContext || {}).episodeName || '',
+          position: Number(requestedItem.position) || 0, duration: Number(requestedItem.duration) || 0, completed: !!requestedItem.completed
+        });
+        return;
+      }
+      request('/api/catalog/tv/' + encodeURIComponent(context.tmdbId) + '/season/' + encodeURIComponent(context.season), 'GET', null, function (error, result) {
+        if (error || !result || !Array.isArray(result.episodes)) { done(error || new Error('无法读取本季集数')); return; }
+        var target = chooseTarget(Number(context.season), result.episodes);
+        if (target) { findMagnet(target); return; }
+        request('/api/catalog/tv/' + encodeURIComponent(context.tmdbId), 'GET', null, function (detailError, detail) {
+          if (detailError || !detail || !Array.isArray(detail.seasons)) { done(detailError || new Error('无法读取后续季信息')); return; }
+          var season = detail.seasons.filter(function (entry) {
+            return Number(entry.season_number) > Number(context.season) && Number(entry.episode_count) > 0 && !Model.episodeUpcoming(entry.air_date);
+          }).sort(function (a, b) { return Number(a.season_number) - Number(b.season_number); })[0];
+          if (!season) { done(null, '当前已是最后一季'); return; }
+          request('/api/catalog/tv/' + encodeURIComponent(context.tmdbId) + '/season/' + encodeURIComponent(season.season_number), 'GET', null, function (seasonError, seasonResult) {
+            if (seasonError || !seasonResult || !Array.isArray(seasonResult.episodes)) { done(seasonError || new Error('无法读取下一季集数')); return; }
+            var nextTarget = chooseTarget(Number(season.season_number), seasonResult.episodes);
+            if (!nextTarget) { done(null, '下一季暂时没有已播出的集数'); return; }
+            findMagnet(nextTarget);
+          });
+        });
+      });
+    }
+    function findMagnet(target) {
+      if (target.season == null || !target.episode) { done(new Error('目标季集信息不完整')); return; }
+      if (target.position == null) {
+        var progressPath = '/api/catalog/tv/' + encodeURIComponent(context.tmdbId) + '/progress?season=' + encodeURIComponent(target.season);
+        if (context.imdbId) progressPath += '&imdbId=' + encodeURIComponent(context.imdbId);
+        target.position = 0;
+        request(progressPath, 'GET', null, function (_error, progress) {
+          var saved = progress && progress.episodes && progress.episodes[target.episode];
+          if (saved) { target.position = Number(saved.position) || 0; target.duration = Number(saved.duration) || 0; target.completed = !!saved.completed; }
+          searchForMagnet(target);
+        });
+        return;
+      }
+      searchForMagnet(target);
+    }
+    function searchForMagnet(target) {
+      request('/api/catalog/sources', 'POST', { kind: 'tv', tmdbId: Number(context.tmdbId), season: target.season, episode: target.episode }, function (error, result) {
+        if (error || !result || !Array.isArray(result.items)) { done(error || new Error('种子搜索没有返回结果')); return; }
+        var matches = Model.rankTorrentEpisode(owner.torrentRelease || { title: owner.title, quality: owner.meta }, result.items, target.season, target.episode);
+        if (!matches.length) { done(new Error('没有找到集数匹配的种子')); return; }
+        resolveMagnet(target, matches, 0);
+      });
+    }
+    function resolveMagnet(target, matches, offset) {
+      if (offset >= matches.length) { done(new Error('找到的种子中没有对应集数的视频文件')); return; }
+      var candidate = matches[offset];
+      request('/api/torrent/resolve', 'POST', { input: candidate.magnet }, function (error, resolved) {
+        if (error || !resolved || !Array.isArray(resolved.files)) { resolveMagnet(target, matches, offset + 1); return; }
+        var videoFiles = resolved.files.filter(function (file) {
+          var name = String(file.relative_path || file.path || file.title || '');
+          return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(name);
+        });
+        var exact = videoFiles.filter(function (file) {
+          var info = Model.torrentEpisodeInfo(file, target.season);
+          return info.season === target.season && info.episode === target.episode;
+        }).sort(function (a, b) { return Number(b.length) - Number(a.length); })[0];
+        if (!exact) { resolveMagnet(target, matches, offset + 1); return; }
+        startMagnet(target, candidate, exact);
+      });
+    }
+    function startMagnet(target, candidate, file) {
+      request('/api/torrent/start', 'POST', { input: candidate.magnet, files: [Number(file.index)] }, function (error, result) {
+        if (error || !result || !result.infohash) { done(error || new Error('无法启动下一集的种子')); return; }
+        request('/api/library', 'GET', null, function (libraryError, library) {
+          if (libraryError || !library || !Array.isArray(library.items)) { done(libraryError || new Error('无法读取下一集视频')); return; }
+          var nextItem = library.items.filter(function (entry) { return entry.torrentId === result.infohash && Number(entry.index) === Number(file.index); })[0];
+          if (!nextItem) { done(new Error('下一集视频尚未加入片库')); return; }
+          var nextContext = {};
+          Object.keys(context).forEach(function (key) { nextContext[key] = context[key]; });
+          nextContext.season = target.season; nextContext.episode = target.episode; nextContext.episodeName = target.name || '';
+          nextItem.subtitleContext = nextContext;
+          nextItem.position = target.position || 0; nextItem.duration = target.duration || 0; nextItem.completed = !!target.completed;
+          nextItem.torrentRelease = { title: candidate.title || '', filename: candidate.filename || candidate.title || '', quality: candidate.quality || '', provider: candidate.provider || '', season: target.season, episode: target.episode };
+          var nextQueue = Model.torrentEpisodeQueue(nextItem, [nextItem], target.season);
+          self.episodeResolveRequest = null; self.episodeResolvePending = false;
+          self.open(nextItem, nextQueue);
+        });
+      });
+    }
+    findTarget();
+    return true;
+  };
   Player.prototype.openEpisodeMenu = function () {
-    if (!this.item || !this.item.onlinePlayback) { this.showMenu('episodes'); return; }
+    if (!this.item || (!this.item.onlinePlayback && !this.isEpisodePlayback())) { this.showMenu('episodes'); return; }
     var context = this.item.subtitleContext || {}, season = Number(context.season) || 0;
     this.episodeMenuFocusCurrent = true;
     this.episodeMenuSeason = season;
@@ -384,6 +524,19 @@
     if (cache) { this.episodeMenuChoices = cache.choices; this.episodeMenuQueue = cache.queue; }
     else if (context.kind === 'tv') this.loadEpisodeSeason(season, false);
     this.showMenu('episodes');
+  };
+  Player.prototype.loadTorrentSeasons = function () {
+    if (!this.item || !this.item.torrentId || !this.item.subtitleContext || !this.item.subtitleContext.tmdbId || !this.options.request || this.torrentSeriesRequest) return;
+    var self = this, owner = this.item, session = this.session, revision = this.torrentSeriesRevision = (this.torrentSeriesRevision || 0) + 1;
+    this.torrentSeriesRequest = this.options.request('/api/catalog/tv/' + encodeURIComponent(owner.subtitleContext.tmdbId), 'GET', null, function (error, result) {
+      if (self.session !== session || self.item !== owner || revision !== self.torrentSeriesRevision) return;
+      self.torrentSeriesRequest = null;
+      if (error || !result || !Array.isArray(result.seasons)) return;
+      self.torrentSeasons = result.seasons.filter(function (season) {
+        return Number(season.episode_count) > 0 && !Model.episodeUpcoming(season.air_date);
+      }).sort(function (a, b) { return Number(a.season_number) - Number(b.season_number); });
+      if (self.menu === 'episodes') self.showMenu('episodes', true);
+    });
   };
   Player.prototype.currentEpisodeMenuFocus = function (panel) {
     var current = panel && panel.querySelector('[data-episode-choice][aria-current="true"]');
@@ -408,8 +561,9 @@
     pending.season = nextSeason;
     this.loadEpisodeSeason(nextSeason, false);
   };
-  Player.prototype.loadEpisodeSeason = function (season, refreshMenu) {
-    if (!this.isOnlineEpisodePlayback() || !this.options.request) return;
+  Player.prototype.loadEpisodeSeason = function (season, refreshMenu, forceCatalog) {
+    var torrentMode = !!(this.item && this.item.torrentId && this.queue && this.queue.torrentEpisodeQueue && this.item.subtitleContext && this.item.subtitleContext.kind === 'tv');
+    if (!this.isOnlineEpisodePlayback() && !torrentMode || !this.options.request) return;
     season = Number(season);
     if (!isFinite(season) || season < 0 || season > 10000) return;
     if (refreshMenu) this.episodeAdvancePending = null;
@@ -427,12 +581,12 @@
     var resumeAfterCancel = this.cancelEpisodeResolve();
     if (resumeAfterCancel && this.model.phase === 'paused') this.toggle();
     var cached = this.episodeQueueCache[season];
-    if (cached) {
+    if (cached && !forceCatalog) {
       this.episodeMenuChoices = cached.choices; this.episodeMenuQueue = cached.queue;
       if (Number((this.item.subtitleContext || {}).season) === season) { this.queue = cached.queue; this.updateNextButton(); }
       this.episodeMenuLoading = false; this.episodeMenuError = '';
       if (refreshMenu && this.menu === 'episodes') this.showMenu('episodes', true);
-      if (!cached.progressLoaded && !cached.progressLoading) this.loadEpisodeProgress(season, cached, this.item, this.session, this.episodeListRevision);
+      if ((this.isOnlineEpisodePlayback() || torrentMode) && !cached.progressLoaded && !cached.progressLoading) this.loadEpisodeProgress(season, cached, this.item, this.session, this.episodeListRevision);
       this.advanceAfterEpisodeLoad(season, this.item);
       this.checkEpisodeTrim(this.model && this.model.position);
       return;
@@ -456,7 +610,9 @@
         if (refreshMenu && self.menu === 'episodes') self.showMenu('episodes', true);
         return;
       }
-      var built = Model.episodeQueue(owner, season, result.episodes);
+      var built = torrentMode
+        ? Model.torrentEpisodeCatalogQueue(owner, season, result.episodes, (self.queue || []).filter(function (item) { return item.torrentId === owner.torrentId; }))
+        : Model.episodeQueue(owner, season, result.episodes);
       var cache = self.episodeQueueCache[season] = { choices: built.choices, queue: built.queue, progressLoaded: false };
       self.episodeMenuChoices = cache.choices; self.episodeMenuQueue = cache.queue; self.episodeMenuError = '';
       if (Number(context.season) === season) { self.queue = cache.queue; self.updateNextButton(); }
@@ -467,7 +623,7 @@
     });
   };
   Player.prototype.loadEpisodeProgress = function (season, cache, owner, session, revision) {
-    if (!this.options.request || !this.isOnlineEpisodePlayback()) {
+    if (!this.options.request || !this.isOnlineEpisodePlayback() && !this.isEpisodePlayback()) {
       cache.progressLoading = false; cache.progressLoaded = true;
       this.advanceAfterEpisodeLoad(season, owner);
       return;
@@ -499,6 +655,7 @@
     queue = queue || this.queue || [];
     if (item.upcoming) { if (this.options.toast) this.options.toast('该集尚未播出'); return false; }
     this.episodeAdvancePending = null;
+    if (item.torrentEpisodeTarget && this.isEpisodePlayback()) return this.advanceTorrentEpisode(!!automatic, item);
     if (item.onlinePlayback && !item.source) { this.resolveOnlineEpisode(item, queue, !!automatic); return true; }
     this.open(item, queue); return true;
   };
@@ -1027,7 +1184,9 @@
     if (this.episodeResolveRequest && this.episodeResolveRequest.abort) this.episodeResolveRequest.abort(); this.episodeResolveRequest = null;
     if (this.episodeListRequest && this.episodeListRequest.abort) this.episodeListRequest.abort(); this.episodeListRequest = null;
     if (this.episodeProgressRequest && this.episodeProgressRequest.abort) this.episodeProgressRequest.abort(); this.episodeProgressRequest = null;
+    if (this.torrentSeriesRequest && this.torrentSeriesRequest.abort) this.torrentSeriesRequest.abort(); this.torrentSeriesRequest = null;
     this.episodeListRevision = (this.episodeListRevision || 0) + 1; this.episodeResolveRevision = (this.episodeResolveRevision || 0) + 1;
+    this.torrentSeriesRevision = (this.torrentSeriesRevision || 0) + 1;
     this.episodeResolvePending = false; this.episodeMenuLoading = false; this.episodeAdvancePending = null;
     this.clearScrub(false); this.seekPending = null; this.seekFeedback = null;
     if(this.desktopMediaRequest&&this.desktopMediaRequest.abort)this.desktopMediaRequest.abort();this.desktopMediaRequest=null;
@@ -1051,7 +1210,7 @@
     }
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
     this.passiveTracks=[];this.journalTracks=[];this.passiveUnsupported=[];this.rawNativeSubtitles=[];this.nativeSubtitleTracks=[];this.subtitleTracks=[];this.downloadedSubtitles=[];this.audioTracks=[];this.videoTracks=[];this.qualitySelection=-1;this.chapters=[];this.cachedSubtitleTrack=null;this.fallbackNativeId=null;this.fallbackToken='';
-    this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;this.desktop=false;
+    this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.torrentSeasons = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;this.desktop=false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
     if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
@@ -1059,7 +1218,10 @@
   Player.prototype.episodeMenuBody = function () {
     var self = this, b = this.button.bind(this), e = this.options.escape, context = this.item.subtitleContext || {}, body = '';
     if (context.kind === 'tv') {
-      var seasons = (this.item.onlinePlayback.seasons || []).filter(function (season) { return Number(season.episode_count) > 0; });
+      var torrentMode = this.isEpisodePlayback() && !this.isOnlineEpisodePlayback();
+      var seasons = torrentMode
+        ? (this.torrentSeasons || []).slice()
+        : (this.item.onlinePlayback && this.item.onlinePlayback.seasons || []).filter(function (season) { return Number(season.episode_count) > 0; });
       if (!seasons.some(function (season) { return Number(season.season_number) === Number(self.episodeMenuSeason); })) {
         seasons.push({ season_number: Number(self.episodeMenuSeason) || 0, name: '', episode_count: 1 });
       }
@@ -1072,7 +1234,7 @@
       } else body += '<strong class="episode-season-heading">' + e(Number(this.episodeMenuSeason) === 0 ? '特别篇' : '第 ' + (Number(this.episodeMenuSeason) || 0) + ' 季') + '</strong>';
       if (this.episodeMenuLoading) body += '<p class="menu-note" role="status">' + Loading.inline('正在加载本季集数…') + '</p>';
       else if (this.episodeMenuError) body += '<p class="menu-error" role="status">' + e(this.episodeMenuError) + '</p>' + b('episode-retry', '重新加载选集', 'episode-retry');
-      else if (!this.episodeMenuChoices.length) body += '<p class="menu-note">本季没有可播放的集数。</p>';
+      else if (!this.episodeMenuChoices.length) body += '<p class="menu-note">' + (this.isEpisodePlayback() && !this.isOnlineEpisodePlayback() ? '当前种子没有识别到这一季的其他视频文件。' : '本季没有可播放的集数。') + '</p>';
     }
     var choices = context.kind === 'tv' ? this.episodeMenuChoices : [this.item];
     if (choices.length) {

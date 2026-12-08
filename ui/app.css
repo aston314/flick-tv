@@ -342,9 +342,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .prepare-art-shade { position: absolute; inset: 0; background: linear-gradient(180deg, #0c142014, #0c142040 30%, #0c1420f5); }
 .prepare-art-mark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-bottom: 100px; font-size: 150px; color: #c3eaf232; text-shadow: 0 0 70px #9ee9ef55; }
 .prepare-film { position: relative; width: 100%; }
-.prepare-film > span { display: inline-block; margin-bottom: 14px; color: var(--cyan); font-size: 13px; letter-spacing: 3px; }
-.prepare-film h2 { font-size: 26px; line-height: 1.35; white-space: normal; max-height: 140px; color: #f0f4f9; }
-.prepare-film p { margin-top: 12px; color: #bac8d3; font-size: 13px; max-height: 60px; overflow: hidden; }
+.prepare-film p { margin-top: 0; color: #bac8d3; font-size: 13px; max-height: 60px; overflow: hidden; text-shadow: 0 1px 8px #000b; }
 .prepare-body { flex: 1; min-width: 0; padding: 36px 34px 28px; text-align: center; }
 .prepare-ring { position: relative; width: 154px; height: 154px; margin: 0 auto 20px; }
 .prepare-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); filter: drop-shadow(0 0 12px #71d9e933); }
@@ -356,7 +354,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .prepare-percentage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .prepare-percentage strong { font-size: 34px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .prepare-percentage span { margin-top: 6px; font-size: 12px; letter-spacing: 2px; color: var(--muted); }
-.prepare-body h3 { margin: 0 0 8px; font-size: 22px; font-weight: 600; }
+.prepare-body .prepare-heading { display: flex; align-items: baseline; justify-content: center; min-width: 0; margin: 0 0 8px; overflow: hidden; white-space: nowrap; font-size: 20px; font-weight: 500; }
+.prepare-heading-title { flex: 0 1 auto; min-width: 0; max-width: 64%; overflow: hidden; color: var(--text); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.prepare-heading-separator { flex: 0 0 auto; color: var(--muted); }
+.prepare-heading-status { flex: 0 0 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 18px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .prepare-body .prepare-caption { font-size: 13px; }
 .prepare-stats { display: flex; margin: 28px 0 24px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .prepare-stats > div { flex: 1; min-width: 0; }

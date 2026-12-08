@@ -338,7 +338,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .dialog-card { width: 760px; max-height: 100%; padding: 30px; border: 1px solid var(--line); background: var(--panel); border-radius: 22px; display: flex; flex-direction: column; gap: 14px; }
 .dialog-card h2 { margin: 0; font-size: 23px; overflow: hidden; text-overflow: ellipsis; }.dialog-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .playback-prepare-card { width: 880px; padding: 0; overflow: hidden; display: flex; flex-direction: row; gap: 0; border-radius: 26px; box-shadow: 0 28px 100px #0009; }
-.prepare-art { width: 250px; flex: 0 0 250px; position: relative; display: flex; align-items: flex-end; padding: 24px 24px 12px; overflow: hidden; background: radial-gradient(ellipse at 20% 18%, #326176 0, transparent 63%), linear-gradient(155deg, #233f56, #312d50 65%, #141d30); background-size: cover; background-position: center; }
+.prepare-art { width: 310px; flex: 0 0 310px; position: relative; display: flex; align-items: flex-end; padding: 24px 24px 12px; overflow: hidden; background: radial-gradient(ellipse at 20% 18%, #326176 0, transparent 63%), linear-gradient(155deg, #233f56, #312d50 65%, #141d30); background-size: cover; background-position: center; }
 .prepare-art-shade { position: absolute; inset: 0; background: linear-gradient(180deg, #0c142014, #0c142040 30%, #0c1420f5); }
 .prepare-art-mark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-bottom: 100px; font-size: 150px; color: #c3eaf232; text-shadow: 0 0 70px #9ee9ef55; }
 .prepare-film { position: relative; width: 100%; }

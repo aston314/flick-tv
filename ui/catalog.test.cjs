@@ -60,6 +60,7 @@ test('movie view keeps its trending grid and TV view starts a lazy TMDB shelf fe
 });
 test('TMDB home rails fit 20 posters before the More card',()=>{
  assert.equal(Catalog.TV_HOME_ROW_LIMIT,20);
+ assert.equal(Catalog.TV_HOME_MORE_THRESHOLD,6);
 });
 test('TV home removes an empty category shelf without an empty message or More card',()=>{
  const content={innerHTML:'stale',querySelector:()=>null},parent={removed:null,removeChild(node){this.removed=node;node.parentNode=null;}},section={parentNode:parent,hidden:false,querySelector(selector){return selector==='.catalog-tv-home-content'?content:null;}};
@@ -74,12 +75,24 @@ test('TV home vertical focus skips empty shelves and keeps searching the next ba
  c.tvHome.pendingDown={from:'tv-home-current',index:0};c.tvHome.nextIndex=4;let nextBatch=0;c.loadTVHomeBatch=()=>{nextBatch++;};
  c.finishTVHomeBatch(2,[['empty-2','empty']]);assert.equal(nextBatch,1);assert.deepEqual(c.tvHome.pendingDown,{from:'tv-home-current',index:0});
 });
-test('the More action uses a block poster surface with one centered label',()=>{
- const content={innerHTML:'',querySelectorAll:()=>[],querySelector:()=>({onclick:null})},node={querySelector:()=>content};
- const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>node},e:String,imageFallbacks(){}});
- c.paintTVHomeRow(['trending_week','本周热门'],{loaded:true,items:[{kind:'tv',tmdbId:1,title:'剧集',year:'2026'}]});
+test('TV home only adds the centered More card when a shelf has over six results',()=>{
+ function paint(count){
+  const moreButton={onclick:null},content={innerHTML:'',querySelectorAll:()=>[],querySelector(selector){return selector==='[data-tv-home-more]'&&this.innerHTML.indexOf('data-tv-home-more=')>=0?moreButton:null;}},node={querySelector:()=>content};
+  const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>node},e:String,imageFallbacks(){}});
+  c.openTVHomeSection=function(id){this.opened=id;};
+  const items=Array.from({length:count},(_,i)=>({kind:'tv',tmdbId:i+1,title:'剧集 '+(i+1),year:'2026'}));
+  c.paintTVHomeRow(['trending_week','本周热门'],{loaded:true,items});
+  return {content,c};
+ }
+ for(const count of [1,6]){
+  const {content}=paint(count);
+  assert.doesNotMatch(content.innerHTML,/data-tv-home-more=/,'small shelves omit More');
+  assert.equal(content.querySelector('[data-tv-home-more]'),null);
+ }
+ const {content,c}=paint(7);
  assert.match(content.innerHTML,/<div class="catalog-poster catalog-tv-more-poster"><span>更多<\/span><\/div>/);
  assert.doesNotMatch(content.innerHTML,/<span class="catalog-poster catalog-tv-more-poster">/);
+ const more=content.querySelector('[data-tv-home-more]');more.onclick();assert.equal(c.opened,'trending_week');
 });
 test('TV shelf More opens a section page that uses normal pagination and Back returns to the same shelf',()=>{
  const {c}=harness();c.kind='tv';let loaded=0,rendered=0,focused='';

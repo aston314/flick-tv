@@ -39,6 +39,7 @@
   });
   var TV_HOME_BATCH_SIZE = 6;
   var TV_HOME_ROW_LIMIT = 20;
+  var TV_HOME_MORE_THRESHOLD = 6;
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
     if (provider === 'all' || provider === 'home') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
@@ -258,10 +259,10 @@
     if(row.loading&&!row.loaded){content.innerHTML='<p class="catalog-tv-row-message"><span class="catalog-inline-spinner" aria-hidden="true"></span>正在加载…</p>';return;}
     if(row.loaded&&!row.items.length){if(node.parentNode)node.parentNode.removeChild(node);else node.hidden=true;return;}
     var cards=(row.items||[]).slice(0,TV_HOME_ROW_LIMIT).map(function(item){return self.cardMarkup(item,'tv-home-'+id+'-'+item.tmdbId);}).join('');
-    cards+=moreCard;
+    if((row.items||[]).length>TV_HOME_MORE_THRESHOLD)cards+=moreCard;
     content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+cards+'</div>';
     Array.prototype.forEach.call(content.querySelectorAll('[data-tmdb-id]'),function(button){button.onclick=function(){self.open(Number(this.getAttribute('data-tmdb-id')));};});
-    var more=content.querySelector('[data-tv-home-more]');more.onclick=function(){self.openTVHomeSection(id);};
+    var more=content.querySelector('[data-tv-home-more]');if(more)more.onclick=function(){self.openTVHomeSection(id);};
     this.imageFallbacks(content);
   };
   Catalog.prototype.refreshTVHomeRows = function () {
@@ -1191,4 +1192,5 @@
   };
   window.FlickCatalog = Catalog;
   Catalog.TV_HOME_ROW_LIMIT = TV_HOME_ROW_LIMIT;
+  Catalog.TV_HOME_MORE_THRESHOLD = TV_HOME_MORE_THRESHOLD;
 }());

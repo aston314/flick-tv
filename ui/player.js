@@ -1675,8 +1675,17 @@
           var sourceName=provider==='subtitledb'?'SubtitleDB':'OpenSubtitles';
           markup+='<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + i + '" data-choice="' + i + '"><strong>' + self.options.escape(choice.release || choice.fileName) + '</strong><span>' + self.options.escape(choice.track ? self.trackLabel(choice.track) : window.FlickSubtitles.language(choice.language).name) + ' · ' + sourceName + (choice.previousTorrentChoice ? ' · 此文件上次选择' : '') + (choice.hashMatch ? (response.matchMode === 'fingerprint' ? ' · 文件指纹一致' : ' · 服务标记匹配') : '') + (!choice.track && choice.hearingImpaired ? ' · SDH' : '') + (choice.downloadsKnown===false?'':' · ' + (choice.downloads||0) + ' 次下载') + '</span></button>';
         });
-        // Appending leaves the existing focused button and scroll position intact.
-        if(markup)list.insertAdjacentHTML('beforeend',markup);
+        // Keep the original source first without rebuilding or renumbering rows.
+        // If its response arrives late, keep the focused supplementary row visible.
+        if(markup){
+          var anchor=list.querySelector('.is-focused'),scrollBody=panel.querySelector('.menu-body');
+          var anchorTop=anchor?anchor.getBoundingClientRect().top:0;
+          list.insertAdjacentHTML(provider==='opensubtitles-public'?'afterbegin':'beforeend',markup);
+          if(anchor&&scrollBody){
+            var scale=scrollBody.getBoundingClientRect().height/scrollBody.offsetHeight||1;
+            scrollBody.scrollTop+=(anchor.getBoundingClientRect().top-anchorTop)/scale;
+          }
+        }
         Array.prototype.forEach.call(list.querySelectorAll('[data-choice]'),function(button){
           if(button.flickSubtitleBound)return;
           button.flickSubtitleBound=true;

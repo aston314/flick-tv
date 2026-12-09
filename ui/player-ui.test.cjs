@@ -9,7 +9,7 @@ const Player = window.FlickPlayer;
 
 function subtitleResults(attrs={}) {
  const summary={innerHTML:'',className:'menu-note',set textContent(value){this.innerHTML=value;}};
- const list={innerHTML:'',appends:0,insertAdjacentHTML(where,html){assert.equal(where,'beforeend');this.innerHTML+=html;this.appends++;},querySelectorAll:()=>[]};
+ const list={innerHTML:'',appends:0,insertAdjacentHTML(where,html){assert.ok(where==='beforeend'||where==='afterbegin');this.innerHTML=where==='afterbegin'?html+this.innerHTML:this.innerHTML+html;this.appends++;},querySelector:()=>null,querySelectorAll:()=>[]};
  return {
   summary,list,
   get innerHTML(){return summary.innerHTML+list.innerHTML;},
@@ -62,7 +62,7 @@ test('subtitle search carries the local file fingerprint and labels a remembered
  assert.match(results.innerHTML,/文件指纹一致/);
 });
 
-test('IMDb subtitle sources load independently and append without replacing existing rows',()=>{
+test('IMDb subtitle sources load independently with OpenSubtitles first and stable result identities',()=>{
  const calls=[],attrs={},results=subtitleResults(attrs),panel={querySelector:s=>s==='.subtitle-results'?results:null};
  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',torrentId:'a'.repeat(40),subtitleContext:{title:'Film',imdbId:'tt0816692',kind:'movie'}},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'zh-TW'}),request(p,m,b,done){const call={done,body:b,abort(){this.aborted=true;}};calls.push(call);return call;}}});
  player.searchSubtitles();assert.equal(calls.length,2);
@@ -73,10 +73,36 @@ test('IMDb subtitle sources load independently and append without replacing exis
  assert.match(firstRows,/DB release/);assert.match(firstRows,/SubtitleDB/);assert.doesNotMatch(firstRows,/次下载|undefined/);
  assert.equal(attrs['aria-busy'],'true');assert.equal(results.list.appends,1);
  calls[0].done(null,{items:[{fileId:42,release:'Legacy release',language:'zh',downloads:2}],matchMode:'imdb',torrentFingerprint:'0123456789abcdef'});
- assert.ok(results.list.innerHTML.startsWith(firstRows),'existing result nodes must not be rebuilt');
+ assert.ok(results.list.innerHTML.endsWith(firstRows),'supplementary result identities must remain unchanged');
+ assert.ok(results.list.innerHTML.indexOf('Legacy release')<results.list.innerHTML.indexOf('DB release'));
  assert.equal(results.list.appends,2);assert.match(results.innerHTML,/2 个结果/);
  assert.match(results.list.innerHTML,/subtitle-choice-0/);assert.match(results.list.innerHTML,/subtitle-choice-1/);
  assert.equal(player.subtitleSearchFingerprint,'0123456789abcdef');assert.equal(attrs['aria-busy'],undefined);
+});
+
+test('source priority preserves each provider order regardless of response order',()=>{
+ for(const order of [[0,1],[1,0]]){
+  const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};
+  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',subtitleContext:{title:'Film',imdbId:'tt0816692'}},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const call={done,abort(){}};calls.push(call);return call;}}});
+  player.searchSubtitles();
+  for(const provider of order)calls[provider].done(null,{items:[1,2].map(id=>({fileId:id,release:(provider?'DB':'Open')+id,language:'en'})),matchMode:'imdb'});
+  assert.deepEqual([...results.list.innerHTML.matchAll(/<strong>(.*?)<\/strong>/g)].map(m=>m[1]),['Open1','Open2','DB1','DB2']);
+ }
+});
+
+test('late OpenSubtitles results preserve a focused supplementary row and its screen position',()=>{
+ const calls=[],results=subtitleResults();let top=100;
+ const anchor={getBoundingClientRect:()=>({top})};
+ const scrollBody={scrollTop:200,offsetHeight:240,getBoundingClientRect:()=>({height:480})};
+ const panel={querySelector:s=>s==='.subtitle-results'?results:s==='.menu-body'?scrollBody:null};
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',subtitleContext:{title:'Film',imdbId:'tt0816692'}},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const call={done,abort(){}};calls.push(call);return call;}}});
+ player.searchSubtitles();calls[1].done(null,{items:[{fileId:42,release:'DB',language:'en'}]});
+ results.list.querySelector=()=>anchor;
+ const insert=results.list.insertAdjacentHTML.bind(results.list);
+ results.list.insertAdjacentHTML=(where,html)=>{assert.equal(where,'afterbegin');insert(where,html);top+=160;};
+ calls[0].done(null,{items:[{fileId:1,release:'Open',language:'en'}]});
+ assert.equal(scrollBody.scrollTop,280);assert.equal(results.list.querySelector(),anchor);
+ assert.match(results.list.innerHTML,/data-choice="1".*Open/);assert.match(results.list.innerHTML,/data-choice="0".*DB/);
 });
 
 test('failure of either subtitle provider preserves other results and cancellation aborts both',()=>{

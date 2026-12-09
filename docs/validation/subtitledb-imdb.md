@@ -10,6 +10,12 @@ New rows append without replacing previous result buttons. Source identity is
 carried through download, cache/lock keys and remembered choices; equal numeric
 IDs from different sources cannot load each other's subtitle files.
 
+The displayed list always puts OpenSubtitles before SubtitleDB and preserves
+each provider's existing result order. Both searches remain independent. If
+OpenSubtitles arrives after a user has focused a SubtitleDB result, its rows are
+inserted before the supplementary results without replacing the focused node,
+changing its download identity or moving it on screen.
+
 Checks passed:
 
 - `go test -race ./...`.

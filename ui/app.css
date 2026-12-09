@@ -682,6 +682,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-source-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--line); }
 .catalog-source-header > div { min-width: 0; margin-right: 24px; }
 .catalog-source-header h2 { margin: 0; font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.torrent-source-header > div { flex: 1; }
+.torrent-source-header h2 { display: flex; align-items: baseline; font-size: 28px; line-height: 1.35; }
+.source-title-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.torrent-source-header .source-summary { flex: 0 0 auto; margin-left: 10px; color: inherit; font: inherit; white-space: nowrap; }
 .catalog-source-header .catalog-button { flex-shrink: 0; }
 .source-header-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 
@@ -702,6 +706,9 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-heading h3 { margin: 0 0 7px; }
 .source-summary { color: var(--muted); font-size: 13px; }
 .source-providers { display: flex; flex-wrap: wrap; margin-bottom: 14px; }
+.source-heading > .source-providers { flex: 1; min-width: 0; margin: -4px 0; }
+.source-heading > .source-providers .source-provider { margin-top: 4px; margin-bottom: 4px; }
+.source-heading > .catalog-button { flex: 0 0 auto; margin-left: 12px; }
 .source-provider { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 12px; margin: 0 12px 9px 0; border: 1px solid rgba(113,217,233,.2); border-radius: 10px; color: var(--cyan); font-size: 16px; }
 .source-provider-spinner { width: 18px; height: 18px; border: 2px solid rgba(113,217,233,.2); border-top-color: var(--cyan); border-right-color:var(--violet); border-radius: 50%; animation: flick-spin .9s linear infinite; }
 .source-provider-retry { min-height: 40px; padding: 4px 12px; border: 0; border-radius: 8px; color: var(--text); background: var(--panel-3); font-size: 18px; cursor: pointer; }

@@ -677,7 +677,7 @@
     if (!this.sourceOpen) this.sourceReturn = this.options.currentFocus();
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceFilterField = '';
     this.sourceLayer.hidden = false;
-    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</h2></div><span class="source-header-actions">' + (t.kind === 'movie' || identity.episode != null ? this.button('catalog-source-online',sourceFilterMarkup('play','在线视频',this.e.bind(this)),'aria-label="切换到在线视频"') : '') + this.button('catalog-source-close','关闭','aria-label="关闭种子资源"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
+    this.sourceLayer.innerHTML = '<section class="catalog-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header torrent-source-header"><div><h2 id="catalog-source-title"><span class="source-title-name">' + this.e(t.title) + (identity.episode != null ? ' · S' + identity.season + 'E' + identity.episode : '') + '</span><span class="source-summary" hidden></span></h2></div><span class="source-header-actions">' + (t.kind === 'movie' || identity.episode != null ? this.button('catalog-source-online',sourceFilterMarkup('play','在线视频',this.e.bind(this)),'aria-label="切换到在线视频"') : '') + this.button('catalog-source-close','关闭','aria-label="关闭种子资源"') + '</span></header><div class="catalog-sources" aria-live="polite" aria-busy="true"></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
     var online = this.sourceLayer.querySelector('[data-focus="catalog-source-online"]'); if (online) online.onclick = function () { self.playOnline(identity,this); };
     var sources = this.sourceLayer.querySelector('.catalog-sources');
@@ -760,9 +760,8 @@
     if (!sources || !data || !t) return;
     var items = data.items || [], tv = t.kind === 'tv', f = this.sourceFilters;
     var fields = tv ? [['season','季'],['episode','集'],['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']] : [['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']];
-    sources.innerHTML = '<div class="source-heading"><span class="source-summary"></span>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新搜索',self.e.bind(self))) + '</div>' +
+    sources.innerHTML = '<div class="source-heading"><div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新搜索',self.e.bind(self))) + '</div>' +
       '<span class="source-progress-status menu-note" data-source-progress-status role="status"></span>' +
-      '<div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
       '<div class="source-warnings">' + ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) + '</div>' +
       '<div class="source-filterbar' + (tv ? ' source-filterbar-tv' : '') + '">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><section class="source-resume-section" data-source-resume-section hidden><strong class="source-resume-heading">已有播放进度种子</strong><div class="source-resume-row" data-source-resume-row></div></section><div class="source-results"></div>';
@@ -801,7 +800,8 @@
       });
     }
     groups.forEach(function (group) { visible += group.items.length; });
-    sources.querySelector('.source-summary').textContent = visible + ' 个结果 / 共 ' + (data.items || []).length + ' 个种子';
+    var total = (data.items || []).length, summary = this.sourceLayer.querySelector('.source-summary');
+    if (summary) { summary.textContent = '· ' + (visible === total ? total : visible + ' / ' + total) + ' 个种子'; summary.hidden = false; }
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) {
       var field = button.getAttribute('data-source-filter'), label = { season:'季',episode:'集',quality:'清晰度',codec:'编码',release:'版本',provider:'来源' }[field];
       button.innerHTML = sourceFilterMarkup(field, label + ' · ' + (f[field] === 'all' ? '全部' : f[field]), self.e.bind(self));
@@ -915,6 +915,22 @@
         var optionSection=scope.querySelector('[data-source-resume-section]'),optionRow=scope.querySelector('.source-resume-row');
         var optionResume=optionSection&&!optionSection.hidden&&optionRow?optionRow.querySelectorAll('.source-resume-item'):[];
         if(optionResume.length)focusNode(optionResume[0]);
+      }
+      return true;
+    }
+    var sourceHeading = this.sourceOpen && this.sourceMode === 'torrent' && parentClass(current,'source-heading');
+    if (sourceHeading) {
+      var headingButtons = Array.prototype.filter.call(sourceHeading.querySelectorAll('.focusable'),function (node) { return !node.disabled && (node.offsetWidth || node.offsetHeight); });
+      if (direction === 'left' || direction === 'right') {
+        var headingIndex = Array.prototype.indexOf.call(headingButtons,current);
+        focusNode(headingButtons[headingIndex + (direction === 'left' ? -1 : 1)]);
+      } else {
+        var headingTargets = Array.prototype.filter.call(scope.querySelectorAll(direction === 'up' ? '.source-header-actions .focusable' : '.source-filterbar .focusable'),function (node) { return !node.disabled && (node.offsetWidth || node.offsetHeight); }).map(function (node) { return {value:node,rect:node.getBoundingClientRect()}; });
+        if (direction === 'down' && headingTargets.length) {
+          var headingFirstRow = Math.min.apply(Math,headingTargets.map(function (target) { return target.rect.top; }));
+          headingTargets = headingTargets.filter(function (target) { return Math.abs(target.rect.top-headingFirstRow) < 2; });
+        }
+        focusNode(window.FlickFocusModel.nearest(current.getBoundingClientRect(),headingTargets,direction));
       }
       return true;
     }

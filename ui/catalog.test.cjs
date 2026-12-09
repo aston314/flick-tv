@@ -470,7 +470,7 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  c.sourceFilters={quality:'all',provider:'all',codec:'all',release:'all',season:'all',episode:'all',order:'asc'};
  c.detail={kind:'movie'};c.e=String;
  c.button=Catalog.prototype.button;
- c.sourceLayer={querySelector:()=>sources};
+ c.sourceLayer={querySelector:selector=>selector==='.source-summary'?summary:selector==='.catalog-sources'?sources:null};
  c.options={playMagnet(){}};
  c.renderSources();
  filterButtons.forEach(button=>assert.match(button.innerHTML,/<svg viewBox="0 0 24 24">/));
@@ -496,6 +496,48 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  c.options.preferences=()=>({downloadClient:'aria2'});c.updateSources();
  assert.equal((results.innerHTML.match(/data-source-download=/g)||[]).length,4,'configured download client exposes one action per result');
  assert.equal((results.innerHTML.match(/source-card-shell has-download/g)||[]).length,4,'configured cards reserve space for their download action');
+});
+
+test('source status row keeps retry and refresh on one horizontal route and enters the first filter row',()=>{
+ const {c,focused}=harness();
+ const node=(id,left,top,shown=true)=>({offsetWidth:shown?100:0,offsetHeight:shown?40:0,getAttribute:()=>id,getBoundingClientRect:()=>({left,top,width:100,height:40})});
+ const hidden=node('hidden-retry',20,100,false),retry=node('retry',160,100),refresh=node('source-refresh',700,100),close=node('catalog-source-close',700,20);
+ const first=node('source-filter-quality',160,200),next=node('source-filter-provider',700,260);
+ const row={classList:{contains:name=>name==='source-heading'},querySelectorAll:()=>[hidden,retry,refresh]};
+ const scope={contains:()=>true,querySelector:()=>null,querySelectorAll:selector=>selector==='.source-header-actions .focusable'?[close]:selector==='.source-filterbar .focusable'?[first,next]:[]};
+ row.parentNode=scope;[hidden,retry,refresh].forEach(button=>button.parentNode=row);
+ Object.assign(c,{sourceOpen:true,sourceMode:'torrent',sourceLayer:scope});
+ c.move(retry,'right');assert.equal(focused.at(-1),'source-refresh');
+ c.move(refresh,'left');assert.equal(focused.at(-1),'retry','hidden retry controls are skipped');
+ c.move(refresh,'down');assert.equal(focused.at(-1),'source-filter-quality','do not jump diagonally into the second filter row');
+ c.move(refresh,'up');assert.equal(focused.at(-1),'catalog-source-close');
+ const count=focused.length;c.move(retry,'left');assert.equal(focused.length,count,'the left edge stays in the status row');
+});
+
+for (const kind of ['movie','tv']) test(kind+' source title counts follow arrivals, filters and empty results',()=>{
+ const {c}=harness(),summary={hidden:true,textContent:''},results={innerHTML:''},refresh={},reset={},sort={};
+ const sources={
+  innerHTML:'',
+  querySelector(selector){return selector==='.source-results'?results:selector==='[data-focus="source-refresh"]'?refresh:selector==='[data-focus="source-reset"]'?reset:selector==='[data-focus="source-sort"]'?sort:null;},
+  querySelectorAll:()=>[]
+ };
+ c.sourceLayer={querySelector:selector=>selector==='.catalog-sources'?sources:selector==='.source-summary'?summary:null};
+ c.detail={kind};c.e=String;c.options={};
+ c.sourceFilters={quality:'all',provider:'all',codec:'all',release:'all',season:'all',episode:'all',order:'asc'};
+ c.sourceData={items:[],providers:[{name:'YTS',status:'ok',count:0}]};
+ c.renderSources();
+ assert.equal(summary.hidden,false);assert.equal(summary.textContent,'· 0 个种子');
+ c.sourceData.items=[
+  {title:'4K version',quality:'2160p',season:1,episode:2},
+  {title:'HD version',quality:'1080p',season:1,episode:2}
+ ];
+ c.updateSources();assert.equal(summary.textContent,'· 2 个种子');
+ c.sourceFilters.quality='1080p';c.updateSources();assert.equal(summary.textContent,'· 1 / 2 个种子');
+ c.sourceData.items.push({title:'another 4K version',quality:'2160p',season:1,episode:2});
+ c.updateSources();assert.equal(summary.textContent,'· 1 / 3 个种子','arrivals update the total while keeping the active filter');
+ c.sourceFilters.quality='720p';c.updateSources();assert.equal(summary.textContent,'· 0 / 3 个种子');
+ c.sourceFilters.quality='all';c.renderSources();assert.equal(summary.textContent,'· 3 个种子');
+ assert.doesNotMatch(sources.innerHTML,/source-summary/,'the result count stays in the persistent dialog title');
 });
 
 test('upcoming air dates stay visible but cannot start a source search',()=>{

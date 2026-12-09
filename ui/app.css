@@ -524,6 +524,9 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .library-grid .card-body { padding: 12px 2px; }
 .library-grid .media-card.is-focused .card-body { background: transparent; }
 .library-grid .card-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-source-badge { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid rgba(245,247,255,.24); border-radius: 9px; background: rgba(9,12,24,.78); color: #f5f7ff; pointer-events: none; }
+.library-source-badge svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.library-source-summary { margin-top: 6px; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
 .catalog-list-footer { text-align: center; padding: 8px 0 12px; color: var(--subtle); font-size: 13px; }
 .catalog-list-footer .catalog-button { min-width: 180px; }
 .catalog-message { margin: 14px 0 22px; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,22,42,.7); color: var(--muted); }

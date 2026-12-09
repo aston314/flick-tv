@@ -855,7 +855,7 @@
       season:selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
       episode:selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,
       episodeName:(this.selectedEpisode || {}).episodeName || '',
-      torrentRelease:{title:selected.title || '',filename:selected.filename || selected.title || '',quality:selected.quality || '',provider:selected.provider || '',season:Number(selected.season)||0,episode:Number(selected.episode)||0}
+      torrentRelease:{title:selected.title || '',filename:selected.filename || selected.title || '',quality:selected.quality || '',release:selected.release || '',provider:selected.provider || '',season:Number(selected.season)||0,episode:Number(selected.episode)||0}
     });
   };
   Catalog.prototype.back = function () {

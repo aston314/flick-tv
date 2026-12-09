@@ -327,6 +327,9 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if h, ok := s.state.History[id]; ok {
+			if h.PlaybackSource != nil {
+				item["playbackSource"] = h.PlaybackSource
+			}
 			if h.SubtitleContext != nil {
 				item["subtitleContext"] = h.SubtitleContext
 			}

@@ -583,6 +583,23 @@ func TestSeededPlaybackEvictionAndRestart(t *testing.T) {
 	})
 }
 
+func TestLibraryFileMetadataDescribesSelectedVideoRatherThanSeasonPack(t *testing.T) {
+	e := &engine{library: map[string]*entry{
+		"hash": {
+			Hash: "hash", Name: "Season pack",
+			Selected: []int{1},
+			Files: []mediaFile{
+				{Index: 0, Title: "Episode one", Path: "Season/Show.S01E01.1080p.mkv", Length: 1 << 30},
+				{Index: 1, Title: "Episode two", Path: "Season/Show.S01E02.2160p.WEB-DL-NTb.mkv", Length: 8 << 30},
+			},
+		},
+	}}
+	items := e.libraryItems()
+	if len(items) != 1 || items[0]["filename"] != "Show.S01E02.2160p.WEB-DL-NTb.mkv" || items[0]["sizeBytes"] != int64(8<<30) {
+		t.Fatalf("selected video metadata: %#v", items)
+	}
+}
+
 // The TorrServer fork intentionally omits generic disk storage. This read-only
 // seed backend exposes an already generated fixture; the receiver uses the
 // unmodified upstream torrstor cache and must verify every received piece.

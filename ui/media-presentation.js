@@ -62,6 +62,54 @@
   function groupTitle(item) {
     return seriesTitle(item) || '电影与短片';
   }
+  function knownQuality(value) {
+    var match = /(?:^|[^a-z0-9])(4320|2160|1440|1080|720|576|540|480|360)p(?=$|[^a-z0-9])/i.exec(String(value || ''));
+    if (match) return match[1] + 'p';
+    return /(?:^|[^a-z0-9])(?:4k|uhd)(?=$|[^a-z0-9])/i.test(value || '') ? '2160p' : '';
+  }
+  function releaseType(value) {
+    var match = /(?:^|[^a-z0-9])(WEB[ ._-]?DL|WEB[ ._-]?Rip|Blu[ ._-]?Ray|REMUX|BDRip|HDTV)(?=$|[^a-z0-9])/i.exec(String(value || ''));
+    if (!match) return '';
+    var key = match[1].replace(/[ ._-]/g,'').toLowerCase();
+    return {webdl:'WEB-DL',webrip:'WEBRip',bluray:'BluRay',remux:'REMUX',bdrip:'BDRip',hdtv:'HDTV'}[key];
+  }
+  function releaseGroup(value) {
+    var text = String(value || '').trim().replace(/\.(?:mkv|mp4|avi|m4v|ts|m2ts|webm|mov)$/i,'');
+    // A film title ending in "-Man" is not evidence of a release group.
+    if (!knownQuality(text) && !releaseType(text) && !/(?:^|[^a-z0-9])(?:x26[45]|h[ .]?26[45]|HEVC|AV1)(?=$|[^a-z0-9])/i.test(text)) return '';
+    var match = /-([a-z0-9]{2,24})$/i.exec(text);
+    if (!match || /^(DL|Rip|WEB|WEBRip|WEB-DL|BluRay|BDRip|BRRip|HDRip|REMUX|HDTV|HEVC|AV1|x26[45]|h26[45]|\d+p|HDR10?|DV|Atmos|AAC|AC3|EAC3|DTS|MULTI|DUAL)$/i.test(match[1])) return '';
+    return match[1];
+  }
+  function sourceText(value) { return String(value || '').replace(/[\r\n\x00]/g,' ').trim().slice(0,40); }
+  function playbackSource(item) {
+    item = item || {};
+    var saved = item.playbackSource || {}, route = item.onlinePlayback || {}, release = item.torrentRelease || {};
+    var type = item.torrentId ? 'torrent' : item.onlinePlayback ? 'online' : saved.type;
+    if (type !== 'torrent' && type !== 'online') {
+      type = /^online-(?:movie|tv)-\d+/.test(item.id || '') ? 'online' : /^[a-f0-9]{40}:\d+$/i.test(item.id || '') ? 'torrent' : '';
+    }
+    if (!type) return null;
+    if (type === 'online') {
+      if (!item.onlinePlayback && saved.type === 'online') route = {providerName:saved.provider,lineName:saved.line};
+      return {type:type,provider:sourceText(route.providerName),line:sourceText(route.lineName)};
+    }
+    var filename = item.filename || release.filename || release.title || item.title || '';
+    var previous = saved.type === 'torrent' ? saved : {}, size = Number(item.sizeBytes || previous.sizeBytes) || 0;
+    var releaseName = release.filename || release.title || '';
+    return {type:type,quality:knownQuality(filename) || knownQuality(release.quality) || knownQuality(releaseName) || knownQuality(previous.quality),
+      sizeBytes:size>0 && isFinite(size) ? size : 0,release:releaseType(filename) || releaseType(release.release) || releaseType(releaseName) || releaseType(previous.release),
+      group:releaseGroup(filename) || releaseGroup(releaseName) || sourceText(previous.group)};
+  }
+  function sourceSummary(source) {
+    if (!source) return '';
+    if (source.type === 'online') return [source.provider,source.line].filter(Boolean).join(' · ') || '在线视频';
+    var size = Number(source.sizeBytes) || 0, sizeText = '';
+    if (size >= 1073741824) sizeText = (size / 1073741824).toFixed(1) + ' GB';
+    else if (size >= 1048576) sizeText = (size / 1048576).toFixed(0) + ' MB';
+    else if (size > 0) sizeText = Math.max(1,Math.round(size / 1024)) + ' KB';
+    return [source.quality,sizeText,source.release,source.group].filter(Boolean).join(' · ') || '种子播放';
+  }
 
   return {
     title: title,
@@ -71,6 +119,8 @@
     portraitPoster: portraitPoster,
     preparationPoster: preparationPoster,
     groupKey: groupKey,
-    groupTitle: groupTitle
+    groupTitle: groupTitle,
+    playbackSource: playbackSource,
+    sourceSummary: sourceSummary
   };
 }));

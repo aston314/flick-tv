@@ -505,7 +505,7 @@
           nextContext.season = target.season; nextContext.episode = target.episode; nextContext.episodeName = target.name || '';
           nextItem.subtitleContext = nextContext;
           nextItem.position = target.position || 0; nextItem.duration = target.duration || 0; nextItem.completed = !!target.completed;
-          nextItem.torrentRelease = { title: candidate.title || '', filename: candidate.filename || candidate.title || '', quality: candidate.quality || '', provider: candidate.provider || '', season: target.season, episode: target.episode };
+          nextItem.torrentRelease = { title: candidate.title || '', filename: candidate.filename || candidate.title || '', quality: candidate.quality || '', release: candidate.release || '', provider: candidate.provider || '', season: target.season, episode: target.episode };
           var nextQueue = Model.torrentEpisodeQueue(nextItem, [nextItem], target.season);
           self.episodeResolveRequest = null; self.episodeResolvePending = false;
           self.open(nextItem, nextQueue);
@@ -1234,7 +1234,9 @@
       if (choice.id === this.item.id) { choice.position = this.item.position; choice.duration = this.item.duration; choice.completed = this.item.completed; }
     }, this);
     var title = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(this.item) : this.item.title;
-    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: this.item.completed, started:true, subtitleContext: this.item.subtitleContext });
+    var source = window.FlickMediaPresentation ? window.FlickMediaPresentation.playbackSource(this.item) : null;
+    if (source) this.item.playbackSource = source;
+    this.options.save({ id: this.item.id, title: title, position: this.model.position, duration: this.model.duration, completed: this.item.completed, started:true, subtitleContext: this.item.subtitleContext, playbackSource:source });
   };
   Player.prototype.setFullscreen = function (value) {
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);

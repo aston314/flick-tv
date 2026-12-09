@@ -408,6 +408,7 @@ func (e *engine) libraryItems() []map[string]any {
 				continue
 			}
 			item := map[string]any{"id": fmt.Sprintf("%s:%d", v.Hash, f.Index), "title": f.Title, "torrentId": v.Hash, "index": f.Index, "query": f.Title, "position": 0, "duration": 0, "progress": 0, "meta": fmt.Sprintf("大小 %.1f MB", float64(f.Length)/1e6)}
+			item["filename"], item["sizeBytes"] = filepath.Base(f.Path), f.Length
 			addEpisode(item, f.Path)
 			items = append(items, item)
 		}

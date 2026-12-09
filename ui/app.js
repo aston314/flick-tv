@@ -222,7 +222,7 @@
     });
   }
   function saveHistory(entry) {
-    state.library.forEach(function (item) { if (item.id === entry.id) { item.position = entry.position; item.duration = entry.duration; item.completed = entry.completed; item.progress = entry.position / entry.duration; } });
+    state.library.forEach(function (item) { if (item.id === entry.id) { item.position = entry.position; item.duration = entry.duration; item.completed = entry.completed; item.progress = entry.position / entry.duration; if(entry.playbackSource)item.playbackSource=entry.playbackSource; } });
     historyQueue.push(entry); drainHistory();
   }
   function drainHistory() {
@@ -245,12 +245,17 @@
     if (state.libraryMode === 'browsing' || item.catalogEntry) return titleCard(item);
     var presentation = window.FlickMediaPresentation;
     var title = presentation.title(item), posterUrl = state.libraryMode === 'continue' ? presentation.poster(item) : presentation.portraitPoster(item);
+    var source = state.libraryMode === 'continue' ? presentation.playbackSource(item) : null;
+    var sourceLabel = source ? presentation.sourceSummary(source) : '';
+    var sourceIcon = source && source.type === 'torrent' ? '<path d="M5 4v9a7 7 0 0 0 14 0V4h-5v9a2 2 0 0 1-4 0V4z"/><path d="M5 8h5m4 0h5"/>' : '<path d="m8 5 11 7-11 7z"/>';
+    var sourceBadge = source ? '<span class="library-source-badge" aria-hidden="true"><svg viewBox="0 0 24 24">' + sourceIcon + '</svg></span>' : '';
+    var sourceNote = source ? '<div class="library-source-summary">' + escape(sourceLabel) + '</div>' : '';
     var episode = presentation.episodeLabel(item);
     var identity = item.subtitleContext || {};
-    var meta = [episode || identity.year || item.meta || 'Torrent 视频', item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
+    var meta = [episode || identity.year || (source ? '' : item.meta || 'Torrent 视频'), item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
     var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div><div class="card-meta">' + escape(meta) + '</div><div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta ? '<div class="card-meta">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function titleCard(item) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];

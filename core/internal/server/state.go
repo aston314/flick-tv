@@ -42,6 +42,7 @@ type EpisodeTrimSettings struct {
 
 type HistoryEntry struct {
 	SubtitleContext *subtitleIdentity `json:"subtitleContext,omitempty"`
+	PlaybackSource  *playbackSource   `json:"playbackSource,omitempty"`
 	ID              string            `json:"id"`
 	Title           string            `json:"title"`
 	Position        float64           `json:"position"`
@@ -381,9 +382,16 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		entry.Position = math.Min(entry.Position, entry.Duration)
+		if !validPlaybackSource(entry.PlaybackSource) {
+			http.Error(w, "invalid playback source", 400)
+			return
+		}
 		entry.UpdatedAt = time.Now().Unix()
 		s.mu.Lock()
 		old, exists := s.state.History[entry.ID]
+		if entry.PlaybackSource == nil {
+			entry.PlaybackSource = old.PlaybackSource
+		}
 		oldIdentity, hadIdentity := s.state.MediaTitles[entry.ID]
 		oldWatched := s.state.Watched
 		if entry.SubtitleContext != nil && entry.SubtitleContext.TMDBID > 0 {

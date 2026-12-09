@@ -371,3 +371,17 @@ test('history only confirms playback after a real first frame and includes its T
  M.reduce(player.model,'duration',100);M.reduce(player.model,'time',15);player.save();assert.equal(saved.length,0);
  M.reduce(player.model,'first-frame');player.save();assert.equal(saved.length,1);assert.equal(saved[0].started,true);assert.equal(saved[0].subtitleContext.score,8.4);
 });
+
+test('confirmed playback saves a compact source snapshot for the exact resource',()=>{
+ window.FlickMediaPresentation=require('./media-presentation.js');
+ try {
+  for(const item of [
+   {id:'hash:2',title:'Film',torrentId:'hash',filename:'Film.1080p.WEB-DL.x264-NTb.mkv',sizeBytes:2*1073741824},
+   {id:'online-movie-42',title:'Film',onlinePlayback:{providerName:'Hexa',lineName:'Alpha'},source:'https://private.test/token'}
+  ]){
+   const saves=[],player=Object.assign(Object.create(Player.prototype),{item,model:{firstFrame:true,duration:100,position:20,phase:'playing'},options:{save:entry=>saves.push(entry)}});
+   player.save();assert.equal(saves.length,1);assert.deepEqual(saves[0].playbackSource,window.FlickMediaPresentation.playbackSource(item));
+   assert.equal(saves[0].playbackSource,item.playbackSource);assert.doesNotMatch(JSON.stringify(saves[0].playbackSource),/https|token|magnet/);
+  }
+ } finally {delete window.FlickMediaPresentation;}
+});

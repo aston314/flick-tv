@@ -37,6 +37,16 @@ type onlineProvider struct {
 var onlineProviders = []onlineProvider{
 	{ID: "vidrock", Name: "Vidrock", Line: "Nova", Recommended: true},
 	{ID: "hexa", Name: "Hexa"},
+	{ID: "cinejoy", Name: "Cinejoy", Line: "Nebula"},
+}
+
+func isOnlineProvider(id string) bool {
+	for _, provider := range onlineProviders {
+		if provider.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 type onlineService struct {
@@ -211,6 +221,8 @@ func (s *onlineService) resolveProvider(ctx context.Context, provider string, id
 		result, err = s.resolve(ctx, identity)
 	case "hexa":
 		result, err = s.resolveHexa(ctx, identity)
+	case "cinejoy":
+		result, err = s.resolveCinejoy(ctx, identity)
 	default:
 		return result, errors.New("不支持的播放网站")
 	}
@@ -321,7 +333,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		provider = "vidrock"
 	}
 	_, regional := s.online.regional[provider]
-	if provider != "vidrock" && provider != "hexa" && !regional {
+	if !isOnlineProvider(provider) && !regional {
 		catalogError(w, 400, "不支持的播放网站")
 		return
 	}
@@ -339,10 +351,21 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		if provider == "hexa" {
 			name = "Hexa"
 			lines = []string{"alpha", "delta"}
+		} else if provider == "cinejoy" {
+			name = "Cinejoy"
+			lines = []string{"Light", "Nebula", "Polaris"}
 		}
 		result := onlineSources{Provider: name, ProviderID: provider, Items: []onlinePlayback{}}
 		for _, line := range lines {
-			result.Items = append(result.Items, onlinePlayback{ID: line, Name: line, Language: "English", LangCode: "en", Quality: "最高 1080p", MaxHeight: 1080, Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"})
+			item := onlinePlayback{ID: line, Name: line, Language: "English", LangCode: "en", Quality: "最高 1080p", MaxHeight: 1080, Source: "/ui/assets/fixture.mp4", Format: "mp4", Player: "media3"}
+			if provider == "cinejoy" {
+				item.ID = cinejoyLineID(line)
+				item.Language, item.LangCode, item.Quality, item.MaxHeight = "", "", "", 0
+				if line == "Nebula" {
+					result.DefaultLineID = item.ID
+				}
+			}
+			result.Items = append(result.Items, item)
 		}
 		result, err := selectOnlinePlaybackLine(result, input.LineID)
 		if err != nil {

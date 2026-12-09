@@ -79,7 +79,7 @@
       if (!valid(c,r) || revision !== r.revision) return;
       r.request=null;
       if (error) {
-        var upstreamName={hexa:'Hexa',vidrock:'Vidrock'}[r.provider.id];
+        var upstreamName={hexa:'Hexa',vidrock:'Vidrock',cinejoy:'Cinejoy'}[r.provider.id];
         if (upstreamName && !r.autoRetryCount && error.status===502 && error.message==='请求超时：'+upstreamName+'，请重试') {
           r.autoRetryCount=1;r.status='retrying';r.retryProviderName=r.provider.name || upstreamName;r.error='';c.renderOnlinePicker();
           r.retryTimer=(window.setTimeout||setTimeout)(function(){

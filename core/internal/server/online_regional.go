@@ -89,7 +89,7 @@ func (s *Server) onlinePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, regional := s.online.regional[body.Provider]
-	if (body.Group != "" && body.Group != "online" && body.Group != "regional") || (body.Group == "regional" && !regional) || (body.Group != "regional" && body.Provider != "vidrock" && body.Provider != "hexa") {
+	if (body.Group != "" && body.Group != "online" && body.Group != "regional") || (body.Group == "regional" && !regional) || (body.Group != "regional" && !isOnlineProvider(body.Provider)) {
 		catalogError(w, 400, "无效的视频源")
 		return
 	}

@@ -8,7 +8,10 @@ The [Cineby APK analysis](cineby-apk-playback-analysis.md) records additional
 resolver methods. Hexa is now enabled alongside Vidrock in the shared Go/Web
 flow through the external `sdk.vidsrc.party` service. See the
 [multisite picker validation](validation/multisite-source-picker.md) for the
-current implementation and its device-validation boundary.
+implementation and its device-validation boundary at that date. Cinejoy is
+also enabled for movies and TV, with Nebula preferred and explicit line
+selection preserved across episodes. See the [Cinejoy integration validation](validation/cinejoy-integration.md)
+for the SDK contract, timeout policy and current verification scope.
 
 Flick keeps online video sources separate from the Torrent/TorrServer path.
 When a source is accepted, its adapter must return a time-limited media URL

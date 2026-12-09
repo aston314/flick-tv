@@ -17,7 +17,7 @@ func TestOnlineProviderRegistryAndFixtureAreExplicit(t *testing.T) {
 	if res.Code != 200 || !strings.Contains(res.Body.String(), `"line":"Nova"`) || !strings.Contains(res.Body.String(), `"id":"hexa"`) {
 		t.Fatal(res.Body.String())
 	}
-	for _, provider := range []string{"vidrock", "hexa"} {
+	for _, provider := range []string{"vidrock", "hexa", "cinejoy"} {
 		res := send(t, s, "POST", "/api/player/online", `{"kind":"movie","tmdbId":603,"provider":"`+provider+`"}`)
 		if res.Code != 200 || strings.Contains(res.Body.String(), "Lyra") || !strings.Contains(res.Body.String(), `"providerId":"`+provider+`"`) {
 			t.Fatal(res.Body.String())
@@ -162,7 +162,7 @@ func TestOnlineManifestKeepsKeysAndMediaDirectAndBoundsLeases(t *testing.T) {
 }
 
 func TestEveryWebsiteFilters360ThroughPlaybackEndpoint(t *testing.T) {
-	for _, provider := range []string{"vidrock", "hexa"} {
+	for _, provider := range []string{"vidrock", "hexa", "cinejoy"} {
 		for _, higher := range []bool{false, true} {
 			scenario := "360-only"
 			if higher {
@@ -182,6 +182,9 @@ func TestEveryWebsiteFilters360ThroughPlaybackEndpoint(t *testing.T) {
 					case "sdk.vidsrc.party":
 						// Exercise both a declared HLS and the SDK's mislabeled MP4.
 						body = `{"ok":true,"streams":[{"url":"https://media.example/master","type":"hls","label":"Hexa - alpha","headers":{"Referer":"https://hexa.su/"}},{"url":"https://media.example/alternate","type":"mp4","label":"Hexa - delta","headers":{"Referer":"https://hexa.su/"}}]}`
+						if provider == "cinejoy" {
+							body = `{"ok":true,"streams":[{"url":"https://media.example/master","type":"hls","label":"Cinejoy - Nebula","headers":{"Referer":"https://cinejoy.example/"}}]}`
+						}
 					case "media.example":
 						if r.URL.Path != "/master" && r.URL.Path != "/alternate" {
 							t.Errorf("unexpected media download: %s", r.URL.Path)
@@ -189,6 +192,8 @@ func TestEveryWebsiteFilters360ThroughPlaybackEndpoint(t *testing.T) {
 						origin := "https://vidrock.to/"
 						if provider == "hexa" {
 							origin = "https://hexa.su/"
+						} else if provider == "cinejoy" {
+							origin = "https://cinejoy.example/"
 						}
 						if r.Header.Get("Referer") != origin {
 							t.Error("lost per-website media headers")

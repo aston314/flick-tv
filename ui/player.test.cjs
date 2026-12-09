@@ -247,6 +247,39 @@ test('online episode resolver refuses another line or language and ignores stale
   state.requests[0].done(null,{providerId:'hexa',lineId:'delta',items:[{source:'late.m3u8',lineId:'delta',language:'English',lang_bcp47:'en'}]});
   assert.equal(state.opened.length,0);
 });
+test('Cinejoy episode timeout retries once on the same line and cancellation stops queued or late work',async()=>{
+  function setup(){
+    const requests=[],opened=[],messages=[];
+    const current={id:'online-tv-42-s1-e1',source:'e1.m3u8',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1},onlinePlayback:{providerId:'cinejoy',providerName:'Cinejoy',lineId:'cinejoy-nebula',lineName:'Nebula'}};
+    const queue=M.episodeQueue(current,1,[{episode_number:1},{episode_number:2}],new Date(2026,11,6));
+    const player=Object.assign(Object.create(Player.prototype),{item:current,queue:queue.queue,session:3,model:{phase:'ended',paused:false},render(){},open(item){opened.push(item);},options:{request(path,method,body,done){const request={body,done,abort(){this.aborted=true;}};requests.push(request);return request;},toast:message=>messages.push(message)}});
+    return{player,requests,opened,messages,target:queue.queue[1]};
+  }
+  const timeout=()=>Object.assign(Error('请求超时：Cinejoy，请重试'),{status:502});
+  const ready={providerId:'cinejoy',provider:'Cinejoy',lineId:'cinejoy-nebula',items:[{source:'e2.m3u8',lineId:'cinejoy-nebula',lineName:'Nebula',format:'hls'}]};
+  let h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);h.requests[0].done(timeout());
+  assert.equal(h.player.episodeResolvePending,true);assert.deepEqual(h.messages,[]);
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.equal(h.requests.length,2);assert.deepEqual(h.requests[1].body,h.requests[0].body);
+  h.requests[1].done(null,ready);assert.equal(h.opened.length,1);assert.equal(h.opened[0].onlinePlayback.lineId,'cinejoy-nebula');
+  h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);h.requests[0].done(timeout());h.player.cancelEpisodeResolve();
+  await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,1);assert.equal(h.player.episodeResolvePending,false);
+  h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);h.requests[0].done(timeout());
+  await new Promise(resolve=>setTimeout(resolve,350));h.player.cancelEpisodeResolve();
+  assert.equal(h.requests[1].aborted,true);h.requests[1].done(null,ready);assert.equal(h.opened.length,0);
+  h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);h.requests[0].done(timeout());
+  await new Promise(resolve=>setTimeout(resolve,350));h.requests[1].done(timeout());
+  await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,2);assert.equal(h.messages.length,1);assert.equal(h.player.episodeResolvePending,false);
+});
+test('Cinejoy manual episode failure resumes the paused current episode and does not retry a missing line',()=>{
+  const requests=[],messages=[],current={id:'current'};
+  const target={id:'next',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:2},onlinePlayback:{providerId:'cinejoy',lineId:'cinejoy-nebula'}};
+  let resumes=0;
+  const player=Object.assign(Object.create(Player.prototype),{item:current,session:1,model:{phase:'playing',paused:false},render(){},pause(){this.model.phase='paused';this.model.paused=true;},toggle(){resumes++;},options:{request(path,method,body,done){const r={done,abort(){}};requests.push(r);return r;},toast:message=>messages.push(message)}});
+  player.resolveOnlineEpisode(target,[target],false);assert.equal(player.model.phase,'paused');
+  requests[0].done(Object.assign(Error('该线路暂不可用，请选择其他线路'),{status:502}));
+  assert.equal(resumes,1);assert.equal(messages.length,1);assert.equal(requests.length,1);assert.equal(player.episodeResolvePending,false);
+});
 test('season loading fills only the active season queue and retrieves per-episode resume progress',()=>{
   const requests=[],nextButton={disabled:true};
   const current={id:'online-tv-42-s2-e1',source:'current.m3u8',subtitleContext:{kind:'tv',tmdbId:42,imdbId:'tt1234567',season:2,episode:1},onlinePlayback:{providerId:'yzzy',lineId:'1'}};

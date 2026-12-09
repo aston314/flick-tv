@@ -30,8 +30,8 @@ test('version and line choices are explicit and a failed choice retries the same
  r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);assert.equal(requests[4].body.lineId,'1');assert.equal(requests[4].body.vodId,'42');
  requests[4].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[5].body,requests[4].body);c.refreshOnline();assert.equal(requests.length,6);
 });
-test('Hexa and Vidrock timeouts each get one visible automatic retry; later retries remain user controlled',async()=>{
- for(const provider of [{id:'hexa',name:'Hexa'},{id:'vidrock',name:'Vidrock'}]){
+test('Hexa, Vidrock and Cinejoy timeouts each get one visible automatic retry; later retries remain user controlled',async()=>{
+ for(const provider of [{id:'hexa',name:'Hexa'},{id:'vidrock',name:'Vidrock'},{id:'cinejoy',name:'Cinejoy'}]){
   const h=harness(true),c=h.c,r=c.onlinePicker;
   h.requests[0].done(null,{providers:[provider],selectedProvider:provider.id});
   const timeout=()=>{const error=Error('请求超时：'+provider.name+'，请重试');error.status=502;return error;};
@@ -42,6 +42,16 @@ test('Hexa and Vidrock timeouts each get one visible automatic retry; later retr
   await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,3);
   c.refreshOnline();assert.equal(h.requests.length,4);assert.deepEqual(h.requests[3].body,h.requests[1].body);
  }
+});
+test('Cinejoy line retry preserves the explicit line and closing cancels its timer',async()=>{
+ const h=harness(true),c=h.c;
+ h.requests[0].done(null,{providers:[{id:'cinejoy',name:'Cinejoy'}],selectedProvider:'cinejoy'});
+ h.requests[1].done(null,{lineId:'cinejoy-nebula',lines:[{id:'cinejoy-nebula',name:'Nebula'},{id:'cinejoy-light',name:'Light'}],items:[{source:'https://cdn.example/one.m3u8'}]});
+ c.onlinePicker.menu='line';c.chooseOnlineOption(1);
+ const request=h.requests.at(-1),error=Object.assign(Error('请求超时：Cinejoy，请重试'),{status:502});
+ assert.equal(request.body.lineId,'cinejoy-light');request.done(error);
+ assert.equal(c.onlinePicker.status,'retrying');const count=h.requests.length;
+ c.cancelOnline();await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,count);
 });
 test('closing cancels discovery, resolution and persistence; late replies cannot update another dialog',()=>{
  let h=harness();h.c.cancelOnline();assert.equal(h.requests[0].aborted,true);h.requests[0].done(null,{providers:sites});assert.equal(h.requests.length,1);
@@ -62,6 +72,15 @@ test('registry failure stays retryable and save failure keeps the current websit
  h.c.cancelOnline();h.requests[1].done(null,{providers:sites});assert.equal(h.requests.length,2);
  h=harness();h.requests[0].done(null,{providers:sites});h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(1);h.requests[2].done(Error('save failed'));
  assert.equal(h.c.onlinePicker.provider.id,'ffzy');assert.equal(h.c.onlinePicker.menu,'provider');assert.equal(h.requests.length,3);assert.equal(h.requests[1].aborted,undefined);
+});
+test('Cinejoy is selected through the shared website menu and its saved selection is respected',()=>{
+ const providers=[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'},{id:'cinejoy',name:'Cinejoy',line:'Nebula'}];
+ let h=harness(true);h.requests[0].done(null,{providers});assert.equal(h.requests[1].body.provider,'vidrock');
+ h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(2);
+ assert.deepEqual(h.requests[2].body,{provider:'cinejoy',group:'online'});h.requests[2].done(null,{});
+ assert.equal(h.requests[1].aborted,true);assert.equal(h.requests[3].body.provider,'cinejoy');
+ h=harness(true);h.requests[0].done(null,{providers,selectedProvider:'cinejoy'});
+ assert.equal(h.requests.length,2);assert.equal(h.requests[1].body.provider,'cinejoy');
 });
 
 test('loading copy stays under the ring and duplicate error status is hidden',()=>{

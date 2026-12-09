@@ -678,8 +678,14 @@
     if (!automatic && wasPlaying) this.pause();
     this.render();
     var body = { kind: 'tv', tmdbId: Number(context.tmdbId), season: Number(context.season), episode: Number(context.episode), provider: route.providerId, vodId: route.candidateId || '', lineId: route.lineId || '' };
-    var xhr = this.options.request('/api/player/online', 'POST', body, function (error, result) {
+    var xhr = null, retryTimer = null, retried = false;
+    function complete(error, result) {
       if (self.session !== session || self.item !== owner || self.episodeResolveRequest !== pending || revision !== self.episodeResolveRevision) return;
+      if (route.providerId === 'cinejoy' && !retried && error && error.status === 502 && error.message === '请求超时：Cinejoy，请重试') {
+        retried = true;
+        retryTimer = setTimeout(function () { retryTimer = null; dispatch(); }, 300);
+        return;
+      }
       self.episodeResolveRequest = null;
       var selected = result && Array.isArray(result.items) && result.items[0];
       var problem = error && error.message || '';
@@ -711,8 +717,16 @@
       nextQueue.onlineEpisodeChoices = queue && queue.onlineEpisodeChoices || nextQueue;
       self.episodeResolvePending = false;
       self.open(resolved, nextQueue);
-    });
-    pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };
+    }
+    function dispatch() {
+      if (self.session !== session || self.item !== owner || self.episodeResolveRequest !== pending || revision !== self.episodeResolveRevision) return;
+      xhr = self.options.request('/api/player/online', 'POST', body, complete);
+    }
+    pending.abort = function () {
+      if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; }
+      if (xhr && xhr.abort) xhr.abort();
+    };
+    dispatch();
   };
   Player.prototype.attachVideo = function (source, at) {
     var self = this, session = this.session, video = this.root.querySelector('video'); this.video = video;

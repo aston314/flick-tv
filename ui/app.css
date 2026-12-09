@@ -317,7 +317,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .menu-note { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 8px 0; }
 .menu-error { color: var(--danger); font-size: 13px; line-height: 1.6; }
 .menu-divider { height: 1px; background: var(--line); margin: 8px 0; flex-shrink: 0; }
-.subtitle-results { display: flex; flex-direction: column; gap: 8px; }
+.subtitle-results, .subtitle-result-items { display: flex; flex-direction: column; gap: 8px; }
 .subtitle-choice { flex-shrink: 0; padding: 12px; }
 .subtitle-choice strong, .subtitle-choice span { display: block; white-space: normal; overflow-wrap: break-word; }.subtitle-choice span { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .subtitle-choice .loading-inline { display:inline-flex; margin-top:0; color:inherit; font:inherit; }

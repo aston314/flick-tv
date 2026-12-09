@@ -150,7 +150,7 @@ func (s *Server) isPreviousSubtitleChoice(fingerprint string, row publicSubtitle
 	s.mu.RLock()
 	choice := s.state.SubtitleFileChoices[key]
 	s.mu.RUnlock()
-	return choice.FileID == uint64(row.FileID)
+	return choice.FileID == uint64(row.FileID) && subtitleProvider(choice.Provider) == subtitleProvider(row.Provider)
 }
 
 func logSubtitleFingerprint(status string, started time.Time) {

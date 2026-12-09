@@ -1,5 +1,62 @@
 # Public subtitle search and download
 
+## IMDb supplement: SubtitleDB
+
+The existing legacy search/download route below remains available. With an IMDb
+identity, the download menu also sends an independent search request containing
+`provider: "subtitledb"` to `/api/subtitles/search`. Both requests start together;
+each appends its results when ready. A slow or failed provider does not withhold
+the other provider's results, replace existing result buttons, move focus or reset
+the result scroll position. A new search, language change, menu close or playback
+change cancels both requests. Selecting a result cancels outstanding searches.
+Manually edited titles and playback items without IMDb keep the existing search.
+
+The Go adapter uses these upstream GET routes:
+
+- Movie: `https://api.thesubtitledb.org/v1/by-imdb/{ttID}`.
+- Series: the same route with `/season/{season}/episode/{episode}`. Season zero
+  is retained for specials, and series identity is never replaced with a movie
+  title lookup.
+- Parameters: `lang` and `limit=30`; up to four configured languages may run
+  concurrently. Only the first page is requested; up to 60 results are retained.
+  The menu displays up to 30 rows per provider so a fast source cannot fill
+  the entire list before the supplementary source responds.
+- Language codes include `zh` (simplified), `zt` (traditional), `en` and `pb`
+  (Brazilian Portuguese). Returned languages must match the requested code.
+- Download: `https://api.thesubtitledb.org/get/{numericID}`. The page supplies an
+  allowlisted provider and a numeric ID, never a download URL or hostname.
+
+No personal key is required for these lookup/download routes. A 404 is an empty
+result; invalid JSON, a missing subtitle bucket or a conflicting IMDb identity
+is a source failure. Partial language failures retain successful results.
+Only supported SRT/ASS/SSA/VTT text entries are offered. SubtitleDB's source
+encoding metadata describes the uploaded file; its download endpoint returns
+UTF-8, including the verified original GB18030 Chinese SRT sample. Existing
+download limits, retry policy, text validation and overlay/translation apply.
+
+Every result carries its provider. SubtitleDB does not supply the legacy
+download-count/hash-match metadata, so no download count or file-hash match is
+invented. Provider names are shown on result rows. Download cache and lock keys
+include the provider, and remembered file choices include provider identity;
+old records without a provider continue to identify the legacy source.
+
+Verified on 2026-12-09 through the actual Go search/download handlers: Interstellar
+`tt0816692` simplified Chinese (20 supported entries), traditional Chinese
+(8), and Game of Thrones `tt0944947` S01E01 English (30 on the first page) and
+simplified Chinese (20). A subtitle from each query downloaded successfully,
+covering ASS and SRT. These were computer-side checks, not 117 playback or
+subtitle-synchronization measurements. Run the opt-in check with
+`FLICK_TEST_SUBTITLEDB=1 go test ./core/internal/server -run TestSubtitleDBLiveLookupAndDownload -count=1 -v`.
+
+Source contract:
+`https://github.com/thesubtitledb/subtitledb-integrations/blob/main/packages/core/src/client.ts`.
+No new provider settings or user API-key fields are introduced. Xunlei and
+Shooter are excluded by the user's IMDb requirement. Gestdown's documented
+external-ID route uses TheTVDB, not IMDb; Subtis IMDb support was not confirmed,
+so neither was added. The separate OpenSubtitles.com v1 API remains unused.
+
+## Existing legacy source
+
 The supplied `Downloads/subtitles.js` plugin (version 1.0.19) searches
 `https://rest.opensubtitles.org/search` and builds subtitle downloads from
 `https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/`.

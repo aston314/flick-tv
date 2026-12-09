@@ -1650,32 +1650,66 @@
     var query = queryInput ? queryInput.value : (this.item.subtitleContext || {}).title || this.item.query || this.item.title;
     var languages = this.downloadLanguage || window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = query;
-    results.innerHTML = '<p class="menu-note">'+Loading.inline('正在搜索字幕…')+'</p>';
+    results.innerHTML = '<p class="menu-note" data-subtitle-summary>'+Loading.inline('正在搜索字幕…')+'</p><div class="subtitle-result-items" data-subtitle-items></div>';
     results.setAttribute('aria-busy','true');
-    var pending={xhr:null,results:results};this.subtitleSearchRequest=pending;
-    pending.xhr=this.options.request('/api/subtitles/search', 'POST', { query: query, title: this.item.title, languages: languages, locale:this.uiLocale(), subtitleContext: this.item.subtitleContext || { kind: this.item.kind, season: this.item.season || 0, episode: this.item.episode || 0 }, torrentId: this.item.torrentId || null, index: this.item.index || 0 }, function (error, response) {
+    var identity = this.item.subtitleContext || { kind: this.item.kind, season: this.item.season || 0, episode: this.item.episode || 0 };
+    var providers = ['opensubtitles-public'];
+    if (/^tt\d{5,12}$/i.test(identity.imdbId || '') && (!identity.title || String(query).trim().toLowerCase() === String(identity.title).trim().toLowerCase())) providers.push('subtitledb');
+    var pending={xhrs:[],results:results,choices:[],seen:{},remaining:providers.length,errors:[],response:null,partial:false};this.subtitleSearchRequest=pending;
+    var summary=results.querySelector('[data-subtitle-summary]'),list=results.querySelector('[data-subtitle-items]');
+    function received(provider,error,response) {
       if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitle-download' || self.subtitleSearchRequest!==pending) return;
-      self.subtitleSearchRequest=null;results.removeAttribute('aria-busy');
-      if (error) { results.innerHTML = '<p class="menu-error">' + self.options.escape(error.message) + '</p>'; return; }
-      var choices = response.items || [];
-      self.subtitleSearchFingerprint = response.torrentFingerprint || '';
+      pending.remaining--;
+      if (error) pending.errors.push(error);
+      else {
+        response=response||{};
+        if (!pending.response || provider==='opensubtitles-public') pending.response=response;
+        pending.partial=pending.partial||!!response.partial;
+        if (response.torrentFingerprint) self.subtitleSearchFingerprint=response.torrentFingerprint;
+        var markup='';
+        (response.items||[]).slice(0,30).forEach(function(choice) {
+          var key=provider+':'+choice.fileId;
+          if (pending.seen[key] || pending.choices.length>=60) return;
+          pending.seen[key]=true;choice.provider=provider;
+          var i=pending.choices.length;pending.choices.push(choice);
+          var sourceName=provider==='subtitledb'?'SubtitleDB':'OpenSubtitles';
+          markup+='<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + i + '" data-choice="' + i + '"><strong>' + self.options.escape(choice.release || choice.fileName) + '</strong><span>' + self.options.escape(choice.track ? self.trackLabel(choice.track) : window.FlickSubtitles.language(choice.language).name) + ' · ' + sourceName + (choice.previousTorrentChoice ? ' · 此文件上次选择' : '') + (choice.hashMatch ? (response.matchMode === 'fingerprint' ? ' · 文件指纹一致' : ' · 服务标记匹配') : '') + (!choice.track && choice.hearingImpaired ? ' · SDH' : '') + (choice.downloadsKnown===false?'':' · ' + (choice.downloads||0) + ' 次下载') + '</span></button>';
+        });
+        // Appending leaves the existing focused button and scroll position intact.
+        if(markup)list.insertAdjacentHTML('beforeend',markup);
+        Array.prototype.forEach.call(list.querySelectorAll('[data-choice]'),function(button){
+          if(button.flickSubtitleBound)return;
+          button.flickSubtitleBound=true;
+          button.addEventListener('click',function(){self.downloadSubtitle(pending.choices[Number(this.getAttribute('data-choice'))],this);});
+        });
+      }
+      var choices=pending.choices;
+      response=pending.response||{};
       var fallbackNote = {
         'hash-unavailable': '视频文件指纹暂不可用，以下为片名/IMDb结果',
         'sidecar-unavailable': '指纹服务暂不可用，以下为片名/IMDb结果'
       }[response.hashFallbackReason];
       if (!fallbackNote && response.fingerprintMode === 'no-match') fallbackNote = '未找到指纹一致字幕，以下为片名/IMDb结果';
-      var previousChoiceNote = choices.some(function (choice) { return choice.previousTorrentChoice; }) ? ' · 已置顶此文件上次选择' : '';
-      results.innerHTML = '<p class="menu-note">' + (response.fixture ? '预览字幕 · ' : response.matchMode === 'fingerprint' ? '已按当前视频文件指纹筛选 · ' : response.matchMode === 'imdb' ? '已按 IMDb 匹配 · ' : '按片名搜索 · ') + choices.length + ' 个结果' + previousChoiceNote + (fallbackNote ? ' · ' + fallbackNote : '') + (response.partial ? ' · 部分语言暂不可用' : '') + '</p>' +
-        choices.slice(0, 30).map(function (choice, i) {
-          return '<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + i + '" data-choice="' + i + '"><strong>' + self.options.escape(choice.release || choice.fileName) + '</strong><span>' + self.options.escape(choice.track ? self.trackLabel(choice.track) : window.FlickSubtitles.language(choice.language).name) + (choice.previousTorrentChoice ? ' · 此文件上次选择' : '') + (choice.hashMatch ? (response.matchMode === 'fingerprint' ? ' · 文件指纹一致' : ' · 服务标记匹配') : '') + (!choice.track && choice.hearingImpaired ? ' · SDH' : '') + ' · ' + choice.downloads + ' 次下载</span></button>';
-        }).join('') + (!choices.length ? '<p class="menu-note">该语言没有匹配字幕，可切换语言后重试。</p>' : '');
-      Array.prototype.forEach.call(results.querySelectorAll('[data-choice]'), function (button) {
-        button.addEventListener('click', function () { self.downloadSubtitle(choices[Number(this.getAttribute('data-choice'))], this); });
-      });
+      var previousChoiceNote = choices.some(function (choice) { return choice.previousTorrentChoice; }) ? ' · 已标记此文件上次选择' : '';
+      var note=(response.fixture ? '预览字幕 · ' : response.matchMode === 'fingerprint' ? (providers.length>1?'原来源已按文件指纹筛选 · ':'已按当前视频文件指纹筛选 · ') : response.matchMode === 'imdb' ? '已按 IMDb 匹配 · ' : '按片名搜索 · ') + choices.length + ' 个结果' + previousChoiceNote + (fallbackNote ? ' · ' + fallbackNote : '') + (pending.errors.length ? ' · 部分来源暂不可用' : '') + (pending.partial ? ' · 部分语言暂不可用' : '');
+      if(pending.remaining)summary.innerHTML=Loading.inline(note+' · 其他来源搜索中…');
+      else{
+        self.subtitleSearchRequest=null;results.removeAttribute('aria-busy');
+        if(pending.errors.length===providers.length){summary.className='menu-error';summary.textContent=pending.errors[0].message;return;}
+        summary.textContent=note;
+        if(!choices.length)list.innerHTML='<p class="menu-note">该语言没有匹配字幕，可切换语言后重试。</p>';
+      }
+    }
+    providers.forEach(function(provider){
+      var body={query:query,title:self.item.title,languages:languages,locale:self.uiLocale(),subtitleContext:identity};
+      if(provider==='opensubtitles-public'){body.torrentId=self.item.torrentId||null;body.index=self.item.index||0;}
+      else body.provider=provider;
+      pending.xhrs.push(self.options.request('/api/subtitles/search','POST',body,function(error,response){received(provider,error,response);}));
     });
   };
   Player.prototype.downloadSubtitle = function (choice, button) {
     if(this.subtitleDownloadRequest)return;
+    this.cancelSubtitleSearch(false);
     var self = this, session = this.session, generation = ++this.menuGeneration;
     var label=button.querySelector('span');
     var pending={xhr:null,button:button,label:label,html:label.innerHTML};this.subtitleDownloadRequest=pending;
@@ -1683,7 +1717,7 @@
     button.setAttribute('aria-busy','true');
     Loading.set(label,'正在下载字幕…',true);
     pending.xhr=this.options.request('/api/subtitles/download', 'POST', {
-      fileId: choice.fileId, fileName: choice.fileName, language: choice.language, release: choice.release,
+      fileId: choice.fileId, provider: choice.provider || 'opensubtitles-public', fileName: choice.fileName, language: choice.language, release: choice.release,
       downloads: choice.downloads, hashMatch: choice.hashMatch, hearingImpaired: choice.hearingImpaired, videoStem: this.item.title, torrentFingerprint: this.subtitleSearchFingerprint || ''
     }, function (error, result) {
       if (self.session !== session || self.menuGeneration !== generation || self.menu !== 'subtitle-download' || self.subtitleDownloadRequest!==pending) return;
@@ -1697,9 +1731,17 @@
       self.closeMenu(); self.render(); self.options.toast(result.cached ? '已加载缓存字幕' : '字幕已载入');
     });
   };
-  Player.prototype.cancelSubtitleDownload = function(){
+  Player.prototype.cancelSubtitleSearch = function(clear){
     var search=this.subtitleSearchRequest;this.subtitleSearchRequest=null;
-    if(search){if(search.xhr&&search.xhr.abort)search.xhr.abort();search.results.removeAttribute('aria-busy');search.results.innerHTML='';}
+    if(search){
+      (search.xhrs||[]).forEach(function(xhr){if(xhr&&xhr.abort)xhr.abort();});
+      search.results.removeAttribute('aria-busy');
+      if(clear)search.results.innerHTML='';
+      else{var summary=search.results.querySelector('[data-subtitle-summary]');if(summary)summary.textContent=search.choices.length+' 个结果';}
+    }
+  };
+  Player.prototype.cancelSubtitleDownload = function(){
+    this.cancelSubtitleSearch(true);
     var pending=this.subtitleDownloadRequest;this.subtitleDownloadRequest=null;
     if(pending&&pending.xhr&&pending.xhr.abort)pending.xhr.abort();
     if(pending&&pending.button){

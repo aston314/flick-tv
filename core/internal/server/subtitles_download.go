@@ -12,12 +12,16 @@ import (
 // Only identical files share a write lock. Other downloads may proceed in two
 // bounded slots, and a cancelled request never waits on a network-held mutex.
 func (p *publicSubtitleService) lockDownload(ctx context.Context, id uint64) (func(), error) {
+	return p.lockDownloadKey(ctx, strconv.FormatUint(id, 10))
+}
+
+func (p *publicSubtitleService) lockDownloadKey(ctx context.Context, key string) (func(), error) {
 	for {
 		p.mu.Lock()
 		if p.downloads == nil {
-			p.downloads = make(map[uint64]chan struct{})
+			p.downloads = make(map[string]chan struct{})
 		}
-		if done := p.downloads[id]; done != nil {
+		if done := p.downloads[key]; done != nil {
 			p.mu.Unlock()
 			select {
 			case <-ctx.Done():
@@ -27,13 +31,17 @@ func (p *publicSubtitleService) lockDownload(ctx context.Context, id uint64) (fu
 			}
 		}
 		done := make(chan struct{})
-		p.downloads[id] = done
+		p.downloads[key] = done
 		p.mu.Unlock()
-		return func() { p.mu.Lock(); delete(p.downloads, id); close(done); p.mu.Unlock() }, nil
+		return func() { p.mu.Lock(); delete(p.downloads, key); close(done); p.mu.Unlock() }, nil
 	}
 }
 
 func (p *publicSubtitleService) fetchDownload(ctx context.Context, id uint64) ([]byte, int, error) {
+	return p.fetchDownloadFrom(ctx, p.download+strconv.FormatUint(id, 10)+".srt")
+}
+
+func (p *publicSubtitleService) fetchDownloadFrom(ctx context.Context, target string) ([]byte, int, error) {
 	p.mu.Lock()
 	if p.slots == nil {
 		p.slots = make(chan struct{}, 2)
@@ -50,7 +58,7 @@ func (p *publicSubtitleService) fetchDownload(ctx context.Context, id uint64) ([
 	client.Timeout = 20 * time.Second
 	for attempt := 1; attempt <= 2; attempt++ {
 		started := time.Now()
-		data, err := p.fetch(ctx, p.download+strconv.FormatUint(id, 10)+".srt", &client)
+		data, err := p.fetch(ctx, target, &client)
 		if err == nil {
 			return data, attempt, nil
 		}

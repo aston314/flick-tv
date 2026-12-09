@@ -46,17 +46,19 @@ type subtitleIdentity struct {
 }
 type publicSubtitleService struct {
 	search, download string
+	database         string
 	client           *http.Client
 	mu               sync.Mutex
-	downloads        map[uint64]chan struct{}
+	downloads        map[string]chan struct{}
 	slots            chan struct{}
 }
 
 func newPublicSubtitleService() publicSubtitleService {
-	return publicSubtitleService{search: "https://rest.opensubtitles.org/search", download: "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/", client: &http.Client{Timeout: 15 * time.Second}}
+	return publicSubtitleService{search: "https://rest.opensubtitles.org/search", download: "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/", database: "https://api.thesubtitledb.org", client: &http.Client{Timeout: 15 * time.Second}}
 }
 
 type publicSubtitle struct {
+	Provider   string       `json:"-"`
 	FileID     sourceNumber `json:"IDSubtitleFile"`
 	FileName   string       `json:"SubFileName"`
 	Language   string       `json:"SubLanguageID"`
@@ -364,7 +366,7 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 			continue
 		}
 		choice, ok := previousChoices[language]
-		if !ok || choice.FileID == 0 || seen[sourceNumber(choice.FileID)] {
+		if !ok || choice.FileID == 0 || seen[sourceNumber(choice.FileID)] || subtitleProvider(choice.Provider) != "opensubtitles-public" {
 			continue
 		}
 		fileName := choice.FileName
@@ -406,6 +408,7 @@ func (s *Server) publicSubtitleSearch(w http.ResponseWriter, r *http.Request, bo
 func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, body map[string]interface{}) {
 	var payload struct {
 		FileID             uint64 `json:"fileId"`
+		Provider           string `json:"provider"`
 		Language           string `json:"language"`
 		TorrentFingerprint string `json:"torrentFingerprint"`
 		FileName           string `json:"fileName"`
@@ -418,12 +421,23 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		catalogError(w, 400, "字幕文件编号无效")
 		return
 	}
+	provider := subtitleProvider(payload.Provider)
+	if provider == "" {
+		catalogError(w, 400, "字幕来源无效")
+		return
+	}
+	cacheKey := strconv.FormatUint(payload.FileID, 10)
+	target := s.publicSubs.download + cacheKey + ".srt"
+	if provider == "subtitledb" {
+		target = s.publicSubs.database + "/get/" + cacheKey
+		cacheKey = provider + "-" + cacheKey
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	started, attempts, cached := time.Now(), 0, false
 	var downloadErr error
 	defer func() { logSubtitleDownload(started, attempts, cached, downloadErr) }()
-	unlock, err := s.publicSubs.lockDownload(ctx, payload.FileID)
+	unlock, err := s.publicSubs.lockDownloadKey(ctx, cacheKey)
 	if err != nil {
 		downloadErr = subtitleNetworkError(err)
 		subtitleDownloadError(w, downloadErr, attempts)
@@ -431,7 +445,7 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 	}
 	defer unlock()
 	cacheDir := filepath.Join(s.stateDir, "subtitles", "public-cache")
-	cachePath := filepath.Join(cacheDir, strconv.FormatUint(payload.FileID, 10)+".json")
+	cachePath := filepath.Join(cacheDir, cacheKey+".json")
 	if s.stateDir != "" {
 		if info, err := os.Stat(cachePath); err == nil && info.Size() <= maxSubtitleBytes && time.Since(info.ModTime()) < 30*24*time.Hour {
 			if raw, err := os.ReadFile(cachePath); err == nil {
@@ -442,7 +456,8 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 					value["language"] = payload.Language
 					value["downloadAttempts"] = 0
 					s.rememberSubtitleFileChoice(payload.TorrentFingerprint, SubtitleFileChoice{
-						FileID: payload.FileID, FileName: payload.FileName, Language: payload.Language,
+						Provider: provider,
+						FileID:   payload.FileID, FileName: payload.FileName, Language: payload.Language,
 						Release: payload.Release, Downloads: payload.Downloads, HearingImpaired: payload.HearingImpaired,
 					})
 					writeJSON(w, 200, value)
@@ -451,7 +466,7 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
-	data, attempts, err := s.publicSubs.fetchDownload(ctx, payload.FileID)
+	data, attempts, err := s.publicSubs.fetchDownloadFrom(ctx, target)
 	if err == nil && bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
 		var gz *gzip.Reader
 		gz, err = gzip.NewReader(bytes.NewReader(data))
@@ -493,7 +508,8 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	s.rememberSubtitleFileChoice(payload.TorrentFingerprint, SubtitleFileChoice{
-		FileID: payload.FileID, FileName: payload.FileName, Language: payload.Language,
+		Provider: provider,
+		FileID:   payload.FileID, FileName: payload.FileName, Language: payload.Language,
 		Release: payload.Release, Downloads: payload.Downloads, HearingImpaired: payload.HearingImpaired,
 	})
 	writeJSON(w, 200, value)

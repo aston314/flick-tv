@@ -769,6 +769,10 @@ func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string
 		return
 	}
 	if action == "search" {
+		if provider, _ := body["provider"].(string); provider != "" && provider != "opensubtitles-public" {
+			s.subtitleDBSearch(w, r, body)
+			return
+		}
 		if fallbackReason := s.addTorrentSubtitleFingerprint(r, body); fallbackReason != "" {
 			body["hashFallbackReason"] = fallbackReason
 		}

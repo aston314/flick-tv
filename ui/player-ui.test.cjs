@@ -7,6 +7,19 @@ global.document = {};
 require('./player.js');
 const Player = window.FlickPlayer;
 
+function subtitleResults(attrs={}) {
+ const summary={innerHTML:'',className:'menu-note',set textContent(value){this.innerHTML=value;}};
+ const list={innerHTML:'',appends:0,insertAdjacentHTML(where,html){assert.equal(where,'beforeend');this.innerHTML+=html;this.appends++;},querySelectorAll:()=>[]};
+ return {
+  summary,list,
+  get innerHTML(){return summary.innerHTML+list.innerHTML;},
+  set innerHTML(value){summary.innerHTML=value;list.innerHTML='';},
+  setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],
+  querySelector:s=>s==='[data-subtitle-summary]'?summary:s==='[data-subtitle-items]'?list:null,
+  querySelectorAll:()=>[]
+ };
+}
+
 test('subtitle download keeps focus, suppresses duplicate clicks, cancels on leaving and ignores late results',()=>{
  const calls=[],label={_html:'原始语言',get innerHTML(){return this._html;},set innerHTML(v){this._html=v;},get textContent(){return this._html;},set textContent(v){this._html=v;},setAttribute(){},removeAttribute(){}},attrs={},button={disabled:false,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelector:()=>label},other={disabled:false};let applied=0;
  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film'},subtitleSearchFingerprint:'0123456789abcdef',root:{querySelectorAll:()=>[button,other]},options:{request:(p,m,b,done)=>{const r={done,body:b,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},useDownloadedSubtitle(){applied++;return true;}});
@@ -21,7 +34,7 @@ test('subtitle download keeps focus, suppresses duplicate clicks, cancels on lea
 });
 
 test('new subtitle searches and closing cancel busy state and reject superseded results',()=>{
- const calls=[],attrs={},results={innerHTML:'',setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],querySelectorAll:()=>[]};
+ const calls=[],attrs={},results=subtitleResults(attrs);
  const panel={querySelector:s=>s==='.subtitle-results'?results:null};
  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',torrentId:'a'.repeat(40),index:2},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const r={done,body:b,abort(){this.aborted=true;}};calls.push(r);return r;}}});
  player.searchSubtitles();assert.equal(calls[0].body.torrentId,'a'.repeat(40));assert.equal(calls[0].body.index,2);assert.match(results.innerHTML,/loading-spinner-small/);assert.equal(attrs['aria-busy'],'true');
@@ -34,19 +47,60 @@ test('new subtitle searches and closing cancel busy state and reject superseded 
 });
 
 test('subtitle search carries the local file fingerprint and labels a remembered selection',()=>{
- const calls=[],results={innerHTML:'',setAttribute(){},removeAttribute(){},querySelectorAll:()=>[]},panel={querySelector:s=>s==='.subtitle-results'?results:null};
+ const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};
  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',torrentId:'a'.repeat(40),index:0},options:{escape:String,preferences:()=>({subtitleLanguages:'zh'}),request(p,m,b,done){const call={done,body:b,abort(){}};calls.push(call);return call;}}});
  player.root={querySelector:()=>panel};
  player.searchSubtitles();
  assert.equal(calls[0].body.torrentId,'a'.repeat(40));
  calls[0].done(null,{items:[{fileId:4,release:'Remembered',language:'zh',previousTorrentChoice:true}],matchMode:'imdb',torrentFingerprint:'0123456789abcdef'});
  assert.equal(player.subtitleSearchFingerprint,'0123456789abcdef');
- assert.match(results.innerHTML,/已置顶此文件上次选择/);
+ assert.match(results.innerHTML,/已标记此文件上次选择/);
  assert.match(results.innerHTML,/此文件上次选择/);
  player.searchSubtitles();
  calls[1].done(null,{items:[{fileId:8,release:'Same file',language:'zh',hashMatch:true}],matchMode:'fingerprint',torrentFingerprint:'0123456789abcdef'});
  assert.match(results.innerHTML,/已按当前视频文件指纹筛选/);
  assert.match(results.innerHTML,/文件指纹一致/);
+});
+
+test('IMDb subtitle sources load independently and append without replacing existing rows',()=>{
+ const calls=[],attrs={},results=subtitleResults(attrs),panel={querySelector:s=>s==='.subtitle-results'?results:null};
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',torrentId:'a'.repeat(40),subtitleContext:{title:'Film',imdbId:'tt0816692',kind:'movie'}},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'zh-TW'}),request(p,m,b,done){const call={done,body:b,abort(){this.aborted=true;}};calls.push(call);return call;}}});
+ player.searchSubtitles();assert.equal(calls.length,2);
+ assert.equal(calls[0].body.torrentId,'a'.repeat(40));assert.equal(calls[1].body.provider,'subtitledb');
+ assert.equal(calls[1].body.torrentId,undefined);assert.equal(calls[1].body.languages,'zht');
+ calls[1].done(null,{items:[{fileId:42,release:'DB release',language:'zh-TW',downloadsKnown:false}],matchMode:'imdb'});
+ const firstRows=results.list.innerHTML;
+ assert.match(firstRows,/DB release/);assert.match(firstRows,/SubtitleDB/);assert.doesNotMatch(firstRows,/次下载|undefined/);
+ assert.equal(attrs['aria-busy'],'true');assert.equal(results.list.appends,1);
+ calls[0].done(null,{items:[{fileId:42,release:'Legacy release',language:'zh',downloads:2}],matchMode:'imdb',torrentFingerprint:'0123456789abcdef'});
+ assert.ok(results.list.innerHTML.startsWith(firstRows),'existing result nodes must not be rebuilt');
+ assert.equal(results.list.appends,2);assert.match(results.innerHTML,/2 个结果/);
+ assert.match(results.list.innerHTML,/subtitle-choice-0/);assert.match(results.list.innerHTML,/subtitle-choice-1/);
+ assert.equal(player.subtitleSearchFingerprint,'0123456789abcdef');assert.equal(attrs['aria-busy'],undefined);
+});
+
+test('failure of either subtitle provider preserves other results and cancellation aborts both',()=>{
+ for(const failed of [0,1]){
+  const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};
+  const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',subtitleContext:{title:'Film',imdbId:'tt0816692'}},root:{querySelector:()=>panel},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const call={done,body:b,abort(){this.aborted=true;}};calls.push(call);return call;}}});
+  player.searchSubtitles();
+  calls[1-failed].done(null,{items:[{fileId:9,release:'Usable release',language:'en'}],matchMode:'imdb'});
+  calls[failed].done(new Error('provider failed'));
+  assert.match(results.innerHTML,/Usable release/);assert.match(results.innerHTML,/部分来源暂不可用/);assert.doesNotMatch(results.innerHTML,/loading-spinner/);
+  player.searchSubtitles();const before=results.innerHTML;
+  player.cancelSubtitleDownload();assert.equal(calls[2].aborted,true);assert.equal(calls[3].aborted,true);
+  calls[2].done(null,{items:[{fileId:42,release:'late'}]});calls[3].done(new Error('late'));
+  assert.equal(results.innerHTML,'');assert.notEqual(before,'');
+ }
+});
+
+test('editing a subtitle title skips IMDb-only sources and downloads forward provider identity',()=>{
+ const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:{value:'Different film'}};
+ const player=Object.assign(Object.create(Player.prototype),{session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',subtitleContext:{title:'Film',imdbId:'tt0816692'}},root:{querySelector:()=>panel,querySelectorAll:()=>[]},options:{escape:String,preferences:()=>({subtitleLanguages:'en'}),request(p,m,b,done){const call={done,body:b,abort(){this.aborted=true;}};calls.push(call);return call;}}});
+ player.searchSubtitles();assert.equal(calls.length,1);assert.equal(calls[0].body.query,'Different film');
+ const label={innerHTML:'language',setAttribute(){},removeAttribute(){}},button={querySelector:()=>label,setAttribute(){},removeAttribute(){}};
+ player.downloadSubtitle({fileId:42,provider:'subtitledb'},button);
+ assert.equal(calls[0].aborted,true);assert.equal(calls[1].body.provider,'subtitledb');assert.equal(calls[1].body.fileId,42);
 });
 
 test('torrent opens prepare first and creates no native or HTML playback until ready',()=>{
@@ -353,7 +407,7 @@ test('subtitle selection has no network request; download uses its own icon and 
 });
 
 test('identified videos only ask for language and send IMDb episode context without keyword input', () => {
-  const results={innerHTML:'',setAttribute(){},removeAttribute(){}},panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
+  const results=subtitleResults(),panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
   const requests=[];
   const prefs={subtitleLanguages:'zh,en',subtitleSize:28};
   const player=Object.assign(Object.create(Player.prototype),{
@@ -365,7 +419,8 @@ test('identified videos only ask for language and send IMDb episode context with
   assert.equal(requests.length,0);assert.match(panel.innerHTML,/简体中文/);assert.match(panel.innerHTML,/英语/);assert.doesNotMatch(panel.innerHTML,/<input/);
   player.menuAction('subtitle-language-chi');
   assert.doesNotMatch(panel.innerHTML,/<input/);assert.match(panel.innerHTML,/Breaking Bad · S1E2/);
-  assert.equal(requests.length,1);assert.equal(requests[0].body.languages,'chi');assert.equal(requests[0].body.subtitleContext.imdbId,'tt0903747');assert.equal(requests[0].body.subtitleContext.episode,2);
+  assert.equal(requests.length,2);assert.equal(requests[0].body.languages,'chi');assert.equal(requests[0].body.subtitleContext.imdbId,'tt0903747');assert.equal(requests[0].body.subtitleContext.episode,2);
+  assert.equal(requests[1].body.provider,'subtitledb');assert.equal(requests[1].body.subtitleContext.episode,2);
 });
 
 test('translation has a separate icon, direct menu and its own return focus', () => {

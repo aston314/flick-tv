@@ -69,6 +69,7 @@ type diskState struct {
 
 type SubtitleFileChoice struct {
 	FileID          uint64 `json:"fileId"`
+	Provider        string `json:"provider,omitempty"`
 	FileName        string `json:"fileName,omitempty"`
 	Language        string `json:"language,omitempty"`
 	Release         string `json:"release,omitempty"`
@@ -432,6 +433,10 @@ func (s *Server) fixtureSubtitles(w http.ResponseWriter, body map[string]interfa
 		return
 	}
 	if action == "search" {
+		provider, _ := body["provider"].(string)
+		if provider == "" {
+			provider = "opensubtitles-public"
+		}
 		items := []interface{}{}
 		if body["query"] != "empty" {
 			items = append(items, map[string]interface{}{"fileId": 1, "fileName": "Sintel.zh.srt", "language": "zh", "release": "Sintel · 中文字幕", "downloads": 120, "hashMatch": true, "hearingImpaired": false}, map[string]interface{}{"fileId": 2, "fileName": "Sintel.en.ass", "language": "en", "release": "Sintel · ASS 样式字幕", "downloads": 100, "hashMatch": false, "hearingImpaired": true})
@@ -439,6 +444,8 @@ func (s *Server) fixtureSubtitles(w http.ResponseWriter, body map[string]interfa
 		locale, _ := body["locale"].(string)
 		for i, item := range items {
 			row := item.(map[string]interface{})
+			row["provider"] = provider
+			row["downloadsKnown"] = provider == "opensubtitles-public"
 			lang, _ := row["language"].(string)
 			hearing, _ := row["hearingImpaired"].(bool)
 			codec := "SRT"

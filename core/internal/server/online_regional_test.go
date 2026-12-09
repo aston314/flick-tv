@@ -249,3 +249,42 @@ func TestRegionalOnlySelectedLineIsReturnedWithoutQualityProbe(t *testing.T) {
 		t.Fatal("regional source resolution must not fetch media for a quality probe")
 	}
 }
+
+func TestRegionalNewSeasonMatchesLineNameAndStillRequiresAmbiguousVersionChoice(t *testing.T) {
+	s := newOnlineService()
+	s.regional = map[string]regionalOnlineProvider{"test": {Name: "测试", URL: "https://api.example/vod"}}
+	ambiguous, duplicateLines := false, false
+	s.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "api.example" {
+			t.Fatal("unexpected media probe", r.URL.Host)
+		}
+		body := `{"list":[{"vod_id":9,"vod_name":"示例第二季","type_name":"国产剧","vod_remarks":"全2集","vod_play_from":"备用$$$主线","vod_play_url":"第1集$https://cdn.example/backup.m3u8$$$第1集$https://cdn.example/main.m3u8"}]}`
+		if duplicateLines {
+			body = strings.Replace(body, "备用$$$主线", "主线$$$主线", 1)
+		}
+		if ambiguous && r.URL.Query().Get("ac") == "search" {
+			body = `{"list":[{"vod_id":9,"vod_name":"示例第二季","type_name":"国产剧","vod_remarks":"全2集"},{"vod_id":10,"vod_name":"示例第二季","type_name":"国产剧","vod_remarks":"全2集"}]}`
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	season, episode := 2, 1
+	identity := sourceIdentity{Kind: "tv", Season: &season, Episode: &episode}
+	title := catalogTitle{Kind: "tv", Title: "示例"}
+	result, err := s.resolveRegional(context.Background(), "test", title, identity, "", "", "主线")
+	if err != nil || result.CandidateID != "9" || result.LineID != "1" || len(result.Items) != 1 {
+		t.Fatal(result, err)
+	}
+	if _, err = s.resolveRegional(context.Background(), "test", title, identity, "9", "0", "主线"); err == nil {
+		t.Fatal("reordered line ID bypassed name check")
+	}
+	duplicateLines = true
+	if _, err = s.resolveRegional(context.Background(), "test", title, identity, "9", "", "主线"); err == nil {
+		t.Fatal("ambiguous line label was guessed")
+	}
+	duplicateLines = false
+	ambiguous = true
+	result, err = s.resolveRegional(context.Background(), "test", title, identity, "", "", "主线")
+	if err != nil || len(result.Candidates) != 2 || len(result.Items) != 2 || result.Items[0].Source != "" || result.Items[1].Source != "" {
+		t.Fatal("multiple versions were automatically chosen", result, err)
+	}
+}

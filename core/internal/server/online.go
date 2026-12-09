@@ -31,6 +31,7 @@ type onlineProvider struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Line        string `json:"line,omitempty"`
+	Group       string `json:"group,omitempty"`
 	Recommended bool   `json:"recommended"`
 }
 
@@ -314,6 +315,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		Provider string `json:"provider"`
 		VodID    string `json:"vodId"`
 		LineID   string `json:"lineId"`
+		LineName string `json:"lineName"`
 	}
 	identity := &input.sourceIdentity
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
@@ -328,6 +330,10 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "电影不包含季集参数")
 		return
 	}
+	if len(input.LineName) > 80 || strings.ContainsAny(input.LineName, "\r\n") {
+		catalogError(w, 400, "无效的线路名称")
+		return
+	}
 	provider := input.Provider
 	if provider == "" {
 		provider = "vidrock"
@@ -338,7 +344,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if regional {
-		s.resolveRegionalOnline(w, r, provider, *identity, input.VodID, input.LineID)
+		s.resolveRegionalOnline(w, r, provider, *identity, input.VodID, input.LineID, input.LineName)
 		return
 	}
 	if len(input.LineID) > 80 || strings.ContainsAny(input.LineID, "/\\\r\n") {
@@ -372,6 +378,10 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 			catalogError(w, 400, err.Error())
 			return
 		}
+		if !onlineLineMatches(result, input.LineName) {
+			catalogError(w, 502, "线路名称已变化，请重新选择线路")
+			return
+		}
 		writeJSON(w, 200, result)
 		return
 	}
@@ -382,5 +392,16 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 502, err.Error())
 		return
 	}
+	if !onlineLineMatches(result, input.LineName) {
+		catalogError(w, 502, "线路名称已变化，请重新选择线路")
+		return
+	}
 	writeJSON(w, 200, result)
+}
+
+func onlineLineMatches(result onlineSources, expected string) bool {
+	if expected == "" || len(result.Items) == 0 {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(result.Items[0].LineName), strings.TrimSpace(expected))
 }

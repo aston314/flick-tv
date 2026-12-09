@@ -8,6 +8,7 @@ function harness(english=false){
  c.loadOnlineProviders();return{c,requests,focus};
 }
 const ready=(line='0')=>({candidateId:'42',lineId:line,lines:[{id:'0',name:'主线'},{id:'1',name:'备用线'}],items:[{id:'line',source:'https://cdn.example/one.m3u8'}]});
+const saved=(provider,route)=>({selectedProvider:provider,selectionMode:'manual',route});
 test('regional discovery starts only the remembered website; no other site is probed',()=>{
  const {c,requests}=harness();assert.equal(requests.length,1);requests[0].done(null,{providers:sites,selectedProvider:'yzzy'});
  assert.equal(requests.length,2);assert.equal(requests[1].body.provider,'yzzy');assert.equal(c.onlinePicker.provider.id,'yzzy');
@@ -15,9 +16,9 @@ test('regional discovery starts only the remembered website; no other site is pr
 });
 test('opening the site menu is local; selecting a site persists it before loading and cancels stale work',()=>{
  const {c,requests}=harness();requests[0].done(null,{providers:sites});const r=c.onlinePicker;
- assert.equal(requests[1].body.provider,'ffzy');r.menu='provider';r.menuReturn='regional-provider';c.chooseOnlineOption(2);
+ assert.equal(requests[1].body.provider,'ffzy');r.menu='provider';r.menuReturn='regional-provider';c.chooseOnlineOption(3);
  assert.equal(requests.length,3);assert.equal(requests[2].path,'/api/player/online/preference');assert.equal(requests[1].aborted,undefined);
- requests[2].done(null,{});assert.equal(requests[1].aborted,true);assert.equal(requests.length,4);assert.equal(requests[3].body.provider,'yzzy');
+ requests[2].done(null,saved('yzzy'));assert.equal(requests[1].aborted,true);assert.equal(requests.length,4);assert.equal(requests[3].body.provider,'yzzy');
  requests[1].done(null,ready());assert.equal(r.status,'loading');assert.equal(r.items.length,0);
  requests[3].done(null,ready());assert.equal(r.status,'ready');assert.equal(r.items.length,1);
 });
@@ -25,10 +26,12 @@ test('version and line choices are explicit and a failed choice retries the same
  const {c,requests}=harness();requests[0].done(null,{providers:sites});const r=c.onlinePicker;
  requests[1].done(null,{items:[{candidateId:'41',name:'版本一'},{candidateId:'42',name:'版本二'}]});
  assert.equal(r.menu,'candidate');assert.equal(requests.length,2);c.chooseOnlineOption(1);
- assert.equal(requests[2].body.vodId,'42');requests[2].done(null,ready());assert.equal(r.items.length,1);assert.equal(r.choices.length,2);
- assert.equal(requests[3].path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
- r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);assert.equal(requests[4].body.lineId,'1');assert.equal(requests[4].body.vodId,'42');
- requests[4].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[5].body,requests[4].body);c.refreshOnline();assert.equal(requests.length,6);
+ assert.equal(requests[2].body.route.candidateId,'42');requests[2].done(null,saved('ffzy'));
+ assert.equal(requests[3].body.vodId,'42');requests[3].done(null,ready());assert.equal(r.items.length,1);assert.equal(r.choices.length,2);
+ assert.equal(requests[4].path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
+ r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);requests[5].done(null,saved('ffzy'));
+ assert.equal(requests[6].body.lineId,'1');assert.equal(requests[6].body.vodId,'42');assert.equal(requests[6].body.lineName,'备用线');
+ requests[6].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[7].body,requests[6].body);c.refreshOnline();assert.equal(requests.length,8);
 });
 test('Hexa, Vidrock and Cinejoy timeouts each get one visible automatic retry; later retries remain user controlled',async()=>{
  for(const provider of [{id:'hexa',name:'Hexa'},{id:'vidrock',name:'Vidrock'},{id:'cinejoy',name:'Cinejoy'}]){
@@ -48,6 +51,7 @@ test('Cinejoy line retry preserves the explicit line and closing cancels its tim
  h.requests[0].done(null,{providers:[{id:'cinejoy',name:'Cinejoy'}],selectedProvider:'cinejoy'});
  h.requests[1].done(null,{lineId:'cinejoy-nebula',lines:[{id:'cinejoy-nebula',name:'Nebula'},{id:'cinejoy-light',name:'Light'}],items:[{source:'https://cdn.example/one.m3u8'}]});
  c.onlinePicker.menu='line';c.chooseOnlineOption(1);
+ h.requests.at(-1).done(null,saved('cinejoy'));
  const request=h.requests.at(-1),error=Object.assign(Error('请求超时：Cinejoy，请重试'),{status:502});
  assert.equal(request.body.lineId,'cinejoy-light');request.done(error);
  assert.equal(c.onlinePicker.status,'retrying');const count=h.requests.length;
@@ -61,26 +65,59 @@ test('closing cancels discovery, resolution and persistence; late replies cannot
 
 test('original English providers also request one default or remembered site and switch explicitly',()=>{
  const providers=[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'}];
- let h=harness(true);assert.equal(h.requests[0].path,'/api/player/online/providers');h.requests[0].done(null,{providers});
+ let h=harness(true);assert.match(h.requests[0].path,/providers\?group=all&preferredGroup=online/);h.requests[0].done(null,{providers});
  assert.equal(h.requests.length,2);assert.equal(h.requests[1].body.provider,'vidrock');assert.equal(h.c.onlinePicker.group,'online');
- h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(1);assert.deepEqual(h.requests[2].body,{provider:'hexa',group:'online'});
- h.requests[2].done(null,{});assert.equal(h.requests.length,4);assert.equal(h.requests[3].body.provider,'hexa');assert.equal(h.requests[1].aborted,true);
+ h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(2);assert.deepEqual(h.requests[2].body,{scope:'choice',provider:'hexa',kind:'tv',tmdbId:93405,preferredGroup:'online',season:2});
+ h.requests[2].done(null,saved('hexa'));assert.equal(h.requests.length,4);assert.equal(h.requests[3].body.provider,'hexa');assert.equal(h.requests[1].aborted,true);
  h=harness(true);h.requests[0].done(null,{providers,selectedProvider:'hexa'});assert.equal(h.requests.length,2);assert.equal(h.requests[1].body.provider,'hexa');
 });
 test('registry failure stays retryable and save failure keeps the current website',()=>{
  let h=harness();h.requests[0].done(Error('offline'));assert.equal(h.c.onlinePicker.status,'error');h.c.refreshOnline();assert.equal(h.requests.length,2);
  h.c.cancelOnline();h.requests[1].done(null,{providers:sites});assert.equal(h.requests.length,2);
- h=harness();h.requests[0].done(null,{providers:sites});h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(1);h.requests[2].done(Error('save failed'));
+ h=harness();h.requests[0].done(null,{providers:sites});h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(2);h.requests[2].done(Error('save failed'));
  assert.equal(h.c.onlinePicker.provider.id,'ffzy');assert.equal(h.c.onlinePicker.menu,'provider');assert.equal(h.requests.length,3);assert.equal(h.requests[1].aborted,undefined);
 });
 test('Cinejoy is selected through the shared website menu and its saved selection is respected',()=>{
  const providers=[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'},{id:'cinejoy',name:'Cinejoy',line:'Nebula'}];
  let h=harness(true);h.requests[0].done(null,{providers});assert.equal(h.requests[1].body.provider,'vidrock');
- h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(2);
- assert.deepEqual(h.requests[2].body,{provider:'cinejoy',group:'online'});h.requests[2].done(null,{});
+ h.c.onlinePicker.menu='provider';h.c.chooseOnlineOption(3);
+ assert.deepEqual(h.requests[2].body,{scope:'choice',provider:'cinejoy',kind:'tv',tmdbId:93405,preferredGroup:'online',season:2});h.requests[2].done(null,saved('cinejoy'));
  assert.equal(h.requests[1].aborted,true);assert.equal(h.requests[3].body.provider,'cinejoy');
  h=harness(true);h.requests[0].done(null,{providers,selectedProvider:'cinejoy'});
  assert.equal(h.requests.length,2);assert.equal(h.requests[1].body.provider,'cinejoy');
+});
+test('unified provider choices switch adapter behavior without changing the film default group',()=>{
+ const h=harness(),c=h.c,r=c.onlinePicker;
+ const providers=[{id:'vidrock',name:'Vidrock',group:'online'},{id:'hexa',name:'Hexa',group:'online'},{id:'cinejoy',name:'Cinejoy',group:'online'},...sites.map(site=>({...site,group:'regional'}))];
+ h.requests[0].done(null,{providers,selectedProvider:'maoyan',defaultProvider:'maoyan',selectionMode:'auto'});
+ assert.equal(r.group,'regional');assert.equal(h.requests[1].body.provider,'maoyan');
+ r.menu='provider';c.chooseOnlineOption(2);
+ assert.equal(h.requests[2].body.provider,'hexa');assert.equal(h.requests[2].body.scope,'choice');assert.equal(h.requests[2].body.preferredGroup,'regional');
+ h.requests[2].done(null,{...saved('hexa'),defaultProvider:'maoyan'});
+ assert.equal(r.group,'online');assert.equal(r.defaultGroup,'regional');assert.equal(r.selectionMode,'manual');
+ r.menu='provider';c.chooseOnlineOption(0);assert.equal(h.requests.at(-1).body.provider,'');
+ h.requests.at(-1).done(null,{selectedProvider:'maoyan',defaultProvider:'maoyan',selectionMode:'auto',route:null});
+ assert.equal(r.group,'regional');assert.equal(r.selectionMode,'auto');assert.equal(h.requests.at(-1).body.provider,'maoyan');
+ assert.equal(h.requests.filter(req=>req.path==='/api/settings').length,0);
+ assert.equal(h.requests.filter(req=>req.path==='/api/player/online').length,3);
+});
+test('restored domestic route is scoped to its supplied season and can explicitly restart original title search',()=>{
+ const h=harness(true),c=h.c,r=c.onlinePicker;
+ h.requests[0].done(null,{providers:[...sites.map(site=>({...site,group:'regional'})),{id:'cinejoy',name:'Cinejoy',group:'online'}],selectedProvider:'ffzy',defaultProvider:'cinejoy',selectionMode:'manual',route:{candidateId:'31',lineId:'1',lineName:'主线'}});
+ assert.equal(r.group,'regional');assert.equal(r.defaultGroup,'online');
+ assert.deepEqual(h.requests[1].body,{provider:'ffzy',kind:'tv',tmdbId:93405,season:2,episode:3,vodId:'31',lineId:'1',lineName:'主线'});
+ h.requests[1].done(Error('版本失效'));c.openOnlineChoice('candidate');
+ assert.deepEqual(h.requests.at(-1).body.route,{});assert.equal(h.requests.at(-1).body.season,2);
+ h.requests.at(-1).done(null,saved('ffzy'));
+ assert.deepEqual(h.requests.at(-1).body,{provider:'ffzy',kind:'tv',tmdbId:93405,season:2,episode:3});
+ h.requests.at(-1).done(null,{candidates:[{candidateId:'32',name:'版本一'},{candidateId:'33',name:'版本二'}]});
+ assert.equal(r.menu,'candidate');assert.equal(r.items.length,0);assert.equal(r.choices.length,2);
+});
+test('default source selection save failure preserves the old manual source and route',()=>{
+ const h=harness(true),c=h.c,r=c.onlinePicker;
+ h.requests[0].done(null,{providers:[{id:'cinejoy',name:'Cinejoy',group:'online'}],selectedProvider:'cinejoy',defaultProvider:'cinejoy',selectionMode:'manual',route:{lineId:'cinejoy-light',lineName:'Light'}});
+ r.menu='provider';c.chooseOnlineOption(0);h.requests.at(-1).done(Error('save failed'));
+ assert.equal(r.selectionMode,'manual');assert.equal(r.lineId,'cinejoy-light');assert.equal(h.requests.filter(req=>req.path==='/api/player/online').length,1);
 });
 
 test('loading copy stays under the ring and duplicate error status is hidden',()=>{
@@ -107,6 +144,7 @@ test('loading copy stays under the ring and duplicate error status is hidden',()
  c.onlinePicker.status='error';c.onlinePicker.error='线路暂时不可用';c.renderOnlinePicker();
  assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);
  assert.match(nodes['.regional-result'].innerHTML,/暂时无法获取/);assert.match(nodes['.regional-result'].innerHTML,/线路暂时不可用/);assert.match(nodes['.regional-result'].innerHTML,/regional-retry/);
+ c.onlinePicker.saving={};c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/正在保存视频源选择/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
 });
 
 test('online progress is fetched by TMDB identity and passed through for resume on every line',()=>{

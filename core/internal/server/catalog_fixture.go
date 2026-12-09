@@ -61,7 +61,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 					return
 				}
 				title.TorrentSearchAllowed = true
-				title.RegionalOnlineSources = !englishTorrentCatalog(title.OriginalLanguage, title.CountryCodes)
+				title.RegionalOnlineSources = prefersRegionalOnline(title.CountryCodes)
 				if id == 157336 {
 					title.Backdrop = "https://image.tmdb.org/t/p/w1280/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
 					title.BackdropThumbnail = "https://image.tmdb.org/t/p/w780/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"

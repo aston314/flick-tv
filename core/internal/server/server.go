@@ -175,33 +175,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
 	case r.URL.Path == "/api/player/online/providers":
-		if r.Method != http.MethodGet {
-			catalogError(w, 405, "GET required")
-			return
-		}
-		providers := onlineProviders
-		if r.URL.Query().Get("group") == "regional" {
-			providers = regionalOnlineProviders
-		}
-		response := map[string]interface{}{"providers": providers}
-		s.mu.RLock()
-		selected := s.state.OnlineProvider
-		if r.URL.Query().Get("group") == "regional" {
-			selected = s.state.RegionalOnlineProvider
-		}
-		s.mu.RUnlock()
-		known := false
-		for _, provider := range providers {
-			if provider.ID == selected {
-				known = true
-				break
-			}
-		}
-		if !known {
-			selected = providers[0].ID
-		}
-		response["selectedProvider"] = selected
-		writeJSON(w, 200, response)
+		s.onlineProvidersAPI(w, r)
 	case r.URL.Path == "/api/player/online/preference":
 		s.onlinePreference(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/player/online/manifest/"):

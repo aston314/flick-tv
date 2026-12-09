@@ -43,17 +43,20 @@ func TestCatalogDetailsExposeOriginalLanguageAndCountriesAfterLocalizedGenres(t 
 	}
 }
 
-func TestEnglishTorrentEntryPolicyPrioritizesLanguageOverCountries(t *testing.T) {
+func TestOnlineDefaultUsesAsianOriginRatherThanOriginalLanguage(t *testing.T) {
 	for _, tt := range []struct {
 		language  string
 		countries []string
 		want      bool
 	}{
-		{"en", []string{"JP"}, true}, {"EN-US", nil, true}, {"eng", nil, true},
-		{"zh", []string{"US"}, false}, {"ko", []string{"US", "KR"}, false}, {"ja", []string{"JP"}, false}, {"fr", []string{"CA"}, false},
-		{"", []string{"GB"}, true}, {"und", []string{"AU"}, true}, {"UND", []string{"CA"}, true}, {"", []string{"JP"}, false}, {"", nil, false},
+		{"en", []string{"JP"}, true}, {"en", []string{"IN"}, true}, {"th", []string{"TH"}, true},
+		{"zh", []string{"US"}, false}, {"ko", []string{"US", "KR"}, false}, {"ja", []string{"JP"}, true}, {"fr", []string{"CA"}, false},
+		{"", []string{"GB"}, false}, {"und", []string{"AU"}, false}, {"", []string{"JP"}, true}, {"", nil, false},
+		{"", []string{"CN", "HK", "MO", "TW", "JP", "KR"}, true}, {"", []string{"VN", "ID", "MY", "SG", "PH"}, true},
+		{"", []string{"TR", "IR", "SA", "PK"}, true}, {"", []string{"RU"}, false}, {"", []string{"ZZ"}, false},
 	} {
-		if got := englishTorrentCatalog(tt.language, tt.countries); got != tt.want {
+		got := normalizeTitle(tmdbTitle{OriginalLanguage: tt.language, OriginCountries: tt.countries}, "tv").RegionalOnlineSources
+		if got != tt.want {
 			t.Fatalf("%q %v: %v", tt.language, tt.countries, got)
 		}
 	}

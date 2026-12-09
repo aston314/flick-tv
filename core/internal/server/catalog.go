@@ -275,29 +275,25 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	if tag, err := language.Parse(t.OriginalLanguage); err == nil && tag != language.Und {
 		langName = display.SimplifiedChinese.Tags().Name(tag)
 	}
-	englishCatalog := englishTorrentCatalog(t.OriginalLanguage, uniqueCodes)
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: !englishCatalog}
+	regionalDefault := prefersRegionalOnline(uniqueCodes)
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: regionalDefault}
 }
 
-// Product entry policy, adapted from isEztvEnglishTv in the supplied web_5 (2).js.
-// A known original language overrides co-production countries.
-func englishTorrentCatalog(original string, countries []string) bool {
-	raw := strings.TrimSpace(original)
-	if raw != "" && !strings.EqualFold(raw, "und") {
-		tag, err := language.Parse(raw)
-		if err != nil {
+// This is a default suggestion, never an availability gate. Use the existing
+// CLDR Asia macro-region (142); mixed-region co-productions and unknown data
+// use the general default rather than guessing which country is primary.
+func prefersRegionalOnline(countries []string) bool {
+	if len(countries) == 0 {
+		return false
+	}
+	asia := language.MustParseRegion("142")
+	for _, country := range countries {
+		region, err := language.ParseRegion(strings.ToUpper(strings.TrimSpace(country)))
+		if err != nil || !region.IsCountry() || !asia.Contains(region) {
 			return false
 		}
-		base, _ := tag.Base()
-		return base.String() == "en"
 	}
-	for _, country := range countries {
-		switch strings.ToUpper(country) {
-		case "US", "GB", "UK", "CA", "AU", "NZ", "IE":
-			return true
-		}
-	}
-	return false
+	return true
 }
 func catalogError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})

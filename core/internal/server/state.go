@@ -17,19 +17,21 @@ import (
 )
 
 type Preferences struct {
-	SidebarMode         string                         `json:"sidebarMode"`
-	DownloadClient      string                         `json:"downloadClient"`
-	SeekStep            int                            `json:"seekStep"`
-	AutoNext            bool                           `json:"autoNext"`
-	Resume              bool                           `json:"resume"`
-	Autohide            bool                           `json:"autohide"`
-	SubtitleLanguages   string                         `json:"subtitleLanguages"`
-	SubtitleSize        int                            `json:"subtitleSize"`
-	SubtitleDelay       float64                        `json:"subtitleDelay"`
-	SubtitleOrder       string                         `json:"subtitleOrder"`
-	EpisodePlaybackMode string                         `json:"episodePlaybackMode"`
-	EpisodeListMode     string                         `json:"episodeListMode"`
-	EpisodeTrims        map[string]EpisodeTrimSettings `json:"episodeTrims"`
+	SidebarMode             string                         `json:"sidebarMode"`
+	DownloadClient          string                         `json:"downloadClient"`
+	SeekStep                int                            `json:"seekStep"`
+	AutoNext                bool                           `json:"autoNext"`
+	Resume                  bool                           `json:"resume"`
+	Autohide                bool                           `json:"autohide"`
+	SubtitleLanguages       string                         `json:"subtitleLanguages"`
+	SubtitleSize            int                            `json:"subtitleSize"`
+	SubtitleDelay           float64                        `json:"subtitleDelay"`
+	SubtitleOrder           string                         `json:"subtitleOrder"`
+	EpisodePlaybackMode     string                         `json:"episodePlaybackMode"`
+	EpisodeListMode         string                         `json:"episodeListMode"`
+	EpisodeTrims            map[string]EpisodeTrimSettings `json:"episodeTrims"`
+	DefaultOnlineProvider   string                         `json:"defaultOnlineProvider,omitempty"`
+	DefaultRegionalProvider string                         `json:"defaultRegionalProvider,omitempty"`
 }
 
 // EpisodeTrimSettings stores TV-only skip points by TMDB series ID.
@@ -55,6 +57,7 @@ type HistoryEntry struct {
 type diskState struct {
 	RegionalOnlineProvider string                        `json:"regionalOnlineProvider,omitempty"`
 	OnlineProvider         string                        `json:"onlineProvider,omitempty"`
+	OnlineChoices          map[string]onlineTitleChoice  `json:"onlineChoices,omitempty"`
 	Settings               Preferences                   `json:"settings"`
 	Downloaders            downloaderSettings            `json:"downloaders,omitempty"`
 	DownloaderProfiles     map[string]downloaderSettings `json:"downloaderProfiles,omitempty"`
@@ -327,12 +330,22 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid download client", http.StatusBadRequest)
 			return
 		}
+		if (p.DefaultOnlineProvider != "" && !isOnlineProvider(p.DefaultOnlineProvider)) || (p.DefaultRegionalProvider != "" && !s.isRegionalProvider(p.DefaultRegionalProvider)) {
+			http.Error(w, "invalid default video source", http.StatusBadRequest)
+			return
+		}
 		if err := validateEpisodeTrims(p.EpisodeTrims); err != nil {
 			http.Error(w, "invalid episode skip settings", http.StatusBadRequest)
 			return
 		}
 		s.mu.Lock()
 		previous := s.state
+		if p.DefaultOnlineProvider == "" {
+			p.DefaultOnlineProvider = defaultOnlineProvider(s.state, "online")
+		}
+		if p.DefaultRegionalProvider == "" {
+			p.DefaultRegionalProvider = defaultOnlineProvider(s.state, "regional")
+		}
 		if p.SidebarMode == "" {
 			p.SidebarMode = s.state.Settings.SidebarMode
 		}
@@ -371,7 +384,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	writeJSON(w, 200, map[string]interface{}{"preferences": s.state.Settings, "downloaders": s.state.DownloaderProfiles[s.state.Settings.DownloadClient].public(), "downloaderProfiles": s.state.publicDownloaderProfiles(), "fixture": s.fixture && s.transfer == ""})
+	prefs := s.state.Settings
+	prefs.DefaultOnlineProvider = defaultOnlineProvider(s.state, "online")
+	prefs.DefaultRegionalProvider = defaultOnlineProvider(s.state, "regional")
+	writeJSON(w, 200, map[string]interface{}{"preferences": prefs, "onlineProviders": allOnlineProviders(), "downloaders": s.state.DownloaderProfiles[s.state.Settings.DownloadClient].public(), "downloaderProfiles": s.state.publicDownloaderProfiles(), "fixture": s.fixture && s.transfer == ""})
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

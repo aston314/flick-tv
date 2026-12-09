@@ -14,6 +14,11 @@ selection preserved across episodes. See the [Cinejoy integration validation](va
 for the SDK contract, timeout policy and current verification scope.
 
 Flick keeps online video sources separate from the Torrent/TorrServer path.
+The [unified source picker](validation/unified-online-sources.md) now exposes all
+enabled websites for every title. Asian production regions suggest the domestic
+default; manual title choices remain separate from the two configurable defaults.
+Domestic title/version matching and ID-based website resolution retain their
+respective behavior.
 When a source is accepted, its adapter must return a time-limited media URL
 (HLS or another format supported by the selected native player), required
 request headers and subtitle metadata. The WebView does not own video playback.

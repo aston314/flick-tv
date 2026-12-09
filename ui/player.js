@@ -678,6 +678,19 @@
     if (!automatic && wasPlaying) this.pause();
     this.render();
     var body = { kind: 'tv', tmdbId: Number(context.tmdbId), season: Number(context.season), episode: Number(context.episode), provider: route.providerId, vodId: route.candidateId || '', lineId: route.lineId || '' };
+    var regionalRoute=route.providerGroup ? route.providerGroup==='regional' : !!route.candidateId;
+    var candidateSeason=route.candidateSeason == null ? Number((owner && owner.subtitleContext || context).season) : Number(route.candidateSeason);
+    var newRegionalSeason=regionalRoute && candidateSeason!==Number(context.season);
+    if(route.lineName)body.lineName=route.lineName;
+    if(newRegionalSeason){
+      if(!route.lineName){
+        this.episodeResolveRequest=null;this.episodeResolvePending=false;this.render();
+        if(this.options.toast)this.options.toast('跨季前需要确认原线路，请从详情页选择这一季');
+        if(pending.wasPlaying && this.model.phase==='paused')this.toggle();
+        return;
+      }
+      body.vodId='';body.lineId='';
+    }
     var xhr = null, retryTimer = null, retried = false;
     function complete(error, result) {
       if (self.session !== session || self.item !== owner || self.episodeResolveRequest !== pending || revision !== self.episodeResolveRevision) return;
@@ -689,11 +702,13 @@
       self.episodeResolveRequest = null;
       var selected = result && Array.isArray(result.items) && result.items[0];
       var problem = error && error.message || '';
-      if (!problem && (!selected || !selected.source)) problem = '当前线路没有返回可播放内容';
+      if (!problem && (!selected || !selected.source)) problem = result && result.candidates && result.candidates.length ? '这一季需要确认播放版本，请从详情页选片' : '当前线路没有返回可播放内容';
       if (!problem && result.providerId && result.providerId !== route.providerId) problem = '播放网站与当前选择不一致';
       var actualLine = result && result.lineId || selected && selected.lineId || '';
-      if (!problem && route.lineId && actualLine !== route.lineId) problem = '当前线路没有这一集，已停止切换，避免跳到其他线路';
-      if (!problem && route.candidateId && result.candidateId && result.candidateId !== route.candidateId) problem = '片名版本与当前选择不一致';
+      if (!problem && newRegionalSeason && !actualLine) problem='这一季没有返回可确认的线路，请重新选择';
+      if (!problem && !newRegionalSeason && route.lineId && actualLine !== route.lineId) problem = '当前线路没有这一集，已停止切换，避免跳到其他线路';
+      if (!problem && newRegionalSeason && String(selected.lineName || '').trim().toLowerCase()!==String(route.lineName).trim().toLowerCase()) problem='这一季的线路与当前选择不一致，请重新选择';
+      if (!problem && !newRegionalSeason && route.candidateId && result.candidateId && result.candidateId !== route.candidateId) problem = '片名版本与当前选择不一致';
       var actualLanguage = selected && { lang_bcp47: selected.lang_bcp47, language: selected.language };
       var expectedLanguage = { lang_bcp47: route.languageCode, language: route.language };
       if (!problem && !Model.sameLanguage(expectedLanguage, actualLanguage)) problem = '这一集的音频语言与当前线路不同，已阻止自动切换';
@@ -709,12 +724,23 @@
       Object.keys(item).forEach(function (key) { resolved[key] = item[key]; });
       resolved.source = selected.source; resolved.headers = selected.headers || {}; resolved.format = selected.format || '';
       resolved.hdr = !!selected.hdr; resolved.player = selected.player || 'media3';
+      resolved.onlinePlayback={};
+      Object.keys(route).forEach(function(key){resolved.onlinePlayback[key]=route[key];});
+      resolved.onlinePlayback.candidateId=result.candidateId || '';
+      resolved.onlinePlayback.candidateSeason=Number(context.season);
+      resolved.onlinePlayback.lineId=actualLine;
+      resolved.onlinePlayback.lineName=selected.lineName || route.lineName || '';
       resolved.meta = (result.provider || route.providerName || '在线视频') + ' · ' + (selected.lineName || route.lineName || selected.name || route.lineId || '当前线路');
       var nextQueue = (queue || []).slice(), index = -1;
       for (var i = 0; i < nextQueue.length; i += 1) if (nextQueue[i].id === resolved.id) { index = i; break; }
       if (index >= 0) nextQueue[index] = resolved; else nextQueue.push(resolved);
+      function updateSeasonRoute(row){
+        if(row===resolved || !row.onlinePlayback || Number((row.subtitleContext || {}).season)!==Number(context.season))return row;
+        var copy={};Object.keys(row).forEach(function(key){copy[key]=row[key];});copy.onlinePlayback=resolved.onlinePlayback;return copy;
+      }
+      nextQueue=nextQueue.map(updateSeasonRoute);
       nextQueue.onlineEpisodeQueue = true; nextQueue.onlineEpisodeSeason = Number(context.season);
-      nextQueue.onlineEpisodeChoices = queue && queue.onlineEpisodeChoices || nextQueue;
+      nextQueue.onlineEpisodeChoices = queue && queue.onlineEpisodeChoices ? queue.onlineEpisodeChoices.map(updateSeasonRoute) : nextQueue;
       self.episodeResolvePending = false;
       self.open(resolved, nextQueue);
     }

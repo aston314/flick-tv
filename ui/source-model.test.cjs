@@ -1,6 +1,19 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const S=require('./source-model.js');
+test('media tags use explicit filename tokens in picture/audio order and keep only the specific HDR variant',()=>{
+ assert.deepEqual(S.mediaTags({filename:'Film.2160p.DV.HDR10+.DDP5.1.Atmos.HEVC.WEB-DL'}),['DV','HDR10+','Atmos','DDP5.1']);
+ assert.deepEqual(S.mediaTags({title:'Film.DoVi.HDR10.DDP.7.1.ATMOS'}),['DV','HDR10','Atmos','DDP7.1']);
+ assert.deepEqual(S.mediaTags({filename:'Film.Dolby.Vision.HDR10Plus.HDR10.HDR.Atmos.Atmos.DDP5.1.DDP5.1'}),['DV','HDR10+','Atmos','DDP5.1']);
+ assert.deepEqual(S.mediaTags({filename:'Film.HDR.DDP-2-0'}),['HDR','DDP2.0']);
+});
+test('media tags skip language tokens, partial words and unlabelled channel or quality metadata',()=>{
+ for(const filename of ['Film.DVD.DVDRip.HDTV.Atmospheric.DDP51','Film.iT.iTA-ENG.HEVC.WEB-DL','Film.5.1.2160p','Film.HDR10+Extra']){
+  assert.deepEqual(S.mediaTags({filename,audio:'5.1',quality:'2160p'}),[],filename);
+ }
+ assert.deepEqual(S.mediaTags({filename:'Film.1080p',title:'A provider description mentioning HDR'}),[],'a real filename takes precedence over provider descriptions');
+ assert.deepEqual(S.mediaTags({}),[]);assert.deepEqual(S.mediaTags(null),[]);
+});
 test('movie results group by descending quality then seeders',()=>{
  const rows=[{quality:'720p',seeders:20},{quality:'2160p',seeders:1},{quality:'1080p',seeders:3},{quality:'1080p',seeders:8}];
  const groups=S.group(rows,'movie',{});assert.deepEqual(groups.map(g=>g.label),['2160p','1080p','720p']);assert.equal(groups[1].items[0].seeders,8);

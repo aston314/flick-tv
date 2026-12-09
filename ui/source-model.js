@@ -5,6 +5,20 @@
 }(typeof window === 'object' ? window : this, function () {
   'use strict';
   function rank(value) { var m = String(value || '').match(/(\d{3,4})/); return /4k/i.test(value) ? 2160 : m ? Number(m[1]) : 0; }
+  function mediaTags(item) {
+    var text = String((item || {}).filename || (item || {}).title || ''), tags = [];
+    if (/(^|[^a-z0-9])(?:DV|DoVi|Dolby[ ._-]*Vision)(?=$|[^a-z0-9])/i.test(text)) tags.push('DV');
+    if (/(^|[^a-z0-9])HDR[ ._-]*10[ ._-]*(?:\+|Plus)(?=$|[^a-z0-9])/i.test(text)) tags.push('HDR10+');
+    else if (/(^|[^a-z0-9])HDR[ ._-]*10(?=$|[^a-z0-9+])/i.test(text)) tags.push('HDR10');
+    else if (/(^|[^a-z0-9])HDR(?=$|[^a-z0-9])/i.test(text)) tags.push('HDR');
+    if (/(^|[^a-z0-9])Atmos(?=$|[^a-z0-9])/i.test(text)) tags.push('Atmos');
+    var audio = /(^|[^a-z0-9])DDP[ ._-]*(2[ ._-]0|5[ ._-]1|7[ ._-]1)(?=$|[^a-z0-9])/ig, match;
+    while ((match = audio.exec(text))) {
+      var label = 'DDP' + match[2].replace(/[ _-]/g,'.');
+      if (tags.indexOf(label) < 0) tags.push(label);
+    }
+    return tags;
+  }
   function hash(item) {
     var value = String(item.hash || '').trim();
     if (!value) {
@@ -99,5 +113,5 @@
     });});
     return result;
   }
-  return { rank: rank, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, merge:merge };
+  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, merge:merge };
 }));

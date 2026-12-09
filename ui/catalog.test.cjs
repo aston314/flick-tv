@@ -462,7 +462,7 @@ test('resource filters have semantic icons and card accents stay tied to resolut
   querySelectorAll(selector){return selector==='[data-source-filter]'?filterButtons:[];}
  };
  c.sourceData={items:[
-  {title:'2160 source',quality:'2160p',seeders:8,magnet:'magnet:?xt=urn:btih:one'},
+  {title:'2160 source',filename:'Film.iTA-ENG.DV.HDR10+.DDP5.1.Atmos',quality:'2160p',codec:'HEVC',release:'WEB-DL',provider:'YTS',seeders:8,magnet:'magnet:?xt=urn:btih:one'},
   {title:'1080 source',quality:'1080p',seeders:4,magnet:'magnet:?xt=urn:btih:two'},
   {title:'720 source',quality:'720p',seeders:2,magnet:'magnet:?xt=urn:btih:three'},
   {title:'unknown source',quality:'',seeders:0,magnet:'magnet:?xt=urn:btih:four'}
@@ -486,6 +486,10 @@ test('resource filters have semantic icons and card accents stay tied to resolut
  assert.match(results.innerHTML,/class="source-card[^\"]*has-quality[^\"]*"[^>]*>[\s\S]*?<span class="source-card-meta-row">/);
  assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">1080p<\/span>/);
  assert.match(results.innerHTML,/class="source-card-quality" aria-hidden="true">720p<\/span>/);
+ assert.match(results.innerHTML,/<span class="source-card-seeders">做种 8<\/span>/);
+ assert.match(results.innerHTML,/<span class="source-card-peers">连接 0<\/span>/);
+ assert.match(results.innerHTML,/<span class="source-card-tags"><span class="source-card-tag-media">DV<\/span><span class="source-card-tag-media">HDR10\+<\/span><span class="source-card-tag-media">Atmos<\/span><span class="source-card-tag-media">DDP5\.1<\/span><span>HEVC<\/span><span>WEB-DL<\/span><span>YTS<\/span>/);
+ assert.doesNotMatch(results.innerHTML,/<span class="source-card-tag-media">(?:HDR10|HDR|意大利语|意\/英双语)<\/span>/);
  assert.doesNotMatch(results.innerHTML,/class="source-card-quality"[^>]*>(?:unknown|未知|其他)</i);
  const unknownCard=results.innerHTML.match(/data-source="3"[^>]*>([\s\S]*?)<\/button>/);
  assert.ok(unknownCard);assert.doesNotMatch(unknownCard[1],/source-card-quality/);

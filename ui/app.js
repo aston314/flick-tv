@@ -4,7 +4,7 @@
   var Loading = window.FlickLoading;
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
-  var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {};
+  var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {}, interactionRevision = 0;
   var scrollRegions = ['settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
@@ -141,6 +141,7 @@
     preferences: function () { return state.preferences; },
     preferences: function () { return state.preferences; }, persistPreferences: function () { preferenceStore.save(); },
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
+    focusInteractionVersion: function () { return interactionRevision; },
     sidebar: function () { focusNav(state.page); },
     searchChanged: function (visible, expanded, kind) {
       var toggle = document.querySelector('[data-focus="catalog-search-toggle"]');
@@ -1286,17 +1287,19 @@
     return moved || true;
   }
   function key(code) {
+    if (code === 23 || code === 66 || code === 32) interactionRevision += 1;
     if (player.item && player.key(code)) return true;
     var node = document.activeElement;
     if ((code === 21 || code === 22) && node && node.tagName === 'INPUT' && ['range', 'checkbox'].indexOf(node.type) >= 0) {
       if (node.type === 'range') { node.value = Number(node.value) + (code === 21 ? -1 : 1) * Number(node.step || 1); var change = document.createEvent('Event'); change.initEvent('input', true, true); node.dispatchEvent(change); return true; }
     }
     var directions = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
-    if (directions[code]) { move(directions[code]); return true; }
+    if (directions[code]) { var before = state.focused; move(directions[code]); if (before !== state.focused) interactionRevision += 1; return true; }
     if (code === 23 || code === 66) { if (node && !node.disabled) node.click(); return true; }
     return false;
   }
   function back() {
+    interactionRevision += 1;
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
     if (catalog.back()) return true;
@@ -1329,7 +1332,9 @@
     var scope = modalScope();
     if (scope && event.key === 'Tab') {
       var choices = focusables(scope), index = choices.indexOf(document.activeElement);
+      var before = state.focused;
       if (choices.length) focusNode(choices[(index + (event.shiftKey ? -1 : 1) + choices.length) % choices.length]);
+      if (before !== state.focused) interactionRevision += 1;
       event.preventDefault(); return;
     }
     var node = event.target, editing = node && (node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || (node.tagName === 'INPUT' && ['range', 'checkbox', 'button'].indexOf(node.type) < 0));
@@ -1351,8 +1356,10 @@
     var code = { ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 23, ' ': 32 }[event.key];
     if (code && key(code)) event.preventDefault();
   });
-  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { focusNode(node); } });
+  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (state.focused !== node.getAttribute('data-focus')) interactionRevision += 1; focusNode(node); } });
+  ['mousedown','touchstart'].forEach(function (name) { document.addEventListener(name, function () { interactionRevision += 1; }); });
   document.addEventListener('wheel', function (event) {
+    interactionRevision += 1;
     var container = event.target, active = document.activeElement;
     while (container && container !== stage) {
       if (container.classList && scrollRegions.some(function (name) { return container.classList.contains(name); }) && container.scrollHeight > container.clientHeight) break;

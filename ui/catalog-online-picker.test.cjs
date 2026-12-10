@@ -4,8 +4,10 @@ const Catalog=window.FlickCatalog;
 const sites=[{id:'ffzy',name:'非凡'},{id:'maoyan',name:'佚名'},{id:'yzzy',name:'优质'},{id:'lzi',name:'量子'},{id:'rycj',name:'如意'}];
 function harness(english=false){
  const requests=[],focus=[],nodes={},layer={querySelector(s){return nodes[s]||(nodes[s]={innerHTML:'',classList:{add(){}}});}};
+ let interaction=0;
  const c=Object.create(Catalog.prototype);Object.assign(c,{active:true,sourceOpen:true,sourceMode:'online',onlineGeneration:1,detail:{regionalOnlineSources:!english},onlineIdentity:{kind:'tv',tmdbId:93405,season:2,episode:3},sourceLayer:layer,options:{escape:String,focus:id=>{focus.push(id);return true;},currentFocus:()=>focus.at(-1)||'',request(path,method,body,done){const r={path,method,body,done,abort(){this.aborted=true;}};requests.push(r);return r;}},renderOnlinePicker(){}});
- c.loadOnlineProviders();return{c,requests,focus};
+ c.options.focusInteractionVersion=()=>interaction;
+ c.loadOnlineProviders();return{c,requests,focus,userFocus(id){interaction++;c.options.focus(id);}};
 }
 const ready=(line='0')=>({candidateId:'42',lineId:line,lines:[{id:'0',name:'主线'},{id:'1',name:'备用线'}],items:[{id:'line',source:'https://cdn.example/one.m3u8'}]});
 const saved=(provider,route)=>({selectedProvider:provider,selectionMode:'manual',route});
@@ -15,6 +17,67 @@ function fakeClock(run){
  window.setTimeout=(fn,ms)=>{const timer={fn,ms};timers.push(timer);return timer;};window.clearTimeout=t=>{t.cleared=true;};Date.now=()=>now;
  try{run({timers,advance(ms){now+=ms;}});}finally{window.setTimeout=original.setTimeout;window.clearTimeout=original.clearTimeout;Date.now=original.now;}
 }
+test('the current first playback result gains focus once, without playing or re-focusing on progress',()=>{
+ const h=harness(true);let played=0;h.c.options.playOnline=()=>played++;
+ h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});
+ h.requests[1].done(null,ready());assert.equal(h.focus.at(-1),'regional-play');
+ const count=h.focus.length;h.requests[2].done(null,{item:{position:10,duration:100}});
+ assert.equal(h.focus.length,count);assert.equal(played,0);h.c.cancelOnline();
+});
+test('navigation during registry loading or lookup, including moving away and back, suppresses result autofocus',()=>{
+ for(const phase of ['registry','lookup','back-to-same']){
+  const h=harness(true);
+  if(phase==='registry')h.userFocus('catalog-source-close');
+  h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});
+  if(phase==='lookup')h.userFocus('source-refresh');
+  if(phase==='back-to-same'){h.userFocus('source-refresh');h.userFocus('regional-provider');}
+  const focus=h.focus.at(-1),count=h.focus.length;h.requests[1].done(null,ready());
+  assert.equal(h.focus.at(-1),focus);assert.equal(h.focus.length,count);h.c.cancelOnline();
+ }
+});
+test('an open source menu, suspended picker or closed dialog cannot be stolen by a late playback result',()=>{
+ for(const phase of ['menu','suspended','closed']){
+  const h=harness(true);h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});
+  if(phase==='menu'){h.c.onlinePicker.menu='provider';h.userFocus('regional-option-1');}
+  if(phase==='suspended')h.c.sourceSuspended=true;
+  if(phase==='closed')h.c.cancelOnline();
+  const count=h.focus.length;h.requests[1].done(null,ready());assert.equal(h.focus.length,count);
+  if(phase!=='closed')h.c.cancelOnline();
+ }
+});
+test('domestic candidates receive initial focus but require confirmation before playback results are focused',()=>{
+ const h=harness(),c=h.c;h.requests[0].done(null,{providers:sites,selectedProvider:'ffzy'});
+ h.requests[1].done(null,{candidates:[{candidateId:'31',name:'版本一'},{candidateId:'32',name:'版本二'}]});
+ assert.equal(h.focus.at(-1),'regional-option-0');assert.equal(c.onlinePicker.items.length,0);assert.equal(h.requests.length,2);
+ h.userFocus('regional-option-1');c.chooseOnlineOption(1);h.requests[2].done(null,saved('ffzy'));
+ assert.equal(h.requests[3].body.vodId,'32');h.requests[3].done(null,ready());
+ assert.equal(h.focus.at(-1),'regional-play');c.cancelOnline();
+});
+test('a navigation during preference saving remains respected through the subsequent lookup',()=>{
+ const h=harness(true),c=h.c;h.requests[0].done(null,{providers:[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'}],selectedProvider:'vidrock'});
+ c.onlinePicker.menu='provider';h.userFocus('regional-option-2');c.chooseOnlineOption(2);
+ h.userFocus('catalog-source-close');h.requests[2].done(null,saved('hexa'));
+ assert.equal(h.focus.at(-1),'catalog-source-close');h.requests[3].done(null,ready());
+ assert.equal(h.focus.at(-1),'catalog-source-close');c.cancelOnline();
+});
+test('a previous source reply during saving cannot consume the new source focus intent',()=>{
+ const h=harness(true),c=h.c;h.requests[0].done(null,{providers:[{id:'vidrock',name:'Vidrock'},{id:'hexa',name:'Hexa'}],selectedProvider:'vidrock'});
+ c.onlinePicker.menu='provider';h.userFocus('regional-option-2');c.chooseOnlineOption(2);
+ h.requests[1].done(null,ready());assert.notEqual(h.focus.at(-1),'regional-play');
+ h.requests[2].done(null,saved('hexa'));h.requests.at(-1).done(null,ready());
+ assert.equal(h.focus.at(-1),'regional-play');c.cancelOnline();
+});
+test('manual refresh starts a new waiting intent while automatic retry preserves the original navigation guard',()=>fakeClock(clock=>{
+ for(const navigated of [false,true]){
+  const h=harness(true),c=h.c;h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});
+  clock.advance(1000);h.requests[1].done(Object.assign(Error('connection'),{code:'connection'}));
+  if(navigated)h.userFocus('source-refresh');
+  clock.advance(300);clock.timers.filter(t=>t.ms===300&&!t.cleared).at(-1).fn();
+  h.requests[2].done(null,ready());assert.equal(h.focus.at(-1),navigated?'source-refresh':'regional-play');
+  h.userFocus('source-refresh');c.refreshOnline();h.requests.at(-1).done(null,ready());
+  assert.equal(h.focus.at(-1),'regional-play');c.cancelOnline();
+ }
+}));
 test('a slow lookup keeps one request, explains the wait, then expires without accepting late results',()=>fakeClock(clock=>{
  const h=harness(true),c=h.c;
  h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});

@@ -18,7 +18,7 @@
   }
   function content(c, name, text) { return '<span class="button-content">'+icon(name)+'<span>'+c.e(text)+'</span></span>'; }
   function valid(c, r) { return c.onlinePicker === r && c.active && c.sourceOpen && c.detail === r.detail && c.onlineGeneration === r.generation; }
-  function primary(c, r) { return r.saving ? 'regional-provider' : r.items.length ? 'regional-play' : r.error ? 'regional-retry' : r.status === 'choices' ? 'regional-pick' : 'regional-provider'; }
+  function primary(c, r) { return r.saving ? 'regional-provider' : r.status === 'empty' ? 'regional-switch-provider' : r.items.length ? 'regional-play' : r.error ? 'regional-retry' : r.status === 'choices' ? 'regional-pick' : 'regional-provider'; }
   function restore(c, id) { if (!c.sourceSuspended) c.options.focus(id); }
   function clearLookupTimers(r) {
     ['slowTimer','lookupTimer'].forEach(function(name){if(r[name]){(window.clearTimeout||clearTimeout)(r[name]);r[name]=null;}});
@@ -48,7 +48,7 @@
       if (!valid(c,r)) return;
       c.onlineRequest = null;
       r.providers = !error && result && Array.isArray(result.providers) ? result.providers.filter(function (site) { return /^[a-z0-9-]{1,32}$/.test(site.id); }) : [];
-      if (!r.providers.length) { r.status='error';r.error='视频源暂时无法加载，请重试';c.renderOnlinePicker();return; }
+      if (!r.providers.length) { r.status='error';r.error=error?RequestPolicy.message(error,'视频源暂时无法加载，请重试'):'视频源暂时无法加载，请重试';c.renderOnlinePicker();return; }
       var selected = r.providers.filter(function (site) { return site.id === result.selectedProvider; })[0] || r.providers[0];
       r.defaultProvider=result.defaultProvider || selected.id;
       r.selectionMode=result.selectionMode==='manual'?'manual':'auto';
@@ -119,7 +119,7 @@
           },300);
           return;
         }
-        r.status='error';r.error=error.message || '暂时无法获取播放内容';c.renderOnlinePicker();return;
+        r.status=error.code==='no_resource'?'empty':'error';r.error=RequestPolicy.message(error);c.renderOnlinePicker();return;
       }
       var items=result && Array.isArray(result.items) ? result.items : [];
       var choices=(result && result.candidates || items).filter(function (item) { return !!item.candidateId; });
@@ -241,6 +241,7 @@
     } else choicePanel.innerHTML='';
     if(r.saving && !r.menu) result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>正在保存视频源选择…</p></div>';
     else if(r.status==='loading'||r.status==='retrying') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>'+(r.slow?'此来源响应较慢，可切换视频源':r.status==='retrying'?this.e(r.retryProviderName || r.provider.name)+' 连接暂时失败，正在自动重试…':'正在查找播放内容…')+'</p></div>';
+    else if(r.status==='empty') result.innerHTML='<div class="regional-message"><strong>当前视频源暂无对应资源</strong>'+this.button('regional-switch-provider',content(this,'site','切换视频源'))+'</div>';
     else if(r.status==='error') result.innerHTML='<div class="regional-message"><strong>暂时无法获取</strong><p>'+this.e(r.error)+'</p><div class="regional-recovery-actions">'+this.button('regional-retry',content(this,'refresh','重试'))+((r.candidateId||r.lineId)?this.button('regional-reset','重新选片／线路'):'')+'</div></div>';
     else if(r.status==='choices') result.innerHTML='<div class="regional-message"><p>请选择匹配的片名或版本</p>'+this.button('regional-pick',content(this,'choose','选片'))+'</div>';
     else {
@@ -252,8 +253,9 @@
       var mediaMeta=[quality,language].filter(Boolean).join(' · ');
       result.innerHTML='<button type="button" class="regional-play focusable'+(progress?' has-progress':'')+'" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?' · 第 '+this.onlineIdentity.episode+' 集':'')+'</strong>'+(mediaMeta?'<span class="regional-play-quality">'+this.e(mediaMeta)+'</span>':'')+progressMarkup+'</span><span class="regional-play-label">'+(progress&&!progress.completed?'继续播放':progress&&progress.completed?'重新播放':'播放')+'</span></button>';
     }
-    var retry=result.querySelector('[data-focus="regional-retry"]'),reset=result.querySelector('[data-focus="regional-reset"]'),pick=result.querySelector('[data-focus="regional-pick"]'),play=result.querySelector('[data-focus="regional-play"]');
+    var retry=result.querySelector('[data-focus="regional-retry"]'),reset=result.querySelector('[data-focus="regional-reset"]'),switchProvider=result.querySelector('[data-focus="regional-switch-provider"]'),pick=result.querySelector('[data-focus="regional-pick"]'),play=result.querySelector('[data-focus="regional-play"]');
     if(retry)retry.onclick=function(){c.refreshOnline();};
+    if(switchProvider)switchProvider.onclick=function(){c.openOnlineChoice('provider');};
     if(reset)reset.onclick=function(){c.resetOnlineRoute();};
     if(pick)pick.onclick=function(){c.openOnlineChoice('candidate');};
     if(play)play.onclick=function(){

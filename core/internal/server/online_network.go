@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,9 +21,16 @@ type onlineUpstreamFailure struct {
 	provider   string
 	status     int
 	retryAfter int
+	kind       string
 }
 
 func (e *onlineUpstreamFailure) Error() string {
+	if e.kind == "no_resource" {
+		return "当前视频源暂无对应资源"
+	}
+	if e.kind == "endpoint_unavailable" {
+		return "当前视频源接口不可用，请切换视频源"
+	}
 	return fmt.Sprintf("%s 取源接口返回 HTTP %d，请稍后重试或切换视频源", e.provider, e.status)
 }
 
@@ -44,6 +53,9 @@ func onlineErrorCode(err error) string {
 	case onlineRequestTimedOut(err):
 		return "timeout"
 	case errors.As(err, &upstream):
+		if upstream.kind != "" {
+			return upstream.kind
+		}
 		return "upstream_http"
 	case errors.As(err, &connection):
 		return "connection"
@@ -52,6 +64,48 @@ func onlineErrorCode(err error) string {
 	default:
 		return "upstream"
 	}
+}
+
+// Fixed MacCMS search/detail endpoints do not encode a movie in the path:
+// their 404 is an endpoint failure. ID-scoped lookup 404s mean no resource,
+// except for explicit router errors or an HTML error page instead of JSON.
+// Never log or return the response snippet used to distinguish those cases.
+func onlineNotFoundKind(stage, contentType string, snippet []byte) string {
+	if stage != "resolve" {
+		return "endpoint_unavailable"
+	}
+	text := strings.ToLower(strings.TrimSpace(string(snippet)))
+	if strings.HasPrefix(text, "<!doctype html") || strings.HasPrefix(text, "<html") || text == "404 page not found" || strings.HasPrefix(text, "cannot get ") || strings.HasPrefix(text, "cannot post ") {
+		return "endpoint_unavailable"
+	}
+	var payload map[string]json.RawMessage
+	if json.Unmarshal(snippet, &payload) == nil {
+		payloads := []map[string]json.RawMessage{payload}
+		var nested map[string]json.RawMessage
+		if json.Unmarshal(payload["error"], &nested) == nil && nested != nil {
+			payloads = append(payloads, nested)
+		}
+		for _, fields := range payloads {
+			for _, key := range []string{"code", "error", "message"} {
+				var value string
+				if json.Unmarshal(fields[key], &value) == nil {
+					value = strings.ToLower(strings.TrimSpace(value))
+					if strings.HasPrefix(value, "cannot get ") || strings.HasPrefix(value, "cannot post ") || (strings.HasPrefix(value, "route ") || strings.HasPrefix(value, "endpoint ")) && strings.Contains(value, "not found") {
+						return "endpoint_unavailable"
+					}
+					switch value {
+					case "route_not_found", "endpoint_not_found", "unsupported_provider", "unknown_provider", "unsupported_source", "unknown_source", "route not found", "endpoint not found", "source not found", "provider not found", "not implemented":
+						return "endpoint_unavailable"
+					}
+				}
+			}
+		}
+		return "no_resource"
+	}
+	if strings.Contains(strings.ToLower(contentType), "text/html") {
+		return "endpoint_unavailable"
+	}
+	return "no_resource"
 }
 
 func writeOnlineError(w http.ResponseWriter, err error) {
@@ -238,7 +292,9 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 		mu.Unlock()
 		s.network.record(copy)
 	}()
-	response, requestErr := client.Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	requestCtx, cancelRequest := context.WithCancel(ctx)
+	defer cancelRequest()
+	response, requestErr := client.Do(req.WithContext(httptrace.WithClientTrace(requestCtx, trace)))
 	if requestErr != nil {
 		return nil, false, onlineConnectionError(provider, requestErr)
 	}
@@ -252,7 +308,22 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 		mu.Lock()
 		phase = "http_status"
 		mu.Unlock()
-		return nil, false, &onlineUpstreamFailure{provider: provider, status: response.StatusCode, retryAfter: retryAfterSeconds(response.Header.Get("Retry-After"))}
+		failure := &onlineUpstreamFailure{provider: provider, status: response.StatusCode, retryAfter: retryAfterSeconds(response.Header.Get("Retry-After"))}
+		if response.StatusCode == http.StatusNotFound {
+			var snippet []byte
+			if stage == "resolve" {
+				// A slow error body must not turn a known 404 into another long wait.
+				timer := time.AfterFunc(200*time.Millisecond, cancelRequest)
+				snippet, _ = io.ReadAll(io.LimitReader(response.Body, 4096))
+				timer.Stop()
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, false, onlineConnectionError(provider, ctx.Err())
+			}
+			failure.kind = onlineNotFoundKind(stage, response.Header.Get("Content-Type"), snippet)
+			failure.retryAfter = 0
+		}
+		return nil, false, failure
 	}
 	bodyStarted = time.Now()
 	data, err = io.ReadAll(io.LimitReader(response.Body, maxBytes+1))

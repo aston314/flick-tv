@@ -32,6 +32,21 @@ test('a 25-second timeout and upstream HTTP failure are shown without a second f
   assert.equal(h.c.onlinePicker.status,'error');assert.equal(h.requests.length,2);h.c.cancelOnline();
  }
 }));
+test('lookup 404 shows no-resource once, clears timers and never starts an automatic retry',()=>fakeClock(clock=>{
+ const h=harness(true),c=h.c;
+ h.requests[0].done(null,{providers:[{id:'cinejoy',name:'Cinejoy'}],selectedProvider:'cinejoy'});
+ h.requests[1].done(Object.assign(Error('HTTP 404'),{code:'no_resource',status:502,upstreamStatus:404}));
+ assert.equal(c.onlinePicker.status,'empty');assert.equal(c.onlinePicker.error,'当前视频源暂无对应资源');
+ assert.equal(h.requests.length,2);assert.equal(clock.timers.filter(t=>!t.cleared).length,0);
+ c.refreshOnline();assert.equal(h.requests.length,3);assert.equal(h.requests[2].body.refresh,true);c.cancelOnline();
+}));
+test('missing local or fixed upstream endpoints stay interface failures, not empty resources',()=>fakeClock(clock=>{
+ let h=harness(true);h.requests[0].done(Object.assign(Error('404 page not found'),{status:404}));
+ assert.equal(h.c.onlinePicker.status,'error');assert.match(h.c.onlinePicker.error,/接口不可用/);assert.equal(h.requests.length,1);h.c.cancelOnline();
+ h=harness(true);h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});
+ h.requests[1].done(Object.assign(Error('HTTP 404'),{status:502,code:'endpoint_unavailable',upstreamStatus:404}));
+ assert.equal(h.c.onlinePicker.status,'error');assert.match(h.c.onlinePicker.error,/接口不可用/);assert.equal(h.requests.length,2);h.c.cancelOnline();
+}));
 test('automatic retry uses only the remaining time; manual retry forces fresh metadata',()=>fakeClock(clock=>{
  const h=harness(true),c=h.c;h.requests[0].done(null,{providers:[{id:'vidrock',name:'Vidrock'}],selectedProvider:'vidrock'});
  clock.advance(1200);h.requests[1].done(Object.assign(Error('connection'),{code:'connection'}));
@@ -181,10 +196,18 @@ test('loading copy stays under the ring and duplicate error status is hidden',()
  assert.match(nodes['.regional-result'].innerHTML,/正在查找播放内容/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
  c.onlinePicker.status='retrying';c.onlinePicker.retryProviderName='Hexa';c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/Hexa 连接暂时失败，正在自动重试/);
  c.onlinePicker.status='choices';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'找到多个匹配结果，请选择片名 / 版本');
+ c.onlinePicker.status='empty';c.renderOnlinePicker();
+ assert.equal((nodes['.regional-result'].innerHTML.match(/当前视频源暂无对应资源/g)||[]).length,1);
+ assert.match(nodes['.regional-result'].innerHTML,/regional-switch-provider/);assert.doesNotMatch(nodes['.regional-result'].innerHTML,/regional-retry/);
  c.onlinePicker.status='error';c.onlinePicker.error='线路暂时不可用';c.renderOnlinePicker();
  assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);
  assert.match(nodes['.regional-result'].innerHTML,/暂时无法获取/);assert.match(nodes['.regional-result'].innerHTML,/线路暂时不可用/);assert.match(nodes['.regional-result'].innerHTML,/regional-retry/);
  c.onlinePicker.saving={};c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/正在保存视频源选择/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
+});
+test('empty resource result is reachable from the toolbar and returns upward to source selection',()=>{
+ const source={getAttribute:()=> 'regional-provider'},empty={getAttribute:()=> 'regional-switch-provider'},focus=[];
+ const c=Object.create(Catalog.prototype);Object.assign(c,{onlinePicker:{status:'empty',items:[],error:'当前视频源暂无对应资源'},sourceLayer:{querySelectorAll(selector){return selector==='.regional-toolbar .focusable'?[source]:[];}},options:{focus:id=>{focus.push(id);return true;}}});
+ c.moveOnline(source,'down');c.moveOnline(empty,'up');assert.deepEqual(focus,['regional-switch-provider','regional-provider']);
 });
 
 test('online progress is fetched by TMDB identity and passed through for resume on every line',()=>{

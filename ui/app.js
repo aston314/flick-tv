@@ -18,6 +18,7 @@
       else {
         var error = new Error((value && value.error) || xhr.responseText.slice(0, 180) || 'HTTP ' + xhr.status);
         error.status = xhr.status; error.code = value && value.code;
+        error.upstreamStatus = Number(value && value.upstreamStatus) || 0;
         error.retryAfter = Number(xhr.getResponseHeader('Retry-After') || (value && value.retryAfter)) || 0;
         finish(error);
       }

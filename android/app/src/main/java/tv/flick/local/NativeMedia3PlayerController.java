@@ -31,6 +31,7 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -186,7 +187,13 @@ final class NativeMedia3PlayerController {
                     if(current()&&!firstFrame){firstFrame=true;emit("first-frame","");log("first-frame",owner);updateDiagnostics(owner);}
                 }
                 @Override public void onPlayerError(PlaybackException error) {
-                    if(current()){lastError=error.getErrorCodeName();updateDiagnostics(owner);emit("failed","在线视频播放失败（"+error.getErrorCodeName()+"）");log("error:"+error.getErrorCodeName(),owner);}
+                    if(current()){
+                        int httpStatus=playbackHttpStatus(error);
+                        lastError=error.getErrorCodeName()+(httpStatus>0?":HTTP_"+httpStatus:"");
+                        updateDiagnostics(owner);
+                        String message=httpStatus==404||httpStatus==410?"播放链接已失效，请重新获取播放资源":"在线视频播放失败（"+error.getErrorCodeName()+"）";
+                        emit("failed",message);log("error:"+lastError,owner);
+                    }
                 }
                 @Override public void onVideoSizeChanged(VideoSize videoSize) {
                     if(!current())return;size=videoSize;fitVideo();
@@ -314,6 +321,13 @@ final class NativeMedia3PlayerController {
     private static String colorTransferLabel(int value){switch(value){case C.COLOR_TRANSFER_ST2084:return "PQ (ST 2084)";case C.COLOR_TRANSFER_HLG:return "HLG";case C.COLOR_TRANSFER_SDR:return "SDR";default:return value==Format.NO_VALUE?"未知":"传递函数 "+value;}}
     private static String hdrTypeLabel(int value){switch(value){case 1:return "Dolby Vision";case 2:return "HDR10";case 3:return "HLG";case 4:return "HDR10+";default:return "HDR类型 "+value;}}
     private static String audioEncodingLabel(int value){switch(value){case C.ENCODING_AAC_LC:return "AAC";case C.ENCODING_AC3:return "AC-3";case C.ENCODING_E_AC3:return "E-AC-3";case C.ENCODING_E_AC3_JOC:return "E-AC-3 JOC";case C.ENCODING_DTS:return "DTS";case C.ENCODING_DTS_HD:return "DTS-HD";case C.ENCODING_DOLBY_TRUEHD:return "TrueHD";case C.ENCODING_PCM_16BIT:return "PCM 16-bit";case C.ENCODING_PCM_FLOAT:return "PCM float";default:return "编码 "+value;}}
+    static int playbackHttpStatus(Throwable error) {
+        for(int depth=0;error!=null&&depth<16;depth++) {
+            if(error instanceof HttpDataSource.InvalidResponseCodeException)return ((HttpDataSource.InvalidResponseCodeException)error).responseCode;
+            Throwable next=error.getCause();if(next==error)break;error=next;
+        }
+        return 0;
+    }
     private static int clampPercent(int value) { return Math.max(0,Math.min(100,value)); }
     private static boolean isPassthroughEncoding(int encoding) {
         return encoding==C.ENCODING_AC3 || encoding==C.ENCODING_E_AC3 || encoding==C.ENCODING_E_AC3_JOC

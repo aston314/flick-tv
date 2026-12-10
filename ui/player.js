@@ -704,7 +704,7 @@
       if(deadlineTimer!==null){(window.clearTimeout||clearTimeout)(deadlineTimer);deadlineTimer=null;}
       self.episodeResolveRequest = null;
       var selected = result && Array.isArray(result.items) && result.items[0];
-      var problem = error && error.message || '';
+      var problem = error ? RequestPolicy.message(error) : '';
       if (!problem && (!selected || !selected.source)) problem = result && result.candidates && result.candidates.length ? '这一季需要确认播放版本，请从详情页选片' : '当前线路没有返回可播放内容';
       if (!problem && result.providerId && result.providerId !== route.providerId) problem = '播放网站与当前选择不一致';
       var actualLine = result && result.lineId || selected && selected.lineId || '';

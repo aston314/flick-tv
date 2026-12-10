@@ -785,6 +785,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .regional-status { margin:0 0 20px; color:var(--muted); font-size:16px; line-height:1.5; }
 .regional-message { min-height:220px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; }
 .regional-message > strong { font-size:24px; }
+.regional-message > [data-focus="regional-switch-provider"] { margin-top:20px; }
 .regional-message > p { font-size:18px; color:var(--muted); line-height:1.6; max-width:680px; }
 .regional-message .loading-spinner { width:72px; height:72px; border-width:5px; }
 .regional-recovery-actions { display:flex; flex-wrap:wrap; justify-content:center; margin:-8px; }

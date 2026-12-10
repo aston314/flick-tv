@@ -94,7 +94,7 @@ func (s *onlineService) serveManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.manifests.mu.Unlock()
 	if !ok {
-		http.Error(w, "播放链接已过期，请重新选择资源", 404)
+		writeOnlinePlaybackLinkError(w, http.StatusNotFound)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -113,6 +113,10 @@ func (s *onlineService) serveManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		writeOnlinePlaybackLinkError(w, resp.StatusCode)
+		return
+	}
 	if resp.StatusCode != 200 {
 		http.Error(w, "清单暂时不可用", 502)
 		return
@@ -133,6 +137,10 @@ func (s *onlineService) serveManifest(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(body)
 	}
+}
+
+func writeOnlinePlaybackLinkError(w http.ResponseWriter, status int) {
+	writeJSON(w, status, map[string]interface{}{"code": "playback_link_unavailable", "error": "播放链接已失效，请重新获取播放资源"})
 }
 
 var onlineHLSURI = regexp.MustCompile(`URI="([^"]+)"`)

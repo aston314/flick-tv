@@ -216,6 +216,19 @@ test('runtime TV trim skips the fresh intro and advances only at a configured ou
   assert.equal(outro.checkEpisodeTrim(1619),true);assert.deepEqual(outroSaves,[true]);assert.equal(outroAdvances[0].automatic,true);
   outro.queue=[current];outro.trimOutroHandled=false;assert.equal(outro.checkEpisodeTrim(1619),false);
 });
+test('episode lookup 404 does not retry or replace playback and manual switching resumes the current episode',()=>{
+ const original={setTimeout:window.setTimeout,clearTimeout:window.clearTimeout},timers=[];
+ window.setTimeout=(fn,ms)=>{const t={fn,ms};timers.push(t);return t;};window.clearTimeout=t=>{t.cleared=true;};
+ try{
+  const requests=[],messages=[],opened=[],current={id:'current',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1}};let resumes=0;
+  const target={id:'next',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:2},onlinePlayback:{providerId:'cinejoy',lineId:'cinejoy-nebula',lineName:'Nebula'}};
+  const player=Object.assign(Object.create(Player.prototype),{item:current,session:1,model:{phase:'playing',paused:false},render(){},pause(){this.model.phase='paused';},toggle(){resumes++;this.model.phase='playing';},open(item){opened.push(item);},options:{request(path,method,body,done){requests.push({done});return {abort(){}};},toast:msg=>messages.push(msg)}});
+  player.resolveOnlineEpisode(target,[current,target],false);
+  requests[0].done(Object.assign(Error('HTTP 404'),{status:502,upstreamStatus:404,code:'no_resource'}));
+  assert.equal(requests.length,1);assert.equal(opened.length,0);assert.equal(resumes,1);assert.equal(player.item,current);assert.equal(player.episodeResolvePending,false);
+  assert.match(messages[0],/当前视频源暂无对应资源/);assert.equal(timers.filter(t=>!t.cleared).length,0);
+ }finally{window.setTimeout=original.setTimeout;window.clearTimeout=original.clearTimeout;}
+});
 test('same-site episode resolution carries the chosen candidate and line, then opens only a matching-language result',()=>{
   const requests=[], opened=[], messages=[];
   const current={id:'online-tv-42-s1-e1',source:'e1.m3u8',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1},onlinePlayback:{providerId:'ffzy',providerName:'非凡',candidateId:'87',lineId:'2',lineName:'线路三',languageCode:'zh',language:'普通话'}};

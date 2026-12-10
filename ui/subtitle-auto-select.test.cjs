@@ -45,6 +45,14 @@ function setup(tracks) {
  return {player,commands};
 }
 
+test('player automatic track selection uses the remembered language and keeps manual choices',()=>{
+ const {player}=setup([{id:1,language:'chi',title:'简体'},{id:2,language:'eng'},{id:3,language:'jpn'}]);
+ const prefs={subtitleSize:28,subtitleLanguages:'eng'};player.options.preferences=()=>prefs;
+ player.autoSelectPreferredSubtitle();assert.equal(player.nativeSubtitleSelection,2);
+ prefs.subtitleLanguages='jpn';player.autoSelectPreferredSubtitle();assert.equal(player.nativeSubtitleSelection,3);
+ player.selectEmbeddedSubtitle(1,true);prefs.subtitleLanguages='eng';player.autoSelectPreferredSubtitle();assert.equal(player.nativeSubtitleSelection,1);
+});
+
 test('auto selection chooses the best track from native and cache inventories only once',()=>{
  const {player,commands}=setup([
   {id:1,lang_bcp47:'en',selected:true},

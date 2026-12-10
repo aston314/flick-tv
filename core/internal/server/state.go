@@ -17,21 +17,23 @@ import (
 )
 
 type Preferences struct {
-	SidebarMode             string                         `json:"sidebarMode"`
-	DownloadClient          string                         `json:"downloadClient"`
-	SeekStep                int                            `json:"seekStep"`
-	AutoNext                bool                           `json:"autoNext"`
-	Resume                  bool                           `json:"resume"`
-	Autohide                bool                           `json:"autohide"`
-	SubtitleLanguages       string                         `json:"subtitleLanguages"`
-	SubtitleSize            int                            `json:"subtitleSize"`
-	SubtitleDelay           float64                        `json:"subtitleDelay"`
-	SubtitleOrder           string                         `json:"subtitleOrder"`
-	EpisodePlaybackMode     string                         `json:"episodePlaybackMode"`
-	EpisodeListMode         string                         `json:"episodeListMode"`
-	EpisodeTrims            map[string]EpisodeTrimSettings `json:"episodeTrims"`
-	DefaultOnlineProvider   string                         `json:"defaultOnlineProvider,omitempty"`
-	DefaultRegionalProvider string                         `json:"defaultRegionalProvider,omitempty"`
+	SidebarMode               string                         `json:"sidebarMode"`
+	DownloadClient            string                         `json:"downloadClient"`
+	SeekStep                  int                            `json:"seekStep"`
+	AutoNext                  bool                           `json:"autoNext"`
+	Resume                    bool                           `json:"resume"`
+	Autohide                  bool                           `json:"autohide"`
+	SubtitleLanguages         string                         `json:"subtitleLanguages"`
+	SubtitleSize              int                            `json:"subtitleSize"`
+	SubtitleDelay             float64                        `json:"subtitleDelay"`
+	SubtitleOrder             string                         `json:"subtitleOrder"`
+	SubtitleTranslationMode   string                         `json:"subtitleTranslationMode"`
+	SubtitleTranslationTarget string                         `json:"subtitleTranslationTarget"`
+	EpisodePlaybackMode       string                         `json:"episodePlaybackMode"`
+	EpisodeListMode           string                         `json:"episodeListMode"`
+	EpisodeTrims              map[string]EpisodeTrimSettings `json:"episodeTrims"`
+	DefaultOnlineProvider     string                         `json:"defaultOnlineProvider,omitempty"`
+	DefaultRegionalProvider   string                         `json:"defaultRegionalProvider,omitempty"`
 }
 
 // EpisodeTrimSettings stores TV-only skip points by TMDB series ID.
@@ -84,7 +86,7 @@ type SubtitleFileChoice struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:            Preferences{SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		Settings:            Preferences{SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		History:             make(map[string]HistoryEntry),
 		HiddenMedia:         make(map[string]bool),
 		SubtitleFileChoices: make(map[string]SubtitleFileChoice),
@@ -155,6 +157,12 @@ func (s *Server) OpenState(dir string) error {
 	}
 	if s.state.Settings.DownloadClient != "qbittorrent" && s.state.Settings.DownloadClient != "aria2" {
 		s.state.Settings.DownloadClient = "none"
+	}
+	if !validSubtitleTranslationMode(s.state.Settings.SubtitleTranslationMode) {
+		s.state.Settings.SubtitleTranslationMode = "off"
+	}
+	if !validSubtitleTranslationTarget(s.state.Settings.SubtitleTranslationTarget) {
+		s.state.Settings.SubtitleTranslationTarget = "zh"
 	}
 	downloadersMigrated := s.state.migrateDownloaders()
 	if s.state.Settings.EpisodePlaybackMode != "online" && s.state.Settings.EpisodePlaybackMode != "torrent" {
@@ -314,6 +322,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid subtitle order", http.StatusBadRequest)
 			return
 		}
+		if p.SubtitleTranslationMode != "" && !validSubtitleTranslationMode(p.SubtitleTranslationMode) || p.SubtitleTranslationTarget != "" && !validSubtitleTranslationTarget(p.SubtitleTranslationTarget) {
+			http.Error(w, "invalid subtitle translation preference", http.StatusBadRequest)
+			return
+		}
 		if p.EpisodePlaybackMode != "" && p.EpisodePlaybackMode != "online" && p.EpisodePlaybackMode != "torrent" {
 			http.Error(w, "invalid episode playback mode", http.StatusBadRequest)
 			return
@@ -340,6 +352,13 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Lock()
 		previous := s.state
+		// Older clients omit these fields; retain the user's remembered choice.
+		if p.SubtitleTranslationMode == "" {
+			p.SubtitleTranslationMode = s.state.Settings.SubtitleTranslationMode
+		}
+		if p.SubtitleTranslationTarget == "" {
+			p.SubtitleTranslationTarget = s.state.Settings.SubtitleTranslationTarget
+		}
 		if p.DefaultOnlineProvider == "" {
 			p.DefaultOnlineProvider = defaultOnlineProvider(s.state, "online")
 		}

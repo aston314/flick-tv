@@ -4,7 +4,7 @@
   else root.FlickSubtitleLanguage = factory(root.FlickFranc);
 }(typeof window === 'object' ? window : this, function (franc) {
   'use strict';
-  var aliases = {cmn:'zh',zho:'zh',chi:'zh',zht:'zh',chs:'zh',cht:'zh',eng:'en',jpn:'ja',kor:'ko',fra:'fr',fre:'fr',deu:'de',ger:'de',spa:'es',rus:'ru',ita:'it',por:'pt',pob:'pt',nld:'nl',dut:'nl',ara:'ar',tur:'tr',vie:'vi',pol:'pl',ces:'cs',cze:'cs',tha:'th',hin:'hi',ind:'id',heb:'he',ukr:'uk'};
+  var aliases = {cmn:'zh',zho:'zh',chi:'zh',zht:'zh',chs:'zh',cht:'zh',eng:'en',jpn:'ja',kor:'ko',fra:'fr',fre:'fr',deu:'de',ger:'de',spa:'es',rus:'ru',ita:'it',por:'pt',pob:'pt',nld:'nl',dut:'nl',ara:'ar',tur:'tr',vie:'vi',pol:'pl',ces:'cs',cze:'cs',tha:'th',hin:'hi',ind:'id',heb:'he',ukr:'uk',swe:'sv',ell:'el',hun:'hu',rum:'ro',ron:'ro',fin:'fi',dan:'da',nor:'no'};
   function family(value) {
     var code = String(value || '').toLowerCase().replace(/_/g,'-').trim().split('-')[0];
     if (!code || code === 'auto' || code === 'und' || code === 'unknown') return '';
@@ -24,12 +24,19 @@
     if (/zh-(?:hant|tw|hk|mo)\b|\bzht\b|\bcht\b|\btc\b|\bbig5\b|\btraditional\b|繁体|繁體|繁中|正體|正体/i.test(value)) return 'Hant';
     return '';
   }
-  function preference(track) {
+  function preference(track, languages) {
     track = track || {};
     var code = track.lang_bcp47 || track.language || track.lang_raw || '';
     var base = family(code), script = subtitleScript(track), language = 99;
-    if (base === 'zh') language = script === 'Hans' ? 0 : script === 'Hant' ? 1 : 2;
-    else if (base === 'en') language = 3;
+    var wanted=String(languages || 'zh,en').split(',').concat(['zh','en']);
+    for(var i=0;i<wanted.length;i+=1){
+      if(!base || family(wanted[i])!==base)continue;
+      if(base==='zh'){
+        var desired=subtitleScript({language:wanted[i]}) || 'Hans';
+        language=i*4+(script===desired ? 0 : script ? 1 : 2);
+      }else language=i*4;
+      break;
+    }
     if (language === 99) return null;
     return {
       language: language,
@@ -39,8 +46,8 @@
       id: Number(track.id == null ? track.track_id : track.id) || 0
     };
   }
-  function comparePreference(a, b) {
-    var left = preference(a), right = preference(b);
+  function comparePreference(a, b, languages) {
+    var left = preference(a,languages), right = preference(b,languages);
     if (!left) return right ? 1 : 0;
     if (!right) return -1;
     var keys = ['language','image','forced'];
@@ -48,16 +55,16 @@
     if (left.preferred !== right.preferred) return right.preferred - left.preferred;
     return 0;
   }
-  function compare(a, b) {
-    var order = comparePreference(a,b), left = preference(a), right = preference(b);
+  function compare(a, b, languages) {
+    var order = comparePreference(a,b,languages), left = preference(a,languages), right = preference(b,languages);
     return order || (left && right ? left.id - right.id : 0);
   }
-  function preferred(tracks) {
+  function preferred(tracks, languages) {
     var best = null, bestScore = null;
     (tracks || []).forEach(function (track) {
-      var score = preference(track);
+      var score = preference(track,languages);
       if (!score) return;
-      if (!bestScore || compare(track,best) < 0) {
+      if (!bestScore || compare(track,best,languages) < 0) {
         best = track; bestScore = score;
       }
     });

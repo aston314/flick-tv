@@ -127,13 +127,15 @@
     preferences: function () { return state.preferences; }, currentFocus: function () { return state.focused; },
     poster: function (id, url) { state.library.forEach(function (item) { if (item.id === id) item.posterUrl = url; }); },
     save: saveHistory, persistPreferences: function () { preferenceStore.save(); },
+    preferenceStatus: function () { return { saving: !!preferenceStore.saving, error: !!preferenceStore.error }; },
+    retryPreferences: function () { preferenceStore.retry(); },
     closed: function () {
       browsing.load(true);
       if (state.page === 'library' && !catalog.active) renderLibrary();
       if (catalog) catalog.resumeSources();
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
     },
-    settings: function () { navigate('settings'); focus('setting-languages'); }
+    settings: function () { navigate('settings'); focus('setting-sidebar'); }
   });
   var catalog = new window.FlickCatalog(content, {
     columns: posterColumns,
@@ -853,11 +855,6 @@
       var selected = values.filter(function (v) { return String(v[0]) === String(current); })[0] || values[0];
       return '<button type="button" id="' + id + '" data-focus="' + id + '" data-setting-field="' + field + '" class="settings-choice focusable" aria-haspopup="dialog" aria-label="' + escape(label + '，' + selected[1]) + '" value="' + escape(selected[0]) + '"><span class="settings-choice-content"><span class="settings-choice-title">' + label + '</span><span class="settings-choice-value"><span class="settings-choice-label">' + escape(selected[1]) + '</span><span class="settings-choice-feedback" data-setting-feedback aria-hidden="true"></span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button>';
     }
-    var sizes = [[20, '小'], [28, '标准'], [36, '大'], [44, '特大']];
-    if (!sizes.some(function (entry) { return entry[0] === p.subtitleSize; })) {
-      sizes.push([p.subtitleSize, '自定义 · ' + p.subtitleSize]);
-      sizes.sort(function (a, b) { return a[0] - b[0]; });
-    }
     var client = p.downloadClient || 'none', cfg = state.downloaders[client] || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
     var secretConfigured = isQB ? cfg.passwordConfigured : cfg.tokenConfigured;
     var ariaAddress = aria2Address(cfg.endpoint);
@@ -875,13 +872,13 @@
     function providerOptions(group) { return onlineProviders.filter(function (row) { return row.group === group; }).map(function (row) { return [row.id, row.name]; }); }
     var regionalDefaults = providerOptions('regional'), onlineDefaults = providerOptions('online');
     var onlineConfigMarkup = regionalDefaults.length && onlineDefaults.length ? '<section class="settings-card" aria-labelledby="settings-online-title"><h2 id="settings-online-title">在线视频</h2><div class="settings-list">' + select('setting-regional-source','defaultRegionalProvider','亚洲影片默认源',regionalDefaults,p.defaultRegionalProvider) + select('setting-online-source','defaultOnlineProvider','其他影片默认源',onlineDefaults,p.defaultOnlineProvider) + '</div><p class="settings-help">按出品地区自动选择；跨地区合拍或地区不明时使用其他影片默认源。手动选源仅记在当前电影或整部剧。</p></section>' : '';
-    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section><section class="settings-card" aria-labelledby="settings-subtitles-title"><h2 id="settings-subtitles-title">字幕</h2><div class="settings-list">' + select('setting-languages','subtitleLanguages','字幕下载语言',window.FlickSubtitles.languages,window.FlickSubtitles.language(p.subtitleLanguages).code) + select('setting-size','subtitleSize','字幕字号',sizes,p.subtitleSize) + '</div></section>' + onlineConfigMarkup + downloadConfigMarkup + '</div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
+    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section>' + onlineConfigMarkup + downloadConfigMarkup + '</div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Object.keys(choices).forEach(function (id) {
       var choice = document.getElementById(id), definition = choices[id];
       choice.onclick = function () { openSettingChoices(choice, definition.label, definition.values, definition.field); };
     });
     content.querySelector('[data-action="retry-settings"]').onclick = function () {
-      focus(state.lastSettingFocus || 'setting-languages', content);
+      focus(state.lastSettingFocus || 'setting-sidebar', content);
       preferenceStore.retry();
     };
     bindDownloaderSettings();
@@ -1021,10 +1018,11 @@
   }
   function updateSettingsFeedback() {
     if (!preferenceStore) return;
+    if (player && player.item) player.updateSubtitlePreferencesStatus();
     var sidebarFailed = preferenceStore.error && preferenceStore.status('sidebarMode') === 'error';
     applySidebarMode(sidebarFailed ? preferenceStore.confirmed.sidebarMode : state.preferences.sidebarMode);
     if (state.page !== 'settings') {
-      if (preferenceStore.error) toast('设置尚未保存，可在设置页重试');
+      if (preferenceStore.error && !(player && player.item)) toast('设置尚未保存，可在设置页重试');
       return;
     }
     var status = content.querySelector('#settings-status');

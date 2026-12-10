@@ -16,25 +16,26 @@
     { id: 'bilibili', label: '哔哩哔哩' }
   ];
   var CHINESE_TV_CATEGORIES = {
-    tencent: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '腾讯独播剧'], ['domestic_drama', '国产热播剧'], ['period', '古装剧'], ['modern_drama', '现代都市剧'], ['variety', '综艺节目']],
-    iqiyi: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '爱奇艺独播'], ['mystery', '悬疑推理剧'], ['romance', '甜宠爱情'], ['youth', '青春校园'], ['variety', '爱奇艺综艺']],
-    youku: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '优酷独播'], ['wuxia', '武侠仙侠'], ['period', '年代剧'], ['comedy', '喜剧小品'], ['documentary', '纪录片']],
-    mango: [['today', '今日播放'], ['animation', '热门国漫'], ['exclusive', '芒果独播'], ['variety', '湖南卫视综艺'], ['youth_romance', '青春偶像剧'], ['reality', '真人秀'], ['family', '亲子节目']],
-    bilibili: [['today', '今日播放'], ['animation', '热门国漫'], ['bilibili_animation', 'B站独播动画'], ['chinese_animation', '国创动画'], ['japanese_animation', '日本动画'], ['new_anime', '新番动画'], ['documentary', '纪录片'], ['technology', '科技数码']]
+    tencent: [['today', '今日播放'], ['week', '本周播放'], ['animation', '热门国漫'], ['exclusive', '腾讯独播剧'], ['domestic_drama', '国产热播剧'], ['period', '古装剧'], ['modern_drama', '现代都市剧'], ['variety', '综艺节目']],
+    iqiyi: [['today', '今日播放'], ['week', '本周播放'], ['animation', '热门国漫'], ['exclusive', '爱奇艺独播'], ['mystery', '悬疑推理剧'], ['romance', '甜宠爱情'], ['youth', '青春校园'], ['variety', '爱奇艺综艺']],
+    youku: [['today', '今日播放'], ['week', '本周播放'], ['animation', '热门国漫'], ['exclusive', '优酷独播'], ['wuxia', '武侠仙侠'], ['period', '年代剧'], ['comedy', '喜剧小品'], ['documentary', '纪录片']],
+    mango: [['today', '今日播放'], ['week', '本周播放'], ['animation', '热门国漫'], ['exclusive', '芒果独播'], ['variety', '湖南卫视综艺'], ['youth_romance', '青春偶像剧'], ['reality', '真人秀'], ['family', '亲子节目']],
+    bilibili: [['today', '今日播放'], ['week', '本周播放'], ['animation', '热门国漫'], ['bilibili_animation', 'B站独播动画'], ['chinese_animation', '国创动画'], ['japanese_animation', '日本动画'], ['new_anime', '新番动画'], ['documentary', '纪录片'], ['technology', '科技数码']]
   };
   var TV_HOME_SECTIONS = [
     ['trending_week','本周热门剧集'],
-    ['zh_today','国产剧 今日播放'],['zh_recent','国产剧'],
-    ['en_today','欧美剧 今日播放'],['en_recent','欧美剧'],
-    ['ko_today','韩剧 今日播放'],['ko_recent','韩剧'],
-    ['ja_today','日剧 今日播放'],['ja_recent','日剧'],
-    ['zh_anime_today','国漫 今日播放'],['zh_anime','国漫'],
-    ['ja_anime_today','日漫 今日播放'],['ja_anime','日漫'],
-    ['en_anime_today','欧美动漫 今日播放'],['en_anime','欧美动漫']
+    ['zh_today','国产剧 今日播放'],['zh_week','国产剧 本周播放'],['zh_recent','国产剧'],
+    ['en_today','欧美剧 今日播放'],['en_week','欧美剧 本周播放'],['en_recent','欧美剧'],
+    ['ko_today','韩剧 今日播放'],['ko_week','韩剧 本周播放'],['ko_recent','韩剧'],
+    ['ja_today','日剧 今日播放'],['ja_week','日剧 本周播放'],['ja_recent','日剧'],
+    ['zh_anime_today','国漫 今日播放'],['zh_anime_week','国漫 本周播放'],['zh_anime','国漫'],
+    ['ja_anime_today','日漫 今日播放'],['ja_anime_week','日漫 本周播放'],['ja_anime','日漫'],
+    ['en_anime_today','欧美动漫 今日播放'],['en_anime_week','欧美动漫 本周播放'],['en_anime','欧美动漫']
   ];
   ['netflix','apple','hbo','prime','paramount','disney','hulu','cbs','tencent','iqiyi','youku','mango','bilibili'].forEach(function (provider) {
     var labels = { netflix:'Netflix', apple:'Apple TV+', hbo:'HBO', prime:'Prime Video', paramount:'Paramount+', disney:'Disney+', hulu:'Hulu', cbs:'CBS', tencent:'腾讯视频', iqiyi:'爱奇艺', youku:'优酷', mango:'芒果TV', bilibili:'哔哩哔哩' };
     TV_HOME_SECTIONS.push([provider + '_today', labels[provider] + ' 今日播放']);
+    TV_HOME_SECTIONS.push([provider + '_week', labels[provider] + ' 本周播放']);
     TV_HOME_SECTIONS.push([provider + '_recent', labels[provider]]);
   });
   var TV_HOME_BATCH_SIZE = 6;
@@ -52,6 +53,15 @@
     function pad(value) { return value < 10 ? '0' + value : String(value); }
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
   }
+  function calendarContext(now) {
+    var zone='';
+    try { if(typeof Intl!=='undefined' && Intl.DateTimeFormat)zone=Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
+    return {date:dateKey(now || new Date()),timezone:zone};
+  }
+  function calendarQuery(calendar) {
+    return '&date='+encodeURIComponent(calendar.date)+(calendar.timezone?'&timezone='+encodeURIComponent(calendar.timezone):'');
+  }
+  function calendarKey(calendar) { return calendar.date+'|'+(calendar.timezone || ''); }
   function episodeUpcoming(airDate, now) {
     var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(airDate || ''));
     if (!match) return false;
@@ -111,6 +121,18 @@
   }
   Catalog.isEpisodeUpcoming = episodeUpcoming;
   Catalog.isMovieUpcoming = movieUpcoming;
+  Catalog.calendarContext = calendarContext;
+  Catalog.prototype.calendarContext = function () { return calendarContext(); };
+  Catalog.prototype.syncTVHomeCalendar = function () {
+    var home=this.tvHome,calendar=this.calendarContext();
+    if(home.calendar && calendarKey(home.calendar)!==calendarKey(calendar)){
+      home.generation=(home.generation || 0)+1;
+      Object.keys(home.rows || {}).forEach(function(id){var request=home.rows[id].request;if(request && request.abort)request.abort();});
+      home.rows={};home.nextIndex=0;home.loading=false;home.pendingDown=null;home.homeScroll=0;home.homeFocus='';
+      this.view.scroll=0;this.view.focus='catalog-provider-home';home.calendar=calendar;
+    }
+    if(!home.calendar)home.calendar=calendar;
+  };
   Catalog.prototype.cancel = function () {
     if (this.cancelPersonRequests) this.cancelPersonRequests();
     this.cancelOnline();
@@ -227,6 +249,7 @@
     this.appendCards(v.items, false); this.listFooter(); this.root.scrollTop = v.scroll;
   };
   Catalog.prototype.renderTVHome = function () {
+    this.syncTVHomeCalendar();
     var self=this,v=this.view,b=this.button.bind(this);
     v.provider='home';
     if(v.searchOpen==null)v.searchOpen=!!v.query;
@@ -270,11 +293,13 @@
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-tv-home-section]'),function(node){var id=node.getAttribute('data-tv-home-section'),section=TV_HOME_SECTIONS.filter(function(item){return item[0]===id;})[0];if(section)self.paintTVHomeRow(section,self.tvHome.rows[id]||{loading:true,items:[]});});
   };
   Catalog.prototype.fetchTVHomeRow = function (section, done) {
-    var self=this,id=section[0],row=this.tvHome.rows[id]||(this.tvHome.rows[id]={items:[]}),revision=(row.revision||0)+1;
+    var self=this,home=this.tvHome,id=section[0],row=home.rows[id]||(home.rows[id]={items:[]}),revision=(row.revision||0)+1,generation=home.generation || 0;
+    var calendar=home.calendar || (home.calendar=this.calendarContext());
     row.revision=revision;row.loading=true;row.error='';
     if(this.active&&this.kind==='tv'&&this.view.mode==='feed')this.paintTVHomeRow(section,row);
-    this.options.request('/api/catalog/tv?section='+encodeURIComponent(id)+'&page=1','GET',null,function(error,result){
-      if(row.revision!==revision)return;
+    row.request=this.options.request('/api/catalog/tv?section='+encodeURIComponent(id)+'&page=1'+calendarQuery(calendar),'GET',null,function(error,result){
+      if(row.revision!==revision || self.tvHome!==home || (home.generation || 0)!==generation)return;
+      row.request=null;
       row.loading=false;row.loaded=!error;row.error=error&&error.message||'';row.items=!error&&result&&result.items||[];row.fixture=!!(result&&result.fixture);
       if(self.active&&self.kind==='tv'&&self.view.mode==='feed')self.paintTVHomeRow(section,row);
       if(done)done();
@@ -320,6 +345,7 @@
   Catalog.prototype.openTVHomeSection = function (id) {
     var section=TV_HOME_SECTIONS.filter(function(item){return item[0]===id;})[0];if(!section)return;
     this.tvHome.homeScroll=this.root.scrollTop;this.tvHome.homeFocus=this.options.currentFocus();this.cancel();
+    this.view.calendar=this.tvHome.calendar || this.calendarContext();
     this.view.mode='section';this.view.section=id;this.view.sectionTitle=section[1];this.view.items=[];this.view.page=0;this.view.total=0;this.view.hasMore=false;this.view.loaded=false;this.view.query='';this.view.searchDraft='';this.view.searchOpen=false;this.view.scroll=0;
     this.renderList();this.load(false,true);
   };
@@ -327,7 +353,7 @@
     if(!this.view||['section','filtered'].indexOf(this.view.mode)<0)return false;
     this.cancel();this.view.mode='feed';this.view.section='';this.view.items=[];this.view.page=0;this.view.hasMore=false;this.view.loaded=true;this.view.query='';this.view.searchOpen=false;this.view.provider='home';this.view.category='trending';
     this.renderList();this.root.scrollTop=this.tvHome.homeScroll||0;
-    var focus=this.tvHome.homeFocus;if(focus&&this.root.querySelector('[data-focus="'+focus+'"]'))this.options.focus(focus);else{var first=this.root.querySelector('.tv-home-rail .focusable');if(first)this.options.focus(first.getAttribute('data-focus'));}
+    var focus=this.tvHome.homeFocus;if(focus&&this.root.querySelector('[data-focus="'+focus+'"]'))this.options.focus(focus);else{var first=this.root.querySelector('.tv-home-rail .focusable');this.options.focus(first?first.getAttribute('data-focus'):'catalog-provider-home');}
     return true;
   };
   Catalog.prototype.enterTVFilteredMode = function () {
@@ -430,7 +456,7 @@
     (window.requestAnimationFrame || function (fn) { window.setTimeout(fn, 16); })(function () {
       self.scrollScheduled = false;
       if (self.active && self.person && self.schedulePersonMore) { self.schedulePersonMore(); return; }
-      if(self.active&&self.kind==='tv'&&self.view&&self.view.mode==='feed'&&self.root.scrollHeight-self.root.scrollTop-self.root.clientHeight<300){self.loadTVHomeBatch();return;}
+      if(self.active&&!self.detail&&!self.person&&self.kind==='tv'&&self.view&&self.view.mode==='feed'&&self.root.scrollHeight-self.root.scrollTop-self.root.clientHeight<300){self.loadTVHomeBatch();return;}
       if (self.active && !self.detail && self.view && self.view.hasMore && !self.loading && !self.loadError && self.root.scrollHeight - self.root.scrollTop - self.root.clientHeight < 260) self.load(true, false);
     });
   };
@@ -457,13 +483,21 @@
   };
   Catalog.prototype.listPath = function (page) {
     var v = this.view;
-    if (this.kind === 'tv' && v.mode === 'section' && !v.query) return '/api/catalog/tv?section=' + encodeURIComponent(v.section) + '&page=' + page;
+    if (this.kind === 'tv' && v.mode === 'section' && !v.query) {
+      if(!v.calendar)v.calendar=this.tvHome.calendar || this.calendarContext();
+      return '/api/catalog/tv?section=' + encodeURIComponent(v.section) + '&page=' + page + calendarQuery(v.calendar);
+    }
     var query = 'category=' + encodeURIComponent(v.category) + '&query=' + encodeURIComponent(v.query) + '&page=' + page;
     if (this.kind === 'tv') query += '&provider=' + encodeURIComponent(v.provider === 'home' ? 'all' : v.provider || 'all');
+    if(this.kind==='tv' && !v.query && (v.category==='today' || v.category==='week')){
+      if(!v.calendar)v.calendar=this.calendarContext();
+      query+=calendarQuery(v.calendar);
+    }
     return '/api/catalog/' + this.kind + '?' + query;
   };
   Catalog.prototype.load = function (append, focusResults) {
     if (append && (this.loading || !this.view.hasMore)) return;
+    if(!append && this.kind==='tv' && this.view.mode!=='section')this.view.calendar=this.calendarContext();
     var self = this; this.cancel(); var generation = this.generation, v = this.view, page = append ? v.page + 1 : 1, from = this.options.currentFocus();
     this.loading = true; this.loadError = false;
     var note = this.root.querySelector(append ? '.catalog-list-footer' : '.catalog-notice'), more = this.root.querySelector('[data-focus="catalog-load-more"]');

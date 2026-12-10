@@ -318,15 +318,15 @@ func validCatalogCategory(kind, provider, category string) bool {
 	case "paramount":
 		return category == "original"
 	case "tencent":
-		return oneOf(category, "today", "animation", "exclusive", "domestic_drama", "period", "modern_drama", "variety")
+		return oneOf(category, "today", "week", "animation", "exclusive", "domestic_drama", "period", "modern_drama", "variety")
 	case "iqiyi":
-		return oneOf(category, "today", "animation", "exclusive", "mystery", "romance", "youth", "variety")
+		return oneOf(category, "today", "week", "animation", "exclusive", "mystery", "romance", "youth", "variety")
 	case "youku":
-		return oneOf(category, "today", "animation", "exclusive", "wuxia", "period", "comedy", "documentary")
+		return oneOf(category, "today", "week", "animation", "exclusive", "wuxia", "period", "comedy", "documentary")
 	case "mango":
-		return oneOf(category, "today", "animation", "exclusive", "variety", "youth_romance", "reality", "family")
+		return oneOf(category, "today", "week", "animation", "exclusive", "variety", "youth_romance", "reality", "family")
 	case "bilibili":
-		return oneOf(category, "today", "animation", "bilibili_animation", "chinese_animation", "japanese_animation", "new_anime", "documentary", "technology")
+		return oneOf(category, "today", "week", "animation", "bilibili_animation", "chinese_animation", "japanese_animation", "new_anime", "documentary", "technology")
 	default:
 		return false
 	}
@@ -374,9 +374,14 @@ func providerCatalog(provider, category string, now time.Time) (string, url.Valu
 	}
 	today := now.Format("2006-01-02")
 	switch category {
-	case "today":
-		params.Set("air_date.gte", today)
-		params.Set("air_date.lte", today)
+	case "today", "week":
+		start, end := today, today
+		if category == "week" {
+			start, end = catalogWeekToDate(now)
+		}
+		params.Set("air_date.gte", start)
+		params.Set("air_date.lte", end)
+		params.Set("first_air_date.lte", today)
 	case "animation":
 		params.Set("with_genres", "16")
 		params.Set("with_original_language", "zh")
@@ -590,6 +595,15 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "未知的影片分类")
 		return
 	}
+	calendar, zone := time.Now(), ""
+	if kind == "tv" && id == 0 && query == "" {
+		var err error
+		calendar, zone, err = catalogRequestCalendar(r, calendar)
+		if err != nil {
+			catalogError(w, 400, err.Error())
+			return
+		}
+	}
 	if s.fixture {
 		s.fixtureCatalog(w, kind, id, season, page, query)
 		return
@@ -632,7 +646,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		path = "/search/" + kind
 		params.Set("query", query)
 	} else if kind == "tv" && provider != "" && provider != "all" {
-		path, params = providerCatalog(provider, category, time.Now())
+		path, params = providerCatalog(provider, category, calendar)
+		if zone != "" && params.Get("air_date.gte") != "" {
+			params.Set("timezone", zone)
+		}
 		params.Set("page", strconv.Itoa(page))
 	} else if category == "trending" {
 		period := "day"

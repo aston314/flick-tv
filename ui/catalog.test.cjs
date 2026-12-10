@@ -56,7 +56,7 @@ test('movie view keeps its trending grid and TV view starts a lazy TMDB shelf fe
  c.mount('movie');assert.equal(c.view.category,'trending');assert.equal(requests[0].path,'/api/catalog/movie?category=trending&query=&page=1');
  requests[0].done(null,response(1,[11,12]));c.load(true,false);assert.equal(requests[1].path,'/api/catalog/movie?category=trending&query=&page=2');
  c.mount('tv');assert.equal(c.view.category,'trending');assert.equal(c.view.mode,'feed');assert.equal(c.view.provider,'home');
- assert.equal(requests[2].path,'/api/catalog/tv?section=trending_week&page=1');assert.equal(requests.length,8);
+ assert.match(requests[2].path,/^\/api\/catalog\/tv\?section=trending_week&page=1&date=\d{4}-\d{2}-\d{2}/);assert.equal(requests.length,8);
 });
 test('TMDB home rails fit 20 posters before the More card',()=>{
  assert.equal(Catalog.TV_HOME_ROW_LIMIT,20);
@@ -99,7 +99,7 @@ test('TV shelf More opens a section page that uses normal pagination and Back re
  Object.assign(c,{view:{mode:'feed',items:[],provider:'all',category:'trending'},tvHome:{homeScroll:520,homeFocus:'tv-home-more-zh_recent',rows:{},nextIndex:6},root:{scrollTop:640,querySelector:()=>({})},
   options:{currentFocus:()=> 'tv-home-more-zh_recent',focus:id=>{focused=id;return true;}},cancel(){},renderList(){rendered++;},load(append,focusResults){assert.equal(append,false);assert.equal(focusResults,true);loaded++;}});
  c.openTVHomeSection('zh_recent');assert.equal(c.view.mode,'section');assert.equal(c.view.section,'zh_recent');assert.equal(c.view.sectionTitle,'国产剧');assert.equal(rendered,1);assert.equal(loaded,1);
- assert.equal(c.listPath(3),'/api/catalog/tv?section=zh_recent&page=3');
+ assert.match(c.listPath(3),/^\/api\/catalog\/tv\?section=zh_recent&page=3&date=\d{4}-\d{2}-\d{2}/);
  c.closeTVHomeSection();assert.equal(c.view.mode,'feed');assert.equal(c.root.scrollTop,640);assert.equal(focused,'tv-home-more-zh_recent');
 });
 test('More section hides platform/category filters and focus moves directly between search and results',()=>{

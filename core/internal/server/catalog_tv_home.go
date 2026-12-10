@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,7 +31,11 @@ var tvHomeProviders = []tvHomeProvider{
 }
 
 func tvHomeSectionQuery(section string, now time.Time) (string, url.Values, bool) {
-	date := now.UTC().Format("2006-01-02")
+	date := now.Format("2006-01-02")
+	weekly := section != "trending_week" && strings.HasSuffix(section, "_week")
+	if weekly {
+		section = strings.TrimSuffix(section, "_week") + "_today"
+	}
 	params := url.Values{"include_adult": {"false"}, "page": {"1"}}
 	path := "/discover/tv"
 	popular := func() { params.Set("sort_by", "popularity.desc") }
@@ -40,8 +45,13 @@ func tvHomeSectionQuery(section string, now time.Time) (string, url.Values, bool
 	}
 	today := func() {
 		params.Set("sort_by", "popularity.desc")
-		params.Set("air_date.gte", date)
-		params.Set("air_date.lte", date)
+		start, end := date, date
+		if weekly {
+			start, end = catalogWeekToDate(now)
+		}
+		params.Set("air_date.gte", start)
+		params.Set("air_date.lte", end)
+		params.Set("first_air_date.lte", date)
 	}
 	switch section {
 	case "trending_week":
@@ -124,12 +134,20 @@ func tvHomeSectionQuery(section string, now time.Time) (string, url.Values, bool
 }
 
 func (s *Server) catalogTVHomeSection(w http.ResponseWriter, r *http.Request, section string, page int) {
-	path, params, ok := tvHomeSectionQuery(section, time.Now())
+	day, zone, err := catalogRequestCalendar(r, time.Now())
+	if err != nil {
+		catalogError(w, 400, err.Error())
+		return
+	}
+	path, params, ok := tvHomeSectionQuery(section, day)
 	if !ok {
 		catalogError(w, http.StatusBadRequest, "未知的电视剧首页分类")
 		return
 	}
 	params.Set("page", strconv.Itoa(page))
+	if zone != "" && params.Get("air_date.gte") != "" {
+		params.Set("timezone", zone)
+	}
 	if s.fixture {
 		s.fixtureTVHomeSection(w, section, page)
 		return
@@ -173,6 +191,7 @@ func (s *Server) fixtureTVHomeSection(w http.ResponseWriter, section string, pag
 			{TMDBID: 126484, Kind: "tv", Title: "三体", OriginalTitle: "三体", Year: "2023", Score: 7.8},
 			{TMDBID: 204370, Kind: "tv", Title: "繁花", OriginalTitle: "繁花", Year: "2023", Score: 8.1},
 		},
+		"en_today": {}, // Exercise a hidden daily shelf with a visible weekly one.
 		"zh_recent": {
 			{TMDBID: 126484, Kind: "tv", Title: "三体", OriginalTitle: "三体", Year: "2023", Score: 7.8},
 			{TMDBID: 117376, Kind: "tv", Title: "狂飙", OriginalTitle: "狂飙", Year: "2023", Score: 8.5},
@@ -192,13 +211,25 @@ func (s *Server) fixtureTVHomeSection(w http.ResponseWriter, section string, pag
 			{TMDBID: 104877, Kind: "tv", Title: "天官赐福", OriginalTitle: "天官赐福", Year: "2020", Score: 8.2},
 		},
 	}
-	items := rows[section]
-	if len(items) == 0 {
+	items, exists := rows[section]
+	if section != "trending_week" && strings.HasSuffix(section, "_week") {
+		// Enough explicitly synthetic entries to exercise the 20-card shelf,
+		// More card and page 2 without relying on an upstream service.
+		items = make([]catalogTitle, 21)
+		for i := range items {
+			items[i] = catalogTitle{TMDBID: 81001 + i, Kind: "tv", Title: fmt.Sprintf("本周剧集预览 %d", i+1), Year: "2026"}
+		}
+	}
+	if !exists && len(items) == 0 {
 		items = rows["trending_week"]
 	}
-	start := min((page-1)*4, len(items))
-	end := min(start+4, len(items))
-	pages := (len(items) + 3) / 4
+	size := 4
+	if section != "trending_week" && strings.HasSuffix(section, "_week") {
+		size = 20
+	}
+	start := min((page-1)*size, len(items))
+	end := min(start+size, len(items))
+	pages := (len(items) + size - 1) / size
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"items": items[start:end], "page": page, "totalPages": pages,
 		"total": len(items), "hasMore": page < pages, "fixture": true,

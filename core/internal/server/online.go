@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -56,13 +54,15 @@ type onlineService struct {
 	client    *http.Client
 	manifests *onlineManifestStore
 	regional  map[string]regionalOnlineProvider
+	lookups   *onlineLookupCache
+	network   *onlineNetworkJournal
 }
 
 func newOnlineService() onlineService {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ForceAttemptHTTP2 = true
 	transport.ResponseHeaderTimeout = 25 * time.Second
-	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), regional: regionalProviderConfig(), client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
+	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), regional: regionalProviderConfig(), lookups: newOnlineLookupCache(), network: &onlineNetworkJournal{}, client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 type onlineConnectionFailure struct {
@@ -89,15 +89,9 @@ func onlineRequestTimedOut(err error) bool {
 }
 
 func logOnlineResolve(provider string, started time.Time, err error, items int) {
-	status, code := "ok", "none"
+	status, code := "ok", onlineErrorCode(err)
 	if err != nil {
-		status, code = "error", "upstream"
-		var failure *onlineConnectionFailure
-		if errors.As(err, &failure) && failure.timeout || onlineRequestTimedOut(err) {
-			code = "timeout"
-		} else if errors.Is(err, context.Canceled) {
-			code = "cancelled"
-		}
+		status = "error"
 	}
 	if code == "cancelled" {
 		return
@@ -179,17 +173,13 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 	req.Header.Set("User-Agent", onlineUserAgent)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Cache-Control", "no-cache")
-	resp, err := s.client.Do(req)
+	data, hit, err := s.onlineMetadata(ctx, s.client, "Vidrock", "resolve", req, 2<<20)
 	if err != nil {
-		return onlineSources{}, onlineConnectionError("Vidrock", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return onlineSources{}, fmt.Errorf("Vidrock 返回 HTTP %d，请稍后重试", resp.StatusCode)
+		return onlineSources{}, err
 	}
 	var rows map[string]vidrockSource
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&rows); err != nil {
-		return onlineSources{}, errors.New("Vidrock 响应无效，请稍后重试")
+	if err = json.Unmarshal(data, &rows); err != nil {
+		return onlineSources{}, &onlinePayloadFailure{provider: "Vidrock", message: "响应无效，请稍后重试"}
 	}
 	result := onlineSources{Provider: "Vidrock", ProviderID: "vidrock", Items: []onlinePlayback{}}
 	invalid := false
@@ -209,13 +199,16 @@ func (s *onlineService) resolve(ctx context.Context, identity sourceIdentity) (o
 		}
 		return result, errors.New("Vidrock 暂无可用线路，请稍后重试或选择种子")
 	}
+	if !hit {
+		s.lookups.put(ctx, req.URL.String(), data)
+	}
 	return result, nil
 }
 
 // All provider adapters share metadata inspection and the playback quality policy.
-func (s *onlineService) resolveProvider(ctx context.Context, provider string, identity sourceIdentity, requestedLine ...string) (onlineSources, error) {
-	var result onlineSources
-	var err error
+func (s *onlineService) resolveProvider(ctx context.Context, provider string, identity sourceIdentity, requestedLine ...string) (result onlineSources, err error) {
+	started := time.Now()
+	defer func() { s.recordLookupResult(ctx, provider, started, err) }()
 	sourceStarted := time.Now()
 	switch provider {
 	case "vidrock":
@@ -316,6 +309,8 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		VodID    string `json:"vodId"`
 		LineID   string `json:"lineId"`
 		LineName string `json:"lineName"`
+		Refresh  bool   `json:"refresh"`
+		BudgetMS int    `json:"budgetMs"`
 	}
 	identity := &input.sourceIdentity
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || identity.TMDBID <= 0 || (identity.Kind != "movie" && identity.Kind != "tv") {
@@ -343,6 +338,21 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 400, "不支持的播放网站")
 		return
 	}
+	limit := 30000
+	if regional {
+		limit = 45000
+	}
+	if input.BudgetMS != 0 && (input.BudgetMS < 100 || input.BudgetMS > limit) {
+		catalogError(w, 400, "无效的取源等待时间")
+		return
+	}
+	if input.BudgetMS > 0 {
+		limit = input.BudgetMS
+	}
+	ctx := context.WithValue(s.online.beginLookup(r.Context()), onlineFreshKey, input.Refresh)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(limit)*time.Millisecond)
+	defer cancel()
+	r = r.WithContext(ctx)
 	if regional {
 		s.resolveRegionalOnline(w, r, provider, *identity, input.VodID, input.LineID, input.LineName)
 		return
@@ -389,7 +399,7 @@ func (s *Server) resolveOnline(w http.ResponseWriter, r *http.Request) {
 	result, err := s.online.resolveProvider(r.Context(), provider, *identity, input.LineID)
 	logOnlineResolve(provider, started, err, len(result.Items))
 	if err != nil {
-		catalogError(w, 502, err.Error())
+		writeOnlineError(w, err)
 		return
 	}
 	if !onlineLineMatches(result, input.LineName) {

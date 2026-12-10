@@ -278,12 +278,13 @@ func TestRegionalNewSeasonMatchesLineNameAndStillRequiresAmbiguousVersionChoice(
 		t.Fatal("reordered line ID bypassed name check")
 	}
 	duplicateLines = true
-	if _, err = s.resolveRegional(context.Background(), "test", title, identity, "9", "", "主线"); err == nil {
+	fresh := context.WithValue(context.Background(), onlineFreshKey, true)
+	if _, err = s.resolveRegional(fresh, "test", title, identity, "9", "", "主线"); err == nil {
 		t.Fatal("ambiguous line label was guessed")
 	}
 	duplicateLines = false
 	ambiguous = true
-	result, err = s.resolveRegional(context.Background(), "test", title, identity, "", "", "主线")
+	result, err = s.resolveRegional(fresh, "test", title, identity, "", "", "主线")
 	if err != nil || len(result.Candidates) != 2 || len(result.Items) != 2 || result.Items[0].Source != "" || result.Items[1].Source != "" {
 		t.Fatal("multiple versions were automatically chosen", result, err)
 	}

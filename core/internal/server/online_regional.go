@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -153,23 +152,22 @@ func (s *onlineService) regionalGet(ctx context.Context, p regionalOnlineProvide
 	req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 	client := *s.client
 	client.Timeout = 15 * time.Second
-	response, err := client.Do(req)
+	stage := "search"
+	if query.Get("ac") == "detail" {
+		stage = "detail"
+	}
+	data, hit, err := s.onlineMetadata(ctx, &client, p.Name, stage, req, 4<<20)
 	if err != nil {
-		return nil, onlineConnectionError(p.Name, err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != 200 {
-		return nil, fmt.Errorf("%s返回 HTTP %d", p.Name, response.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, 4<<20+1))
-	if err != nil || len(data) > 4<<20 {
-		return nil, errors.New("播放列表响应中断或过大")
+		return nil, err
 	}
 	var result struct {
 		List []regionalVod `json:"list"`
 	}
 	if json.Unmarshal(data, &result) != nil {
-		return nil, errors.New("无法读取播放来源数据")
+		return nil, &onlinePayloadFailure{provider: p.Name, message: "无法读取播放来源数据"}
+	}
+	if !hit && len(result.List) > 0 {
+		s.lookups.put(ctx, req.URL.String(), data)
 	}
 	return result.List, nil
 }
@@ -412,15 +410,22 @@ func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, p
 	tmdbStarted := time.Now()
 	status, err := s.catalog.get(ctx, token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), metadataQuery, &raw)
 	logOnlineResolvePhase(provider, "tmdb", tmdbStarted, err)
+	id, _ := ctx.Value(onlineRequestKey).(uint64)
+	s.online.network.record(onlineNetworkEvent{RequestID: id, At: time.Now().UTC(), Provider: provider, Stage: "metadata", Status: status, TotalMS: time.Since(tmdbStarted).Milliseconds(), ErrorCode: onlineErrorCode(err)})
 	if err != nil {
 		logOnlineResolve(provider, started, err, 0)
-		catalogError(w, status, err.Error())
+		if onlineRequestTimedOut(err) || ctx.Err() != nil {
+			writeOnlineError(w, onlineConnectionError("影片信息", err))
+		} else {
+			catalogError(w, status, err.Error())
+		}
 		return
 	}
 	result, err := s.online.resolveRegional(ctx, provider, normalizeTitle(raw, identity.Kind), identity, vodID, lineID, lineName)
+	s.online.recordLookupResult(ctx, provider, started, err)
 	logOnlineResolve(provider, started, err, len(result.Items))
 	if err != nil {
-		catalogError(w, 502, err.Error())
+		writeOnlineError(w, err)
 		return
 	}
 	writeJSON(w, 200, result)

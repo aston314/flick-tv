@@ -22,8 +22,8 @@
         finish(error);
       }
     };
-    xhr.onerror = function () { finish(new Error('网络连接失败，请重试')); };
-    xhr.ontimeout = function () { finish(new Error('请求超时，请重试')); };
+    xhr.onerror = function () { var error=new Error('网络连接失败，请重试');error.code='connection';finish(error); };
+    xhr.ontimeout = function () { var error=new Error('请求超时，请重试');error.code='timeout';finish(error); };
     xhr.send(payload == null ? null : JSON.stringify(payload));
     return xhr;
   }

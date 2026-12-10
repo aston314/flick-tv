@@ -178,6 +178,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.onlineProvidersAPI(w, r)
 	case r.URL.Path == "/api/player/online/preference":
 		s.onlinePreference(w, r)
+	case r.URL.Path == "/api/player/online/diagnostics":
+		s.onlineDiagnostics(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/player/online/manifest/"):
 		s.online.serveManifest(w, r)
 	case r.URL.Path == "/api/player/online":

@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('./player-model.js');
 const S = require('./subtitles.js');
-global.window = { FlickPlayerModel: M };
+global.window = { FlickPlayerModel: M, setTimeout(fn,ms){const t=setTimeout(fn,ms);t.unref();return t;},clearTimeout };
+function lookupIdentity(body){const {budgetMs,refresh,...value}=body;return value;}
 global.document = {};
 require('./player.js');
 const Player = window.FlickPlayer;
@@ -223,7 +224,7 @@ test('same-site episode resolution carries the chosen candidate and line, then o
     render(){},open(item,nextQueue){opened.push({item,nextQueue});},options:{request(path,method,body,done){const req={path,method,body,done,abort(){this.aborted=true;}};requests.push(req);return req;},toast:message=>messages.push(message)}});
   player.resolveOnlineEpisode(queue.queue[1],queue.queue,false);
   assert.equal(requests[0].path,'/api/player/online');
-  assert.deepEqual(requests[0].body,{kind:'tv',tmdbId:42,season:1,episode:2,provider:'ffzy',vodId:'87',lineId:'2',lineName:'线路三'});
+  assert.deepEqual(lookupIdentity(requests[0].body),{kind:'tv',tmdbId:42,season:1,episode:2,provider:'ffzy',vodId:'87',lineId:'2',lineName:'线路三'});
   requests[0].done(null,{provider:'非凡',providerId:'ffzy',candidateId:'87',lineId:'2',items:[{source:'e2.m3u8',headers:{Referer:'https://source.example/'},format:'hls',player:'media3',lineId:'2',lineName:'线路三',language:'国语',lang_bcp47:'zh'}]});
   assert.equal(opened.length,1);assert.equal(opened[0].item.source,'e2.m3u8');assert.equal(opened[0].item.subtitleContext.episode,2);
   assert.equal(opened[0].nextQueue.onlineEpisodeQueue,true);assert.equal(opened[0].nextQueue[1].source,'e2.m3u8');
@@ -260,7 +261,7 @@ test('Cinejoy episode timeout retries once on the same line and cancellation sto
   let h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);h.requests[0].done(timeout());
   assert.equal(h.player.episodeResolvePending,true);assert.deepEqual(h.messages,[]);
   await new Promise(resolve=>setTimeout(resolve,350));
-  assert.equal(h.requests.length,2);assert.deepEqual(h.requests[1].body,h.requests[0].body);
+  assert.equal(h.requests.length,2);assert.deepEqual(lookupIdentity(h.requests[1].body),lookupIdentity(h.requests[0].body));assert.ok(h.requests[1].body.budgetMs<30000);assert.equal(h.requests[1].body.refresh,true);
   h.requests[1].done(null,ready);assert.equal(h.opened.length,1);assert.equal(h.opened[0].onlinePlayback.lineId,'cinejoy-nebula');
   h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);h.requests[0].done(timeout());h.player.cancelEpisodeResolve();
   await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,1);assert.equal(h.player.episodeResolvePending,false);
@@ -280,6 +281,20 @@ test('Cinejoy manual episode failure resumes the paused current episode and does
   requests[0].done(Object.assign(Error('该线路暂不可用，请选择其他线路'),{status:502}));
   assert.equal(resumes,1);assert.equal(messages.length,1);assert.equal(requests.length,1);assert.equal(player.episodeResolvePending,false);
 });
+test('episode lookup keeps one total deadline, resumes on failure and rejects a late playback URL',()=>{
+ const original={setTimeout:window.setTimeout,clearTimeout:window.clearTimeout,now:Date.now},timers=[];let now=1000;
+ window.setTimeout=(fn,ms)=>{const timer={fn,ms};timers.push(timer);return timer;};window.clearTimeout=t=>{t.cleared=true;};Date.now=()=>now;
+ try{
+  const requests=[],opened=[],messages=[],current={id:'current'},target={id:'next',subtitleContext:{kind:'tv',tmdbId:42,season:2,episode:3},onlinePlayback:{providerId:'hexa',lineId:'hexa-0',lineName:'alpha'}};
+  let resumes=0;
+  const player=Object.assign(Object.create(Player.prototype),{item:current,session:1,model:{phase:'playing',paused:false},render(){},pause(){this.model.phase='paused';this.model.paused=true;},toggle(){resumes++;},open(item){opened.push(item);},options:{request(path,method,body,done){const request={body,done,abort(){this.aborted=true;}};requests.push(request);return request;},toast:message=>messages.push(message)}});
+  player.resolveOnlineEpisode(target,[target],false);assert.equal(requests[0].body.budgetMs,30000);
+  now+=1000;requests[0].done(Object.assign(Error('connection'),{code:'connection'}));
+  now+=300;timers.find(t=>t.ms===300).fn();assert.equal(requests[1].body.budgetMs,28700);assert.equal(requests[1].body.lineId,'hexa-0');
+  now=31500;timers.find(t=>t.ms===30500).fn();assert.equal(requests[1].aborted,true);assert.equal(player.episodeResolvePending,false);assert.equal(resumes,1);assert.equal(messages.length,1);
+  requests[1].done(null,{lineId:'hexa-0',items:[{source:'late.m3u8',lineId:'hexa-0'}]});assert.equal(opened.length,0);assert.equal(requests.length,2);
+ }finally{window.setTimeout=original.setTimeout;window.clearTimeout=original.clearTimeout;Date.now=original.now;}
+});
 test('a virtual online episode can resolve before a player item has been opened',()=>{
   const requests=[],opened=[];
   const item={id:'online-tv-42-s1-e1',subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:1},onlinePlayback:{providerId:'ffzy',candidateId:'1',lineId:'0',lineName:'主线',languageCode:'zh'}};
@@ -297,7 +312,7 @@ test('domestic cross-season playback resolves the new version and matches the or
     return{player,requests,opened,messages,target:queue.queue[0]};
   }
   let h=setup();h.player.resolveOnlineEpisode(h.target,h.player.queue,true);
-  assert.deepEqual(h.requests[0].body,{kind:'tv',tmdbId:42,season:2,episode:1,provider:'ffzy',vodId:'',lineId:'',lineName:'主线'});
+  assert.deepEqual(lookupIdentity(h.requests[0].body),{kind:'tv',tmdbId:42,season:2,episode:1,provider:'ffzy',vodId:'',lineId:'',lineName:'主线'});
   h.requests[0].done(null,{providerId:'ffzy',candidateId:'99',lineId:'0',items:[{source:'s2e1.m3u8',lineId:'0',lineName:'主线',lang_bcp47:'zh',format:'hls'}]});
   assert.equal(h.opened.length,1);const next=h.opened[0];
   assert.equal(next.item.onlinePlayback.candidateId,'99');assert.equal(next.item.onlinePlayback.candidateSeason,2);

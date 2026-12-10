@@ -4,6 +4,7 @@
   var Catalog = window.FlickCatalog, proto = Catalog.prototype;
   var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
   var Loading = window.FlickLoading || (typeof require === 'function' ? require('./loading.js') : null);
+  var RequestPolicy = window.FlickOnlineRequestPolicy || (typeof require === 'function' ? require('./online-request-policy.js') : null);
   var cancel = proto.cancelOnline, back = proto.back;
   function icon(name) {
     var paths = {
@@ -19,6 +20,9 @@
   function valid(c, r) { return c.onlinePicker === r && c.active && c.sourceOpen && c.detail === r.detail && c.onlineGeneration === r.generation; }
   function primary(c, r) { return r.saving ? 'regional-provider' : r.items.length ? 'regional-play' : r.error ? 'regional-retry' : r.status === 'choices' ? 'regional-pick' : 'regional-provider'; }
   function restore(c, id) { if (!c.sourceSuspended) c.options.focus(id); }
+  function clearLookupTimers(r) {
+    ['slowTimer','lookupTimer'].forEach(function(name){if(r[name]){(window.clearTimeout||clearTimeout)(r[name]);r[name]=null;}});
+  }
   function providerChoices(r) {
     var automatic=r.providers.filter(function(site){return site.id===r.defaultProvider;})[0];
     return [{id:'',name:'默认（自动）',description:automatic?'当前：'+automatic.name:''}].concat(r.providers);
@@ -72,12 +76,19 @@
     r.request=null;r.provider=site;r.group=site.group || r.defaultGroup;r.menu='';r.choices=[];r.lines=[];r.candidateId='';r.lineId='';r.expectedLineName='';r.autoRetryCount=0;
     this.resolvePickerSource(route&&route.candidateId,route&&route.lineId,route&&route.lineName);
   };
-  proto.resolvePickerSource = function (candidateId, lineId, lineName) {
+  proto.resolvePickerSource = function (candidateId, lineId, lineName, options) {
     var c=this,r=this.onlinePicker;
     if (!r || !r.provider) return;
+    options=options || {};
+    clearLookupTimers(r);
+    if(!options.retry){r.lookupStartedAt=Date.now();r.autoRetryCount=0;r.slow=false;}
+    var budget=options.retry?RequestPolicy.remaining(r.group,r.lookupStartedAt,Date.now()):RequestPolicy.budget(r.group);
+    if(budget<100){r.status='error';r.error='取源等待已达上限，请重试或切换视频源';this.renderOnlinePicker();return;}
     if (r.request && r.request.abort) r.request.abort();
     if ((candidateId != null && candidateId !== r.candidateId) || (lineId != null && lineId !== '' && lineId !== r.lineId)) r.autoRetryCount=0;
     var revision=++r.revision,body={provider:r.provider.id};
+    body.budgetMs=budget;
+    if(options.fresh)body.refresh=true;
     Object.keys(this.onlineIdentity).forEach(function (key) { body[key]=c.onlineIdentity[key]; });
     if (candidateId) body.vodId=candidateId;
     if (lineId != null && lineId !== '') body.lineId=lineId;
@@ -86,16 +97,25 @@
     if (candidateId !== r.candidateId) r.lines=[];
     r.candidateId=candidateId || '';r.lineId=lineId || '';r.expectedLineName=lineName || '';
     r.lastBody=body;r.status='loading';r.error='';r.items=[];r.menu='';this.renderOnlinePicker();
+    r.slowTimer=(window.setTimeout||setTimeout)(function(){
+      r.slowTimer=null;if(!valid(c,r)||revision!==r.revision)return;r.slow=true;c.renderOnlinePicker();
+    },Math.max(0,RequestPolicy.slowAfter-(Date.now()-r.lookupStartedAt)));
+    r.lookupTimer=(window.setTimeout||setTimeout)(function(){
+      r.lookupTimer=null;if(!valid(c,r)||revision!==r.revision)return;
+      if(r.request&&r.request.abort)r.request.abort();r.request=null;r.revision++;clearLookupTimers(r);
+      r.status='error';r.error='取源等待已达上限，请重试或切换视频源';c.renderOnlinePicker();
+    },budget+500);
     r.request=this.options.request('/api/player/online','POST',body,function (error,result) {
       if (!valid(c,r) || revision !== r.revision) return;
+      clearLookupTimers(r);
       r.request=null;
       if (error) {
         var upstreamName={hexa:'Hexa',vidrock:'Vidrock',cinejoy:'Cinejoy'}[r.provider.id];
-        if (upstreamName && !r.autoRetryCount && error.status===502 && error.message==='请求超时：'+upstreamName+'，请重试') {
+        if (upstreamName && RequestPolicy.retry(error,r.autoRetryCount,Date.now()-r.lookupStartedAt,r.group)) {
           r.autoRetryCount=1;r.status='retrying';r.retryProviderName=r.provider.name || upstreamName;r.error='';c.renderOnlinePicker();
           r.retryTimer=(window.setTimeout||setTimeout)(function(){
             r.retryTimer=null;
-            if(valid(c,r)&&r.status==='retrying')c.resolvePickerSource(r.candidateId,r.lineId);
+            if(valid(c,r)&&r.status==='retrying')c.resolvePickerSource(r.candidateId,r.lineId,r.expectedLineName,{retry:true});
           },300);
           return;
         }
@@ -124,7 +144,7 @@
     if (!r.provider) { this.loadOnlineProviders();return; }
     if(r.retryTimer){(window.clearTimeout||clearTimeout)(r.retryTimer);r.retryTimer=null;}
     r.autoRetryCount=0;
-    this.resolvePickerSource(r.candidateId,r.lineId);
+    this.resolvePickerSource(r.candidateId,r.lineId,r.expectedLineName,{fresh:true});
   };
   proto.openOnlineChoice = function (kind) {
     var r=this.onlinePicker;
@@ -168,6 +188,10 @@
   proto.saveOnlineSelection = function (provider, route, done) {
     var c=this,r=this.onlinePicker,identity=this.onlineIdentity;
     if(!r || r.saving)return;
+    if(r.retryTimer){
+      (window.clearTimeout||clearTimeout)(r.retryTimer);r.retryTimer=null;
+      r.status='error';r.error='连接暂时失败，请重试或切换视频源';
+    }
     var body={scope:'choice',provider:provider,kind:identity.kind,tmdbId:identity.tmdbId,preferredGroup:r.defaultGroup};
     if(identity.kind==='tv')body.season=identity.season;
     if(route)body.route=route;
@@ -185,7 +209,7 @@
   proto.resetOnlineRoute = function () {
     var c=this,r=this.onlinePicker;
     if(!r || r.saving || r.request)return;
-    this.saveOnlineSelection(r.provider.id,{},function(){c.resolvePickerSource('','','');});
+    this.saveOnlineSelection(r.provider.id,{},function(){c.resolvePickerSource('','','',{fresh:true});});
   };
   proto.renderOnlinePicker = function () {
     var c=this,r=this.onlinePicker;
@@ -216,7 +240,7 @@
       Array.prototype.forEach.call(choicePanel.querySelectorAll('[data-regional-index]'),function(node){node.onclick=function(){c.chooseOnlineOption(Number(this.getAttribute('data-regional-index')));};});
     } else choicePanel.innerHTML='';
     if(r.saving && !r.menu) result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>正在保存视频源选择…</p></div>';
-    else if(r.status==='loading'||r.status==='retrying') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>'+(r.status==='retrying'?this.e(r.retryProviderName || r.provider.name)+' 响应较慢，正在自动重试…':'正在查找播放内容…')+'</p></div>';
+    else if(r.status==='loading'||r.status==='retrying') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>'+(r.slow?'此来源响应较慢，可切换视频源':r.status==='retrying'?this.e(r.retryProviderName || r.provider.name)+' 连接暂时失败，正在自动重试…':'正在查找播放内容…')+'</p></div>';
     else if(r.status==='error') result.innerHTML='<div class="regional-message"><strong>暂时无法获取</strong><p>'+this.e(r.error)+'</p><div class="regional-recovery-actions">'+this.button('regional-retry',content(this,'refresh','重试'))+((r.candidateId||r.lineId)?this.button('regional-reset','重新选片／线路'):'')+'</div></div>';
     else if(r.status==='choices') result.innerHTML='<div class="regional-message"><p>请选择匹配的片名或版本</p>'+this.button('regional-pick',content(this,'choose','选片'))+'</div>';
     else {
@@ -279,7 +303,7 @@
   proto.cancelOnline = function () {
     var r=this.onlinePicker;
     this.onlinePicker=null;
-    if(r){if(r.retryTimer)(window.clearTimeout||clearTimeout)(r.retryTimer);if(r.request&&r.request.abort)r.request.abort();if(r.saving&&r.saving.abort)r.saving.abort();if(r.progressRequest&&r.progressRequest.abort)r.progressRequest.abort();}
+    if(r){clearLookupTimers(r);if(r.retryTimer)(window.clearTimeout||clearTimeout)(r.retryTimer);if(r.request&&r.request.abort)r.request.abort();if(r.saving&&r.saving.abort)r.saving.abort();if(r.progressRequest&&r.progressRequest.abort)r.progressRequest.abort();}
     return cancel.call(this);
   };
 })();

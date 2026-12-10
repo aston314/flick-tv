@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-global.window={};require('./catalog.js');require('./catalog-online-picker.js');
+global.window={setTimeout(fn,ms){const t=setTimeout(fn,ms);t.unref();return t;},clearTimeout};require('./catalog.js');require('./catalog-online-picker.js');
 const Catalog=window.FlickCatalog;
 const sites=[{id:'ffzy',name:'非凡'},{id:'maoyan',name:'佚名'},{id:'yzzy',name:'优质'},{id:'lzi',name:'量子'},{id:'rycj',name:'如意'}];
 function harness(english=false){
@@ -9,10 +9,50 @@ function harness(english=false){
 }
 const ready=(line='0')=>({candidateId:'42',lineId:line,lines:[{id:'0',name:'主线'},{id:'1',name:'备用线'}],items:[{id:'line',source:'https://cdn.example/one.m3u8'}]});
 const saved=(provider,route)=>({selectedProvider:provider,selectionMode:'manual',route});
+function identity(body){const {budgetMs,refresh,...value}=body;return value;}
+function fakeClock(run){
+ const original={setTimeout:window.setTimeout,clearTimeout:window.clearTimeout,now:Date.now},timers=[];let now=1000;
+ window.setTimeout=(fn,ms)=>{const timer={fn,ms};timers.push(timer);return timer;};window.clearTimeout=t=>{t.cleared=true;};Date.now=()=>now;
+ try{run({timers,advance(ms){now+=ms;}});}finally{window.setTimeout=original.setTimeout;window.clearTimeout=original.clearTimeout;Date.now=original.now;}
+}
+test('a slow lookup keeps one request, explains the wait, then expires without accepting late results',()=>fakeClock(clock=>{
+ const h=harness(true),c=h.c;
+ h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'}],selectedProvider:'hexa'});
+ assert.equal(h.requests[1].body.budgetMs,30000);
+ clock.advance(5000);clock.timers.find(t=>t.ms===5000).fn();assert.equal(c.onlinePicker.slow,true);assert.equal(h.requests.length,2);
+ clock.advance(25500);clock.timers.find(t=>t.ms===30500).fn();
+ assert.equal(h.requests[1].aborted,true);assert.equal(c.onlinePicker.status,'error');
+ h.requests[1].done(null,ready());assert.equal(c.onlinePicker.items.length,0);assert.equal(h.requests.length,2);c.cancelOnline();
+}));
+test('a 25-second timeout and upstream HTTP failure are shown without a second full wait',()=>fakeClock(clock=>{
+ for(const code of ['timeout','upstream_http']){
+  const h=harness(true);h.requests[0].done(null,{providers:[{id:'cinejoy',name:'Cinejoy'}],selectedProvider:'cinejoy'});
+  if(code==='timeout')clock.advance(25000);
+  h.requests[1].done(Object.assign(Error('failed'),{code,status:502}));
+  assert.equal(h.c.onlinePicker.status,'error');assert.equal(h.requests.length,2);h.c.cancelOnline();
+ }
+}));
+test('automatic retry uses only the remaining time; manual retry forces fresh metadata',()=>fakeClock(clock=>{
+ const h=harness(true),c=h.c;h.requests[0].done(null,{providers:[{id:'vidrock',name:'Vidrock'}],selectedProvider:'vidrock'});
+ clock.advance(1200);h.requests[1].done(Object.assign(Error('connection'),{code:'connection'}));
+ clock.advance(300);clock.timers.find(t=>t.ms===300).fn();
+ assert.equal(h.requests[2].body.budgetMs,28500);assert.equal(h.requests[2].body.provider,'vidrock');
+ h.requests[2].done(Object.assign(Error('failed'),{code:'connection'}));assert.equal(c.onlinePicker.status,'error');
+ c.refreshOnline();assert.equal(h.requests[3].body.refresh,true);assert.equal(h.requests[3].body.budgetMs,30000);
+ c.cancelOnline();assert.equal(h.requests[3].aborted,true);assert.ok(clock.timers.every(t=>t.cleared || t.ms===300));
+}));
+test('failed provider preference save during retry leaves the previous source retryable',()=>fakeClock(clock=>{
+ const h=harness(true),c=h.c;
+ h.requests[0].done(null,{providers:[{id:'hexa',name:'Hexa'},{id:'cinejoy',name:'Cinejoy'}],selectedProvider:'hexa'});
+ h.requests[1].done(Object.assign(Error('connection'),{code:'connection'}));assert.equal(c.onlinePicker.status,'retrying');
+ c.onlinePicker.menu='provider';c.chooseOnlineOption(2);assert.equal(clock.timers.find(t=>t.ms===300).cleared,true);
+ h.requests[2].done(Error('save failed'));assert.equal(c.onlinePicker.provider.id,'hexa');assert.equal(c.onlinePicker.status,'error');
+ assert.equal(c.onlinePicker.retryTimer,null);c.closeOnlineChoice();c.refreshOnline();assert.equal(h.requests[3].body.provider,'hexa');assert.equal(h.requests[3].body.refresh,true);c.cancelOnline();
+}));
 test('regional discovery starts only the remembered website; no other site is probed',()=>{
  const {c,requests}=harness();assert.equal(requests.length,1);requests[0].done(null,{providers:sites,selectedProvider:'yzzy'});
  assert.equal(requests.length,2);assert.equal(requests[1].body.provider,'yzzy');assert.equal(c.onlinePicker.provider.id,'yzzy');
- assert.deepEqual(requests[1].body,{provider:'yzzy',kind:'tv',tmdbId:93405,season:2,episode:3});
+ assert.deepEqual(identity(requests[1].body),{provider:'yzzy',kind:'tv',tmdbId:93405,season:2,episode:3});
 });
 test('opening the site menu is local; selecting a site persists it before loading and cancels stale work',()=>{
  const {c,requests}=harness();requests[0].done(null,{providers:sites});const r=c.onlinePicker;
@@ -31,7 +71,7 @@ test('version and line choices are explicit and a failed choice retries the same
  assert.equal(requests[4].path,'/api/catalog/online-progress?kind=tv&tmdbId=93405&season=2&episode=3');
  r.menu='line';r.menuReturn='regional-line';c.chooseOnlineOption(1);requests[5].done(null,saved('ffzy'));
  assert.equal(requests[6].body.lineId,'1');assert.equal(requests[6].body.vodId,'42');assert.equal(requests[6].body.lineName,'备用线');
- requests[6].done(Error('timeout'));c.refreshOnline();assert.deepEqual(requests[7].body,requests[6].body);c.refreshOnline();assert.equal(requests.length,8);
+ requests[6].done(Error('timeout'));c.refreshOnline();assert.deepEqual(identity(requests[7].body),identity(requests[6].body));assert.equal(requests[7].body.refresh,true);c.refreshOnline();assert.equal(requests.length,8);
 });
 test('Hexa, Vidrock and Cinejoy timeouts each get one visible automatic retry; later retries remain user controlled',async()=>{
  for(const provider of [{id:'hexa',name:'Hexa'},{id:'vidrock',name:'Vidrock'},{id:'cinejoy',name:'Cinejoy'}]){
@@ -40,10 +80,10 @@ test('Hexa, Vidrock and Cinejoy timeouts each get one visible automatic retry; l
   const timeout=()=>{const error=Error('请求超时：'+provider.name+'，请重试');error.status=502;return error;};
   h.requests[1].done(timeout());assert.equal(r.status,'retrying');assert.equal(r.retryProviderName,provider.name);
   await new Promise(resolve=>setTimeout(resolve,350));
-  assert.equal(h.requests.length,3);assert.deepEqual(h.requests[2].body,h.requests[1].body);
+  assert.equal(h.requests.length,3);assert.deepEqual(identity(h.requests[2].body),identity(h.requests[1].body));assert.ok(h.requests[2].body.budgetMs<30000);
   h.requests[2].done(timeout());assert.equal(r.status,'error');
   await new Promise(resolve=>setTimeout(resolve,350));assert.equal(h.requests.length,3);
-  c.refreshOnline();assert.equal(h.requests.length,4);assert.deepEqual(h.requests[3].body,h.requests[1].body);
+  c.refreshOnline();assert.equal(h.requests.length,4);assert.deepEqual(identity(h.requests[3].body),identity(h.requests[1].body));assert.equal(h.requests[3].body.refresh,true);
  }
 });
 test('Cinejoy line retry preserves the explicit line and closing cancels its timer',async()=>{
@@ -105,11 +145,11 @@ test('restored domestic route is scoped to its supplied season and can explicitl
  const h=harness(true),c=h.c,r=c.onlinePicker;
  h.requests[0].done(null,{providers:[...sites.map(site=>({...site,group:'regional'})),{id:'cinejoy',name:'Cinejoy',group:'online'}],selectedProvider:'ffzy',defaultProvider:'cinejoy',selectionMode:'manual',route:{candidateId:'31',lineId:'1',lineName:'主线'}});
  assert.equal(r.group,'regional');assert.equal(r.defaultGroup,'online');
- assert.deepEqual(h.requests[1].body,{provider:'ffzy',kind:'tv',tmdbId:93405,season:2,episode:3,vodId:'31',lineId:'1',lineName:'主线'});
+ assert.deepEqual(identity(h.requests[1].body),{provider:'ffzy',kind:'tv',tmdbId:93405,season:2,episode:3,vodId:'31',lineId:'1',lineName:'主线'});
  h.requests[1].done(Error('版本失效'));c.openOnlineChoice('candidate');
  assert.deepEqual(h.requests.at(-1).body.route,{});assert.equal(h.requests.at(-1).body.season,2);
  h.requests.at(-1).done(null,saved('ffzy'));
- assert.deepEqual(h.requests.at(-1).body,{provider:'ffzy',kind:'tv',tmdbId:93405,season:2,episode:3});
+ assert.deepEqual(identity(h.requests.at(-1).body),{provider:'ffzy',kind:'tv',tmdbId:93405,season:2,episode:3});
  h.requests.at(-1).done(null,{candidates:[{candidateId:'32',name:'版本一'},{candidateId:'33',name:'版本二'}]});
  assert.equal(r.menu,'candidate');assert.equal(r.items.length,0);assert.equal(r.choices.length,2);
 });
@@ -139,7 +179,7 @@ test('loading copy stays under the ring and duplicate error status is hidden',()
  c.renderOnlinePicker();
  assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);
  assert.match(nodes['.regional-result'].innerHTML,/正在查找播放内容/);assert.match(nodes['.regional-result'].innerHTML,/loading-spinner/);
- c.onlinePicker.status='retrying';c.onlinePicker.retryProviderName='Hexa';c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/Hexa 响应较慢，正在自动重试/);
+ c.onlinePicker.status='retrying';c.onlinePicker.retryProviderName='Hexa';c.renderOnlinePicker();assert.match(nodes['.regional-result'].innerHTML,/Hexa 连接暂时失败，正在自动重试/);
  c.onlinePicker.status='choices';c.renderOnlinePicker();assert.equal(nodes['.regional-status'].textContent,'找到多个匹配结果，请选择片名 / 版本');
  c.onlinePicker.status='error';c.onlinePicker.error='线路暂时不可用';c.renderOnlinePicker();
  assert.equal(nodes['.regional-status'].textContent,'');assert.equal(nodes['.regional-status'].hidden,true);

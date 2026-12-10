@@ -97,7 +97,7 @@ func TestHexaExcludesCharlieAndSelectsAlphaByDefault(t *testing.T) {
 	if err != nil || len(delta.Items) != 1 || delta.Items[0].Name != "delta" {
 		t.Fatalf("explicit delta selection: %+v err=%v", delta, err)
 	}
-	if len(requested) != 3 || requested[1] != "sdk.example/api/hexa/movie/603" || requested[2] != "sdk.example/api/hexa/movie/603" {
+	if len(requested) != 1 || requested[0] != "sdk.example/api/hexa/movie/603" {
 		t.Fatalf("line selection waited on a manifest probe: %v", requested)
 	}
 }

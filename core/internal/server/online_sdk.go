@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,13 +31,9 @@ func (s *onlineService) resolveSDK(ctx context.Context, identity sourceIdentity,
 		return result, errors.New("无法创建 " + providerName + " 播放请求")
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := s.client.Do(req)
+	data, hit, err := s.onlineMetadata(ctx, s.client, providerName, "resolve", req, 2<<20)
 	if err != nil {
-		return result, onlineConnectionError(providerName, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return result, errors.New(providerName + " 暂无可用资源，请稍后重试")
+		return result, err
 	}
 	var body struct {
 		OK      bool `json:"ok"`
@@ -49,14 +44,11 @@ func (s *onlineService) resolveSDK(ctx context.Context, identity sourceIdentity,
 			Headers map[string]string `json:"headers"`
 		} `json:"streams"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&body); err != nil {
-		if onlineRequestTimedOut(err) || ctx.Err() != nil {
-			return result, onlineConnectionError(providerName, err)
-		}
-		return result, errors.New(providerName + " 响应无效，请重试")
+	if err := json.Unmarshal(data, &body); err != nil {
+		return result, &onlinePayloadFailure{provider: providerName, message: "响应无效，请重试"}
 	}
 	if !body.OK {
-		return result, errors.New(providerName + " 响应无效，请重试")
+		return result, &onlinePayloadFailure{provider: providerName, message: "响应无效，请重试"}
 	}
 	seen := map[string]bool{}
 	seenLines := map[string]bool{}
@@ -111,6 +103,9 @@ func (s *onlineService) resolveSDK(ctx context.Context, identity sourceIdentity,
 	}
 	if len(result.Items) == 0 {
 		return result, errors.New(providerName + " 暂无可用资源")
+	}
+	if !hit {
+		s.lookups.put(ctx, req.URL.String(), data)
 	}
 	return result, nil
 }

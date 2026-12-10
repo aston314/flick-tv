@@ -3,6 +3,7 @@
   var Model = window.FlickPlayerModel;
   var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
   var Loading = window.FlickLoading || (typeof require === 'function' ? require('./loading.js') : null);
+  var RequestPolicy = window.FlickOnlineRequestPolicy || (typeof require === 'function' ? require('./online-request-policy.js') : null);
   function androidHost() {
     var app = window.FlickTVApp;
     if (!app) return false;
@@ -691,14 +692,16 @@
       }
       body.vodId='';body.lineId='';
     }
-    var xhr = null, retryTimer = null, retried = false;
+    var xhr = null, retryTimer = null, deadlineTimer = null, retried = false;
+    var budgetGroup=regionalRoute?'regional':'online',lookupStarted=Date.now();
     function complete(error, result) {
       if (self.session !== session || self.item !== owner || self.episodeResolveRequest !== pending || revision !== self.episodeResolveRevision) return;
-      if (route.providerId === 'cinejoy' && !retried && error && error.status === 502 && error.message === '请求超时：Cinejoy，请重试') {
+      if (!regionalRoute && RequestPolicy.retry(error,retried?1:0,Date.now()-lookupStarted,budgetGroup)) {
         retried = true;
-        retryTimer = setTimeout(function () { retryTimer = null; dispatch(); }, 300);
+        retryTimer = (window.setTimeout||setTimeout)(function () { retryTimer = null; dispatch(); }, 300);
         return;
       }
+      if(deadlineTimer!==null){(window.clearTimeout||clearTimeout)(deadlineTimer);deadlineTimer=null;}
       self.episodeResolveRequest = null;
       var selected = result && Array.isArray(result.items) && result.items[0];
       var problem = error && error.message || '';
@@ -746,12 +749,23 @@
     }
     function dispatch() {
       if (self.session !== session || self.item !== owner || self.episodeResolveRequest !== pending || revision !== self.episodeResolveRevision) return;
-      xhr = self.options.request('/api/player/online', 'POST', body, complete);
+      var remaining=RequestPolicy.remaining(budgetGroup,lookupStarted,Date.now());
+      if(remaining<100){var error=new Error('取源等待已达上限，请重试或切换视频源');error.code='budget_exhausted';complete(error);return;}
+      var payload={};Object.keys(body).forEach(function(key){payload[key]=body[key];});
+      payload.budgetMs=remaining;if(retried)payload.refresh=true;
+      xhr = self.options.request('/api/player/online', 'POST', payload, complete);
     }
     pending.abort = function () {
       if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; }
+      if (deadlineTimer !== null) { (window.clearTimeout||clearTimeout)(deadlineTimer);deadlineTimer = null; }
       if (xhr && xhr.abort) xhr.abort();
     };
+    deadlineTimer=(window.setTimeout||setTimeout)(function(){
+      deadlineTimer=null;
+      if(self.episodeResolveRequest!==pending)return;
+      if(xhr&&xhr.abort)xhr.abort();
+      var error=new Error('取源等待已达上限，请重试或切换视频源');error.code='budget_exhausted';complete(error);
+    },RequestPolicy.budget(budgetGroup)+500);
     dispatch();
   };
   Player.prototype.attachVideo = function (source, at) {

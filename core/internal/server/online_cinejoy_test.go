@@ -51,7 +51,7 @@ func TestCinejoyMovieAndEpisodeKeepNamedLineAcrossDifferentSDKOrder(t *testing.T
 	if _, err := s.resolveProvider(context.Background(), "cinejoy", tv, "cinejoy-light"); err == nil {
 		t.Fatal("silently switched an absent explicit line to Nebula")
 	}
-	if !reflect.DeepEqual(paths, []string{"/api/cinejoy/movie/693134", "/api/cinejoy/tv/130853/2/1", "/api/cinejoy/tv/130853/2/1"}) {
+	if !reflect.DeepEqual(paths, []string{"/api/cinejoy/movie/693134", "/api/cinejoy/tv/130853/2/1"}) {
 		t.Fatal(paths)
 	}
 	other, err := s.resolveProvider(context.Background(), "cinejoy", movie, "cinejoy-polaris")

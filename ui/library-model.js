@@ -11,6 +11,21 @@
     if (!kind && legacy) kind = legacy[1];
     return (kind === 'movie' || kind === 'tv') && id > 0 && Math.floor(id) === id ? { kind:kind,tmdbId:id,key:'tmdb-' + kind + '-' + id } : null;
   }
+  function playbackMode(item, historyItems) {
+    function sourceMode(value) {
+      var type = value && value.playbackSource && value.playbackSource.type;
+      return type === 'online' || type === 'torrent' ? type : '';
+    }
+    var direct = sourceMode(item) || sourceMode(item && item.latest);
+    if (direct) return direct;
+    var target = identity(item);
+    if (!target) return '';
+    var matches = (historyItems || []).filter(function (entry) {
+      var source = sourceMode(entry), entryIdentity = identity(entry);
+      return source && entryIdentity && entryIdentity.key === target.key;
+    }).sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0); });
+    return matches.length ? sourceMode(matches[0]) : '';
+  }
   function all(items, browsed) {
     var result = [], groups = {}, snapshots = {};
     (browsed || []).forEach(function (item) { snapshots[item.id] = item; });
@@ -51,5 +66,5 @@
     return items.map(function (item,i) { return {item:item,index:positions[item.id] == null ? ids.length + i : positions[item.id]}; })
       .sort(function (a,b) { return a.index - b.index; }).map(function (entry) { return entry.item; });
   }
-  return { identity:identity,all:all,mediaIDs:mediaIDs,order:order };
+  return { identity:identity,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
 }));

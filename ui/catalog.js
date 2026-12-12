@@ -534,12 +534,14 @@
       self.scheduleMore();
     }));
   };
-  Catalog.prototype.open = function (id) {
-    this.remember(); this.cancel(); this.person = null; this.detail = { id: id }; this.episodePlaybackMode = ''; this.castFocus = ''; this.lastEpisodeFocus = ''; this.recommendations = null; this.recommendationFocus = ''; this.collection = null; this.collectionFocus = ''; this.detailMode(true); this.loadDetail(id);
+  Catalog.prototype.open = function (id, initialPlaybackMode) {
+    this.remember(); this.cancel(); this.person = null; this.detail = { id: id };
+    this.initialEpisodePlaybackMode = initialPlaybackMode === 'online' || initialPlaybackMode === 'torrent' ? initialPlaybackMode : '';
+    this.episodePlaybackMode = ''; this.castFocus = ''; this.lastEpisodeFocus = ''; this.recommendations = null; this.recommendationFocus = ''; this.collection = null; this.collectionFocus = ''; this.detailMode(true); this.loadDetail(id);
   };
-  Catalog.prototype.openExternal = function (kind,id,back) {
+  Catalog.prototype.openExternal = function (kind,id,back,initialPlaybackMode) {
     this.unmount(); this.kind = kind; this.active = true; this.view = {items:[],scroll:0,loaded:true};
-    this.externalReturn = back; this.open(id);
+    this.externalReturn = back; this.open(id,initialPlaybackMode);
   };
   Catalog.prototype.loadDetail = function (id) {
     var self = this, generation = this.generation;
@@ -559,7 +561,7 @@
     var self = this, t = this.detail, e = this.e.bind(this), b = this.button.bind(this), tv = t.kind === 'tv', hasSeasons = tv && (t.seasons || []).length > 0;
     this.episodeResume = null; this.pendingEpisodeOpen = null;
     var upcoming = movieUpcoming(t), releaseDate = episodeUpcoming(t.date) ? t.date.split('-').map(function(value,index){return Number(value)+[' 年 ',' 月 ',' 日'][index];}).join('') : '';
-    var savedPlaybackMode = this.options.preferences ? this.options.preferences().episodePlaybackMode : this.episodePlaybackMode;
+    var savedPlaybackMode = this.initialEpisodePlaybackMode || (this.options.preferences ? this.options.preferences().episodePlaybackMode : this.episodePlaybackMode);
     if (savedPlaybackMode !== 'online' && savedPlaybackMode !== 'torrent') savedPlaybackMode = this.episodePlaybackMode;
     this.episodePlaybackMode = savedPlaybackMode === 'online' ? 'online' : 'torrent';
     var savedEpisodeListMode = this.options.preferences ? this.options.preferences().episodeListMode : this.episodeListMode;
@@ -593,7 +595,7 @@
   };
   Catalog.prototype.setEpisodePlaybackMode = function (mode) {
     if (!this.detail || this.detail.kind !== 'tv' || (mode !== 'online' && mode !== 'torrent')) return;
-    this.episodePlaybackMode = mode;
+    this.episodePlaybackMode = mode; this.initialEpisodePlaybackMode = '';
     var preferences=this.options.preferences&&this.options.preferences();
     if(preferences&&preferences.episodePlaybackMode!==mode){preferences.episodePlaybackMode=mode;if(this.options.persistPreferences)this.options.persistPreferences();}
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-episode-playback-mode]'),function(button){button.setAttribute('aria-pressed',String(button.getAttribute('data-episode-playback-mode')===mode));});

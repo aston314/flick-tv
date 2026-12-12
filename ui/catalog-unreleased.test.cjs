@@ -51,6 +51,14 @@ test('TV details keep online and torrent choices for every language and remember
  assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="false"/);
  assert.doesNotMatch(h.body.innerHTML,/国内视频源/);
 });
+test('a library playback source overrides the global episode mode only for this detail entry',()=>{
+ const h=harness({kind:'tv',title:'在线播放过的剧',tmdbId:1396,seasons:[{season_number:1,name:'第一季'}]});
+ const saved={episodePlaybackMode:'torrent'};
+ h.c.initialEpisodePlaybackMode='online';h.c.options.preferences=()=>saved;h.c.loadSeason=()=>{};h.c.renderDetail();
+ assert.match(h.body.innerHTML,/data-episode-playback-mode="online" aria-pressed="true"/);
+ assert.match(h.body.innerHTML,/data-episode-playback-mode="torrent" aria-pressed="false"/);
+ assert.equal(saved.episodePlaybackMode,'torrent','opening from history must not overwrite the global preference');
+});
 test('TV episode view toggles keep card layout by default and remember compact mode',()=>{
  const h=harness({kind:'tv',title:'长篇剧集',tmdbId:93405,seasons:[{season_number:1,name:'第一季'}]});
  const attrs=[

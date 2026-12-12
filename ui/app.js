@@ -478,11 +478,12 @@
     if (identity && (state.libraryMode === 'browsing' || item.catalogEntry || item.catalogOnly)) {
       var previous = {focus:state.focused,scroll:content.scrollTop,order:visibleLibraryItems().map(function (entry) { return entry.id; })};
       state.libraryScroll[state.libraryMode] = previous.scroll;
+      var playbackMode = window.FlickLibraryModel.playbackMode(item,state.library);
       catalog.openExternal(identity.kind,identity.tmdbId,function () {
         state.libraryReturnOrder = previous.order;
         renderLibrary(); content.scrollTop = previous.scroll;
         focus(previous.focus,content) || focus('library-' + state.libraryMode,content);
-      });
+      },playbackMode);
     } else openItem(id);
   }
   function openItem(id) {

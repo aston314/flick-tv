@@ -14,3 +14,12 @@ test('legacy online context still opens the right title and return order stays s
  assert.equal(M.identity({subtitleContext:{kind:'person',tmdbId:42}}),null);
  assert.deepEqual(M.order([{id:'b'},{id:'c'},{id:'a'}],['a','b']).map(i=>i.id),['a','b','c']);
 });
+test('detail entry mode follows the latest playback source for the same movie or series',()=>{
+ const online={id:'online-tv-42-s1-e2',updatedAt:20,subtitleContext:{kind:'tv',tmdbId:42},playbackSource:{type:'online'}};
+ const torrent={id:'seed:0',updatedAt:30,subtitleContext:{kind:'tv',tmdbId:42,season:1,episode:3},playbackSource:{type:'torrent'}};
+ const unrelated={id:'online-tv-43-s1-e1',updatedAt:100,subtitleContext:{kind:'tv',tmdbId:43},playbackSource:{type:'online'}};
+ assert.equal(M.playbackMode({kind:'tv',tmdbId:42},[online,torrent,unrelated]),'torrent');
+ assert.equal(M.playbackMode({kind:'tv',tmdbId:42},[online,unrelated]),'online');
+ assert.equal(M.playbackMode({kind:'tv',tmdbId:43,latest:online},[torrent]),'online','grouped library rows prefer their own latest member');
+ assert.equal(M.playbackMode({kind:'tv',tmdbId:99},[]),'');
+});

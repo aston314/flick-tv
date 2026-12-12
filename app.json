@@ -4,7 +4,7 @@
   "applicationId": "tv.flick.local",
   "privateRepository": "aston314/flick-tv",
   "versionName": "0.1.5",
-  "versionCode": 56,
+  "versionCode": 57,
   "desktopVersionCode": 2,
   "platform": "Android TV, macOS, Windows",
   "minSdk": 23,

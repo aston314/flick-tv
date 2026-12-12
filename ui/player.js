@@ -1840,7 +1840,11 @@
   };
   Player.prototype.supplementalSubtitleAllowed = function (identity, languages) {
     identity=identity || {};
-    if (identity.kind !== 'movie') return false;
+    var kind=String(identity.kind || '').toLowerCase();
+    if (kind === 'tv' || kind === 'show' || kind === 'series') {
+      var season=Number(identity.season), episode=Number(identity.episode);
+      if (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode < 1) return false;
+    } else if (kind !== 'movie') return false;
     var original=String(identity.originalLanguage || '').toLowerCase().split('-')[0];
     if (!original || ['zh','zho','chi','cmn','yue','wuu','nan','hak','gan','hsn','cdo','cjy','cpx','czh','czo','mnp','lzh','och','ltc'].indexOf(original)>=0) return false;
     var code=window.FlickSubtitles.language(languages).code;

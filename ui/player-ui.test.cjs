@@ -100,22 +100,27 @@ test('Chinese movie searches add Xunlei and Shooter while retaining OpenSubtitle
  assert.match(results.list.innerHTML,/中文字幕 · 射手/);
 });
 
-test('supplemental subtitle providers are skipped for series, Chinese originals and non-Chinese searches',()=>{
+test('supplemental subtitle providers include identified Chinese searches for a single TV episode only',()=>{
  for(const item of [
-  {kind:'tv',originalLanguage:'en'},
+  {kind:'tv',originalLanguage:'en',season:1,episode:2,allowed:true},
+  {kind:'tv',originalLanguage:'en',season:1},
+  {kind:'tv',originalLanguage:'en',season:-1,episode:2},
+  {kind:'tv',originalLanguage:'en',season:1,episode:0},
   {kind:'movie',originalLanguage:'zh-Hant'},
   {kind:'movie',originalLanguage:'en',language:'eng'},
   {kind:'movie',originalLanguage:''}
  ]){
   const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};
-  const context={kind:item.kind,originalLanguage:item.originalLanguage,title:'Film'};
+  const context={kind:item.kind,originalLanguage:item.originalLanguage,title:'Film',season:item.season,episode:item.episode};
   const player=Object.assign(Object.create(Player.prototype),{
    session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',subtitleContext:context},
    root:{querySelector:()=>panel},
    options:{escape:String,preferences:()=>({subtitleLanguages:item.language||'chi'}),request(p,m,b,done){const call={done,body:b,abort(){}};calls.push(call);return call;}}
   });
   player.searchSubtitles();
-  assert.deepEqual(calls.map(call=>call.body.provider||'opensubtitles-public'),['opensubtitles-public']);
+  assert.deepEqual(calls.map(call=>call.body.provider||'opensubtitles-public'),item.allowed
+   ? ['opensubtitles-public','xunlei','shooter']
+   : ['opensubtitles-public']);
  }
 });
 

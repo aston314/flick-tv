@@ -20,36 +20,100 @@ import (
 	product "tv.flick.local"
 )
 
-func TestSupplementalSubtitleSearchEnforcesMovieLanguageAndChineseTarget(t *testing.T) {
+func TestSupplementalSubtitleSearchEnforcesOriginalLanguageChineseTargetAndEpisode(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
+		if got := r.URL.Query().Get("name"); got != "Series S01E02" {
+			t.Errorf("series search name=%q", got)
+		}
 		fmt.Fprint(w, `{"code":0,"data":[]}`)
 	}))
 	defer upstream.Close()
 
 	for _, sample := range []struct {
 		name, kind, original, languages string
+		season, episode                 int
+		wantStatus                      int
 	}{
-		{"series", "tv", "en", "chi"},
-		{"Chinese original", "movie", "zh-Hant", "chi"},
-		{"unknown original", "movie", "", "chi"},
-		{"English subtitles", "movie", "en", "eng"},
-		{"no Chinese target", "movie", "fr", "fre"},
+		{"series without episode", "tv", "en", "chi", 1, 0, http.StatusBadRequest},
+		{"valid series episode", "tv", "en", "chi", 1, 2, http.StatusOK},
+		{"Chinese original", "movie", "zh-Hant", "chi", 0, 0, http.StatusBadRequest},
+		{"unknown original", "movie", "", "chi", 0, 0, http.StatusBadRequest},
+		{"English subtitles", "movie", "en", "eng", 0, 0, http.StatusBadRequest},
+		{"no Chinese target", "movie", "fr", "fre", 0, 0, http.StatusBadRequest},
+		{"negative season", "tv", "en", "chi", -1, 2, http.StatusBadRequest},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			s := New(product.Load(), "test", false, "")
 			s.publicSubs.xunleiSearch = upstream.URL
-			body := fmt.Sprintf(`{"provider":"xunlei","query":"Film","languages":%q,"subtitleContext":{"kind":%q,"originalLanguage":%q,"title":"Film"}}`,
-				sample.languages, sample.kind, sample.original)
+			title := "Film"
+			if sample.kind == "tv" {
+				title = "Series"
+			}
+			body := fmt.Sprintf(`{"provider":"xunlei","query":%q,"languages":%q,"subtitleContext":{"kind":%q,"originalLanguage":%q,"title":%q,"season":%d,"episode":%d}}`,
+				title, sample.languages, sample.kind, sample.original, title, sample.season, sample.episode)
 			w := send(t, s, http.MethodPost, "/api/subtitles/search", body)
-			if w.Code != http.StatusBadRequest {
+			if w.Code != sample.wantStatus {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
 		})
 	}
-	if calls.Load() != 0 {
-		t.Fatalf("ineligible requests reached upstream: %d", calls.Load())
+	if calls.Load() != 1 {
+		t.Fatalf("expected only valid episode search to reach upstream, got %d", calls.Load())
+	}
+}
+
+func TestSupplementalEpisodeQueryAddsCanonicalMarkerWithoutDuplicatingIt(t *testing.T) {
+	for _, sample := range []struct {
+		query           string
+		season, episode int
+		want            string
+	}{
+		{"Breaking Bad", 1, 2, "Breaking Bad S01E02"},
+		{"绝命毒师", 1, 2, "绝命毒师 S01E02"},
+		{"Breaking Bad S01E02", 1, 2, "Breaking Bad S01E02"},
+		{"Breaking Bad 1x02", 1, 2, "Breaking Bad 1x02"},
+		{"Specials", 0, 3, "Specials S00E03"},
+	} {
+		if got := supplementalEpisodeQuery(sample.query, sample.season, sample.episode); got != sample.want {
+			t.Errorf("supplementalEpisodeQuery(%q, %d, %d)=%q, want %q",
+				sample.query, sample.season, sample.episode, got, sample.want)
+		}
+	}
+}
+
+func TestSupplementalSeriesSearchUsesLocalizedTitleAndEpisodeForBothProviders(t *testing.T) {
+	const want = "测试剧 S02E04"
+	xunlei := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("name"); got != want {
+			t.Errorf("Xunlei search name=%q, want %q", got, want)
+		}
+		fmt.Fprint(w, `{"code":0,"data":[]}`)
+	}))
+	defer xunlei.Close()
+	shooter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("parse Shooter form: %v", err)
+		}
+		if got := r.Form.Get("pathinfo"); got != want {
+			t.Errorf("Shooter search title=%q, want %q", got, want)
+		}
+		fmt.Fprint(w, `[]`)
+	}))
+	defer shooter.Close()
+
+	for _, provider := range []string{"xunlei", "shooter"} {
+		t.Run(provider, func(t *testing.T) {
+			s := New(product.Load(), "test", false, "")
+			s.publicSubs.xunleiSearch = xunlei.URL
+			s.publicSubs.shooterSearch = shooter.URL
+			body := fmt.Sprintf(`{"provider":%q,"query":"Original Series","languages":"chi","subtitleContext":{"kind":"tv","originalLanguage":"en","title":"Original Series","displayTitle":"测试剧","season":2,"episode":4}}`, provider)
+			w := send(t, s, http.MethodPost, "/api/subtitles/search", body)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
 

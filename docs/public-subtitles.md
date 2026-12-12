@@ -50,10 +50,27 @@ subtitle-synchronization measurements. Run the opt-in check with
 
 Source contract:
 `https://github.com/thesubtitledb/subtitledb-integrations/blob/main/packages/core/src/client.ts`.
-No new provider settings or user API-key fields are introduced. Xunlei and
-Shooter are excluded by the user's IMDb requirement. Gestdown's documented
-external-ID route uses TheTVDB, not IMDb; Subtis IMDb support was not confirmed,
-so neither was added. The separate OpenSubtitles.com v1 API remains unused.
+
+## Xunlei and Shooter Chinese supplements
+
+Xunlei and Shooter run as independent supplementary title searches when the
+source item is a non-Chinese original and the selected subtitle language is
+Simplified or Traditional Chinese. OpenSubtitles remains first in the result
+list; these rows append after its results and retain their provider identity
+through download.
+
+Movies keep the existing title-only query. For TV, a request must identify one
+episode with a nonnegative season (including specials in season zero) and a
+positive episode number. The app adds an `SxxExx` marker to the title sent to
+both providers, following the reference implementation's Xunlei episode query
+format. An already supplied `SxxExx` or `NxNN` marker is preserved. Series
+requests without a concrete episode are skipped so a broad show-level search
+does not mix subtitles from different episodes.
+
+Neither provider requires an IMDb ID or user API key. The distinct
+OpenSubtitles.com v1 API remains unused. Gestdown's documented external-ID
+route uses TheTVDB, not IMDb; Subtis IMDb support was not confirmed, so neither
+was added.
 
 ## Existing legacy source
 

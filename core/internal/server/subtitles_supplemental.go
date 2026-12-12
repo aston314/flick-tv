@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,8 +68,8 @@ func (s *Server) supplementalSubtitleSearch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	targetLanguage := requestedChineseSubtitleLanguage(payload.Languages)
-	if payload.Context.Kind != "movie" || !isNonChineseOriginalLanguage(payload.Context.OriginalLanguage) || targetLanguage == "" {
-		catalogError(w, http.StatusBadRequest, "该来源仅搜索非中文原片的中文字幕")
+	if !supplementalSubtitleContextEligible(payload.Context, targetLanguage) {
+		catalogError(w, http.StatusBadRequest, "该来源仅搜索非中文原片的中文字幕；电视剧需要有效的季集信息")
 		return
 	}
 	query := strings.TrimSpace(payload.Query)
@@ -88,6 +89,13 @@ func (s *Server) supplementalSubtitleSearch(w http.ResponseWriter, r *http.Reque
 		strings.EqualFold(strings.TrimSpace(query), strings.TrimSpace(payload.Context.Title)) &&
 		containsHan(payload.Context.DisplayTitle) {
 		query = strings.TrimSpace(payload.Context.DisplayTitle)
+	}
+	if subtitleIsSeries(payload.Context) {
+		query = supplementalEpisodeQuery(query, payload.Context.Season, payload.Context.Episode)
+	}
+	if query == "" || len(query) > 512 {
+		catalogError(w, http.StatusBadRequest, "字幕搜索片名无效")
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), supplementalSubtitleTimeout)
@@ -128,6 +136,38 @@ func (s *Server) supplementalSubtitleSearch(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"items": responseItems, "provider": provider, "matchMode": "title", "partial": false,
 	})
+}
+
+func supplementalSubtitleContextEligible(identity subtitleIdentity, targetLanguage string) bool {
+	if targetLanguage == "" || !isNonChineseOriginalLanguage(identity.OriginalLanguage) {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(identity.Kind)) {
+	case "movie":
+		return true
+	case "tv", "show", "series":
+		// Season zero is valid for specials, but each request must identify
+		// one concrete episode so these title-only catalogs do not search an
+		// entire series and return unrelated subtitles.
+		return identity.Season >= 0 && identity.Episode > 0
+	default:
+		return false
+	}
+}
+
+var supplementalEpisodePattern = regexp.MustCompile(`(?i)(?:\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{1,3})\b)`)
+
+func supplementalEpisodeQuery(query string, season, episode int) string {
+	query = strings.TrimSpace(query)
+	if query == "" || season < 0 || episode <= 0 {
+		return query
+	}
+	if supplementalEpisodePattern.MatchString(query) {
+		// Keep an explicitly entered episode marker intact. The search box is
+		// user-editable, so do not silently rewrite a deliberate query.
+		return query
+	}
+	return fmt.Sprintf("%s S%02dE%02d", query, season, episode)
 }
 
 func requestedChineseSubtitleLanguage(value string) string {

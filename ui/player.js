@@ -1776,6 +1776,7 @@
     var identity = this.item.subtitleContext || { kind: this.item.kind, season: this.item.season || 0, episode: this.item.episode || 0 };
     var providers = ['opensubtitles-public'];
     if (/^tt\d{5,12}$/i.test(identity.imdbId || '') && (!identity.title || String(query).trim().toLowerCase() === String(identity.title).trim().toLowerCase())) providers.push('subtitledb');
+    if (this.supplementalSubtitleAllowed(identity, languages)) providers.push('xunlei', 'shooter');
     var pending={xhrs:[],results:results,choices:[],seen:{},remaining:providers.length,errors:[],response:null,partial:false};this.subtitleSearchRequest=pending;
     var summary=results.querySelector('[data-subtitle-summary]'),list=results.querySelector('[data-subtitle-items]');
     function received(provider,error,response) {
@@ -1793,8 +1794,8 @@
           if (pending.seen[key] || pending.choices.length>=60) return;
           pending.seen[key]=true;choice.provider=provider;
           var i=pending.choices.length;pending.choices.push(choice);
-          var sourceName=provider==='subtitledb'?'SubtitleDB':'OpenSubtitles';
-          markup+='<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + i + '" data-choice="' + i + '"><strong>' + self.options.escape(choice.release || choice.fileName) + '</strong><span>' + self.options.escape(choice.track ? self.trackLabel(choice.track) : window.FlickSubtitles.language(choice.language).name) + ' · ' + sourceName + (choice.previousTorrentChoice ? ' · 此文件上次选择' : '') + (choice.hashMatch ? (response.matchMode === 'fingerprint' ? ' · 文件指纹一致' : ' · 服务标记匹配') : '') + (!choice.track && choice.hearingImpaired ? ' · SDH' : '') + (choice.downloadsKnown===false?'':' · ' + (choice.downloads||0) + ' 次下载') + '</span></button>';
+          var sourceName={subtitledb:'SubtitleDB',xunlei:'迅雷',shooter:'射手'}[provider] || 'OpenSubtitles';
+          markup+='<button class="subtitle-choice focusable" data-focus="subtitle-choice-' + i + '" data-choice="' + i + '"><strong>' + self.options.escape(choice.release || choice.fileName) + '</strong><span>' + self.options.escape(choice.track ? self.trackLabel(choice.track) : (choice.languageLabel || window.FlickSubtitles.language(choice.language).name)) + ' · ' + sourceName + (choice.previousTorrentChoice ? ' · 此文件上次选择' : '') + (choice.hashMatch ? (response.matchMode === 'fingerprint' ? ' · 文件指纹一致' : ' · 服务标记匹配') : '') + (!choice.track && choice.hearingImpaired ? ' · SDH' : '') + (choice.downloadsKnown===false?'':' · ' + (choice.downloads||0) + ' 次下载') + '</span></button>';
         });
         // Keep the original source first without rebuilding or renumbering rows.
         // If its response arrives late, keep the focused supplementary row visible.
@@ -1836,6 +1837,14 @@
       else body.provider=provider;
       pending.xhrs.push(self.options.request('/api/subtitles/search','POST',body,function(error,response){received(provider,error,response);}));
     });
+  };
+  Player.prototype.supplementalSubtitleAllowed = function (identity, languages) {
+    identity=identity || {};
+    if (identity.kind !== 'movie') return false;
+    var original=String(identity.originalLanguage || '').toLowerCase().split('-')[0];
+    if (!original || ['zh','zho','chi','cmn','yue','wuu','nan','hak','gan','hsn','cdo','cjy','cpx','czh','czo','mnp','lzh','och','ltc'].indexOf(original)>=0) return false;
+    var code=window.FlickSubtitles.language(languages).code;
+    return code === 'chi' || code === 'zht';
   };
   Player.prototype.downloadSubtitle = function (choice, button) {
     if(this.subtitleDownloadRequest)return;

@@ -749,7 +749,12 @@ func (s *Server) subtitles(w http.ResponseWriter, r *http.Request, action string
 	}
 	if action == "search" {
 		if provider, _ := body["provider"].(string); provider != "" && provider != "opensubtitles-public" {
-			s.subtitleDBSearch(w, r, body)
+			supplemental := provider == "xunlei" || provider == "shooter"
+			if supplemental {
+				s.supplementalSubtitleSearch(w, r, body, provider)
+			} else {
+				s.subtitleDBSearch(w, r, body)
+			}
 			return
 		}
 		if fallbackReason := s.addTorrentSubtitleFingerprint(r, body); fallbackReason != "" {

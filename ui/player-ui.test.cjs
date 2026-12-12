@@ -80,6 +80,45 @@ test('IMDb subtitle sources load independently with OpenSubtitles first and stab
  assert.equal(player.subtitleSearchFingerprint,'0123456789abcdef');assert.equal(attrs['aria-busy'],undefined);
 });
 
+test('Chinese movie searches add Xunlei and Shooter while retaining OpenSubtitles priority',()=>{
+ const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};
+ const player=Object.assign(Object.create(Player.prototype),{
+  session:1,menuGeneration:0,menu:'subtitle-download',
+  item:{title:'测试影片',subtitleContext:{kind:'movie',tmdbId:197346,originalLanguage:'en',title:'Test film',displayTitle:'测试影片'}},
+  root:{querySelector:()=>panel},
+  options:{escape:String,preferences:()=>({subtitleLanguages:'chi'}),request(p,m,b,done){const call={done,body:b,abort(){}};calls.push(call);return call;}}
+ });
+ player.searchSubtitles();
+ assert.deepEqual(calls.map(call=>call.body.provider||'opensubtitles-public'),['opensubtitles-public','xunlei','shooter']);
+ assert.equal(calls[1].body.subtitleContext.tmdbId,197346);
+ calls[2].done(null,{items:[{fileId:3,provider:'shooter',release:'Shooter row',language:'zh',languageLabel:'中文字幕'}]});
+ calls[1].done(null,{items:[{fileId:2,provider:'xunlei',release:'Xunlei row',language:'zh-TW',languageLabel:'繁体中文'}]});
+ calls[0].done(null,{items:[{fileId:1,provider:'opensubtitles-public',release:'OpenSubtitles row',language:'zh'}]});
+ assert.ok(results.list.innerHTML.indexOf('OpenSubtitles row')<results.list.innerHTML.indexOf('Xunlei row'));
+ assert.ok(results.list.innerHTML.indexOf('OpenSubtitles row')<results.list.innerHTML.indexOf('Shooter row'));
+ assert.match(results.list.innerHTML,/繁体中文 · 迅雷/);
+ assert.match(results.list.innerHTML,/中文字幕 · 射手/);
+});
+
+test('supplemental subtitle providers are skipped for series, Chinese originals and non-Chinese searches',()=>{
+ for(const item of [
+  {kind:'tv',originalLanguage:'en'},
+  {kind:'movie',originalLanguage:'zh-Hant'},
+  {kind:'movie',originalLanguage:'en',language:'eng'},
+  {kind:'movie',originalLanguage:''}
+ ]){
+  const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};
+  const context={kind:item.kind,originalLanguage:item.originalLanguage,title:'Film'};
+  const player=Object.assign(Object.create(Player.prototype),{
+   session:1,menuGeneration:0,menu:'subtitle-download',item:{title:'Film',subtitleContext:context},
+   root:{querySelector:()=>panel},
+   options:{escape:String,preferences:()=>({subtitleLanguages:item.language||'chi'}),request(p,m,b,done){const call={done,body:b,abort(){}};calls.push(call);return call;}}
+  });
+  player.searchSubtitles();
+  assert.deepEqual(calls.map(call=>call.body.provider||'opensubtitles-public'),['opensubtitles-public']);
+ }
+});
+
 test('source priority preserves each provider order regardless of response order',()=>{
  for(const order of [[0,1],[1,0]]){
   const calls=[],results=subtitleResults(),panel={querySelector:s=>s==='.subtitle-results'?results:null};

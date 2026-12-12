@@ -782,7 +782,7 @@
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     this.sourceRequest = null; this.onlineKey = key; this.onlineIdentity = identity; this.onlineSelectionFocus = '';
     this.sourceOpen = true; this.sourceSuspended = false; this.sourceMode = 'online';
-    this.onlineContext = {kind:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,backdropThumbnailUrl:t.backdropThumbnailUrl,year:t.year,score:t.score,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
+    this.onlineContext = {kind:identity.kind,tmdbId:identity.tmdbId,imdbId:t.imdbId,originalLanguage:t.originalLanguage || '',title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,backdropThumbnailUrl:t.backdropThumbnailUrl,year:t.year,score:t.score,season:identity.season || 0,episode:identity.episode || 0,episodeName:(this.selectedEpisode || {}).episodeName || ''};
     this.sourceLayer.hidden = false;
     this.sourceLayer.innerHTML = '<section class="catalog-source-dialog online-source-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-source-title"><header class="catalog-source-header"><div><h2 id="catalog-source-title">' + this.e(t.title) + (identity.episode != null ? ' · 第 ' + identity.season + ' 季 · 第 ' + identity.episode + ' 集' : '') + '</h2></div><span class="source-header-actions">' + this.button('catalog-source-torrents',sourceFilterMarkup('magnet','种子资源',this.e.bind(this)),'aria-label="切换到种子资源"') + this.button('catalog-source-close','关闭','aria-label="关闭播放网站"') + '</span></header><div class="catalog-sources"></div></section>';
     this.sourceLayer.querySelector('[data-focus="catalog-source-close"]').onclick = function () { self.closeSources(); };
@@ -884,7 +884,7 @@
     if (!selected || !this.options.playMagnet || !this.detail) return;
     var t=this.detail,data=this.sourceData||{},identity=this.sourceIdentity||{};
     this.options.playMagnet(selected.magnet,returnFocus,{
-      kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,
+      kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,originalLanguage:t.originalLanguage || '',
       title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,backdropThumbnailUrl:t.backdropThumbnailUrl,year:t.year,score:t.score,
       season:selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
       episode:selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,

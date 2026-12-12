@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -42,6 +43,10 @@ func (p *publicSubtitleService) fetchDownload(ctx context.Context, id uint64) ([
 }
 
 func (p *publicSubtitleService) fetchDownloadFrom(ctx context.Context, target string) ([]byte, int, error) {
+	return p.fetchDownloadFromHost(ctx, target, "")
+}
+
+func (p *publicSubtitleService) fetchDownloadFromHost(ctx context.Context, target, allowedHost string) ([]byte, int, error) {
 	p.mu.Lock()
 	if p.slots == nil {
 		p.slots = make(chan struct{}, 2)
@@ -56,6 +61,17 @@ func (p *publicSubtitleService) fetchDownloadFrom(ctx context.Context, target st
 	}
 	client := *p.client
 	client.Timeout = 20 * time.Second
+	if allowedHost != "" {
+		allowedHost = strings.ToLower(allowedHost)
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			port := req.URL.Port()
+			if req.URL.Scheme != "https" || strings.ToLower(req.URL.Hostname()) != allowedHost ||
+				(port != "" && port != "443") || len(via) >= 5 {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}
+	}
 	for attempt := 1; attempt <= 2; attempt++ {
 		started := time.Now()
 		data, err := p.fetch(ctx, target, &client)

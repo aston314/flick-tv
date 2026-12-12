@@ -1,0 +1,436 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"net/url"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"tv.flick.local/core/internal/subtitlemeta"
+)
+
+const (
+	supplementalSubtitleTimeout = 7 * time.Second
+	supplementalSubtitleLimit   = 2 << 20
+	supplementalSubtitleTTL     = 30 * time.Minute
+	maxSupplementalSubtitleIDs  = 2048
+)
+
+type supplementalSubtitleFile struct {
+	URL       string
+	Host      string
+	FileName  string
+	Language  string
+	Release   string
+	ExpiresAt time.Time
+}
+
+type supplementalSubtitle struct {
+	ID       uint64
+	Provider string
+	FileName string
+	Language string
+	Release  string
+}
+
+func (s *Server) supplementalSubtitleSearch(w http.ResponseWriter, r *http.Request, body map[string]interface{}, provider string) {
+	var payload struct {
+		Query, Title, Languages, Locale string
+		Context                         subtitleIdentity `json:"subtitleContext"`
+	}
+	raw, _ := json.Marshal(body)
+	if json.Unmarshal(raw, &payload) != nil || (provider != "xunlei" && provider != "shooter") {
+		catalogError(w, http.StatusBadRequest, "字幕来源无效")
+		return
+	}
+	targetLanguage := requestedChineseSubtitleLanguage(payload.Languages)
+	if payload.Context.Kind != "movie" || !isNonChineseOriginalLanguage(payload.Context.OriginalLanguage) || targetLanguage == "" {
+		catalogError(w, http.StatusBadRequest, "该来源仅搜索非中文原片的中文字幕")
+		return
+	}
+	query := strings.TrimSpace(payload.Query)
+	if query == "" {
+		query = strings.TrimSpace(payload.Title)
+	}
+	if query == "" {
+		query = strings.TrimSpace(payload.Context.Title)
+	}
+	if query == "" || len(query) > 512 {
+		catalogError(w, http.StatusBadRequest, "字幕搜索片名无效")
+		return
+	}
+	// If the user did not edit the prefilled original title, domestic subtitle
+	// catalogs often match the localized title more reliably.
+	if payload.Context.DisplayTitle != "" &&
+		strings.EqualFold(strings.TrimSpace(query), strings.TrimSpace(payload.Context.Title)) &&
+		containsHan(payload.Context.DisplayTitle) {
+		query = strings.TrimSpace(payload.Context.DisplayTitle)
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), supplementalSubtitleTimeout)
+	defer cancel()
+	started := time.Now()
+	var items []supplementalSubtitle
+	var err error
+	switch provider {
+	case "xunlei":
+		items, err = s.publicSubs.searchXunlei(ctx, query, targetLanguage)
+	case "shooter":
+		items, err = s.publicSubs.searchShooter(ctx, query, targetLanguage)
+	}
+	status := "ok"
+	if err != nil {
+		status = "error"
+		log.Printf("subtitle_search provider=%s status=%s elapsed_ms=%d", provider, status, time.Since(started).Milliseconds())
+		catalogError(w, http.StatusBadGateway, "该字幕来源暂时不可用")
+		return
+	}
+	log.Printf("subtitle_search provider=%s status=%s matched_rows=%d elapsed_ms=%d", provider, status, len(items), time.Since(started).Milliseconds())
+	responseItems := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		row := map[string]interface{}{
+			"fileId": item.ID, "fileName": item.FileName, "release": item.Release,
+			"language": subtitleLanguage(item.Language), "languageLabel": subtitleLanguageLabel(item.Language),
+			"provider": item.Provider, "downloadsKnown": false, "hashMatch": false,
+			"hearingImpaired": false,
+		}
+		if item.Language == "chi" || item.Language == "zht" {
+			row["track"] = subtitlemeta.Describe(subtitlemeta.Input{
+				ID: item.ID, Language: item.Language,
+				Codec: strings.TrimPrefix(filepath.Ext(item.FileName), "."),
+			}, payload.Locale)
+		}
+		responseItems = append(responseItems, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"items": responseItems, "provider": provider, "matchMode": "title", "partial": false,
+	})
+}
+
+func requestedChineseSubtitleLanguage(value string) string {
+	for _, part := range strings.Split(value, ",") {
+		code := strings.ToLower(strings.TrimSpace(part))
+		switch code {
+		case "chi", "zho", "zh", "zh-cn", "zh-hans", "zh-sg", "zh-hans-cn":
+			return "chi"
+		case "zht", "zh-tw", "zh-hant", "zh-hk", "zh-mo", "zh-hant-tw":
+			return "zht"
+		}
+	}
+	return ""
+}
+
+func isNonChineseOriginalLanguage(value string) bool {
+	code := strings.ToLower(strings.TrimSpace(value))
+	if code == "" {
+		return false
+	}
+	base := strings.SplitN(strings.ReplaceAll(code, "_", "-"), "-", 2)[0]
+	switch base {
+	case "zh", "zho", "chi", "cmn", "yue", "wuu", "nan", "hak", "gan", "hsn",
+		"cdo", "cjy", "cpx", "czh", "czo", "mnp", "lzh", "och", "ltc":
+		return false
+	default:
+		return true
+	}
+}
+
+func containsHan(value string) bool {
+	for _, r := range value {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func subtitleLanguageLabel(code string) string {
+	switch code {
+	case "chi":
+		return "简体中文"
+	case "zht":
+		return "繁体中文"
+	default:
+		return "中文字幕"
+	}
+}
+
+func (p *publicSubtitleService) searchXunlei(ctx context.Context, query, targetLanguage string) ([]supplementalSubtitle, error) {
+	endpoint, err := url.Parse(p.xunleiSearch)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Xunlei endpoint")
+	}
+	values := endpoint.Query()
+	values.Set("name", query)
+	endpoint.RawQuery = values.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	data, err := p.fetchRequest(ctx, req, p.client, supplementalSubtitleLimit)
+	if err != nil {
+		return nil, err
+	}
+	var response struct {
+		Code json.Number `json:"code"`
+		Data []struct {
+			URL        string   `json:"url"`
+			Ext        string   `json:"ext"`
+			Name       string   `json:"name"`
+			SimpleName string   `json:"simple_name"`
+			Languages  []string `json:"languages"`
+		} `json:"data"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.UseNumber()
+	if decoder.Decode(&response) != nil || response.Code.String() != "0" || response.Data == nil {
+		return nil, fmt.Errorf("invalid Xunlei response")
+	}
+	items := make([]supplementalSubtitle, 0, len(response.Data))
+	seen := make(map[string]bool)
+	for _, row := range response.Data {
+		code, known := detectChineseSubtitleLanguage(row.Languages, row.SimpleName, row.Name)
+		if !known {
+			code = "zh"
+		}
+		if code != "zh" && code != targetLanguage {
+			continue
+		}
+		name := safeSupplementalSubtitleName(row.Name, query, row.Ext)
+		if name == "" {
+			continue
+		}
+		item, ok := p.rememberSupplementalSubtitle("xunlei", row.URL, name, code)
+		if !ok || seen[item.FileName+"\x00"+row.URL] {
+			continue
+		}
+		seen[item.FileName+"\x00"+row.URL] = true
+		items = append(items, item)
+		if len(items) == 30 {
+			break
+		}
+	}
+	return items, nil
+}
+
+func (p *publicSubtitleService) searchShooter(ctx context.Context, query, targetLanguage string) ([]supplementalSubtitle, error) {
+	endpoint, err := url.Parse(p.shooterSearch)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Shooter endpoint")
+	}
+	form := url.Values{"format": {"json"}, "lang": {"Chn"}, "pathinfo": {query}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	data, err := p.fetchRequest(ctx, req, p.client, supplementalSubtitleLimit)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 1 && data[0] == 0xff {
+		return nil, nil
+	}
+	var response []struct {
+		Description string `json:"Desc"`
+		Files       []struct {
+			Ext  string `json:"Ext"`
+			Link string `json:"Link"`
+		} `json:"Files"`
+	}
+	if json.Unmarshal(data, &response) != nil {
+		return nil, fmt.Errorf("invalid Shooter response")
+	}
+	items := make([]supplementalSubtitle, 0)
+	seen := make(map[string]bool)
+	for _, row := range response {
+		for _, file := range row.Files {
+			code, known := detectChineseSubtitleLanguage(nil, file.Ext, row.Description)
+			if !known {
+				// Shooter's Chn endpoint identifies the language as Chinese but
+				// does not consistently distinguish simplified from traditional.
+				code = "zh"
+			}
+			if code != "zh" && code != targetLanguage {
+				continue
+			}
+			name := safeSupplementalSubtitleName(row.Description, query, file.Ext)
+			if name == "" {
+				continue
+			}
+			item, ok := p.rememberSupplementalSubtitle("shooter", file.Link, name, code)
+			if !ok || seen[file.Link] {
+				continue
+			}
+			seen[file.Link] = true
+			items = append(items, item)
+			if len(items) == 30 {
+				return items, nil
+			}
+		}
+	}
+	return items, nil
+}
+
+func detectChineseSubtitleLanguage(labels []string, nameHints ...string) (string, bool) {
+	text := strings.ToLower(strings.Join(append(labels, nameHints...), " "))
+	simplified := strings.Contains(text, "简体") || strings.Contains(text, "簡體") ||
+		strings.Contains(text, "simplified") || strings.Contains(text, ".chs") ||
+		strings.Contains(text, ".sc.") || strings.Contains(text, "_chs") ||
+		strings.Contains(text, " gb2312") || strings.Contains(text, " gbk")
+	traditional := strings.Contains(text, "繁体") || strings.Contains(text, "繁體") ||
+		strings.Contains(text, "traditional") || strings.Contains(text, ".cht") ||
+		strings.Contains(text, ".tc.") || strings.Contains(text, "_cht") ||
+		strings.Contains(text, "big5")
+	if simplified == traditional {
+		return "", false
+	}
+	if simplified {
+		return "chi", true
+	}
+	return "zht", true
+}
+
+func safeSupplementalSubtitleName(name, fallback, extension string) string {
+	name = strings.TrimSpace(strings.ReplaceAll(name, "\\", "/"))
+	if name == "" {
+		name = fallback
+	}
+	name = path.Base(name)
+	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(extension)), ".")
+	if !validSupplementalSubtitleExtension(ext) {
+		ext = strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
+	}
+	if !validSupplementalSubtitleExtension(ext) {
+		return ""
+	}
+	if !strings.EqualFold(filepath.Ext(name), "."+ext) {
+		name += "." + ext
+	}
+	var clean strings.Builder
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			continue
+		}
+		clean.WriteRune(r)
+		if clean.Len() > 512 {
+			return ""
+		}
+	}
+	return strings.TrimSpace(clean.String())
+}
+
+func validSupplementalSubtitleExtension(extension string) bool {
+	switch strings.ToLower(extension) {
+	case "srt", "ass", "ssa", "vtt":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateSupplementalSubtitleURL(provider, rawURL string) (*url.URL, string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Fragment != "" {
+		return nil, "", fmt.Errorf("invalid supplemental subtitle URL")
+	}
+	port := parsed.Port()
+	if port != "" && port != "443" {
+		return nil, "", fmt.Errorf("invalid supplemental subtitle URL")
+	}
+	host := strings.ToLower(parsed.Hostname())
+	switch provider {
+	case "xunlei":
+		if host != "subtitle.v.geilijiasu.com" || !validSupplementalSubtitleExtension(strings.TrimPrefix(strings.ToLower(path.Ext(parsed.Path)), ".")) {
+			return nil, "", fmt.Errorf("invalid Xunlei subtitle URL")
+		}
+	case "shooter":
+		if host != "www.shooter.cn" || parsed.Path != "/api/subapi.php" ||
+			parsed.Query().Get("fetch") == "" || parsed.Query().Get("nonce") == "" {
+			return nil, "", fmt.Errorf("invalid Shooter subtitle URL")
+		}
+	default:
+		return nil, "", fmt.Errorf("unknown supplemental subtitle provider")
+	}
+	return parsed, host, nil
+}
+
+func supplementalSubtitleKey(provider string, id uint64) string {
+	return provider + ":" + strconv.FormatUint(id, 10)
+}
+
+func (p *publicSubtitleService) rememberSupplementalSubtitle(provider, rawURL, name, language string) (supplementalSubtitle, bool) {
+	parsed, host, err := validateSupplementalSubtitleURL(provider, rawURL)
+	if err != nil {
+		return supplementalSubtitle{}, false
+	}
+	name = safeSupplementalSubtitleName(name, "", strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), "."))
+	if name == "" {
+		return supplementalSubtitle{}, false
+	}
+	hash := sha256.Sum256([]byte(provider + "\x00" + parsed.String()))
+	// Keep the synthetic ID exactly representable by JavaScript Number, since
+	// the request bridge decodes JSON numbers before dispatching to this API.
+	id := binary.BigEndian.Uint64(hash[:8]) & (uint64(1)<<53 - 1)
+	if id == 0 {
+		id = 1
+	}
+	item := supplementalSubtitle{
+		ID: id, Provider: provider, FileName: name, Language: language, Release: strings.TrimSuffix(name, filepath.Ext(name)),
+	}
+	key := supplementalSubtitleKey(provider, id)
+	p.mu.Lock()
+	if p.supplementalFiles == nil {
+		p.supplementalFiles = make(map[string]supplementalSubtitleFile)
+	}
+	now := time.Now()
+	for existingKey, existing := range p.supplementalFiles {
+		if !existing.ExpiresAt.After(now) {
+			delete(p.supplementalFiles, existingKey)
+		}
+	}
+	for len(p.supplementalFiles) >= maxSupplementalSubtitleIDs {
+		oldestKey := ""
+		var oldest time.Time
+		for existingKey, existing := range p.supplementalFiles {
+			if oldestKey == "" || existing.ExpiresAt.Before(oldest) {
+				oldestKey, oldest = existingKey, existing.ExpiresAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(p.supplementalFiles, oldestKey)
+	}
+	p.supplementalFiles[key] = supplementalSubtitleFile{
+		URL: parsed.String(), Host: host, FileName: item.FileName, Language: language,
+		Release: item.Release, ExpiresAt: now.Add(supplementalSubtitleTTL),
+	}
+	p.mu.Unlock()
+	return item, true
+}
+
+func (p *publicSubtitleService) supplementalSubtitle(provider string, id uint64) (supplementalSubtitleFile, bool) {
+	key := supplementalSubtitleKey(provider, id)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	file, ok := p.supplementalFiles[key]
+	if !ok {
+		return supplementalSubtitleFile{}, false
+	}
+	if !file.ExpiresAt.After(time.Now()) {
+		delete(p.supplementalFiles, key)
+		return supplementalSubtitleFile{}, false
+	}
+	return file, true
+}

@@ -32,6 +32,7 @@ const maxSubtitleBytes = 8 << 20
 
 type subtitleIdentity struct {
 	Kind                 string  `json:"kind,omitempty"`
+	OriginalLanguage     string  `json:"originalLanguage,omitempty"`
 	TMDBID               int     `json:"tmdbId,omitempty"`
 	IMDB                 string  `json:"imdbId,omitempty"`
 	Title                string  `json:"title,omitempty"`
@@ -45,16 +46,25 @@ type subtitleIdentity struct {
 	EpisodeName          string  `json:"episodeName,omitempty"`
 }
 type publicSubtitleService struct {
-	search, download string
-	database         string
-	client           *http.Client
-	mu               sync.Mutex
-	downloads        map[string]chan struct{}
-	slots            chan struct{}
+	search, download, database  string
+	xunleiSearch, shooterSearch string
+	client                      *http.Client
+	mu                          sync.Mutex
+	downloads                   map[string]chan struct{}
+	slots                       chan struct{}
+	supplementalFiles           map[string]supplementalSubtitleFile
 }
 
 func newPublicSubtitleService() publicSubtitleService {
-	return publicSubtitleService{search: "https://rest.opensubtitles.org/search", download: "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/", database: "https://api.thesubtitledb.org", client: &http.Client{Timeout: 15 * time.Second}}
+	return publicSubtitleService{
+		search:            "https://rest.opensubtitles.org/search",
+		download:          "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/",
+		database:          "https://api.thesubtitledb.org",
+		xunleiSearch:      "https://api-shoulei-ssl.xunlei.com/oracle/subtitle",
+		shooterSearch:     "https://www.shooter.cn/api/subapi.php",
+		client:            &http.Client{Timeout: 15 * time.Second},
+		supplementalFiles: make(map[string]supplementalSubtitleFile),
+	}
 }
 
 type publicSubtitle struct {
@@ -167,6 +177,11 @@ func (p *publicSubtitleService) fetch(ctx context.Context, target string, client
 	if err != nil {
 		return nil, err
 	}
+	return p.fetchRequest(ctx, req, client, maxSubtitleBytes)
+}
+
+func (p *publicSubtitleService) fetchRequest(ctx context.Context, req *http.Request, client *http.Client, limit int64) ([]byte, error) {
+	req = req.WithContext(ctx)
 	req.Header.Set("User-Agent", "Flick-TV/0.1")
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	resp, err := client.Do(req)
@@ -177,12 +192,12 @@ func (p *publicSubtitleService) fetch(ctx context.Context, target string, client
 	if resp.StatusCode != 200 {
 		return nil, &subtitleFetchError{Code: "upstream_http", Status: resp.StatusCode, RetryAfter: subtitleRetryAfter(resp.Header.Get("Retry-After"))}
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSubtitleBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, subtitleNetworkError(err)
 	}
-	if len(data) > maxSubtitleBytes {
-		return nil, fmt.Errorf("字幕文件过大")
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("字幕响应过大")
 	}
 	return data, nil
 }
@@ -428,7 +443,22 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 	}
 	cacheKey := strconv.FormatUint(payload.FileID, 10)
 	target := s.publicSubs.download + cacheKey + ".srt"
-	if provider == "subtitledb" {
+	downloadHost := ""
+	if provider == "xunlei" || provider == "shooter" {
+		entry, ok := s.publicSubs.supplementalSubtitle(provider, payload.FileID)
+		if !ok {
+			catalogError(w, http.StatusNotFound, "字幕搜索结果已过期，请重新搜索")
+			return
+		}
+		parsed, host, validationErr := validateSupplementalSubtitleURL(provider, entry.URL)
+		if validationErr != nil || host != entry.Host {
+			catalogError(w, http.StatusBadRequest, "字幕下载地址无效")
+			return
+		}
+		target = parsed.String()
+		downloadHost = host
+		cacheKey = provider + "-" + cacheKey
+	} else if provider == "subtitledb" {
 		target = s.publicSubs.database + "/get/" + cacheKey
 		cacheKey = provider + "-" + cacheKey
 	}
@@ -466,7 +496,12 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
-	data, attempts, err := s.publicSubs.fetchDownloadFrom(ctx, target)
+	var data []byte
+	if downloadHost != "" {
+		data, attempts, err = s.publicSubs.fetchDownloadFromHost(ctx, target, downloadHost)
+	} else {
+		data, attempts, err = s.publicSubs.fetchDownloadFrom(ctx, target)
+	}
 	if err == nil && bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
 		var gz *gzip.Reader
 		gz, err = gzip.NewReader(bytes.NewReader(data))

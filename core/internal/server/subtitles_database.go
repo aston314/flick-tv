@@ -25,6 +25,8 @@ func subtitleProvider(provider string) string {
 		return "opensubtitles-public"
 	case "subtitledb":
 		return provider
+	case "xunlei", "shooter":
+		return provider
 	default:
 		return ""
 	}

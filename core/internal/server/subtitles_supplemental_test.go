@@ -1,6 +1,8 @@
 package server
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
+	"golang.org/x/text/transform"
 	product "tv.flick.local"
 )
 
@@ -85,7 +90,7 @@ func TestXunleiSubtitleSearchUsesLocalizedTitleAndSeparatesSimplifiedTraditional
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if requests.Load() != 1 || len(result.Items) != 1 || result.MatchMode != "title" {
+	if requests.Load() != 1 || len(result.Items) != 2 || result.MatchMode != "title" {
 		t.Fatalf("requests=%d result=%+v", requests.Load(), result)
 	}
 	item := result.Items[0]
@@ -95,6 +100,9 @@ func TestXunleiSubtitleSearchUsesLocalizedTitleAndSeparatesSimplifiedTraditional
 	}
 	if _, ok := s.publicSubs.supplementalSubtitle("xunlei", item.ID); !ok {
 		t.Fatal("validated download address was not retained for the selected row")
+	}
+	if result.Items[1].FileName != "unsupported.zip" {
+		t.Fatalf("ZIP result was not retained for download: %+v", result.Items[1])
 	}
 	traditional := strings.Replace(body, `"languages":"chi"`, `"languages":"zht"`, 1)
 	w = send(t, s, http.MethodPost, "/api/subtitles/search", traditional)
@@ -145,6 +153,7 @@ func TestShooterSubtitleSearchMapsOpaqueHTTPSLinksWithoutExposingThem(t *testing
 		Items []struct {
 			ID           uint64 `json:"fileId"`
 			Provider     string `json:"provider"`
+			FileName     string `json:"fileName"`
 			Language     string `json:"language"`
 			LanguageName string `json:"languageLabel"`
 			URL          string `json:"url"`
@@ -153,7 +162,7 @@ func TestShooterSubtitleSearchMapsOpaqueHTTPSLinksWithoutExposingThem(t *testing
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if requests.Load() != 1 || len(result.Items) != 1 {
+	if requests.Load() != 1 || len(result.Items) != 2 {
 		t.Fatalf("requests=%d result=%+v", requests.Load(), result)
 	}
 	item := result.Items[0]
@@ -163,6 +172,9 @@ func TestShooterSubtitleSearchMapsOpaqueHTTPSLinksWithoutExposingThem(t *testing
 	}
 	if _, ok := s.publicSubs.supplementalSubtitle("shooter", item.ID); !ok {
 		t.Fatal("validated opaque Shooter link was not retained")
+	}
+	if result.Items[1].FileName != "The Film release.zip" {
+		t.Fatalf("ZIP result was not retained for download: %+v", result.Items[1])
 	}
 }
 
@@ -177,18 +189,36 @@ func TestSupplementalSubtitleDownloadUsesServerValidatedURLAndProviderScopedCach
 	if !ok {
 		t.Fatal("expected a valid Xunlei result")
 	}
+	shooter, ok := s.publicSubs.rememberSupplementalSubtitle(
+		"shooter", "https://www.shooter.cn/api/subapi.php?fetch=archive&nonce=opaque", "test.zip", "zh", "chi",
+	)
+	if !ok {
+		t.Fatal("expected a valid Shooter result")
+	}
 	if _, exists := s.publicSubs.supplementalSubtitle("xunlei", first.ID); !exists {
 		t.Fatal("registered source URL was not found by provider/id")
 	}
+	archive := createSubtitleArchive(t, map[string][]byte{
+		"nested/test.chs.srt": encodeSubtitle(t, simplifiedchinese.GB18030.NewEncoder(), downloadableSubtitle),
+	})
 	var requested atomic.Int32
 	s.publicSubs.client.Transport = subtitleTransport(func(r *http.Request) (*http.Response, error) {
 		requested.Add(1)
-		if r.URL.Host != "subtitle.v.geilijiasu.com" || !strings.HasSuffix(r.URL.Path, "/test.srt") {
+		var response []byte
+		switch r.URL.Host {
+		case "subtitle.v.geilijiasu.com":
+			if !strings.HasSuffix(r.URL.Path, "/test.srt") {
+				t.Errorf("unexpected Xunlei download path: %s", r.URL)
+			}
+			response = []byte(downloadableSubtitle)
+		case "www.shooter.cn":
+			response = archive
+		default:
 			t.Errorf("unexpected download target: %s", r.URL)
 		}
 		return &http.Response{
 			StatusCode: http.StatusOK, Header: make(http.Header),
-			Body:    io.NopCloser(strings.NewReader(downloadableSubtitle)),
+			Body:    io.NopCloser(bytes.NewReader(response)),
 			Request: r,
 		}, nil
 	})
@@ -197,14 +227,91 @@ func TestSupplementalSubtitleDownloadUsesServerValidatedURLAndProviderScopedCach
 	if w.Code != http.StatusOK || requested.Load() != 1 || !strings.Contains(w.Body.String(), "Hello, everyone.") {
 		t.Fatalf("status=%d requests=%d body=%s", w.Code, requested.Load(), w.Body.String())
 	}
+	w = send(t, s, http.MethodPost, "/api/subtitles/download", fmt.Sprintf(
+		`{"provider":"shooter","fileId":%d,"language":"zh"}`, shooter.ID,
+	))
+	if w.Code != http.StatusOK || requested.Load() != 2 ||
+		!strings.Contains(w.Body.String(), "Hello, everyone.") || !strings.Contains(w.Body.String(), `"extension":"srt"`) {
+		t.Fatalf("Shooter ZIP download status=%d requests=%d body=%s", w.Code, requested.Load(), w.Body.String())
+	}
 	if w := send(t, s, http.MethodPost, "/api/subtitles/download", fmt.Sprintf(`{"provider":"shooter","fileId":%d}`, first.ID)); w.Code != http.StatusNotFound {
 		t.Fatalf("provider-scoped ID was accepted by another source: %d %s", w.Code, w.Body.String())
 	}
 }
 
+func TestSupplementalSubtitleNormalizerSupportsLegacyChineseEncodingsAndZIP(t *testing.T) {
+	srt := "1\n00:00:01,000 --> 00:00:02,000\n你好，世界。\n"
+	for _, sample := range []struct {
+		name     string
+		encoding transform.Transformer
+		language string
+		want     string
+	}{
+		{"GB18030", simplifiedchinese.GB18030.NewEncoder(), "chi", "你好，世界。"},
+		{"Big5", traditionalchinese.Big5.NewEncoder(), "zht", "你好，世界。"},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			raw := encodeSubtitle(t, sample.encoding, srt)
+			got, extension, err := normalizeSupplementalSubtitleData(raw, sample.language)
+			if err != nil || extension != "srt" || !strings.Contains(string(got), sample.want) {
+				t.Fatalf("normalized=%q extension=%q err=%v", got, extension, err)
+			}
+		})
+	}
+	simplified := encodeSubtitle(t, simplifiedchinese.GB18030.NewEncoder(), srt)
+	traditionalSRT := "1\n00:00:01,000 --> 00:00:02,000\n繁體字幕。\n"
+	traditional := encodeSubtitle(t, traditionalchinese.Big5.NewEncoder(), traditionalSRT)
+	archive := createSubtitleArchive(t, map[string][]byte{
+		"readme.txt":             []byte("not a subtitle"),
+		"movie.chs.srt":          simplified,
+		"movie.cht.subtitle.srt": traditional,
+	})
+	got, extension, err := normalizeSupplementalSubtitleData(archive, "zht")
+	if err != nil || extension != "srt" || !strings.Contains(string(got), "繁體字幕") {
+		t.Fatalf("ZIP normalization=%q extension=%q err=%v", got, extension, err)
+	}
+	got, extension, err = normalizeSupplementalSubtitleData(archive, "chi")
+	if err != nil || extension != "srt" || !strings.Contains(string(got), "你好") {
+		t.Fatalf("simplified ZIP normalization=%q extension=%q err=%v", got, extension, err)
+	}
+	if _, _, err := normalizeSupplementalSubtitleData([]byte("not a subtitle"), "chi"); err == nil {
+		t.Fatal("invalid subtitle text was accepted")
+	}
+}
+
+func encodeSubtitle(t *testing.T, transformer transform.Transformer, value string) []byte {
+	t.Helper()
+	encoded, _, err := transform.Bytes(transformer, []byte(value))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func createSubtitleArchive(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	archive := zip.NewWriter(&buffer)
+	for name, content := range files {
+		writer, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
 func TestSupplementalSubtitleURLValidationAndRedirectGuard(t *testing.T) {
 	for _, sample := range []struct{ provider, raw string }{
 		{"xunlei", "https://subtitle.v.geilijiasu.com/path/file.srt"},
+		{"xunlei", "https://subtitle.v.geilijiasu.com/path/archive.zip"},
+		{"xunlei", "https://subtitle.v.geilijiasu.com/path/no-extension"},
 		{"shooter", "https://www.shooter.cn/api/subapi.php?fetch=a&nonce=b"},
 	} {
 		if _, _, err := validateSupplementalSubtitleURL(sample.provider, sample.raw); err != nil {
@@ -214,7 +321,7 @@ func TestSupplementalSubtitleURLValidationAndRedirectGuard(t *testing.T) {
 	for _, sample := range []struct{ provider, raw string }{
 		{"xunlei", "http://subtitle.v.geilijiasu.com/path/file.srt"},
 		{"xunlei", "https://example.com/file.srt"},
-		{"xunlei", "https://subtitle.v.geilijiasu.com/file.zip"},
+		{"xunlei", "https://subtitle.v.geilijiasu.com/file.rar"},
 		{"shooter", "https://shooter.cn/api/subapi.php?fetch=a&nonce=b"},
 		{"shooter", "https://www.shooter.cn/api/subapi.php?fetch=a"},
 		{"shooter", "https://www.shooter.cn/redirect?fetch=a&nonce=b"},
@@ -245,6 +352,34 @@ func TestSupplementalSubtitleDownloadURLParserRejectsMalformedClientIDs(t *testi
 		w := send(t, s, http.MethodPost, "/api/subtitles/download", `{"provider":"xunlei","fileId":`+id+`}`)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("malformed id %s returned %d", id, w.Code)
+		}
+	}
+}
+
+func TestSupplementalSubtitleIDsKeepChineseScriptVariantsSeparate(t *testing.T) {
+	p := newPublicSubtitleService()
+	const rawURL = "https://subtitle.v.geilijiasu.com/archive.zip"
+	simplified, ok := p.rememberSupplementalSubtitle("xunlei", rawURL, "movie.zip", "zh", "chi")
+	if !ok {
+		t.Fatal("expected simplified search result")
+	}
+	traditional, ok := p.rememberSupplementalSubtitle("xunlei", rawURL, "movie.zip", "zh", "zht")
+	if !ok {
+		t.Fatal("expected traditional search result")
+	}
+	if simplified.ID == traditional.ID {
+		t.Fatal("script variants reused one opaque ID")
+	}
+	for _, sample := range []struct {
+		id   uint64
+		want string
+	}{
+		{simplified.ID, "chi"},
+		{traditional.ID, "zht"},
+	} {
+		file, ok := p.supplementalSubtitle("xunlei", sample.id)
+		if !ok || file.EncodingHint != sample.want {
+			t.Fatalf("result id=%d hint=%q found=%t", sample.id, file.EncodingHint, ok)
 		}
 	}
 }

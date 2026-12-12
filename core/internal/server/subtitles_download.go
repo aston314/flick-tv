@@ -72,9 +72,13 @@ func (p *publicSubtitleService) fetchDownloadFromHost(ctx context.Context, targe
 			return nil
 		}
 	}
+	downloadLimit := int64(maxSubtitleBytes)
+	if allowedHost != "" {
+		downloadLimit = maxSupplementalDownload
+	}
 	for attempt := 1; attempt <= 2; attempt++ {
 		started := time.Now()
-		data, err := p.fetch(ctx, target, &client)
+		data, err := p.fetchWithLimit(ctx, target, &client, downloadLimit)
 		if err == nil {
 			return data, attempt, nil
 		}

@@ -1,21 +1,30 @@
 package server
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
+	"golang.org/x/text/transform"
 	"tv.flick.local/core/internal/subtitlemeta"
 )
 
@@ -24,15 +33,19 @@ const (
 	supplementalSubtitleLimit   = 2 << 20
 	supplementalSubtitleTTL     = 30 * time.Minute
 	maxSupplementalSubtitleIDs  = 2048
+	maxSupplementalArchiveFiles = 256
+	maxSupplementalArchiveRead  = 32 << 20
+	maxSupplementalDownload     = 32 << 20
 )
 
 type supplementalSubtitleFile struct {
-	URL       string
-	Host      string
-	FileName  string
-	Language  string
-	Release   string
-	ExpiresAt time.Time
+	URL          string
+	Host         string
+	FileName     string
+	Language     string
+	EncodingHint string
+	Release      string
+	ExpiresAt    time.Time
 }
 
 type supplementalSubtitle struct {
@@ -210,7 +223,7 @@ func (p *publicSubtitleService) searchXunlei(ctx context.Context, query, targetL
 		if name == "" {
 			continue
 		}
-		item, ok := p.rememberSupplementalSubtitle("xunlei", row.URL, name, code)
+		item, ok := p.rememberSupplementalSubtitle("xunlei", row.URL, name, code, targetLanguage)
 		if !ok || seen[item.FileName+"\x00"+row.URL] {
 			continue
 		}
@@ -268,7 +281,7 @@ func (p *publicSubtitleService) searchShooter(ctx context.Context, query, target
 			if name == "" {
 				continue
 			}
-			item, ok := p.rememberSupplementalSubtitle("shooter", file.Link, name, code)
+			item, ok := p.rememberSupplementalSubtitle("shooter", file.Link, name, code, targetLanguage)
 			if !ok || seen[file.Link] {
 				continue
 			}
@@ -332,12 +345,174 @@ func safeSupplementalSubtitleName(name, fallback, extension string) string {
 
 func validSupplementalSubtitleExtension(extension string) bool {
 	switch strings.ToLower(extension) {
-	case "srt", "ass", "ssa", "vtt":
+	case "srt", "ass", "ssa", "vtt", "zip":
 		return true
 	default:
 		return false
 	}
 }
+
+func normalizeSupplementalSubtitleData(data []byte, language string) ([]byte, string, error) {
+	if len(data) == 0 || len(data) > maxSupplementalDownload {
+		return nil, "", fmt.Errorf("字幕文件为空或过大")
+	}
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) || bytes.HasPrefix(data, []byte("PK\x05\x06")) {
+		text, extension, err := extractSupplementalSubtitleArchive(data, language)
+		return text, extension, err
+	}
+	if len(data) > maxSubtitleBytes {
+		return nil, "", fmt.Errorf("字幕文件为空或过大")
+	}
+	text, err := decodeSupplementalSubtitleText(data, language)
+	if err != nil {
+		return nil, "", err
+	}
+	return text, supplementalSubtitleExtension(text), nil
+}
+
+func extractSupplementalSubtitleArchive(data []byte, language string) ([]byte, string, error) {
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, "", fmt.Errorf("字幕压缩包无效")
+	}
+	if len(archive.File) > maxSupplementalArchiveFiles {
+		return nil, "", fmt.Errorf("字幕压缩包内文件过多")
+	}
+	type candidate struct {
+		file     *zip.File
+		priority int
+	}
+	candidates := make([]candidate, 0, len(archive.File))
+	for _, entry := range archive.File {
+		if entry.FileInfo().IsDir() || entry.Mode()&0o170000 == 0o120000 {
+			continue
+		}
+		extension := strings.TrimPrefix(strings.ToLower(filepath.Ext(entry.Name)), ".")
+		priority := supplementalArchiveLanguagePriority(entry.Name, language)
+		switch extension {
+		case "srt":
+		case "ass", "ssa":
+			priority += 1
+		case "vtt":
+			priority += 2
+		default:
+			continue
+		}
+		if entry.UncompressedSize64 > maxSubtitleBytes || entry.UncompressedSize64 > maxSupplementalArchiveRead {
+			continue
+		}
+		candidates = append(candidates, candidate{file: entry, priority: priority})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].priority < candidates[j].priority
+	})
+	readBytes := int64(0)
+	for _, candidate := range candidates {
+		entry := candidate.file
+		remaining := int64(maxSupplementalArchiveRead) - readBytes
+		if remaining <= 0 || entry.UncompressedSize64 > uint64(remaining) {
+			continue
+		}
+		file, openErr := entry.Open()
+		if openErr != nil {
+			continue
+		}
+		readLimit := int64(maxSubtitleBytes + 1)
+		if remaining+1 < readLimit {
+			readLimit = remaining + 1
+		}
+		content, readErr := io.ReadAll(io.LimitReader(file, readLimit))
+		_ = file.Close()
+		readBytes += int64(len(content))
+		if readErr != nil || len(content) > maxSubtitleBytes || int64(len(content)) > remaining {
+			continue
+		}
+		extension := strings.TrimPrefix(strings.ToLower(filepath.Ext(entry.Name)), ".")
+		decoded, decodeErr := decodeSupplementalSubtitleText(content, language)
+		if decodeErr == nil {
+			return decoded, extension, nil
+		}
+	}
+	return nil, "", fmt.Errorf("字幕压缩包中没有可读取的字幕文件")
+}
+
+func supplementalArchiveLanguagePriority(name, language string) int {
+	lower := strings.ToLower(name)
+	simplified := strings.Contains(lower, "简体") || strings.Contains(lower, "简中") ||
+		strings.Contains(lower, ".chs") || strings.Contains(lower, "_chs") ||
+		strings.Contains(lower, "gb2312") || strings.Contains(lower, "gbk") ||
+		strings.Contains(lower, "gb18030") || strings.Contains(lower, "simplified")
+	traditional := strings.Contains(lower, "繁体") || strings.Contains(lower, "繁中") ||
+		strings.Contains(lower, ".cht") || strings.Contains(lower, "_cht") ||
+		strings.Contains(lower, "big5") || strings.Contains(lower, "traditional")
+	switch language {
+	case "zht":
+		if traditional {
+			return 0
+		}
+		if simplified {
+			return 4
+		}
+	case "chi":
+		if simplified {
+			return 0
+		}
+		if traditional {
+			return 4
+		}
+	}
+	return 2
+}
+
+func decodeSupplementalSubtitleText(data []byte, language string) ([]byte, error) {
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	if validSubtitleText(data) {
+		return data, nil
+	}
+	charsets := []encoding.Encoding{
+		simplifiedchinese.GB18030,
+		traditionalchinese.Big5,
+	}
+	if language == "zht" {
+		charsets[0], charsets[1] = charsets[1], charsets[0]
+	}
+	for _, charset := range charsets {
+		decoded, _, err := transform.Bytes(charset.NewDecoder(), data)
+		if err == nil && validSubtitleText(decoded) {
+			return decoded, nil
+		}
+	}
+	return nil, fmt.Errorf("字幕文件编码无效或内容格式不受支持")
+}
+
+func supplementalSubtitleExtension(data []byte) string {
+	text := strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff"))
+	if strings.Contains(strings.ToLower(text), "[events]") {
+		return "ass"
+	}
+	if strings.HasPrefix(strings.ToUpper(text), "WEBVTT") {
+		return "vtt"
+	}
+	return "srt"
+}
+
+func validSubtitleText(data []byte) bool {
+	if !utf8.Valid(data) {
+		return false
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff"))
+	if text == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	return strings.Contains(text, "-->") || strings.Contains(lower, "[events]")
+}
+
+/*
+	The normalizer intentionally lives only on the two supplemental Chinese
+	subtitle providers. The legacy OpenSubtitles download contract remains
+	UTF-8 SRT and is validated by its existing path.
+*/
 
 func validateSupplementalSubtitleURL(provider, rawURL string) (*url.URL, string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
@@ -351,7 +526,8 @@ func validateSupplementalSubtitleURL(provider, rawURL string) (*url.URL, string,
 	host := strings.ToLower(parsed.Hostname())
 	switch provider {
 	case "xunlei":
-		if host != "subtitle.v.geilijiasu.com" || !validSupplementalSubtitleExtension(strings.TrimPrefix(strings.ToLower(path.Ext(parsed.Path)), ".")) {
+		extension := strings.TrimPrefix(strings.ToLower(path.Ext(parsed.Path)), ".")
+		if host != "subtitle.v.geilijiasu.com" || (extension != "" && !validSupplementalSubtitleExtension(extension)) {
 			return nil, "", fmt.Errorf("invalid Xunlei subtitle URL")
 		}
 	case "shooter":
@@ -369,7 +545,7 @@ func supplementalSubtitleKey(provider string, id uint64) string {
 	return provider + ":" + strconv.FormatUint(id, 10)
 }
 
-func (p *publicSubtitleService) rememberSupplementalSubtitle(provider, rawURL, name, language string) (supplementalSubtitle, bool) {
+func (p *publicSubtitleService) rememberSupplementalSubtitle(provider, rawURL, name, language string, encodingHints ...string) (supplementalSubtitle, bool) {
 	parsed, host, err := validateSupplementalSubtitleURL(provider, rawURL)
 	if err != nil {
 		return supplementalSubtitle{}, false
@@ -378,7 +554,11 @@ func (p *publicSubtitleService) rememberSupplementalSubtitle(provider, rawURL, n
 	if name == "" {
 		return supplementalSubtitle{}, false
 	}
-	hash := sha256.Sum256([]byte(provider + "\x00" + parsed.String()))
+	encodingHint := ""
+	if len(encodingHints) > 0 {
+		encodingHint = encodingHints[0]
+	}
+	hash := sha256.Sum256([]byte(provider + "\x00" + parsed.String() + "\x00" + encodingHint))
 	// Keep the synthetic ID exactly representable by JavaScript Number, since
 	// the request bridge decodes JSON numbers before dispatching to this API.
 	id := binary.BigEndian.Uint64(hash[:8]) & (uint64(1)<<53 - 1)
@@ -413,7 +593,7 @@ func (p *publicSubtitleService) rememberSupplementalSubtitle(provider, rawURL, n
 		delete(p.supplementalFiles, oldestKey)
 	}
 	p.supplementalFiles[key] = supplementalSubtitleFile{
-		URL: parsed.String(), Host: host, FileName: item.FileName, Language: language,
+		URL: parsed.String(), Host: host, FileName: item.FileName, Language: language, EncodingHint: encodingHint,
 		Release: item.Release, ExpiresAt: now.Add(supplementalSubtitleTTL),
 	}
 	p.mu.Unlock()

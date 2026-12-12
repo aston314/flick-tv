@@ -173,11 +173,14 @@ func (p *publicSubtitleService) get(ctx context.Context, target string) ([]byte,
 	return p.fetch(ctx, target, p.client)
 }
 func (p *publicSubtitleService) fetch(ctx context.Context, target string, client *http.Client) ([]byte, error) {
+	return p.fetchWithLimit(ctx, target, client, maxSubtitleBytes)
+}
+func (p *publicSubtitleService) fetchWithLimit(ctx context.Context, target string, client *http.Client, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
-	return p.fetchRequest(ctx, req, client, maxSubtitleBytes)
+	return p.fetchRequest(ctx, req, client, limit)
 }
 
 func (p *publicSubtitleService) fetchRequest(ctx context.Context, req *http.Request, client *http.Client, limit int64) ([]byte, error) {
@@ -444,6 +447,7 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 	cacheKey := strconv.FormatUint(payload.FileID, 10)
 	target := s.publicSubs.download + cacheKey + ".srt"
 	downloadHost := ""
+	supplementalLanguage := ""
 	if provider == "xunlei" || provider == "shooter" {
 		entry, ok := s.publicSubs.supplementalSubtitle(provider, payload.FileID)
 		if !ok {
@@ -457,7 +461,14 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		}
 		target = parsed.String()
 		downloadHost = host
-		cacheKey = provider + "-" + cacheKey
+		supplementalLanguage = entry.EncodingHint
+		if entry.Language == "chi" || entry.Language == "zht" {
+			supplementalLanguage = entry.Language
+		}
+		if supplementalLanguage == "" {
+			supplementalLanguage = requestedChineseSubtitleLanguage(payload.Language)
+		}
+		cacheKey = provider + "-" + cacheKey + "-" + supplementalLanguage
 	} else if provider == "subtitledb" {
 		target = s.publicSubs.database + "/get/" + cacheKey
 		cacheKey = provider + "-" + cacheKey
@@ -477,7 +488,11 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 	cacheDir := filepath.Join(s.stateDir, "subtitles", "public-cache")
 	cachePath := filepath.Join(cacheDir, cacheKey+".json")
 	if s.stateDir != "" {
-		if info, err := os.Stat(cachePath); err == nil && info.Size() <= maxSubtitleBytes && time.Since(info.ModTime()) < 30*24*time.Hour {
+		cacheLimit := int64(maxSubtitleBytes + (1 << 20))
+		if downloadHost != "" {
+			cacheLimit = maxSupplementalDownload + (1 << 20)
+		}
+		if info, err := os.Stat(cachePath); err == nil && info.Size() <= cacheLimit && time.Since(info.ModTime()) < 30*24*time.Hour {
 			if raw, err := os.ReadFile(cachePath); err == nil {
 				var value map[string]interface{}
 				if json.Unmarshal(raw, &value) == nil {
@@ -506,7 +521,11 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		var gz *gzip.Reader
 		gz, err = gzip.NewReader(bytes.NewReader(data))
 		if err == nil {
-			data, err = io.ReadAll(io.LimitReader(gz, maxSubtitleBytes+1))
+			limit := int64(maxSubtitleBytes + 1)
+			if downloadHost != "" {
+				limit = maxSupplementalDownload + 1
+			}
+			data, err = io.ReadAll(io.LimitReader(gz, limit))
 			gz.Close()
 		}
 	}
@@ -515,22 +534,35 @@ func (s *Server) publicSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 		subtitleDownloadError(w, err, attempts)
 		return
 	}
-	if len(data) > maxSubtitleBytes || !utf8.Valid(data) {
-		downloadErr = fmt.Errorf("字幕文件编码无效，请选择其他版本")
-		subtitleDownloadError(w, downloadErr, attempts)
-		return
-	}
-	text := strings.TrimPrefix(string(data), "\ufeff")
-	ext := "srt"
-	if strings.Contains(strings.ToLower(text), "[events]") {
-		ext = "ass"
-	} else if strings.HasPrefix(text, "WEBVTT") {
-		ext = "vtt"
-	}
-	if !strings.Contains(text, "-->") && ext != "ass" {
-		downloadErr = fmt.Errorf("下载结果不是有效的文本字幕，请选择其他版本")
-		subtitleDownloadError(w, downloadErr, attempts)
-		return
+	var text string
+	var ext string
+	if downloadHost != "" {
+		var normalized []byte
+		normalized, ext, err = normalizeSupplementalSubtitleData(data, supplementalLanguage)
+		if err != nil {
+			downloadErr = err
+			subtitleDownloadError(w, err, attempts)
+			return
+		}
+		text = string(normalized)
+	} else {
+		if len(data) > maxSubtitleBytes || !utf8.Valid(data) {
+			downloadErr = fmt.Errorf("字幕文件编码无效，请选择其他版本")
+			subtitleDownloadError(w, downloadErr, attempts)
+			return
+		}
+		text = strings.TrimPrefix(string(data), "\ufeff")
+		ext = "srt"
+		if strings.Contains(strings.ToLower(text), "[events]") {
+			ext = "ass"
+		} else if strings.HasPrefix(text, "WEBVTT") {
+			ext = "vtt"
+		}
+		if !strings.Contains(text, "-->") && ext != "ass" {
+			downloadErr = fmt.Errorf("下载结果不是有效的文本字幕，请选择其他版本")
+			subtitleDownloadError(w, downloadErr, attempts)
+			return
+		}
 	}
 	value := map[string]interface{}{"text": text, "extension": ext, "language": payload.Language, "fileName": strconv.FormatUint(payload.FileID, 10) + "." + ext, "cached": false, "downloadAttempts": attempts}
 	if s.stateDir != "" {

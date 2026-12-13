@@ -7,7 +7,7 @@
   function budget(group) { return group === 'regional' ? 45000 : 30000; }
   function remaining(group, started, now) { return Math.max(0, budget(group) - Math.max(0, now - started)); }
   function retry(error, attempts, elapsed, group) {
-    if (!error || attempts || elapsed > 5000 || budget(group) - elapsed < 5000 || Number(error.retryAfter) > 0) return false;
+    if (!error || attempts || Number(error.attempts) >= 2 || elapsed > 5000 || budget(group) - elapsed < 5000 || Number(error.retryAfter) > 0) return false;
     if (Number(error.status) === 404 || Number(error.upstreamStatus) === 404 || error.code === 'no_resource' || error.code === 'endpoint_unavailable' || error.code === 'playback_link_unavailable') return false;
     if (error.code === 'connection' || error.code === 'timeout') return true;
     return !error.code && error.status === 502 && /^(请求超时：|连接失败：)/.test(error.message || '');

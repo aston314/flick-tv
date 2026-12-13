@@ -111,12 +111,16 @@ func onlineNotFoundKind(stage, contentType string, snippet []byte) string {
 func writeOnlineError(w http.ResponseWriter, err error) {
 	body := map[string]interface{}{"error": err.Error(), "code": onlineErrorCode(err)}
 	var upstream *onlineUpstreamFailure
+	var connection *onlineConnectionFailure
 	if errors.As(err, &upstream) {
 		body["upstreamStatus"] = upstream.status
 		if upstream.retryAfter > 0 {
 			body["retryAfter"] = upstream.retryAfter
 			w.Header().Set("Retry-After", strconv.Itoa(upstream.retryAfter))
 		}
+	}
+	if errors.As(err, &connection) && connection.attempts > 0 {
+		body["attempts"] = connection.attempts
 	}
 	writeJSON(w, http.StatusBadGateway, body)
 }
@@ -126,6 +130,7 @@ type onlineNetworkEvent struct {
 	At          time.Time `json:"at"`
 	Provider    string    `json:"provider"`
 	Stage       string    `json:"stage"`
+	Attempts    int       `json:"attempts,omitempty"`
 	Host        string    `json:"host"`
 	Status      int       `json:"httpStatus"`
 	Protocol    string    `json:"protocol,omitempty"`
@@ -161,7 +166,7 @@ func (j *onlineNetworkJournal) record(e onlineNetworkEvent) {
 		j.count++
 	}
 	j.mu.Unlock()
-	log.Printf("online_network request=%d provider=%q stage=%s host=%s http_status=%d protocol=%s cache_hit=%t reused=%t dns_ms=%d connect_ms=%d tls_ms=%d first_byte_ms=%d body_ms=%d total_ms=%d code=%s error_stage=%s", e.RequestID, e.Provider, e.Stage, e.Host, e.Status, e.Protocol, e.CacheHit, e.Reused, e.DNSMS, e.ConnectMS, e.TLSMS, e.FirstByteMS, e.BodyMS, e.TotalMS, e.ErrorCode, e.ErrorStage)
+	log.Printf("online_network request=%d provider=%q stage=%s attempts=%d host=%s http_status=%d protocol=%s cache_hit=%t reused=%t dns_ms=%d connect_ms=%d tls_ms=%d first_byte_ms=%d body_ms=%d total_ms=%d code=%s error_stage=%s", e.RequestID, e.Provider, e.Stage, e.Attempts, e.Host, e.Status, e.Protocol, e.CacheHit, e.Reused, e.DNSMS, e.ConnectMS, e.TLSMS, e.FirstByteMS, e.BodyMS, e.TotalMS, e.ErrorCode, e.ErrorStage)
 }
 
 func (j *onlineNetworkJournal) snapshot() []onlineNetworkEvent {
@@ -292,11 +297,12 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 		mu.Unlock()
 		s.network.record(copy)
 	}()
-	requestCtx, cancelRequest := context.WithCancel(ctx)
+	requestTraceCtx := httptrace.WithClientTrace(ctx, trace)
+	response, cancelRequest, attempts, requestErr := doGETWithRetry(requestTraceCtx, client, req)
 	defer cancelRequest()
-	response, requestErr := client.Do(req.WithContext(httptrace.WithClientTrace(requestCtx, trace)))
+	event.Attempts = attempts
 	if requestErr != nil {
-		return nil, false, onlineConnectionError(provider, requestErr)
+		return nil, false, onlineConnectionError(provider, requestErr, attempts)
 	}
 	defer response.Body.Close()
 	mu.Lock()
@@ -318,7 +324,7 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 				timer.Stop()
 			}
 			if errors.Is(ctx.Err(), context.Canceled) {
-				return nil, false, onlineConnectionError(provider, ctx.Err())
+				return nil, false, onlineConnectionError(provider, ctx.Err(), attempts)
 			}
 			failure.kind = onlineNotFoundKind(stage, response.Header.Get("Content-Type"), snippet)
 			failure.retryAfter = 0
@@ -328,7 +334,7 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 	bodyStarted = time.Now()
 	data, err = io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
 	if err != nil {
-		return nil, false, onlineConnectionError(provider, err)
+		return nil, false, onlineConnectionError(provider, err, attempts)
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, false, &onlinePayloadFailure{provider: provider, message: "返回的数据过大，请重试"}

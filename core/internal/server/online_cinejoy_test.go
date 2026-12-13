@@ -93,15 +93,22 @@ func TestCinejoyDistinguishesHeaderAndBodyTimeoutFromCancellation(t *testing.T) 
 				return &http.Response{StatusCode: 200, Body: cinejoyTimeoutBody{}, Header: make(http.Header)}, nil
 			})
 			_, err := s.resolveProvider(context.Background(), "cinejoy", sourceIdentity{Kind: "movie", TMDBID: 603})
-			if calls != 1 || err == nil {
-				t.Fatal("backend must not multiply the UI retry", calls, err)
+			expectedCalls := 1
+			if stage == "headers" {
+				expectedCalls = upstreamMaxAutomaticGetAttempt
+			}
+			if calls != expectedCalls || err == nil {
+				t.Fatal("unexpected bounded retry behavior", calls, err)
 			}
 			if stage == "cancel" {
 				if !errors.Is(err, context.Canceled) || onlineRequestTimedOut(err) {
 					t.Fatal(err)
 				}
-			} else if err.Error() != "请求超时：Cinejoy，请重试" || !onlineRequestTimedOut(err) {
-				t.Fatal(err)
+			} else {
+				var failure *onlineConnectionFailure
+				if err.Error() != "请求超时：Cinejoy，请重试" || !onlineRequestTimedOut(err) || !errors.As(err, &failure) || failure.attempts != expectedCalls {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

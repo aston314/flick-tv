@@ -212,8 +212,12 @@ func TestMovieProviderFailuresAreClassifiedAndNotCached(t *testing.T) {
 				t.Fatal(r)
 			}
 		}
-		if calls.Load() != 2 {
-			t.Fatal(calls.Load())
+		expectedCalls := int32(2)
+		if errors.Is(cause, context.DeadlineExceeded) {
+			expectedCalls = 4
+		}
+		if calls.Load() != expectedCalls {
+			t.Fatal(calls.Load(), expectedCalls)
 		}
 	}
 }

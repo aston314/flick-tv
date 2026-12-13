@@ -10,7 +10,6 @@ import (
 	"html"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -42,6 +41,7 @@ type providerStatus struct {
 	Count     int    `json:"count"`
 	Message   string `json:"message,omitempty"`
 	Code      string `json:"code,omitempty"`
+	Attempts  int    `json:"attempts,omitempty"`
 	ElapsedMS int64  `json:"elapsedMs,omitempty"`
 }
 type sourceResult struct {
@@ -53,7 +53,7 @@ type sourceResult struct {
 }
 
 func newSourceService() sourceService {
-	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
+	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", client: &http.Client{Transport: newUpstreamTransport(), Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
 }
 func (s *sourceService) get(ctx context.Context, target string, value interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
@@ -62,36 +62,50 @@ func (s *sourceService) get(ctx context.Context, target string, value interface{
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "FlickTV/0.1")
-	resp, err := s.client.Do(req)
+	started := time.Now()
+	resp, cancel, attempts, err := doGETWithRetry(ctx, s.client, req)
+	defer cancel()
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			return &sourceFetchError{Code: "cancelled", Message: "搜索已取消"}
+			logSourceRequest(req.URL.Hostname(), attempts, 0, time.Since(started), "cancelled")
+			return &sourceFetchError{Code: "cancelled", Message: "搜索已取消", Attempts: attempts}
 		}
-		var ne net.Error
-		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
-			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源"}
+		if onlineRequestTimedOut(err) {
+			logSourceRequest(req.URL.Hostname(), attempts, 0, time.Since(started), "timeout")
+			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源", Attempts: attempts}
 		}
-		return &sourceFetchError{Code: "connection", Message: "连接失败，请重试此来源"}
+		logSourceRequest(req.URL.Hostname(), attempts, 0, time.Since(started), "connection")
+		return &sourceFetchError{Code: "connection", Message: "连接失败，请重试此来源", Attempts: attempts}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return &sourceFetchError{Code: "http", Message: fmt.Sprintf("服务返回 HTTP %d", resp.StatusCode)}
+		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "http")
+		return &sourceFetchError{Code: "http", Message: fmt.Sprintf("服务返回 HTTP %d", resp.StatusCode), Attempts: attempts}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024+1))
 	if err != nil {
-		var ne net.Error
-		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
-			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源"}
+		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "body")
+		if onlineRequestTimedOut(err) {
+			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源", Attempts: attempts}
 		}
-		return &sourceFetchError{Code: "incomplete", Message: "响应中断，请重试此来源"}
+		return &sourceFetchError{Code: "incomplete", Message: "响应中断，请重试此来源", Attempts: attempts}
 	}
 	if len(data) > 4*1024*1024 {
+		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "oversized")
 		return fmt.Errorf("响应不完整或过大")
 	}
 	if json.Unmarshal(data, value) != nil {
+		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "invalid_json")
 		return fmt.Errorf("无法解析资源数据")
 	}
+	if attempts > 1 {
+		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "ok")
+	}
 	return nil
+}
+
+func logSourceRequest(host string, attempts, status int, elapsed time.Duration, code string) {
+	log.Printf("source_http host=%s attempts=%d http_status=%d elapsed_ms=%d result=%s", host, attempts, status, elapsed.Milliseconds(), code)
 }
 func normalizeIMDB(value string) string {
 	value = strings.TrimSpace(strings.TrimPrefix(strings.ToLower(value), "tt"))
@@ -526,7 +540,7 @@ func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceRes
 		r, e := s.television(ctx, imdb)
 		if e != nil {
 			result.Partial = true
-			result.Providers = append(result.Providers, providerStatus{Name: "EZTV", Status: "error", Message: e.Error()})
+			result.Providers = append(result.Providers, providerStatus{Name: "EZTV", Status: "error", Message: e.Error(), Attempts: sourceErrorAttempts(e)})
 		} else {
 			result = r
 		}
@@ -552,6 +566,7 @@ func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceRes
 				if e != nil {
 					statuses[i].Status = "error"
 					statuses[i].Message = e.Error()
+					statuses[i].Attempts = sourceErrorAttempts(e)
 				}
 			}(i, name)
 		}
@@ -615,6 +630,14 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	}
 	log.Printf("torrent_search kind=%s status=%s provider_count=%d item_count=%d partial=%t elapsed_ms=%d", identity.Kind, searchStatus, len(result.Providers), len(result.Items), result.Partial, time.Since(started).Milliseconds())
 	writeJSON(w, 200, map[string]interface{}{"identity": identity, "imdbId": imdb, "configured": true, "fixture": false, "items": result.Items, "providers": result.Providers, "partial": result.Partial, "total": result.Total})
+}
+
+func sourceErrorAttempts(err error) int {
+	var failure *sourceFetchError
+	if errors.As(err, &failure) {
+		return failure.Attempts
+	}
+	return 0
 }
 
 func compactSourceTitle(title string) string {

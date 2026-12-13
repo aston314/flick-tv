@@ -12,6 +12,7 @@ test('one fast transport failure can retry within the original lookup budget',()
 });
 test('HTTP failures, throttling, cancellation and invalid results do not auto retry',()=>{
  for(const error of [{code:'upstream_http',status:502},{code:'upstream_http',status:502,upstreamStatus:429},{code:'cancelled'},{code:'invalid_response'},{code:'budget_exhausted'},{code:'timeout',retryAfter:5},{status:502,message:'暂无资源'}])assert.equal(P.retry(error,0,500,'online'),false);
+ assert.equal(P.retry({code:'timeout',attempts:2},0,500,'online'),false);
  assert.equal(P.retry({status:502,message:'请求超时：Hexa，请重试'},0,500,'online'),true);
 });
 test('404 failures never retry and lookup, endpoint and playback errors keep separate copy',()=>{

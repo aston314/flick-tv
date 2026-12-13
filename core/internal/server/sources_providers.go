@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-type sourceFetchError struct{ Code, Message string }
+type sourceFetchError struct {
+	Code, Message string
+	Attempts      int
+}
 
 func (e *sourceFetchError) Error() string { return e.Message }
 
@@ -92,6 +95,7 @@ func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string
 		var failure *sourceFetchError
 		if errors.As(err, &failure) {
 			status.Code = failure.Code
+			status.Attempts = failure.Attempts
 		}
 	}
 	result := sourceResult{IMDBID: imdb, Items: mergeChoices(items), Providers: []providerStatus{status}, Partial: err != nil}

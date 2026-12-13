@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -59,15 +58,14 @@ type onlineService struct {
 }
 
 func newOnlineService() onlineService {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ForceAttemptHTTP2 = true
-	transport.ResponseHeaderTimeout = 25 * time.Second
+	transport := newUpstreamTransport()
 	return onlineService{base: "https://vidrock.to", sdkBase: "https://sdk.vidsrc.party", manifests: newOnlineManifestStore(), regional: regionalProviderConfig(), lookups: newOnlineLookupCache(), network: &onlineNetworkJournal{}, client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 type onlineConnectionFailure struct {
 	provider string
 	timeout  bool
+	attempts int
 	cause    error
 }
 
@@ -79,13 +77,12 @@ func (e *onlineConnectionFailure) Error() string {
 }
 func (e *onlineConnectionFailure) Unwrap() error { return e.cause }
 
-func onlineConnectionError(provider string, err error) error {
-	return &onlineConnectionFailure{provider: provider, timeout: onlineRequestTimedOut(err), cause: err}
-}
-
-func onlineRequestTimedOut(err error) bool {
-	var networkError net.Error
-	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout())
+func onlineConnectionError(provider string, err error, attempts ...int) error {
+	count := 0
+	if len(attempts) > 0 {
+		count = attempts[0]
+	}
+	return &onlineConnectionFailure{provider: provider, timeout: onlineRequestTimedOut(err), attempts: count, cause: err}
 }
 
 func logOnlineResolve(provider string, started time.Time, err error, items int) {

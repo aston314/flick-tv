@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -41,6 +43,26 @@ func TestOnlineUpstreamHTTPStatusAndRetryAfterSurviveAPI(t *testing.T) {
 		if calls != 2 {
 			t.Fatal("HTTP failure was cached or automatically retried", calls)
 		}
+	}
+}
+
+func TestOnlineConnectionFailureReportsInternalAttemptsForUI(t *testing.T) {
+	s := New(product.Load(), "test", false, "")
+	calls := 0
+	s.online.client.Transport = onlineRoundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("temporary connect failure")}
+	})
+	response := send(t, s, "POST", "/api/player/online", `{"provider":"hexa","kind":"movie","tmdbId":603}`)
+	var body struct {
+		Code     string `json:"code"`
+		Attempts int    `json:"attempts"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusBadGateway || body.Code != "connection" || body.Attempts != upstreamMaxAutomaticGetAttempt || calls != upstreamMaxAutomaticGetAttempt {
+		t.Fatalf("status=%d body=%+v calls=%d", response.Code, body, calls)
 	}
 }
 

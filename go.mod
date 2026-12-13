@@ -4,6 +4,7 @@ go 1.23.0
 
 require (
 	github.com/abadojack/whatlanggo v1.0.1
+	golang.org/x/net v0.41.0
 	golang.org/x/text v0.28.0
 )
 

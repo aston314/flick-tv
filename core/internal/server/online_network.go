@@ -298,19 +298,21 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 		s.network.record(copy)
 	}()
 	requestTraceCtx := httptrace.WithClientTrace(ctx, trace)
-	response, cancelRequest, attempts, requestErr := doGETWithRetry(requestTraceCtx, client, req)
-	defer cancelRequest()
+	budgetCtx, cancelBudget := upstreamRequestBudget(requestTraceCtx, client)
+	defer cancelBudget()
+	response, cancelRequest, attempts, requestErr := doGETWithRetry(budgetCtx, client, req)
+	defer func() { cancelRequest() }()
 	event.Attempts = attempts
 	if requestErr != nil {
 		return nil, false, onlineConnectionError(provider, requestErr, attempts)
 	}
-	defer response.Body.Close()
 	mu.Lock()
 	event.Status = response.StatusCode
 	event.Protocol = response.Proto
 	phase = "body"
 	mu.Unlock()
 	if response.StatusCode != http.StatusOK {
+		defer response.Body.Close()
 		mu.Lock()
 		phase = "http_status"
 		mu.Unlock()
@@ -332,9 +334,40 @@ func (s *onlineService) onlineMetadata(ctx context.Context, client *http.Client,
 		return nil, false, failure
 	}
 	bodyStarted = time.Now()
-	data, err = io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	data, response, cancelRequest, attempts, err = readResponseBodyWithRetry(budgetCtx, client, req, response, cancelRequest, attempts, maxBytes)
+	event.Attempts = attempts
+	if response != nil {
+		mu.Lock()
+		event.Status = response.StatusCode
+		event.Protocol = response.Proto
+		mu.Unlock()
+		defer response.Body.Close()
+	}
 	if err != nil {
 		return nil, false, onlineConnectionError(provider, err, attempts)
+	}
+	if response == nil {
+		return nil, false, onlineConnectionError(provider, errors.New("empty upstream response"), attempts)
+	}
+	if response.StatusCode != http.StatusOK {
+		mu.Lock()
+		phase = "http_status"
+		mu.Unlock()
+		failure := &onlineUpstreamFailure{provider: provider, status: response.StatusCode, retryAfter: retryAfterSeconds(response.Header.Get("Retry-After"))}
+		if response.StatusCode == http.StatusNotFound {
+			var snippet []byte
+			if stage == "resolve" {
+				timer := time.AfterFunc(200*time.Millisecond, cancelRequest)
+				snippet, _ = io.ReadAll(io.LimitReader(response.Body, 4096))
+				timer.Stop()
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, false, onlineConnectionError(provider, ctx.Err(), attempts)
+			}
+			failure.kind = onlineNotFoundKind(stage, response.Header.Get("Content-Type"), snippet)
+			failure.retryAfter = 0
+		}
+		return nil, false, failure
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, false, &onlinePayloadFailure{provider: provider, message: "返回的数据过大，请重试"}

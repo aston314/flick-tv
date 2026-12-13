@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -63,8 +62,10 @@ func (s *sourceService) get(ctx context.Context, target string, value interface{
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "FlickTV/0.1")
 	started := time.Now()
-	resp, cancel, attempts, err := doGETWithRetry(ctx, s.client, req)
-	defer cancel()
+	budgetCtx, cancelBudget := upstreamRequestBudget(ctx, s.client)
+	defer cancelBudget()
+	resp, cancel, attempts, err := doGETWithRetry(budgetCtx, s.client, req)
+	defer func() { cancel() }()
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			logSourceRequest(req.URL.Hostname(), attempts, 0, time.Since(started), "cancelled")
@@ -77,18 +78,34 @@ func (s *sourceService) get(ctx context.Context, target string, value interface{
 		logSourceRequest(req.URL.Hostname(), attempts, 0, time.Since(started), "connection")
 		return &sourceFetchError{Code: "connection", Message: "连接失败，请重试此来源", Attempts: attempts}
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		defer resp.Body.Close()
 		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "http")
 		return &sourceFetchError{Code: "http", Message: fmt.Sprintf("服务返回 HTTP %d", resp.StatusCode), Attempts: attempts}
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024+1))
+	data, resp, cancel, attempts, err := readResponseBodyWithRetry(budgetCtx, s.client, req, resp, cancel, attempts, 4*1024*1024)
+	defer func() {
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+	}()
 	if err != nil {
-		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "body")
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		logSourceRequest(req.URL.Hostname(), attempts, status, time.Since(started), "body")
 		if onlineRequestTimedOut(err) {
 			return &sourceFetchError{Code: "timeout", Message: "搜索超时，请重试此来源", Attempts: attempts}
 		}
 		return &sourceFetchError{Code: "incomplete", Message: "响应中断，请重试此来源", Attempts: attempts}
+	}
+	if resp == nil {
+		return &sourceFetchError{Code: "incomplete", Message: "响应中断，请重试此来源", Attempts: attempts}
+	}
+	if resp.StatusCode != 200 {
+		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "http")
+		return &sourceFetchError{Code: "http", Message: fmt.Sprintf("服务返回 HTTP %d", resp.StatusCode), Attempts: attempts}
 	}
 	if len(data) > 4*1024*1024 {
 		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "oversized")
@@ -102,6 +119,13 @@ func (s *sourceService) get(ctx context.Context, target string, value interface{
 		logSourceRequest(req.URL.Hostname(), attempts, resp.StatusCode, time.Since(started), "ok")
 	}
 	return nil
+}
+
+func upstreamRequestBudget(ctx context.Context, client *http.Client) (context.Context, context.CancelFunc) {
+	if client != nil && client.Timeout > 0 {
+		return context.WithTimeout(ctx, client.Timeout)
+	}
+	return context.WithCancel(ctx)
 }
 
 func logSourceRequest(host string, attempts, status int, elapsed time.Duration, code string) {

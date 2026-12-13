@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand"
 	"net"
 	"net/http"
 	"net/url"
@@ -49,6 +50,7 @@ type publicSubtitleService struct {
 	search, download, database  string
 	xunleiSearch, shooterSearch string
 	client                      *http.Client
+	requestTimeout              time.Duration
 	mu                          sync.Mutex
 	downloads                   map[string]chan struct{}
 	slots                       chan struct{}
@@ -62,7 +64,8 @@ func newPublicSubtitleService() publicSubtitleService {
 		database:          "https://api.thesubtitledb.org",
 		xunleiSearch:      "https://api-shoulei-ssl.xunlei.com/oracle/subtitle",
 		shooterSearch:     "https://www.shooter.cn/api/subapi.php",
-		client:            &http.Client{Timeout: 15 * time.Second},
+		client:            &http.Client{Timeout: 15 * time.Second, Transport: newUpstreamTransport()},
+		requestTimeout:    15 * time.Second,
 		supplementalFiles: make(map[string]supplementalSubtitleFile),
 	}
 }
@@ -170,7 +173,11 @@ func matchesSubtitleIdentity(row publicSubtitle, identity subtitleIdentity) bool
 	return identity.Episode == 0 || episode == 0 || episode == identity.Episode
 }
 func (p *publicSubtitleService) get(ctx context.Context, target string) ([]byte, error) {
-	return p.fetch(ctx, target, p.client)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	return p.fetchRequestWithRetry(ctx, req, p.client, maxSubtitleBytes)
 }
 func (p *publicSubtitleService) fetch(ctx context.Context, target string, client *http.Client) ([]byte, error) {
 	return p.fetchWithLimit(ctx, target, client, maxSubtitleBytes)
@@ -184,25 +191,119 @@ func (p *publicSubtitleService) fetchWithLimit(ctx context.Context, target strin
 }
 
 func (p *publicSubtitleService) fetchRequest(ctx context.Context, req *http.Request, client *http.Client, limit int64) ([]byte, error) {
-	req = req.WithContext(ctx)
+	if req == nil {
+		return nil, errors.New("nil subtitle request")
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	attemptCtx, cancelAttempt := context.WithCancel(ctx)
+	defer cancelAttempt()
+	req = req.Clone(attemptCtx)
 	req.Header.Set("User-Agent", "Flick-TV/0.1")
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, subtitleNetworkError(err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		_ = resp.Body.Close()
 		return nil, &subtitleFetchError{Code: "upstream_http", Status: resp.StatusCode, RetryAfter: subtitleRetryAfter(resp.Header.Get("Retry-After"))}
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	idleReader := newUpstreamIdleReader(resp.Body, cancelAttempt)
+	data, err := io.ReadAll(io.LimitReader(idleReader, limit+1))
+	idleReader.stop()
+	_ = resp.Body.Close()
 	if err != nil {
+		if idleReader.timedOut.Load() {
+			err = errUpstreamBodyIdle
+		}
 		return nil, subtitleNetworkError(err)
 	}
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("字幕响应过大")
 	}
 	return data, nil
+}
+
+// fetchRequestWithRetry gives idempotent subtitle GETs one sequential retry
+// inside a shared per-request budget. Subtitle searches already fan out across
+// languages, so they deliberately do not use the metadata hedge path.
+func (p *publicSubtitleService) fetchRequestWithRetry(ctx context.Context, req *http.Request, client *http.Client, limit int64) ([]byte, error) {
+	if req == nil {
+		return nil, errors.New("nil subtitle request")
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	timeout := p.requestTimeout
+	if timeout <= 0 {
+		timeout = client.Timeout
+	}
+	requestCtx := ctx
+	cancelRequest := func() {}
+	if timeout > 0 {
+		requestCtx, cancelRequest = context.WithTimeout(ctx, timeout)
+	}
+	defer cancelRequest()
+
+	requestClient := *client
+	requestClient.Timeout = 0
+	maxAttempts := 1
+	if req != nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		maxAttempts = 2
+	}
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		data, err := p.fetchRequest(requestCtx, req, &requestClient, limit)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+		if attempt == maxAttempts || requestCtx.Err() != nil || !subtitleRetryableFetchError(req, err) {
+			break
+		}
+
+		delay := upstreamRetryDelay + time.Duration(rand.Intn(151))*time.Millisecond
+		var failure *subtitleFetchError
+		if errors.As(err, &failure) && failure.RetryAfter > 0 {
+			if failure.RetryAfter > 2 {
+				break
+			}
+			delay = time.Duration(failure.RetryAfter) * time.Second
+		}
+		if deadline, ok := requestCtx.Deadline(); ok && time.Until(deadline) < delay+upstreamRetryMinRemaining {
+			break
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-requestCtx.Done():
+			timer.Stop()
+			return nil, subtitleNetworkError(requestCtx.Err())
+		case <-timer.C:
+		}
+	}
+	return nil, lastErr
+}
+
+func subtitleRetryableFetchError(req *http.Request, err error) bool {
+	if req == nil || (req.Method != http.MethodGet && req.Method != http.MethodHead) || err == nil {
+		return false
+	}
+	var failure *subtitleFetchError
+	if !errors.As(err, &failure) {
+		return false
+	}
+	switch failure.Code {
+	case "network", "timeout":
+		return true
+	case "upstream_http":
+		return failure.Status == http.StatusRequestTimeout ||
+			failure.Status == http.StatusTooManyRequests ||
+			failure.Status >= http.StatusInternalServerError
+	default:
+		return false
+	}
 }
 
 type subtitleFetchError struct {
@@ -225,7 +326,7 @@ func (e *subtitleFetchError) Unwrap() error { return e.Cause }
 func subtitleNetworkError(err error) error {
 	code := "network"
 	var ne net.Error
-	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errUpstreamBodyIdle) || (errors.As(err, &ne) && ne.Timeout()) {
 		code = "timeout"
 	}
 	return &subtitleFetchError{Code: code, Cause: err}

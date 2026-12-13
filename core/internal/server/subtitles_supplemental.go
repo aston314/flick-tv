@@ -230,7 +230,7 @@ func (p *publicSubtitleService) searchXunlei(ctx context.Context, query, targetL
 	if err != nil {
 		return nil, err
 	}
-	data, err := p.fetchRequest(ctx, req, p.client, supplementalSubtitleLimit)
+	data, err := p.fetchRequestWithRetry(ctx, req, p.client, supplementalSubtitleLimit)
 	if err != nil {
 		return nil, err
 	}

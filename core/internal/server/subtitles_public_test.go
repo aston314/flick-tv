@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +15,80 @@ import (
 	"time"
 	product "tv.flick.local"
 )
+
+func TestPublicSubtitleClientUsesSharedAndroidUpstreamTransport(t *testing.T) {
+	p := newPublicSubtitleService()
+	transport, ok := p.client.Transport.(*http.Transport)
+	if !ok || !transport.ForceAttemptHTTP2 || transport.IdleConnTimeout < 5*time.Minute {
+		t.Fatal("subtitle client is not using the shared keep-alive HTTP/2 transport")
+	}
+	if p.client.Timeout != 15*time.Second || p.requestTimeout != 15*time.Second {
+		t.Fatalf("unexpected subtitle request budgets: client=%s request=%s", p.client.Timeout, p.requestTimeout)
+	}
+}
+
+func TestSubtitleGETRetriesOneTransientFailureSequentially(t *testing.T) {
+	p := newPublicSubtitleService()
+	p.requestTimeout = 3 * time.Second
+	calls := 0
+	p.client.Transport = subtitleTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`[{"ok":true}]`)),
+			Request:    r,
+		}, nil
+	})
+	data, err := p.get(context.Background(), "https://subtitles.example/search")
+	if err != nil || calls != 2 || string(data) != `[{"ok":true}]` {
+		t.Fatalf("retry result=%q calls=%d err=%v", data, calls, err)
+	}
+}
+
+type subtitleFailingBody struct {
+	read bool
+}
+
+func (b *subtitleFailingBody) Read([]byte) (int, error) {
+	if b.read {
+		return 0, io.ErrUnexpectedEOF
+	}
+	b.read = true
+	return 0, io.ErrUnexpectedEOF
+}
+
+func (b *subtitleFailingBody) Close() error { return nil }
+
+func TestSubtitleGETRetriesInterruptedResponseBody(t *testing.T) {
+	p := newPublicSubtitleService()
+	p.requestTimeout = 3 * time.Second
+	calls := 0
+	p.client.Transport = subtitleTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       &subtitleFailingBody{},
+				Request:    r,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+			Request:    r,
+		}, nil
+	})
+	data, err := p.get(context.Background(), "https://subtitles.example/search")
+	if err != nil || calls != 2 || string(data) != `{"ok":true}` {
+		t.Fatalf("body retry result=%q calls=%d err=%v", data, calls, err)
+	}
+}
 
 func TestPublicSubtitleSearchUsesIMDBEpisodeAndLanguageWithoutKey(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +126,35 @@ func TestPublicSubtitleSearchUsesIMDBEpisodeAndLanguageWithoutKey(t *testing.T) 
 	}
 	if result.Items[0].Track.LangBCP47 != "zh" || result.Items[0].Track.LangName != "中文" {
 		t.Fatal("search results lack normalized language names", response.Body.String())
+	}
+}
+
+func TestPublicSubtitleSearchRetainsSuccessfulLanguageWhenAnotherTimesOut(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "-eng") {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `[{"IDSubtitleFile":"42","SubFileName":"Film.srt","SubLanguageID":"chi","MovieReleaseName":"Film","SubDownloadsCnt":"5"}]`)
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.publicSubs.search = upstream.URL
+	s.publicSubs.requestTimeout = 75 * time.Millisecond
+	started := time.Now()
+	response := send(t, s, "POST", "/api/subtitles/search", `{"query":"Film","languages":"zh,en"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("successful language was discarded: %d %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Items   []json.RawMessage `json:"items"`
+		Partial bool              `json:"partial"`
+	}
+	if json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Items) != 1 || !result.Partial {
+		t.Fatalf("expected partial result with one retained subtitle: %s", response.Body.String())
+	}
+	if time.Since(started) > time.Second {
+		t.Fatalf("timed-out language held up the result: %s", time.Since(started))
 	}
 }
 

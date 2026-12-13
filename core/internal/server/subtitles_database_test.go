@@ -193,6 +193,35 @@ func TestSubtitleDBDoesNotWaitForLocalTorrentFingerprint(t *testing.T) {
 	}
 }
 
+func TestSubtitleDBRetainsSuccessfulLanguageWhenAnotherTimesOut(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("lang") == "en" {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"title":{"imdb":"tt1234567"},"subtitles":{"items":[{"id":81,"language":"zh","format":"srt","release_name":"Film Chinese"}]}}`)
+	}))
+	defer upstream.Close()
+	s := New(product.Load(), "test", false, "")
+	s.publicSubs.database = upstream.URL
+	s.publicSubs.requestTimeout = 75 * time.Millisecond
+	started := time.Now()
+	response := send(t, s, "POST", "/api/subtitles/search", `{"provider":"subtitledb","query":"Film","languages":"zh,en","subtitleContext":{"kind":"movie","imdbId":"tt1234567","title":"Film"}}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("successful language was discarded: %d %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Items   []json.RawMessage `json:"items"`
+		Partial bool              `json:"partial"`
+	}
+	if json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Items) != 1 || !result.Partial {
+		t.Fatalf("expected partial SubtitleDB result with one retained subtitle: %s", response.Body.String())
+	}
+	if time.Since(started) > time.Second {
+		t.Fatalf("timed-out language held up SubtitleDB results: %s", time.Since(started))
+	}
+}
+
 // Explicitly opt in so ordinary CI never depends on a public service.
 func TestSubtitleDBLiveLookupAndDownload(t *testing.T) {
 	if os.Getenv("FLICK_TEST_SUBTITLEDB") != "1" {

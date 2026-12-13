@@ -645,9 +645,6 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	} else {
 		result = s.sources.search(ctx, identity.Kind, imdb)
 	}
-	if identity.Kind == "tv" && len(result.Items) > 0 {
-		result = s.validateSeriesSources(ctx, token, identity.TMDBID, result)
-	}
 	searchStatus := "ok"
 	if result.Partial {
 		searchStatus = "partial"
@@ -672,74 +669,4 @@ func compactSourceTitle(title string) string {
 		}
 	}
 	return b.String()
-}
-
-// Some EZTV records have a correct-looking IMDb field but an unrelated release
-// name. The reference script checks IDs only. Validate TMDB names/aliases before
-// offering such records as episodes of the selected series.
-func (s *Server) validateSeriesSources(ctx context.Context, token string, id int, result sourceResult) sourceResult {
-	var title tmdbTitle
-	path := "/tv/" + strconv.Itoa(id)
-	if _, err := s.catalog.get(ctx, token, path, url.Values{"append_to_response": {"credits,external_ids"}}, &title); err != nil {
-		return result
-	}
-	aliases := []string{}
-	add := func(name string) {
-		value := compactSourceTitle(name)
-		if len([]rune(value)) >= 3 {
-			aliases = append(aliases, value)
-		}
-	}
-	add(title.Name)
-	add(title.OriginalName)
-	if len(aliases) == 0 {
-		return result
-	}
-	matched := func(item magnetChoice) bool {
-		name := compactSourceTitle(item.Filename + " " + item.Title)
-		for _, alias := range aliases {
-			if strings.Contains(name, alias) {
-				return true
-			}
-		}
-		return false
-	}
-	needsAliases := false
-	for _, item := range result.Items {
-		if !matched(item) {
-			needsAliases = true
-			break
-		}
-	}
-	if needsAliases {
-		var translations struct {
-			Results []struct {
-				Title string `json:"title"`
-			} `json:"results"`
-		}
-		if _, err := s.catalog.get(ctx, token, path+"/alternative_titles", url.Values{}, &translations); err == nil {
-			for _, t := range translations.Results {
-				add(t.Title)
-			}
-		}
-	}
-	items := []magnetChoice{}
-	for _, item := range result.Items {
-		if matched(item) {
-			items = append(items, item)
-		}
-	}
-	if dropped := len(result.Items) - len(items); dropped > 0 {
-		result.Items = items
-		result.Partial = true
-		result.Providers = append([]providerStatus{}, result.Providers...)
-		for i := range result.Providers {
-			if result.Providers[i].Name == "EZTV" {
-				result.Providers[i].Status = "partial"
-				result.Providers[i].Count = len(items)
-				result.Providers[i].Message = fmt.Sprintf("已忽略 %d 个片名不匹配的索引记录", dropped)
-			}
-		}
-	}
-	return result
 }

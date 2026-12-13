@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -123,23 +124,82 @@ func TestMagnetValidationAndCodecParsing(t *testing.T) {
 	}
 }
 
-func TestSeriesSourceValidationRejectsIncorrectIndexNamesWithoutMutatingCache(t *testing.T) {
+func TestNativeTVSourcesKeepEZTVResultsWhenReleaseTitleDiffers(t *testing.T) {
+	detailRequests := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/alternative_titles") {
-			writeJSON(w, 200, map[string]interface{}{"results": []interface{}{map[string]string{"title": "Breaking Bad"}}})
-			return
+		switch r.URL.Path {
+		case "/tmdb/tv/800/external_ids":
+			writeJSON(w, 200, map[string]string{"imdb_id": "tt35685457"})
+		case "/tmdb/tv/800":
+			detailRequests++
+			writeJSON(w, 200, map[string]string{"name": "梦响年代", "original_name": "梦响年代"})
+		case "/tmdb/tv/800/alternative_titles":
+			detailRequests++
+			writeJSON(w, 200, map[string]interface{}{"results": []interface{}{}})
+		case "/eztv":
+			if r.URL.Query().Get("imdb_id") != "35685457" || r.URL.Query().Get("page") != "1" {
+				t.Errorf("EZTV query should use the numeric IMDb ID: %s", r.URL.RawQuery)
+			}
+			torrents := make([]map[string]interface{}, 14)
+			for i := range torrents {
+				torrents[i] = map[string]interface{}{
+					"imdb_id":    "35685457",
+					"hash":       fmt.Sprintf("%040x", i+1),
+					"filename":   fmt.Sprintf("Tantara.S01E%02d.1080p.WEB-DL", i+1),
+					"season":     1,
+					"episode":    i + 1,
+					"seeds":      12,
+					"size_bytes": 1000000000,
+				}
+			}
+			writeJSON(w, 200, map[string]interface{}{
+				"imdb_id":        "35685457",
+				"torrents_count": 14,
+				"limit":          100,
+				"torrents":       torrents,
+			})
+		default:
+			t.Errorf("unexpected upstream request %s", r.URL.Path)
+			http.NotFound(w, r)
 		}
-		writeJSON(w, 200, map[string]interface{}{"id": 1396, "name": "绝命毒师", "original_name": "Breaking Bad"})
 	}))
 	defer upstream.Close()
 	s := New(product.Load(), "test", false, "")
-	s.catalog.base = upstream.URL
-	original := sourceResult{Items: []magnetChoice{{Title: "Breaking.Bad.S01E02.1080p", Provider: "EZTV"}, {Title: "Breaking.Brad.S09E03.720p", Provider: "EZTV"}}, Providers: []providerStatus{{Name: "EZTV", Count: 2, Status: "ok"}}}
-	result := s.validateSeriesSources(context.Background(), "private", 1396, original)
-	if len(result.Items) != 1 || !result.Partial || result.Providers[0].Count != 1 || !strings.Contains(result.Providers[0].Message, "1 个片名不匹配") {
-		t.Fatal(result)
+	s.state.TMDBToken = "private"
+	s.catalog.base = upstream.URL + "/tmdb"
+	s.sources.eztv = upstream.URL + "/eztv"
+
+	response := send(t, s, "POST", "/api/catalog/sources", `{"kind":"tv","tmdbId":800}`)
+	var result sourceResult
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+		t.Fatalf("source request failed: %d %s", response.Code, response.Body.String())
 	}
-	if original.Providers[0].Count != 2 || len(original.Items) != 2 {
-		t.Fatal("cached provider result was mutated")
+	if len(result.Items) != 14 || result.Partial || result.Providers[0].Count != 14 {
+		t.Fatalf("IMDb-matched EZTV results were filtered by release title: %s", response.Body.String())
+	}
+	if detailRequests != 0 {
+		t.Fatalf("source validation made unnecessary TMDB title requests: %d", detailRequests)
+	}
+	for _, item := range result.Items {
+		if item.Provider != "EZTV" || !strings.HasPrefix(item.Title, "Tantara.") {
+			t.Fatalf("unexpected EZTV result: %+v", item)
+		}
+	}
+}
+
+func TestNormalizeEZTVStillRejectsRecordWithDifferentIMDbID(t *testing.T) {
+	var data eztvPage
+	if err := json.Unmarshal([]byte(`{
+		"imdb_id":"35685457",
+		"torrents":[
+			{"imdb_id":"35685457","hash":"`+testHashA+`","filename":"A-Localized-Title.S01E01"},
+			{"imdb_id":"00000001","hash":"`+testHashB+`","filename":"Unrelated.Show.S01E01"}
+		]
+	}`), &data); err != nil {
+		t.Fatal(err)
+	}
+	items := normalizeEZTV(data, "tt35685457")
+	if len(items) != 1 || items[0].Filename != "A-Localized-Title.S01E01" {
+		t.Fatalf("expected only the record with matching IMDb ID, got %+v", items)
 	}
 }

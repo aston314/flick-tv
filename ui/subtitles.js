@@ -203,14 +203,18 @@
     // Until a translation arrives, translated-only mode retains the original.
     var translatedOnly = this.mode === 'translated' && !!b;
     var useASS = this.renderer && this.assReady && active(this.assOriginal || this.original, at);
-    this.primary.textContent = translatedOnly ? b : useASS ? '' : a;
-    this.secondary.textContent = translatedOnly ? '' : b;
+    var primary = translatedOnly ? b : useASS ? '' : a, secondary = translatedOnly ? '' : b;
+    if (this.primary.textContent !== primary) this.primary.textContent = primary;
+    if (this.secondary.textContent !== secondary) this.secondary.textContent = secondary;
     // The authored ASS original is a canvas; move the DOM translation above it
     // when the user swaps the order. Text-only originals use CSS flex order.
-    if (this.text && this.text.style) this.text.style.paddingBottom = (useASS && this.order === 'translation-first' && this.mode === 'bilingual' && a && b ? this.fontSize * 1.8 : 0) + 'px';
-    this.canvas.style.visibility = this.visible && !translatedOnly && !!useASS ? 'visible' : 'hidden';
+    var padding = (useASS && this.order === 'translation-first' && this.mode === 'bilingual' && a && b ? this.fontSize * 1.8 : 0) + 'px';
+    if (this.text && this.text.style && this.text.style.paddingBottom !== padding) this.text.style.paddingBottom = padding;
+    var visibility = this.visible && !translatedOnly && !!useASS ? 'visible' : 'hidden';
+    if (this.canvas.style.visibility !== visibility) this.canvas.style.visibility = visibility;
     if (this.renderer) this.renderer.setCurrentTime(Math.max(0, at));
-    this.element.classList.toggle('has-text', !!(a || b));
+    var hasText = !!(a || b);
+    if (!this.element.classList.contains || this.element.classList.contains('has-text') !== hasText) this.element.classList.toggle('has-text', hasText);
   };
   Overlay.prototype.clear = function () {
     this.disposeASS(); this.original = index([]); this.assOriginal = index([]); this.translation = index([]); this.mode = 'off'; this.liveOriginal = ''; this.liveTranslation = ''; this.liveActive = false; this.update(0);

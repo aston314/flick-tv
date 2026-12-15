@@ -103,7 +103,7 @@ test('remote seek debounces while paused and seek errors restore the reported po
   s.player.model.paused=true;s.player.model.phase='paused';s.player.options.toast=()=>{};
   s.player.key(21);assert.deepEqual(s.commands,[]);assert.equal(s.player.translator.suspended,true);assert.equal(s.position.textContent,'00:00');
   await wait(320);assert.deepEqual(s.commands,[['seek',0]]);assert.match(s.nodes['[data-loading-text]'].textContent,/正在跳转到 00:00/);
-  s.player.event('time',0);assert.equal(s.player.seekPending,null);assert.equal(s.player.model.paused,true);assert.equal(s.seek.value,0);
+  s.player.event('time',0);assert.equal(s.player.seekPending,null);assert.equal(s.player.model.paused,true);assert.equal(Number(s.seek.value),0);
   s.player.key(21);await wait(320);assert.equal(s.commands.length,1);
   s.player.key(22);await wait(320);assert.deepEqual(s.commands,[['seek',0],['seek',10]]);
   s.player.event('command-error','failed');assert.equal(s.player.seekPending,null);assert.equal(s.position.textContent,'00:00');assert.equal(s.preview.hidden,true);

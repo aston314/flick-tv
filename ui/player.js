@@ -4,6 +4,26 @@
   var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
   var Loading = window.FlickLoading || (typeof require === 'function' ? require('./loading.js') : null);
   var RequestPolicy = window.FlickOnlineRequestPolicy || (typeof require === 'function' ? require('./online-request-policy.js') : null);
+  // Compare local DOM values without layout reads. Node-local styles also avoid
+  // CSSOM rounding (e.g. fractional percentages) triggering an identical write.
+  function paintProperty(node, name, value) {
+    if (node && node[name] !== value) node[name] = value;
+  }
+  function paintStyle(node, name, value) {
+    if (!node) return;
+    var styles = node.flickPaintStyles || (node.flickPaintStyles = {});
+    if (styles[name] === value) return;
+    styles[name] = value;
+    if (node.style[name] !== value) node.style[name] = value;
+  }
+  function paintAttribute(node, name, value) {
+    if (node && (!node.getAttribute || node.getAttribute(name) !== value)) node.setAttribute(name, value);
+  }
+  function paintClass(node, name, enabled) {
+    if (!node || node.classList.contains && node.classList.contains(name) === enabled) return;
+    if (node.classList.toggle) node.classList.toggle(name, enabled);
+    else if (enabled) node.classList.add(name); else node.classList.remove(name);
+  }
   function androidHost() {
     var app = window.FlickTVApp;
     if (!app) return false;
@@ -67,12 +87,15 @@
     var note=this.root.querySelector('[data-subtitle-preferences-status]'),retry=this.root.querySelector('[data-subtitle-preferences-retry]');
     if(!note)return;
     var status=this.options.preferenceStatus ? this.options.preferenceStatus() : {};
-    note.textContent=status.error ? '本次已生效，但尚未保存。请重试。' : status.saving ? '正在保存…' : '自动记忆，下次播放沿用。';
-    note.className=status.error ? 'menu-error' : 'menu-note';
+    paintProperty(note,'textContent',status.error ? '本次已生效，但尚未保存。请重试。' : status.saving ? '正在保存…' : '自动记忆，下次播放沿用。');
+    paintProperty(note,'className',status.error ? 'menu-error' : 'menu-note');
     if(retry){
-      retry.hidden=!(status.error || !retry.hidden && status.saving);
-      retry.setAttribute('aria-disabled',String(!!status.saving));
-      Loading.set(retry,status.saving ? '正在保存…' : '重试保存',!!status.saving);
+      paintProperty(retry,'hidden',!(status.error || !retry.hidden && status.saving));
+      paintAttribute(retry,'aria-disabled',String(!!status.saving));
+      var label=status.saving ? '正在保存…' : '重试保存',busy=!!status.saving;
+      if(retry.flickSaveLabel!==label || retry.flickSaveBusy!==busy){
+        Loading.set(retry,label,busy);retry.flickSaveLabel=label;retry.flickSaveBusy=busy;
+      }
       if(retry.hidden && this.options.currentFocus && this.options.currentFocus()==='subtitle-preferences-retry'){
         var first=this.root.querySelector('.player-menu .focusable:not([hidden]):not([disabled])');
         if(first)this.options.focus(first.getAttribute('data-focus'));
@@ -124,7 +147,7 @@
   };
   Player.prototype.setFrameCover = function (visible) {
     var cover = this.root && this.root.querySelector('.player-frame-cover');
-    if (cover) cover.hidden = !visible;
+    paintProperty(cover,'hidden',!visible);
   };
   Player.prototype.needsFrameCover = function (item) { return !!(this.native && item && item.player === 'media3' && !item.torrentId); };
   Player.prototype.trackLabel = function (track) {
@@ -157,9 +180,12 @@
   }
   Player.prototype.paintButton = function (button, label, icon) {
     if (!button) return;
-    if (button.getAttribute('aria-label') === label && button.getAttribute('data-icon') === icon) return;
-    button.setAttribute('aria-label', label); button.removeAttribute('title'); button.setAttribute('data-icon', icon);
-    button.innerHTML = '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>';
+    paintAttribute(button,'aria-label',label);
+    if (button.getAttribute('title') != null) button.removeAttribute('title');
+    if (button.getAttribute('data-icon') !== icon) {
+      button.setAttribute('data-icon', icon);
+      button.innerHTML = '<span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span>';
+    }
   };
   Player.prototype.button = function (id, text, action, extra) {
     var icons = { close: 'close', 'menu-close': 'close', rewind: 'rewind', toggle: 'pause', forward: 'forward', next: 'next', episodes: 'episodes', speed: 'speed', quality: 'quality', subtitles: 'subtitles', 'subtitle-download': 'subtitleDownload', 'subtitle-settings': 'subtitleSettings', 'subtitle-settings-back': 'back', 'episode-trim': 'trim', more: 'more', fullscreen: 'fullscreen', retry: 'retry' };
@@ -209,6 +235,7 @@
       this.episodeMenuChoices = torrentSeasonQueue; this.episodeMenuQueue = torrentSeasonQueue;
     }
     this.model = Model.create(); this.model.speed = this.runtime.speed; this.model.volume = this.runtime.volume; this.model.muted = this.runtime.muted; this.loopA = null; this.loopB = null; this.repeat = false;
+    this.nativeTracksSnapshot = null; this.chaptersSnapshot = null;
     this.audioTracks = []; this.videoTracks = []; this.qualitySelection = -1; this.subtitleTracks = []; this.chapters = []; this.subtitleName = ''; this.videoResolution = ''; this.externalSubtitleActive = false; this.activeImageSubtitleId = null; this.historyAt = 0; this.posterAttemptAt = 0; this.posterAttempts = 0; this.posterSaved = !!item.posterUrl;
     this.downloadedSubtitles = []; this.activeDownloadId = null;
     this.passiveTracks = []; this.journalTracks = []; this.passiveUnsupported = []; this.passiveState = ''; this.nativeSubtitleTracks = []; this.rawNativeSubtitles = []; this.nativeSubtitleSelection = null; this.cachedSubtitleTrack = null; this.fallbackNativeId = null; this.fallbackToken = ''; this.passiveDocument = ''; this.passiveRevision = -1; this.passivePollAt = 0; this.passiveUrgentAt=0;this.passiveUrgentQueued=false;this.subtitleChosen = false; this.autoSubtitleSelection = null; this.autoSubtitleMetadataReady = false; this.trackLocale = this.uiLocale();
@@ -316,7 +343,7 @@
   };
   Player.prototype.updateNextButton = function () {
     var button = this.root && this.root.querySelector('[data-player-action="next"]');
-    if (button) button.disabled = !Model.next(this.queue || [], this.item && this.item.id) && !this.isOnlineEpisodePlayback() && !(this.isEpisodePlayback() && this.options.request);
+    paintProperty(button,'disabled',!Model.next(this.queue || [], this.item && this.item.id) && !this.isOnlineEpisodePlayback() && !(this.isEpisodePlayback() && this.options.request));
   };
   Player.prototype.isTMDBSeries = function () {
     return !!(this.item && Model.isTMDBSeries(this.item.subtitleContext || {}));
@@ -347,9 +374,9 @@
     var markers = Model.episodeTrimMarkers(this.trimSettings || this.episodeTrimSettings(), duration);
     function paint(node, range) {
       if (!node) return;
-      node.style.display = range ? 'block' : 'none';
-      node.style.left = range ? range.left + '%' : '0%';
-      node.style.width = range ? range.width + '%' : '0%';
+      paintStyle(node,'display',range ? 'block' : 'none');
+      paintStyle(node,'left',range ? range.left + '%' : '0%');
+      paintStyle(node,'width',range ? range.width + '%' : '0%');
     }
     paint(this.root.querySelector('[data-trim-intro]'), markers.intro);
     paint(this.root.querySelector('[data-trim-outro]'), markers.outro);
@@ -877,11 +904,17 @@
       return;
     }
     if (event === 'command-error') { this.seekPending = null; this.seekFeedback = null; this.paintTimeline(); this.options.toast(detail); return; }
-    if (event === 'quality') { this.qualitySelection = Number(detail); this.refreshQualityMenu(); return; }
+    if (event === 'quality') {
+      var quality = Number(detail);
+      if (this.qualitySelection !== quality) { this.qualitySelection = quality; this.refreshQualityMenu(); }
+      return;
+    }
     if (event === 'tracks' || event === 'chapters') {
       try {
         if (event === 'tracks') {
+          if (this.nativeTracksSnapshot === detail) return;
           var tracks = JSON.parse(detail);
+          this.nativeTracksSnapshot = detail;
           this.videoTracks = tracks.filter(function (track) { return track.type === 'video'; });
           this.refreshQualityMenu();
           this.audioTracks = tracks.filter(function (track) { return track.type === 'audio' || !track.type; });
@@ -891,7 +924,11 @@
           this.normalizeNativeTracks();
           if (!this.options.request) this.autoSelectPreferredSubtitle();
           this.syncNativeSubtitleFallback();
-        } else this.chapters = JSON.parse(detail);
+        } else {
+          if (this.chaptersSnapshot === detail) return;
+          var chapters = JSON.parse(detail);
+          this.chaptersSnapshot = detail; this.chapters = chapters;
+        }
       } catch (_) {}
       if (this.menu === 'audio' || this.menu === 'chapters' || this.menu === 'subtitles') this.showMenu(this.menu);
       return;
@@ -932,7 +969,7 @@
         this.runtime.volume=nextVolume;this.runtime.muted=this.model.muted;
         if(this.menu==='audio'){
           var volumeInput=this.root.querySelector('#menu-volume');
-          if(volumeInput){volumeInput.value=nextVolume;this.paintVolume(volumeInput);}
+          if(volumeInput){if(Number(volumeInput.value)!==nextVolume)volumeInput.value=nextVolume;this.paintVolume(volumeInput);}
         }
         this.render();this.showControls();
         if(this.options.toast)this.options.toast(this.model.muted?'已静音':'音量 '+nextVolume+'%');
@@ -958,7 +995,7 @@
     if (this.checkEpisodeTrim(previousPosition)) return;
     if (event === 'volume' && this.menu === 'audio') {
       var volume = this.root.querySelector('#menu-volume');
-      if (volume) { volume.value = this.model.volume; this.paintVolume(volume); }
+      if (volume) { if(Number(volume.value)!==this.model.volume)volume.value=this.model.volume;this.paintVolume(volume); }
     }
     if (event === 'time') {
       this.overlay.update(this.model.position);
@@ -981,27 +1018,28 @@
   Player.prototype.render = function () {
     if (!this.item) return;
     var m = this.model, loading = m.phase === 'preparing' || m.phase === 'buffering' || !!this.seekPending || !!this.episodeResolvePending;
-    this.root.setAttribute('data-state', m.phase);
-    this.root.querySelector('.player-loading').classList.toggle('is-visible', loading);
-    this.root.querySelector('[data-loading-text]').textContent = this.episodeResolvePending ? '正在获取所选剧集的播放内容' : this.seekPending ? '正在跳转到 ' + formatTime(this.seekPending.position) : m.phase === 'buffering' ? (this.item.torrentId ? '正在等待种子分片' : '正在缓冲') : (this.item.torrentId ? '等待首个已验证片段' : '正在准备播放');
-    this.root.querySelector('.player-error').hidden = m.phase !== 'failed';
-    this.root.querySelector('[data-player-error]').textContent = m.error;
+    paintAttribute(this.root,'data-state',m.phase);
+    paintClass(this.root.querySelector('.player-loading'),'is-visible',loading);
+    paintProperty(this.root.querySelector('[data-loading-text]'),'textContent',this.episodeResolvePending ? '正在获取所选剧集的播放内容' : this.seekPending ? '正在跳转到 ' + formatTime(this.seekPending.position) : m.phase === 'buffering' ? (this.item.torrentId ? '正在等待种子分片' : '正在缓冲') : (this.item.torrentId ? '等待首个已验证片段' : '正在准备播放'));
+    paintProperty(this.root.querySelector('.player-error'),'hidden',m.phase !== 'failed');
+    paintProperty(this.root.querySelector('[data-player-error]'),'textContent',m.error);
     var names = { preparing: '准备中', playing: '正在播放', paused: '已暂停', buffering: '缓冲中', ended: '播放结束', failed: '播放失败' };
-    this.root.querySelector('[data-player-state]').textContent = names[m.phase] || '';
+    paintProperty(this.root.querySelector('[data-player-state]'),'textContent',names[m.phase] || '');
     var toggleLabel = m.phase === 'ended' ? '重播' : m.paused ? '播放' : '暂停';
     this.paintButton(this.root.querySelector('[data-player-action="toggle"]'), toggleLabel, m.phase === 'ended' || m.paused ? 'play' : 'pause');
     this.paintButton(this.root.querySelector('[data-player-action="speed"]'), '播放速度 ' + m.speed + ' 倍', 'speed');
-    this.paintTimeline();
-    this.root.querySelector('[data-loop-label]').textContent = this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB);
-    this.root.querySelector('[data-subtitle-name]').textContent = this.subtitleName;
+    if (!this.hiddenControls || this.scrub || this.seekPending) this.paintTimeline();
+    paintProperty(this.root.querySelector('[data-loop-label]'),'textContent',this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB));
+    paintProperty(this.root.querySelector('[data-subtitle-name]'),'textContent',this.subtitleName);
     this.paintStreamStats();
     if (m.phase === 'failed' || m.phase === 'ended' || m.paused) this.showControls();
   };
   Player.prototype.updateVideoResolution = function (width, height) {
     this.videoResolution = Model.formatResolution(width, height);
     var subheading = this.root.querySelector('[data-player-subheading]');
-    var current = this.root.querySelector('[data-quality-current]'); if (current) current.textContent = this.videoResolution || '等待画面';
-    if (subheading) subheading.textContent = Model.videoSubheading(this.item && this.item.meta, this.videoResolution);
+    var current = this.root.querySelector('[data-quality-current]');
+    paintProperty(current,'textContent',this.videoResolution || '等待画面');
+    paintProperty(subheading,'textContent',Model.videoSubheading(this.item && this.item.meta, this.videoResolution));
   };
   Player.prototype.resetStreamStats = function () {
     var stats = this.streamStats;
@@ -1016,7 +1054,7 @@
     var stats = this.streamStats, now = Date.now(), model = this.model;
     var speedKnown = stats && stats.speed != null && now - stats.speedAt < 3000;
     var bufferKnown = stats && stats.buffer != null && now - stats.bufferAt < 3000;
-    node.hidden = !this.item || !this.item.torrentId || model.paused || model.phase === 'failed' || model.phase === 'ended' || !!this.scrub || !!this.seekPending || !speedKnown && !bufferKnown;
+    paintProperty(node,'hidden',!this.item || !this.item.torrentId || !!model.paused || model.phase === 'failed' || model.phase === 'ended' || !!this.scrub || !!this.seekPending || !speedKnown && !bufferKnown);
     if (node.hidden) return;
     var speed = speedKnown ? formatRate(stats.speed) : '—';
     var text = ' · 下载 ' + speed + ' · 缓冲 ' + (bufferKnown ? formatTime(stats.buffer) : '—');
@@ -1070,23 +1108,24 @@
     if (!seek) return;
     var duration = this.model.duration, position = this.scrub ? this.scrub.position : this.seekPosition();
     position = Math.max(0, Math.min(duration || 0, position));
-    seek.disabled = duration <= 0;
-    seek.value = duration > 0 ? Math.round(position / duration * 1000) : 0;
-    seek.setAttribute('aria-valuetext', formatTime(position) + ' / ' + formatTime(duration));
+    paintProperty(seek,'disabled',duration <= 0);
+    var value = duration > 0 ? Math.round(position / duration * 1000) : 0;
+    if (Number(seek.value) !== value) seek.value = value;
+    paintAttribute(seek,'aria-valuetext',formatTime(position) + ' / ' + formatTime(duration));
     var fill = this.root.querySelector('[data-seek-fill]');
-    if (fill) fill.style.width = (duration > 0 ? position / duration * 100 : 0) + '%';
+    paintStyle(fill,'width',(duration > 0 ? position / duration * 100 : 0) + '%');
     this.paintEpisodeTrimMarkers();
-    this.root.querySelector('[data-position]').textContent = formatTime(position);
-    this.root.querySelector('[data-duration]').textContent = formatTime(duration);
+    paintProperty(this.root.querySelector('[data-position]'),'textContent',formatTime(position));
+    paintProperty(this.root.querySelector('[data-duration]'),'textContent',formatTime(duration));
     var preview = this.root.querySelector('[data-seek-preview]'), feedback = this.seekFeedback;
     if (preview) {
-      preview.hidden = !this.scrub && !this.seekPending && !(feedback && feedback.until > Date.now());
+      paintProperty(preview,'hidden',!this.scrub && !this.seekPending && !(feedback && feedback.until > Date.now()));
       if (!preview.hidden) {
         var at = this.scrub ? this.scrub.position : feedback ? feedback.position : position;
         var delta = feedback ? feedback.position - feedback.from : 0;
-        preview.textContent = (this.scrub ? '跳转到 ' : Math.abs(delta) >= 1 ? (delta > 0 ? '快进 ' : '快退 ') + Math.round(Math.abs(delta)) + ' 秒 · ' : '跳转到 ') + formatTime(at);
+        paintProperty(preview,'textContent',(this.scrub ? '跳转到 ' : Math.abs(delta) >= 1 ? (delta > 0 ? '快进 ' : '快退 ') + Math.round(Math.abs(delta)) + ' 秒 · ' : '跳转到 ') + formatTime(at));
         var width = seek.parentNode.clientWidth || 1, margin = Math.min(50, 120 / width * 100);
-        preview.style.left = Math.max(margin, Math.min(100 - margin, duration > 0 ? at / duration * 100 : 0)) + '%';
+        paintStyle(preview,'left',Math.max(margin, Math.min(100 - margin, duration > 0 ? at / duration * 100 : 0)) + '%');
       }
     }
   };
@@ -1248,7 +1287,9 @@
     else this.showMenu(action);
   };
   Player.prototype.showControls = function () {
-    this.controlsAt = Date.now(); this.hiddenControls = false; this.root.classList.remove('controls-hidden');
+    var wasHidden = this.hiddenControls;
+    this.controlsAt = Date.now(); this.hiddenControls = false; paintClass(this.root,'controls-hidden',false);
+    if (wasHidden) this.paintTimeline();
     if (this.overlay) this.overlay.configure(true, this.prefs().subtitleSize);
   };
   Player.prototype.hideControls = function () {
@@ -1370,6 +1411,7 @@
     }
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
     this.passiveTracks=[];this.journalTracks=[];this.passiveUnsupported=[];this.rawNativeSubtitles=[];this.nativeSubtitleTracks=[];this.subtitleTracks=[];this.downloadedSubtitles=[];this.audioTracks=[];this.videoTracks=[];this.qualitySelection=-1;this.chapters=[];this.cachedSubtitleTrack=null;this.fallbackNativeId=null;this.fallbackToken='';
+    this.nativeTracksSnapshot = null; this.chaptersSnapshot = null;
     this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.torrentSeasons = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;this.desktop=false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
@@ -1617,9 +1659,10 @@
   };
   Player.prototype.paintVolume = function (input) {
     var value = Math.max(0, Math.min(100, Math.round(Number(input.value) || 0)));
-    input.value = value; input.setAttribute('aria-valuetext', value + '%');
-    this.root.querySelector('[data-volume-value]').textContent = value + '%';
-    this.root.querySelector('[data-volume-fill]').style.width = value + '%';
+    if(Number(input.value)!==value)input.value=value;
+    paintAttribute(input,'aria-valuetext',value + '%');
+    paintProperty(this.root.querySelector('[data-volume-value]'),'textContent',value + '%');
+    paintStyle(this.root.querySelector('[data-volume-fill]'),'width',value + '%');
     return value;
   };
   Player.prototype.updateSubtitleSize = function (input) {
@@ -1960,7 +2003,10 @@
       if (session !== self.session || generation !== self.nativeTrackGeneration || !self.item) return;
       self.trackRequest = null;
       self.autoSubtitleMetadataReady = true;
-      if (error || !result || !Array.isArray(result.tracks)) { self.autoSelectPreferredSubtitle(); return; }
+      if (error || !result || !Array.isArray(result.tracks)) {
+        // A failed enrichment may retry on the next native snapshot.
+        self.nativeTracksSnapshot = null; self.autoSelectPreferredSubtitle(); return;
+      }
       self.nativeSubtitleTracks = result.tracks; self.mergeSubtitleTracks(); self.autoSelectPreferredSubtitle(); self.refreshSubtitleMenu();
     });
     pending.abort = function () { if (xhr && xhr.abort) xhr.abort(); };

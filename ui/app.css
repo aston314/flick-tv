@@ -358,17 +358,17 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .prepare-ring.is-connecting .prepare-ring-fill { stroke-dashoffset: 270 !important; }
 .prepare-percentage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .prepare-percentage strong { font-size: 34px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.prepare-percentage span { margin-top: 6px; font-size: 12px; letter-spacing: 2px; color: var(--muted); }
-.prepare-body .prepare-heading { display: flex; align-items: baseline; justify-content: center; min-width: 0; margin: 0 0 8px; overflow: hidden; white-space: nowrap; font-size: 20px; font-weight: 500; }
+.prepare-percentage span { margin-top: 6px; font-size: 14px; letter-spacing: 2px; color: var(--muted); }
+.prepare-body .prepare-heading { display: flex; align-items: baseline; justify-content: center; min-width: 0; margin: 0 0 8px; overflow: hidden; white-space: nowrap; font-size: 24px; font-weight: 500; }
 .prepare-heading-title { flex: 0 1 auto; min-width: 0; max-width: 64%; overflow: hidden; color: var(--text); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .prepare-heading-separator { flex: 0 0 auto; color: var(--muted); }
 .prepare-heading-status { flex: 0 0 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 18px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.prepare-body .prepare-caption { font-size: 13px; }
+.prepare-body .prepare-caption { font-size: 15px; }
 .prepare-stats { display: flex; margin: 28px 0 24px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .prepare-stats > div { flex: 1; min-width: 0; }
 .prepare-stats > div + div { border-left: 1px solid var(--line); }
-.prepare-stats span { display: block; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
-.prepare-stats strong { display: block; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prepare-stats span { display: block; margin-bottom: 8px; font-size: 14px; color: var(--muted); }
+.prepare-stats strong { display: block; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .playback-prepare-card .prepare-actions { justify-content: center; gap: 16px; padding: 4px; }
 .prepare-actions .player-button { min-width: 132px; padding: 12px 22px; border-radius: 12px; font-size: 15px; }
 .prepare-retry, [data-action="play-now"] { background: var(--cyan); color: #102431; }

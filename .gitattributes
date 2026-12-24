@@ -1,3 +1,5 @@
 # This vendored upstream snapshot and patch set must retain exact bytes on Windows.
 torrent/upstream/** -text
-torrent/patches/** -text
+# Unified diff context deliberately has a space before original Go tabs.
+torrent/patches/** -text -whitespace
+torrent/client-patches/** -text -whitespace

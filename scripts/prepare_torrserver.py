@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 subprocess.run(['python3', str(root / 'scripts/verify_torrserver.py')], check=True)
+subprocess.run(['python3', str(root / 'scripts/prepare_torrent_client.py')], check=True)
 target = root / 'torrent/patched'
 if target.exists():
     shutil.rmtree(target)

@@ -81,6 +81,6 @@ require (
 replace server => ../patched
 
 // TorrServer's cache/reader implementation depends on these upstream forks.
-replace github.com/anacrolix/torrent v1.59.1 => github.com/tsynik/torrent v1.2.34
+replace github.com/anacrolix/torrent v1.59.1 => ../client-patched
 
 replace github.com/anacrolix/upnp v0.1.4 => github.com/tsynik/upnp v0.1.5

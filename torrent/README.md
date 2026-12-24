@@ -19,7 +19,12 @@ short read. Optional ffprobe is skipped because
 the app uses libmpv. To update,
 replace the same source directories from a reviewed revision, regenerate the
 manifest, update the revision constant and rerun upstream plus adapter tests.
-Retain TorrServer's `tsynik/torrent` and `tsynik/upnp` replacements in both modules.
+Retain TorrServer's pinned `tsynik/torrent` and `tsynik/upnp` dependencies.
+`client-upstream.json` pins `tsynik/torrent v1.2.34` and its Go module content
+checksum. Preparation verifies and extracts that archive to ignored
+`client-patched/`, then applies `client-patches/`; it never edits the global Go
+module cache. The engine and the sixth TorrServer patch select that same local
+module. `tsynik/upnp` remains the original remote replacement.
 
 The third patch adds strictly passive verified-cache range/copy methods and
 tests. Our adapter exposes `/cache/ranges` and `/cache/read` for an existing
@@ -41,6 +46,17 @@ files or cache ranges, open readers, activate torrents, or change priorities.
 The UI samples it at most once per second while the playback controls are
 visible. Forward buffer time comes from the player, not total torrent/cache
 bytes; unavailable buffer measurements remain unknown.
+
+The client patch retires pending peer requests whose effective piece priority
+has become None. The peer writer does this after priority changes and before
+refilling its queue, so a seek is not held behind abandoned requests to a
+stalled peer. Pieces still needed by another reader remain in flight. Cancel
+uses the existing request/timer accounting and counts each issued copy so
+late replies after cancellation/re-request do not disconnect the peer.
+Verification, cache size, prebuffer target and duplicate-request timing
+are unchanged. Message-buffer backpressure pauses cancellation normally.
+See [`docs/validation/torrent-seek-request-queue.md`](../docs/validation/torrent-seek-request-queue.md)
+for the deterministic before/after evidence and device limitations.
 
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
@@ -99,7 +115,9 @@ Build/test the host adapter:
 
 ```sh
 python3 scripts/prepare_torrserver.py
-cd torrent/engine
+cd torrent/client-patched
+go test -race -run 'TestFlickSeekQueue|TestChokeGuard' .
+cd ../engine
 go test -race -tags=nosqlite ./...
 go test -race -tags=nosqlite server/torr/storage/torrstor server/torr/utils
 go build -tags=nosqlite -o /tmp/flick-torrserver .

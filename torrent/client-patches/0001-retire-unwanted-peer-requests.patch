@@ -1,0 +1,462 @@
+--- a/connection.go
++++ b/connection.go
+@@ -77,10 +77,13 @@
+ 	Choked           bool
+ 	requests         map[request]struct{}
+ 	requestsLowWater int
++	// Set by priority changes, not by normal block arrivals. The writer checks
++	// the final effective priorities once before refilling a peer's queue.
++	requestsNeedPruning bool
+ 	// Chunks that we might reasonably expect to receive from the peer. Due to
+ 	// latency, buffering, and implementation differences, we may receive
+ 	// chunks that are no longer in the set of requests actually want.
+-	validReceiveChunks map[request]struct{}
++	validReceiveChunks map[request]uint32
+ 	// Indexed by metadata piece, set to true if posted and pending a
+ 	// response.
+ 	metadataRequests []bool
+@@ -510,9 +513,12 @@
+ 	}
+ 	c.requests[r] = struct{}{}
+ 	if c.validReceiveChunks == nil {
+-		c.validReceiveChunks = make(map[request]struct{})
+-	}
+-	c.validReceiveChunks[r] = struct{}{}
++		c.validReceiveChunks = make(map[request]uint32)
++	}
++	// A cancelled copy may still arrive after the same block is requested
++	// again. Count each issued copy so the second response is not mistaken
++	// for unsolicited data and does not drop an otherwise useful peer.
++	c.validReceiveChunks[r]++
+ 
+ 	c.t.pendingRequestsMu.Lock()
+ 	c.t.pendingRequests[r]++
+@@ -564,6 +570,20 @@
+ 				}
+ 			}
+ 		}
++	}
++	if cn.requestsNeedPruning {
++		for r := range cn.requests {
++			if cn.t.piecePriority(pieceIndex(r.Index)) != PiecePriorityNone {
++				continue
++			}
++			cn.deleteRequest(r)
++			// Keep validReceiveChunks: a remote peer may already have sent the
++			// bytes before it receives Cancel. Normal validation still applies.
++			if !msg(makeCancelMessage(r)) {
++				return
++			}
++		}
++		cn.requestsNeedPruning = false
+ 	}
+ 	if len(cn.requests) <= cn.requestsLowWater {
+ 		if cn.t.networkingEnabled && cn.PeerChoked {
+@@ -854,7 +874,11 @@
+ 
+ // check callers updaterequests
+ func (cn *connection) stopRequestingPiece(piece pieceIndex) bool {
+-	return cn.pieceRequestOrder.Remove(bitmap.BitIndex(piece))
++	changed := cn.pieceRequestOrder.Remove(bitmap.BitIndex(piece))
++	if changed && len(cn.requests) != 0 {
++		cn.requestsNeedPruning = true
++	}
++	return changed
+ }
+ 
+ // This is distinct from Torrent piece priority, which is the user's
+@@ -1158,7 +1182,7 @@
+ 			c.updateExpectingChunks()
+ 		case pp.Reject:
+ 			c.deleteRequest(newRequestFromMessage(&msg))
+-			delete(c.validReceiveChunks, newRequestFromMessage(&msg))
++			c.consumeReceiveAllowance(newRequestFromMessage(&msg))
+ 		case pp.Unchoke:
+ 			c.PeerChoked = false
+ 			c.tickleWriter()
+@@ -1320,11 +1344,10 @@
+ 		torrent.Add("chunks received while choked", 1)
+ 	}
+ 
+-	if _, ok := c.validReceiveChunks[req]; !ok {
++	if !c.consumeReceiveAllowance(req) {
+ 		torrent.Add("chunks received unexpected", 1)
+ 		return errors.New("received unexpected chunk")
+ 	}
+-	delete(c.validReceiveChunks, req)
+ 
+ 	if c.PeerChoked && c.peerAllowedFast.Get(int(req.Index)) {
+ 		torrent.Add("chunks received due to allowed fast", 1)
+@@ -1506,6 +1529,19 @@
+ 	return !c.pieceRequestOrder.IsEmpty()
+ }
+ 
++func (c *connection) consumeReceiveAllowance(r request) bool {
++	n := c.validReceiveChunks[r]
++	if n == 0 {
++		return false
++	}
++	if n == 1 {
++		delete(c.validReceiveChunks, r)
++	} else {
++		c.validReceiveChunks[r] = n - 1
++	}
++	return true
++}
++
+ func (c *connection) numLocalRequests() int {
+ 	return len(c.requests)
+ }
+--- /dev/null
++++ b/seek_queue_test.go
+@@ -0,0 +1,350 @@
++package torrent
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"crypto/sha1"
++	"io"
++	"net"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/anacrolix/torrent/bencode"
++	"github.com/anacrolix/torrent/metainfo"
++	pp "github.com/anacrolix/torrent/peer_protocol"
++	"github.com/anacrolix/torrent/storage"
++)
++
++// A full peer queue stops responding at the old position. A new reader wants
++// another piece; it must not wait for the old bytes or the duplicate timer.
++func TestFlickSeekQueueReplacesUnwantedRequests(t *testing.T) {
++	cn := chokeFixture(2)
++	defer stopChokeFixture(cn)
++	cn.PeerChoked = false
++	cn.PeerMaxRequests = 2
++	cn.t.pendingPieces.Set(0, PiecePriorityNow.BitmapPriority())
++	cn.t.pendingPieces.Remove(1)
++	cn.pieceRequestOrder.Remove(1)
++	cn.fillWriteBuffer(func(pp.Message) bool { return true })
++	if len(cn.requests) != 2 {
++		t.Fatalf("old queue not full: %d", len(cn.requests))
++	}
++	var old []request
++	for r := range cn.requests {
++		old = append(old, r)
++	}
++	cn.t.pendingPieces.Remove(0)
++	cn.stopRequestingPiece(0)
++	cn.t.pendingPieces.Set(1, PiecePriorityNow.BitmapPriority())
++	cn.pieceRequestOrder.Set(1, PiecePriorityNow.BitmapPriority())
++	var cancelled, fresh int
++	cn.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type == pp.Cancel && m.Index == 0 {
++			cancelled++
++		}
++		if m.Type == pp.Request && m.Index == 1 {
++			fresh++
++		}
++		return true
++	})
++	if cancelled != 2 || fresh != 2 {
++		t.Fatalf("seek left stale requests blocking new position: cancelled=%d fresh=%d pending=%d", cancelled, fresh, len(cn.requests))
++	}
++	for _, r := range old {
++		if _, ok := cn.validReceiveChunks[r]; !ok {
++			t.Fatal("late bytes from a cancelled request must remain acceptable")
++		}
++		if _, ok := cn.t.pendingRequests[r]; ok {
++			t.Fatal("cancelled request retained its global slot")
++		}
++		if _, ok := cn.t.lastRequested[r]; ok {
++			t.Fatal("cancelled request retained its duplicate timer")
++		}
++	}
++}
++
++// The real wire peer accepts the old requests but never answers them. It can
++// immediately serve the new range. A seek must work on the same TCP connection
++// without the peer returning any old data or a duplicate timeout freeing it.
++func TestFlickSeekQueueStalledWirePeer(t *testing.T) {
++	const pieceSize = 64 << 10
++	data := make([]byte, 16*pieceSize)
++	for i := range data {
++		data[i] = byte(i*31 + i/pieceSize)
++	}
++	info := metainfo.Info{Name: "seek-queue.bin", Length: int64(len(data)), PieceLength: pieceSize}
++	for offset := 0; offset < len(data); offset += pieceSize {
++		hash := sha1.Sum(data[offset : offset+pieceSize])
++		info.Pieces = append(info.Pieces, hash[:]...)
++	}
++	infoBytes, err := bencode.Marshal(info)
++	if err != nil {
++		t.Fatal(err)
++	}
++	listener, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	stalled := make(chan struct{})
++	served := make(chan error, 1)
++	go func() {
++		conn, err := listener.Accept()
++		if err != nil {
++			served <- err
++			return
++		}
++		defer conn.Close()
++		_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
++		handshake := make([]byte, 68)
++		if _, err = io.ReadFull(conn, handshake); err != nil {
++			served <- err
++			return
++		}
++		copy(handshake[20:28], make([]byte, 8))
++		copy(handshake[48:], []byte("-FQ0001-test-peer-001"))
++		if _, err = conn.Write(handshake); err != nil {
++			served <- err
++			return
++		}
++		for _, msg := range []pp.Message{{Type: pp.Bitfield, Bitfield: bytesToBools(16)}, {Type: pp.Unchoke}} {
++			if _, err = conn.Write(msg.MustMarshalBinary()); err != nil {
++				served <- err
++				return
++			}
++		}
++		decoder := pp.Decoder{R: bufio.NewReader(conn), MaxLength: 1 << 20}
++		old := 0
++		for {
++			var msg pp.Message
++			if err = decoder.Decode(&msg); err != nil {
++				served <- err
++				return
++			}
++			if msg.Keepalive || msg.Type != pp.Request {
++				continue
++			}
++			if msg.Index < 8 {
++				old++
++				if old == 2 {
++					close(stalled)
++				}
++				continue
++			}
++			start := int(msg.Index)*pieceSize + int(msg.Begin)
++			end := start + int(msg.Length)
++			if start < 0 || end > len(data) {
++				served <- io.ErrUnexpectedEOF
++				return
++			}
++			if _, err = conn.Write((pp.Message{Type: pp.Piece, Index: msg.Index, Begin: msg.Begin, Piece: data[start:end]}).MustMarshalBinary()); err != nil {
++				served <- err
++				return
++			}
++		}
++	}()
++	config := NewDefaultClientConfig()
++	config.DataDir = t.TempDir()
++	config.DefaultStorage = &seekQueueStorage{}
++	config.NoDHT, config.NoDefaultPortForwarding = true, true
++	config.DisableTrackers, config.DisablePEX, config.DisableUTP, config.DisableIPv6 = true, true, true, true
++	config.DisableEncryption, config.NoUpload, config.ListenPort = true, true, 0
++	client, err := NewClient(config)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer client.Close()
++	tor, err := client.AddTorrent(&metainfo.MetaInfo{InfoBytes: infoBytes})
++	if err != nil {
++		t.Fatal(err)
++	}
++	tor.AddPeers([]Peer{{IP: net.ParseIP("127.0.0.1"), Port: listener.Addr().(*net.TCPAddr).Port}})
++	oldReader := tor.Files()[0].NewReader()
++	oldReader.SetReadahead(pieceSize)
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	oldDone := make(chan struct{})
++	go func() { _, _ = oldReader.ReadContext(ctx, make([]byte, 16<<10)); close(oldDone) }()
++	select {
++	case <-stalled:
++	case err = <-served:
++		t.Fatalf("wire peer ended before stalling: %v", err)
++	case <-time.After(5 * time.Second):
++		t.Fatal("old queue never filled")
++	}
++	cancel()
++	<-oldDone
++	oldReader.Close()
++	reader := tor.Files()[0].NewReader()
++	defer reader.Close()
++	reader.SetReadahead(pieceSize)
++	if _, err = reader.Seek(8*pieceSize, io.SeekStart); err != nil {
++		t.Fatal(err)
++	}
++	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
++	defer stop()
++	started := time.Now()
++	got := make([]byte, 16<<10)
++	n, err := reader.ReadContext(ctx, got)
++	if err != nil || !bytes.Equal(got[:n], data[8*pieceSize:8*pieceSize+n]) || n != len(got) {
++		t.Fatalf("seek stayed behind old requests: n=%d err=%v elapsed=%s", n, err, time.Since(started))
++	}
++	t.Logf("new range returned %d verified bytes after %s; peer served no old data", n, time.Since(started))
++}
++
++func bytesToBools(length int) []bool {
++	result := make([]bool, length)
++	for i := range result {
++		result[i] = true
++	}
++	return result
++}
++
++type seekQueueStorage struct {
++	mu       sync.RWMutex
++	data     []byte
++	complete map[int]bool
++}
++
++func (s *seekQueueStorage) OpenTorrent(info *metainfo.Info, _ metainfo.Hash) (storage.TorrentImpl, error) {
++	s.data = make([]byte, info.TotalLength())
++	s.complete = make(map[int]bool)
++	return s, nil
++}
++func (s *seekQueueStorage) Close() error                             { return nil }
++func (s *seekQueueStorage) Piece(p metainfo.Piece) storage.PieceImpl { return seekQueuePiece{s, p} }
++
++type seekQueuePiece struct {
++	s *seekQueueStorage
++	p metainfo.Piece
++}
++
++func (p seekQueuePiece) ReadAt(dst []byte, off int64) (int, error) {
++	p.s.mu.RLock()
++	defer p.s.mu.RUnlock()
++	return copy(dst, p.s.data[p.p.Offset()+off:p.p.Offset()+p.p.Length()]), nil
++}
++func (p seekQueuePiece) WriteAt(src []byte, off int64) (int, error) {
++	p.s.mu.Lock()
++	defer p.s.mu.Unlock()
++	return copy(p.s.data[p.p.Offset()+off:p.p.Offset()+p.p.Length()], src), nil
++}
++func (p seekQueuePiece) MarkComplete() error {
++	p.s.mu.Lock()
++	defer p.s.mu.Unlock()
++	p.s.complete[p.p.Index()] = true
++	return nil
++}
++func (p seekQueuePiece) MarkNotComplete() error {
++	p.s.mu.Lock()
++	defer p.s.mu.Unlock()
++	p.s.complete[p.p.Index()] = false
++	return nil
++}
++func (p seekQueuePiece) Completion() storage.Completion {
++	p.s.mu.RLock()
++	defer p.s.mu.RUnlock()
++	return storage.Completion{Complete: p.s.complete[p.p.Index()], Ok: true}
++}
++
++func TestFlickSeekQueuePreservesStillWantedAndReactivatedPieces(t *testing.T) {
++	for _, reactivate := range []bool{false, true} {
++		cn := chokeFixture(2)
++		defer stopChokeFixture(cn)
++		cn.PeerChoked, cn.PeerMaxRequests = false, 2
++		cn.t.pendingPieces.Set(0, PiecePriorityNow.BitmapPriority())
++		cn.t.pendingPieces.Remove(1)
++		cn.pieceRequestOrder.Remove(1)
++		cn.fillWriteBuffer(func(pp.Message) bool { return true })
++		if reactivate {
++			cn.t.pendingPieces.Remove(0)
++			cn.stopRequestingPiece(0)
++			// Another reader needs it before the writer resumes.
++			cn.t.pendingPieces.Set(0, PiecePriorityReadahead.BitmapPriority())
++			cn.pieceRequestOrder.Set(0, PiecePriorityReadahead.BitmapPriority())
++		}
++		cn.fillWriteBuffer(func(m pp.Message) bool {
++			if m.Type == pp.Cancel {
++				t.Fatal("cancelled a piece still needed by another reader")
++			}
++			return true
++		})
++		if len(cn.requests) != 2 {
++			t.Fatal("lost useful in-flight data")
++		}
++	}
++}
++
++func TestFlickSeekQueueRespectsWriteBackpressure(t *testing.T) {
++	cn := chokeFixture(2)
++	defer stopChokeFixture(cn)
++	cn.PeerChoked, cn.PeerMaxRequests = false, 2
++	cn.t.pendingPieces.Set(0, PiecePriorityNow.BitmapPriority())
++	cn.t.pendingPieces.Remove(1)
++	cn.pieceRequestOrder.Remove(1)
++	cn.fillWriteBuffer(func(pp.Message) bool { return true })
++	cn.t.pendingPieces.Remove(0)
++	cn.stopRequestingPiece(0)
++	cn.t.pendingPieces.Set(1, PiecePriorityNow.BitmapPriority())
++	cn.pieceRequestOrder.Set(1, PiecePriorityNow.BitmapPriority())
++	var cancelled int
++	cn.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type != pp.Cancel {
++			t.Fatalf("expected Cancel first, got %v", m.Type)
++		}
++		cancelled++
++		return false
++	})
++	if cancelled != 1 || len(cn.requests) != 1 {
++		t.Fatal("continued after the message buffer filled")
++	}
++	var fresh int
++	cn.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type == pp.Cancel {
++			cancelled++
++		}
++		if m.Type == pp.Request && m.Index == 1 {
++			fresh++
++		}
++		return true
++	})
++	if cancelled != 2 || fresh != 2 {
++		t.Fatalf("failed to resume after backpressure: cancelled=%d fresh=%d", cancelled, fresh)
++	}
++}
++
++func TestFlickSeekQueueAcceptsBothCopiesAfterReRequest(t *testing.T) {
++	cn := chokeFixture(2)
++	defer stopChokeFixture(cn)
++	cn.PeerChoked = false
++	r := request{Index: 0, chunkSpec: chunkSpec{Begin: 0, Length: 16 << 10}}
++	cn.request(r, func(pp.Message) bool { return true })
++	cn.deleteRequest(r) // Cancel has not yet reached the remote peer.
++	cn.request(r, func(pp.Message) bool { return true })
++	// Another connection completed the piece while both copies were in flight.
++	cn.t.completedPieces.Add(0)
++	msg := pp.Message{Type: pp.Piece, Index: r.Index, Begin: r.Begin, Piece: make([]byte, r.Length)}
++	for i := 0; i < 2; i++ {
++		if err := cn.receiveChunk(&msg); err != nil {
++			t.Fatalf("legitimate copy %d disconnected the peer: %v", i+1, err)
++		}
++	}
++	if err := cn.receiveChunk(&msg); err == nil {
++		t.Fatal("accepted a third copy although only two requests were issued")
++	}
++}
++
++func TestFlickSeekQueueRejectConsumesOnlyOneIssuedCopy(t *testing.T) {
++	cn := chokeFixture(2)
++	defer stopChokeFixture(cn)
++	cn.PeerChoked = false
++	r := request{Index: 0, chunkSpec: chunkSpec{Begin: 0, Length: 16 << 10}}
++	cn.request(r, func(pp.Message) bool { return true })
++	cn.deleteRequest(r)
++	cn.request(r, func(pp.Message) bool { return true })
++	if !cn.consumeReceiveAllowance(r) || !cn.consumeReceiveAllowance(r) || cn.consumeReceiveAllowance(r) {
++		t.Fatal("a rejection lost the other outstanding copy's allowance")
++	}
++}

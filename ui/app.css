@@ -594,6 +594,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-platform-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .catalog-platform-logo.is-loading img { opacity: 0; }
 .catalog-platform-logo .loading-spinner { position: absolute; top: 50%; left: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-color: rgba(15,24,51,.18); border-top-color: var(--cyan); border-right-color: var(--violet); }
+.movie-platform-button.has-logo { width: 64px; height: 64px; padding: 0; }
+.movie-platform-button.has-logo .catalog-platform-button-content { width: 100%; height: 100%; min-height: 0; }
+.movie-platform-button.has-logo .catalog-platform-logo { width: 100%; height: 100%; }
+.movie-platform-button.has-logo .catalog-platform-logo img { border-radius: 10px; }
 .catalog-platform-logo.image-missing { display: none; }
 .catalog-platform-logo + .catalog-platform-name { display: none; }
 .catalog-platform-logo.image-missing + .catalog-platform-name { display: inline; }

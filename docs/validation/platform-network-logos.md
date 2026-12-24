@@ -1,5 +1,11 @@
 # Movie platform network artwork — 2026-12-24
 
+Superseded by [original provider artwork and square movie buttons](movie-platform-square-logos.md)
+after the user reviewed debug 210. The runtime mapping and alternate-image
+retry were removed; the snapshot remains as historical evidence and regression
+input for preserving each provider's original artwork. The notes below record
+the earlier implementation, not the current display policy.
+
 Movie availability still comes from the configured US watch-provider result.
 Only artwork for explicitly verified provider identities changes. IDs, names,
 ordering, deduplication, market and discover queries retain their existing

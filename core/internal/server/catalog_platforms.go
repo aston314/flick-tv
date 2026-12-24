@@ -12,11 +12,10 @@ import (
 // Networks identify broadcasters; watch providers identify regional availability.
 // Their numeric IDs belong to separate TMDB namespaces and must not be mixed.
 type catalogPlatform struct {
-	ID              int    `json:"id"`
-	Name            string `json:"name"`
-	LogoPath        string `json:"logo_path,omitempty"`
-	LogoURL         string `json:"logoUrl,omitempty"`
-	LogoFallbackURL string `json:"logoFallbackUrl,omitempty"`
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	LogoPath string `json:"logo_path,omitempty"`
+	LogoURL  string `json:"logoUrl,omitempty"`
 }
 
 func normalizePlatforms(rows []catalogPlatform, size string) []catalogPlatform {
@@ -30,7 +29,6 @@ func normalizePlatforms(rows []catalogPlatform, size string) []catalogPlatform {
 		seen[row.ID] = true
 		row.LogoURL = tmdbImage(row.LogoPath, size)
 		row.LogoPath = ""
-		row.LogoFallbackURL = ""
 		items = append(items, row)
 	}
 	return items
@@ -82,7 +80,7 @@ func (s *Server) catalogMoviePlatforms(w http.ResponseWriter, r *http.Request, r
 	for _, row := range rows {
 		platforms = append(platforms, catalogPlatform{ID: row.ID, Name: row.Name, LogoPath: row.LogoPath})
 	}
-	writeJSON(w, 200, map[string]interface{}{"items": normalizeMoviePlatforms(platforms), "region": region, "attribution": "JustWatch", "fixture": false})
+	writeJSON(w, 200, map[string]interface{}{"items": normalizePlatforms(platforms, "w92"), "region": region, "attribution": "JustWatch", "fixture": false})
 }
 
 func platformCatalogQuery(kind string, id int, category string, day time.Time, zone string) (url.Values, bool) {

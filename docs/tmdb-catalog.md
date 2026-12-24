@@ -18,6 +18,8 @@ The existing blue/violet product palette is retained.
 | `GET /api/catalog/movie/{id}` | `/movie/{id}` | `append_to_response=credits,external_ids` |
 | `GET /api/catalog/tv/{id}` | `/tv/{id}` | Same detail extras, plus seasons |
 | `GET /api/catalog/tv/{id}/season/{n}` | `/tv/{id}/season/{n}` | Series TMDB ID, season number |
+| `GET /api/catalog/movie/{id}/platforms` | `/movie/{id}/watch/providers` | US availability only; deduplicated flatrate/rent/buy providers |
+| `GET /api/catalog/platform/{movie\|tv}/{id}` | `/discover/movie`, `/discover/tv` | Category, page, local calendar; movie provider or TV network ID |
 | `POST /api/catalog/sources` | Separate magnet provider | Typed source identity described below |
 
 The core normalizes `title` versus `name`, release/first-air date, poster and
@@ -55,6 +57,31 @@ existing credential, not a key copied from a sample URL.
 Metadata requests are cancellable and have a 12-second timeout, a 2 MiB response
 limit, a 15-minute cache TTL, and a maximum of 128 entries / 10 MiB. The cache
 contains metadata only and is independent of the Torrent piece cache.
+
+## Detail platform entries
+
+A horizontal platform row appears immediately before the cast. TV details reuse
+their existing `networks` response without a second metadata request. Movies load
+watch providers asynchronously after the detail page renders, using the shared
+metadata cache. Movie availability is explicitly labeled **美国地区**, with
+JustWatch attribution; absent US results do not fall back to or merge another
+market. Provider presence describes regional availability, not a playback source
+or a guarantee of free access.
+
+Platform selection opens a category page with actual upstream pagination.
+TV network IDs use `with_networks`. Movie watch-provider IDs use
+`with_watch_providers`, `watch_region=US` and
+`with_watch_monetization_types=flatrate|rent|buy`. These ID namespaces remain
+separate. Categories cover popular/latest/documentary/animation; TV additionally
+offers today, Monday-through-today, month-to-date premieres and returning series.
+Existing home categories and playback-source choices are unaffected.
+
+Only confirmation changes category. Up/Down connects platforms to episodes or
+hero actions above and cast below. Nested title browsing preserves the platform
+category, loaded pages, horizontal/vertical scroll and original detail focus.
+Browser and desktop retain a return button; Android uses remote Back.
+An empty platform response hides the row; a failed movie platform request offers
+retry without blocking playback or the rest of the detail page.
 
 ## Pagination and TV interaction
 

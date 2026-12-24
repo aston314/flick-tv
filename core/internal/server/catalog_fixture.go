@@ -85,6 +85,7 @@ func (s *Server) fixtureCatalog(w http.ResponseWriter, kind string, id, season, 
 					}
 				}
 				if kind == "tv" {
+					title.Platforms = []catalogPlatform{{ID: 174, Name: "AMC"}, {ID: 213, Name: "Netflix"}}
 					title.Seasons = []catalogSeason{{ID: 1, Number: 1, Name: "第 1 季", EpisodeCount: 7}, {ID: 2, Number: 2, Name: "第 2 季", EpisodeCount: 13}}
 				}
 				s.updateWatchedMetadata(title)

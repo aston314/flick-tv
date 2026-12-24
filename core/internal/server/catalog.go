@@ -171,6 +171,7 @@ type tmdbTitle struct {
 	Runtime    int                `json:"runtime"`
 	Status     string             `json:"status"`
 	Tagline    string             `json:"tagline"`
+	Networks   []catalogPlatform  `json:"networks"`
 	IMDB       string             `json:"imdb_id"`
 	Collection *catalogCollection `json:"belongs_to_collection"`
 	Genres     []struct {
@@ -211,6 +212,7 @@ type catalogTitle struct {
 	Countries             []string           `json:"countries,omitempty"`
 	Seasons               []catalogSeason    `json:"seasons,omitempty"`
 	Cast                  []catalogPerson    `json:"cast,omitempty"`
+	Platforms             []catalogPlatform  `json:"platforms,omitempty"`
 	Collection            *catalogCollection `json:"collection,omitempty"`
 }
 
@@ -276,7 +278,11 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 		langName = display.SimplifiedChinese.Tags().Name(tag)
 	}
 	regionalDefault := prefersRegionalOnline(uniqueCodes)
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: regionalDefault}
+	var platforms []catalogPlatform
+	if kind == "tv" {
+		platforms = normalizePlatforms(t.Networks, "w154")
+	}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Platforms: platforms, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: regionalDefault}
 }
 
 // This is a default suggestion, never an availability gate. Use the existing
@@ -517,6 +523,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/catalog/"), "/")
 	kind := parts[0]
+	if kind == "platform" {
+		s.catalogPlatformTitles(w, r, parts)
+		return
+	}
 	if kind == "collection" {
 		if len(parts) != 2 {
 			catalogError(w, 404, "未知合集请求")
@@ -531,6 +541,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	if kind != "movie" && kind != "tv" {
 		catalogError(w, 400, "请选择电影或剧集")
+		return
+	}
+	if kind == "movie" && len(parts) == 3 && parts[2] == "platforms" {
+		s.catalogMoviePlatforms(w, r, parts[1])
 		return
 	}
 	if len(parts) == 3 && parts[2] == "recommendations" {

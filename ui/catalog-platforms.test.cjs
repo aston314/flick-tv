@@ -43,7 +43,7 @@ test('wrong page or incomplete data remains retryable and late replies after Bac
 });
 test('movie platform metadata is async, cached, market-bound and ignores old title responses',()=>{
  const {c,requests,panel,prefs}=harness();c.platformBrowser=null;c.detail={kind:'movie',tmdbId:157336};c.loadDetailPlatforms();c.loadDetailPlatforms();assert.equal(requests.length,1);assert.equal(panel.hidden,true);
- requests[0].done(null,{region:'US',items:[{id:8,name:'Netflix'}]});assert.equal(panel.hidden,false);assert.match(panel.innerHTML,/美国地区/);assert.doesNotMatch(panel.innerHTML,/JustWatch/);assert.equal(prefs.focus,'platform-category-popular');
+ requests[0].done(null,{region:'US',items:[{id:8,name:'Netflix'}]});assert.equal(panel.hidden,false);assert.doesNotMatch(panel.innerHTML,/美国地区|JustWatch/);assert.equal(prefs.focus,'platform-category-popular');
  c.loadDetailPlatforms();assert.equal(requests.length,1);
  c.moviePlatforms=null;c.loadDetailPlatforms();const next=c.detail;c.detail={kind:'movie',tmdbId:1};requests[1].done(null,{region:'US',items:[{id:9,name:'stale'}]});assert.doesNotMatch(panel.innerHTML,/stale/);
  c.detail=next;c.moviePlatforms=null;c.loadDetailPlatforms();requests[2].done(null,{region:'RU',items:[]});assert.ok(c.moviePlatforms.error);

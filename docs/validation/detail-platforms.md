@@ -2,7 +2,7 @@
 
 Added platform entries before the cast in movie and TV details. TV reuses
 TMDB networks; movie providers use one explicit US market. The visible JustWatch
-attribution text was subsequently removed at the user's request. The reference
+attribution text and region labels were subsequently removed at the user's request. The reference
 plugin was reviewed as source only; its Lampa
 runtime and cross-market merge are not used.
 

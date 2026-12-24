@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-global.window={setTimeout,requestAnimationFrame:fn=>fn(),FlickFocusModel:require('./focus-model'),FlickSourceModel:require('./source-model')};
+global.window={setTimeout,requestAnimationFrame:fn=>fn(),FlickFocusModel:require('./focus-model'),FlickSourceModel:require('./source-model'),FlickLoading:require('./loading')};
 require('./catalog.js');require('./catalog-person.js');require('./catalog-platforms.js');
 const Catalog=window.FlickCatalog;
 function harness(){
@@ -51,6 +51,36 @@ test('movie platform metadata is async, cached, market-bound and ignores old tit
 test('TV platforms use detail data without a request; empty rows are hidden and names escaped',()=>{
  const {c,requests,panel}=harness();c.detail={kind:'tv',tmdbId:1,platforms:[{id:8,name:'<Netflix>'}]};c.loadDetailPlatforms();assert.equal(requests.length,0);assert.match(panel.innerHTML,/&lt;Netflix>/);assert.doesNotMatch(panel.innerHTML,/美国地区/);
  c.paintDetailPlatforms([]);assert.equal(panel.hidden,true);assert.equal(panel.innerHTML,'');
+});
+function platformLogoHarness(complete=false,naturalWidth=0){
+ const h=harness(),classes=new Set(['has-logo']),logoClasses=new Set(['is-loading']),attributes={'aria-busy':'true'},spinner={hidden:false};
+ const logo={classList:{add:s=>logoClasses.add(s),remove:s=>logoClasses.delete(s)},removeAttribute:s=>delete attributes[s],querySelector:()=>spinner};
+ const img={complete,naturalWidth,hidden:false,parentNode:logo};
+ const button={classList:{remove:s=>classes.delete(s)},querySelector:()=>img,getAttribute:()=> '0'};
+ h.panel.querySelectorAll=()=>[button];h.c.detail={kind:'tv',tmdbId:1};
+ h.c.paintDetailPlatforms([{id:213,name:'Netflix',logoUrl:'/logo.png'}]);
+ return Object.assign(h,{classes,logoClasses,attributes,spinner,img,button});
+}
+test('platform logos show the shared ring until loaded without changing focus or button styling',()=>{
+ const h=platformLogoHarness(),focus=h.prefs.focus;
+ assert.match(h.panel.innerHTML,/catalog-platform-logo is-loading" aria-busy="true"/);
+ assert.match(h.panel.innerHTML,/loading-spinner loading-spinner-small/);
+ assert.equal(h.spinner.hidden,false);assert.equal(h.img.hidden,false);
+ h.img.naturalWidth=100;h.img.onload();
+ assert.equal(h.spinner.hidden,true);assert.equal(h.logoClasses.has('is-loading'),false);assert.equal(h.attributes['aria-busy'],undefined);
+ assert.equal(h.classes.has('has-logo'),true);assert.equal(h.prefs.focus,focus);assert.equal(h.requests.length,0);
+});
+test('failed platform logos stop loading and fall back to their platform names',()=>{
+ const h=platformLogoHarness();h.img.onerror();
+ assert.equal(h.spinner.hidden,true);assert.equal(h.img.hidden,true);assert.equal(h.logoClasses.has('image-missing'),true);
+ assert.equal(h.logoClasses.has('is-loading'),false);assert.equal(h.attributes['aria-busy'],undefined);assert.equal(h.classes.has('has-logo'),false);
+});
+test('cached platform logos settle immediately and platforms without logos never show a ring',()=>{
+ const loaded=platformLogoHarness(true,100),failed=platformLogoHarness(true,0);
+ assert.equal(loaded.spinner.hidden,true);assert.equal(loaded.classes.has('has-logo'),true);assert.equal(loaded.logoClasses.has('is-loading'),false);
+ assert.equal(failed.spinner.hidden,true);assert.equal(failed.classes.has('has-logo'),false);assert.equal(failed.img.hidden,true);
+ const {c,panel}=harness();c.detail={kind:'movie',tmdbId:1};c.paintDetailPlatforms([{id:8,name:'Netflix'}]);
+ assert.doesNotMatch(panel.innerHTML,/loading-spinner|aria-busy|has-logo/);assert.match(panel.innerHTML,/catalog-platform-name">Netflix/);
 });
 test('detail platform row uses bounded horizontal focus and connects episodes to cast',()=>{
  const {c,prefs,panel}=harness();c.platformBrowser=null;

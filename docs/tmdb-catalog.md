@@ -63,8 +63,8 @@ contains metadata only and is independent of the Torrent piece cache.
 A horizontal platform row appears immediately before the cast. TV details reuse
 their existing `networks` response without a second metadata request. Movies load
 watch providers asynchronously after the detail page renders, using the shared
-metadata cache. Movie availability is explicitly labeled **美国地区**, with
-JustWatch attribution; absent US results do not fall back to or merge another
+metadata cache. Movie availability is explicitly labeled **美国地区**; absent
+US results do not fall back to or merge another
 market. Provider presence describes regional availability, not a playback source
 or a guarantee of free access.
 

@@ -1,8 +1,9 @@
 # Detail platform navigation — 2026-12-15
 
 Added platform entries before the cast in movie and TV details. TV reuses
-TMDB networks; movie providers use one explicit US market with JustWatch
-attribution. The reference plugin was reviewed as source only; its Lampa
+TMDB networks; movie providers use one explicit US market. The visible JustWatch
+attribution text was subsequently removed at the user's request. The reference
+plugin was reviewed as source only; its Lampa
 runtime and cross-market merge are not used.
 
 Evidence:

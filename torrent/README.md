@@ -58,6 +58,16 @@ are unchanged. Message-buffer backpressure pauses cancellation normally.
 See [`docs/validation/torrent-seek-request-queue.md`](../docs/validation/torrent-seek-request-queue.md)
 for the deterministic before/after evidence and device limitations.
 
+The second client patch allows a bounded early backup for the piece an active
+reader needs now. It compares recent useful-data rates, response times and
+pending queues, after a 250 ms minimum age; the helper must have at least two
+recent samples and predict at least a 2x / 100 ms improvement. Readahead keeps
+the original timeout policy. At most four blocks per torrent can have early
+backups, with one early backup per block. The existing one-second timeout is
+not postponed, and a winning block cancels other copies via the normal path.
+One 100 ms timer runs only while urgent requests are active with multiple
+peers. See [`docs/validation/torrent-urgent-request-race.md`](../docs/validation/torrent-urgent-request-race.md).
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote
@@ -116,7 +126,7 @@ Build/test the host adapter:
 ```sh
 python3 scripts/prepare_torrserver.py
 cd torrent/client-patched
-go test -race -run 'TestFlickSeekQueue|TestChokeGuard' .
+go test -race -run 'TestFlickSeekQueue|TestFlickUrgentRace|TestChokeGuard' .
 cd ../engine
 go test -race -tags=nosqlite ./...
 go test -race -tags=nosqlite server/torr/storage/torrstor server/torr/utils

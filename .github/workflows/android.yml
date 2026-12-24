@@ -55,9 +55,9 @@ jobs:
           cache-dependency-path: torrent/engine/go.sum
       - name: Verify pristine upstream sources
         run: python3 scripts/prepare_torrserver.py
-      - name: Test peer queue cancellation and stalled-peer seek
+      - name: Test peer queue cancellation and urgent-block recovery
         working-directory: torrent/client-patched
-        run: go test -race -run 'TestFlickSeekQueue|TestChokeGuard' .
+        run: go test -race -run 'TestFlickSeekQueue|TestFlickUrgentRace|TestChokeGuard' .
       - name: Test engine and real seeded Range/eviction flow
         working-directory: torrent/engine
         run: |

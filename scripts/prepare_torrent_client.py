@@ -63,7 +63,7 @@ def main():
         if target.exists():
             shutil.rmtree(target)
         stage.rename(target)
-    print("Prepared checksum-pinned torrent client with seek queue fix")
+    print("Prepared checksum-pinned torrent client with playback scheduling fixes")
 
 
 if __name__ == "__main__":

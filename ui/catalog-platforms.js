@@ -35,9 +35,9 @@
     var failed = movie && state && state.error;
     panel.hidden = !items.length && !failed;
     if (panel.hidden) { panel.innerHTML = ''; return; }
-    panel.innerHTML = '<div class="catalog-platform-heading"><h3 id="catalog-platforms-title">' + (movie ? '观看平台' : '播出平台') + '</h3></div><div class="catalog-platform-row">' + items.map(function (item,index) {
-      return '<button type="button" class="catalog-button catalog-platform-button focusable" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的' + (movie ? '电影' : '剧集') + '"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo"><img loading="lazy" alt="" src="' + e(item.logoUrl) + '"></span>' : '') + '<span>' + e(item.name) + '</span></span></button>';
-    }).join('') + '</div>' + (failed ? '<div class="catalog-platform-status"><span>观看平台暂时无法加载</span>' + this.button('catalog-platform-retry','重试') + '</div>' : '');
+    panel.innerHTML = '<div class="catalog-platform-heading"><h3 id="catalog-platforms-title">流媒体平台</h3></div><div class="catalog-platform-row">' + items.map(function (item,index) {
+      return '<button type="button" class="catalog-button catalog-platform-button focusable" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的' + (movie ? '电影' : '剧集') + '"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo"><img loading="lazy" alt="" src="' + e(item.logoUrl) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
+    }).join('') + '</div>' + (failed ? '<div class="catalog-platform-status"><span>流媒体平台暂时无法加载</span>' + this.button('catalog-platform-retry','重试') + '</div>' : '');
     Array.prototype.forEach.call(panel.querySelectorAll('[data-platform-index]'),function (node) { node.onclick = function () { self.openPlatform(items[Number(this.getAttribute('data-platform-index'))]); }; });
     var retry = panel.querySelector('[data-focus="catalog-platform-retry"]');
     if (retry) retry.onclick = function () {

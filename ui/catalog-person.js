@@ -10,7 +10,7 @@
   Catalog.prototype.saveFrame = function () {
     if (this.frames.length >= 10) { if (this.options.toast) this.options.toast('请先返回上一页，再继续浏览'); return false; }
     var season = this.root.querySelector('.catalog-seasons [aria-pressed="true"]');
-    var frame = {kind:this.kind,view:this.view,detail:this.detail,person:this.person,scroll:this.root.scrollTop,focus:this.options.currentFocus(),castFocus:this.castFocus,lastEpisodeFocus:this.lastEpisodeFocus,detailActionFocus:this.detailActionFocus,selectedEpisode:this.selectedEpisode,reloadSeason:this.seasonLoading,season:season && Number(season.getAttribute('data-season')),recommendations:this.recommendations,recommendationFocus:this.recommendationFocus,collection:this.collection,collectionFocus:this.collectionFocus,platformBrowser:this.platformBrowser,moviePlatforms:this.moviePlatforms,platformFocus:this.platformFocus};
+    var frame = {kind:this.kind,view:this.view,detail:this.detail,person:this.person,scroll:this.root.scrollTop,focus:this.options.currentFocus(),castFocus:this.castFocus,lastEpisodeFocus:this.lastEpisodeFocus,detailActionFocus:this.detailActionFocus,selectedEpisode:this.selectedEpisode,reloadSeason:this.seasonLoading,season:season && Number(season.getAttribute('data-season')),recommendations:this.recommendations,recommendationFocus:this.recommendationFocus,collection:this.collection,collectionFocus:this.collectionFocus,platformBrowser:this.platformBrowser,platformFocus:this.platformFocus};
     frame.scrolls = Array.prototype.map.call(this.root.querySelectorAll('.catalog-cast-row, .catalog-seasons, .recommendation-row, .collection-row, .catalog-platform-row, .catalog-platform-tabs'),function (node) { return {node:node,left:node.scrollLeft}; });
     frame.nodes = document.createDocumentFragment();
     while (this.root.firstChild) frame.nodes.appendChild(this.root.firstChild);
@@ -24,12 +24,12 @@
     this.castFocus = frame.castFocus; this.lastEpisodeFocus = frame.lastEpisodeFocus; this.detailActionFocus = frame.detailActionFocus; this.selectedEpisode = frame.selectedEpisode;
     this.recommendations = frame.recommendations; this.recommendationFocus = frame.recommendationFocus;
     this.collection = frame.collection; this.collectionFocus = frame.collectionFocus;
-    this.platformBrowser = frame.platformBrowser; this.moviePlatforms = frame.moviePlatforms; this.platformFocus = frame.platformFocus;
+    this.platformBrowser = frame.platformBrowser; this.platformFocus = frame.platformFocus;
     this.root.innerHTML = ''; this.root.appendChild(frame.nodes); this.detailMode(true);
     if (this.platformBrowser && this.platformFooter) { this.platformFooter(); if (!this.platformBrowser.loaded && !this.platformBrowser.error) this.loadPlatformTitles(false); }
     else if (this.person) { this.personFooter(); if (!this.person.loaded) this.loadPersonCredits(false); }
     else if (frame.reloadSeason && frame.season != null) this.loadSeason(frame.season);
-    if (this.detail && this.loadDetailPlatforms) this.loadDetailPlatforms();
+    if (this.detail && this.detail.kind === 'tv' && this.loadDetailPlatforms) this.loadDetailPlatforms();
     if (this.detail && !frame.reloadSeason && this.refreshEpisodeProgress) this.refreshEpisodeProgress();
     if (this.detail && this.recommendations && this.paintRecommendations) { this.paintRecommendations(); if (!this.recommendations.loaded && !this.recommendations.error) this.loadRecommendations(false); }
     if (this.detail && this.collection && this.paintCollection) { this.paintCollection(); if (!this.collection.loaded && !this.collection.error) this.loadCollection(false); }

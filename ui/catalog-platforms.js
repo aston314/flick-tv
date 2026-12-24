@@ -8,36 +8,23 @@
   function backMarkup() {
     return '<span class="button-content"><span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>返回影片</span></span>';
   }
-  Catalog.prototype.loadDetailPlatforms = function (retry) {
+  Catalog.prototype.loadDetailPlatforms = function () {
     var detail = this.detail, panel = this.root.querySelector('.catalog-platforms');
-    if (!detail || !panel) return;
-    if (detail.kind === 'tv') { if (!panel.innerHTML) this.paintDetailPlatforms(detail.platforms || []); return; }
-    var state = this.moviePlatforms || (this.moviePlatforms = {items:[],loading:false,loaded:false,error:null});
-    if (state.loading || state.loaded || (state.error && !retry)) return;
-    var self = this, generation = this.generation;
-    state.loading = true; state.error = null;
-    if (retry) this.paintDetailPlatforms([]);
-    this.pending.push(this.options.request('/api/catalog/movie/' + detail.tmdbId + '/platforms','GET',null,function (error,result) {
-      if (!self.active || self.detail !== detail || self.generation !== generation || self.moviePlatforms !== state) return;
-      state.loading = false;
-      if (!error && (!result || !Array.isArray(result.items) || result.region !== 'US')) error = new Error('平台数据不完整');
-      state.error = error;
-      if (!error) { state.items = result.items; state.loaded = true; }
-      self.paintDetailPlatforms(state.items);
-    }));
+    if (!detail || detail.kind !== 'tv' || !panel) return;
+    if (!panel.innerHTML) this.paintDetailPlatforms(detail.platforms || []);
   };
   Catalog.prototype.paintDetailPlatforms = function (items) {
     var panel = this.root.querySelector('.catalog-platforms'), detail = this.detail;
     if (!panel || !detail) return;
-    var self = this, e = this.e.bind(this), movie = detail.kind === 'movie', state = this.moviePlatforms;
+    if (detail.kind !== 'tv') { panel.hidden = true; panel.innerHTML = ''; return; }
+    var self = this, e = this.e.bind(this);
     var seen = {};
     items = items.filter(function (item) { if (!item || !(Number(item.id)>0) || !item.name || seen[item.id]) return false; seen[item.id] = true; return true; });
-    var failed = movie && state && state.error;
-    panel.hidden = !items.length && !failed;
+    panel.hidden = !items.length;
     if (panel.hidden) { panel.innerHTML = ''; return; }
     panel.innerHTML = '<div class="catalog-platform-heading"><h3 id="catalog-platforms-title">流媒体平台</h3></div><div class="catalog-platform-row">' + items.map(function (item,index) {
-      return '<button type="button" class="catalog-button catalog-platform-button focusable' + (movie ? ' movie-platform-button' : '') + (item.logoUrl ? ' has-logo' : '') + '" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的' + (movie ? '电影' : '剧集') + '"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo is-loading" aria-busy="true">' + window.FlickLoading.ring() + '<img loading="lazy" alt="" src="' + e(item.logoUrl) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
-    }).join('') + '</div>' + (failed ? '<div class="catalog-platform-status"><span>流媒体平台暂时无法加载</span>' + this.button('catalog-platform-retry','重试') + '</div>' : '');
+      return '<button type="button" class="catalog-button catalog-platform-button focusable' + (item.logoUrl ? ' has-logo' : '') + '" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的剧集"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo is-loading" aria-busy="true">' + window.FlickLoading.ring() + '<img loading="lazy" alt="" src="' + e(item.logoUrl) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
+    }).join('') + '</div>';
     Array.prototype.forEach.call(panel.querySelectorAll('[data-platform-index]'),function (node) {
       node.onclick = function () { self.openPlatform(items[Number(this.getAttribute('data-platform-index'))]); };
       var img = node.querySelector('img');
@@ -53,11 +40,6 @@
         if (img.complete) finish(!img.naturalWidth);
       }
     });
-    var retry = panel.querySelector('[data-focus="catalog-platform-retry"]');
-    if (retry) retry.onclick = function () {
-      // The retry control is removed while loading; retain a live focus target.
-      self.options.focus(self.detailActionFocus); self.loadDetailPlatforms(true);
-    };
   };
   Catalog.prototype.openPlatform = function (item) {
     if (!this.detail || !item || !this.saveFrame || !this.saveFrame()) return;

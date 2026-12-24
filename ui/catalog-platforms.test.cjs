@@ -41,12 +41,13 @@ test('wrong page or incomplete data remains retryable and late replies after Bac
  const {c,requests}=harness();c.loadPlatformTitles(false);requests[0].done(null,{page:2,items:[]});assert.ok(c.platformBrowser.error);
  c.loadPlatformTitles(false,true);const p=c.platformBrowser;c.cancel();c.platformBrowser=null;requests[1].done(null,{page:1,items:[work(4)]});assert.equal(p.items.length,0);
 });
-test('movie platform metadata is async, cached, market-bound and ignores old title responses',()=>{
- const {c,requests,panel,prefs}=harness();c.platformBrowser=null;c.detail={kind:'movie',tmdbId:157336};c.loadDetailPlatforms();c.loadDetailPlatforms();assert.equal(requests.length,1);assert.equal(panel.hidden,true);
- requests[0].done(null,{region:'US',items:[{id:8,name:'Netflix'}]});assert.equal(panel.hidden,false);assert.doesNotMatch(panel.innerHTML,/美国地区|JustWatch/);assert.equal(prefs.focus,'platform-category-popular');
- c.loadDetailPlatforms();assert.equal(requests.length,1);
- c.moviePlatforms=null;c.loadDetailPlatforms();const next=c.detail;c.detail={kind:'movie',tmdbId:1};requests[1].done(null,{region:'US',items:[{id:9,name:'stale'}]});assert.doesNotMatch(panel.innerHTML,/stale/);
- c.detail=next;c.moviePlatforms=null;c.loadDetailPlatforms();requests[2].done(null,{region:'RU',items:[]});assert.ok(c.moviePlatforms.error);
+test('movie details omit the platform section and never request its metadata',()=>{
+ const {c,requests,panel,body,prefs}=harness();c.platformBrowser=null;
+ c.detail={kind:'movie',tmdbId:157336,title:'星际穿越',cast:[{id:1,name:'演员'}]};
+ c.renderDetail();c.loadDetailPlatforms();
+ assert.doesNotMatch(body.innerHTML,/catalog-platforms|流媒体平台/);assert.match(body.innerHTML,/主要演员/);
+ assert.equal(prefs.focus,'catalog-online');assert.equal(requests.length,0);
+ c.paintDetailPlatforms([{id:8,name:'Netflix'}]);assert.equal(panel.hidden,true);assert.equal(panel.innerHTML,'');
 });
 test('TV platforms use detail data without a request; empty rows are hidden and names escaped',()=>{
  const {c,requests,panel}=harness();c.detail={kind:'tv',tmdbId:1,platforms:[{id:8,name:'<Netflix>'}]};c.loadDetailPlatforms();assert.equal(requests.length,0);assert.match(panel.innerHTML,/&lt;Netflix>/);assert.doesNotMatch(panel.innerHTML,/美国地区/);
@@ -79,15 +80,28 @@ test('cached platform logos settle immediately and platforms without logos never
  const loaded=platformLogoHarness(true,100),failed=platformLogoHarness(true,0);
  assert.equal(loaded.spinner.hidden,true);assert.equal(loaded.classes.has('has-logo'),true);assert.equal(loaded.logoClasses.has('is-loading'),false);
  assert.equal(failed.spinner.hidden,true);assert.equal(failed.classes.has('has-logo'),false);assert.equal(failed.img.hidden,true);
- const {c,panel}=harness();c.detail={kind:'movie',tmdbId:1};c.paintDetailPlatforms([{id:8,name:'Netflix'}]);
+ const {c,panel}=harness();c.detail={kind:'tv',tmdbId:1};c.paintDetailPlatforms([{id:213,name:'Netflix'}]);
  assert.doesNotMatch(panel.innerHTML,/loading-spinner|aria-busy|has-logo/);assert.match(panel.innerHTML,/catalog-platform-name">Netflix/);
 });
-test('movie provider artwork uses square tiles while TV retains its horizontal logo buttons',()=>{
- const {c,panel}=harness();c.detail={kind:'movie',tmdbId:157336};
- c.paintDetailPlatforms([{id:8,name:'Netflix',logoUrl:'/provider.png'}]);
- assert.match(panel.innerHTML,/movie-platform-button has-logo/);assert.match(panel.innerHTML,/src="\/provider.png"/);
+test('TV detail rendering retains the network platform section and its original logo',()=>{
+ const {c,panel,body,requests}=harness();c.platformBrowser=null;
+ c.loadSeason=()=>{};c.detail={kind:'tv',tmdbId:66732,title:'怪奇物语',seasons:[{season_number:1}],platforms:[{id:213,name:'Netflix',logoUrl:'/network.png'}]};
+ c.renderDetail();assert.match(body.innerHTML,/class="catalog-platforms"/);assert.equal(requests.length,0);
  c.detail={kind:'tv',tmdbId:66732};c.paintDetailPlatforms([{id:213,name:'Netflix',logoUrl:'/network.png'}]);
  assert.doesNotMatch(panel.innerHTML,/movie-platform-button/);assert.match(panel.innerHTML,/src="\/network.png"/);
+});
+test('movie actions move directly to cast and restore the last action when moving up',()=>{
+ const {c,prefs}=harness();c.platformBrowser=null;c.detail={kind:'movie'};
+ const node=id=>({getAttribute:key=>key==='data-focus'?id:null});
+ const play=node('catalog-online'),find=node('catalog-find'),actor=node('catalog-cast-0');
+ const row={classList:{contains:s=>s==='catalog-cast-row'},children:[actor]};actor.parentNode=row;
+ const nodes=[play,find,actor],oldQuery=c.root.querySelector;
+ c.root.querySelector=s=>s==='.catalog-cast-row .focusable'?actor:(s.match(/^\[data-focus="([^"]+)"\]$/)?nodes.find(n=>n.getAttribute('data-focus')===s.match(/^\[data-focus="([^"]+)"\]$/)[1]):oldQuery(s));
+ c.root.querySelectorAll=s=>s==='.catalog-detail-actions .focusable'?[play,find]:[];
+ c.move(play,'down');assert.equal(prefs.focus,'catalog-cast-0');
+ c.move(actor,'up');assert.equal(prefs.focus,'catalog-online');
+ c.move(find,'down');assert.equal(prefs.focus,'catalog-cast-0');
+ c.move(actor,'up');assert.equal(prefs.focus,'catalog-find');
 });
 test('detail platform row uses bounded horizontal focus and connects episodes to cast',()=>{
  const {c,prefs,panel}=harness();c.platformBrowser=null;
@@ -100,12 +114,12 @@ test('detail platform row uses bounded horizontal focus and connects episodes to
  c.moveDetailPlatforms(b,'down',season,null,action,actor);assert.equal(prefs.focus,'catalog-cast-0');
 });
 function box(){return {children:[],get firstChild(){return this.children[0];},appendChild(n){if(n.fragment){while(n.firstChild)this.appendChild(n.firstChild);return;}if(n.owner)n.owner.children.splice(n.owner.children.indexOf(n),1);n.owner=this;this.children.push(n);},get innerHTML(){return '';},set innerHTML(v){this.children=[];}};}
-test('detail → platform → title → Back twice restores exact DOM, platform state, scroll and focus',()=>{
- const {c,prefs}=harness(),root=box(),film={kind:'movie',tmdbId:157336},view={scroll:300},filmNode={},platformNode={},otherNode={};
+test('TV detail → platform → title → Back twice restores exact DOM, platform state, scroll and focus',()=>{
+ const {c,prefs}=harness(),root=box(),film={kind:'tv',tmdbId:66732},view={scroll:300},filmNode={},platformNode={},otherNode={};
  root.appendChild(filmNode);root.scrollTop=500;root.querySelector=()=>null;root.querySelectorAll=()=>[];
  global.document={createDocumentFragment:()=>Object.assign(box(),{fragment:true})};
- Object.assign(c,{root,kind:'movie',detail:film,platformBrowser:null,view,platformFocus:'catalog-platform-1',detailActionFocus:'catalog-online',closeSourceFilter:()=>false,closeSources:()=>false,loadDetailPlatforms(){},renderPlatformBrowser(){root.appendChild(platformNode);},loadPlatformTitles(){},loadDetail(id){this.detail={kind:this.kind,tmdbId:id};root.appendChild(otherNode);}});
- prefs.focus='catalog-platform-1';c.openPlatform({id:9,name:'Prime Video'});const p=c.platformBrowser;p.items=[work(10,'movie')];p.loaded=true;root.scrollTop=700;prefs.focus='platform-work-movie-10';
- c.openPlatformTitle(10);assert.equal(c.detail.tmdbId,10);c.back();assert.equal(c.platformBrowser,p);assert.equal(root.firstChild,platformNode);assert.equal(root.scrollTop,700);assert.equal(prefs.focus,'platform-work-movie-10');
+ Object.assign(c,{root,kind:'tv',detail:film,platformBrowser:null,view,platformFocus:'catalog-platform-1',detailActionFocus:'catalog-watch',closeSourceFilter:()=>false,closeSources:()=>false,loadDetailPlatforms(){},renderPlatformBrowser(){root.appendChild(platformNode);},loadPlatformTitles(){},loadDetail(id){this.detail={kind:this.kind,tmdbId:id};root.appendChild(otherNode);}});
+ prefs.focus='catalog-platform-1';c.openPlatform({id:213,name:'Netflix'});const p=c.platformBrowser;p.items=[work(10)];p.loaded=true;root.scrollTop=700;prefs.focus='platform-work-tv-10';
+ c.openPlatformTitle(10);assert.equal(c.detail.tmdbId,10);c.back();assert.equal(c.platformBrowser,p);assert.equal(root.firstChild,platformNode);assert.equal(root.scrollTop,700);assert.equal(prefs.focus,'platform-work-tv-10');
  c.back();assert.equal(c.detail,film);assert.equal(c.platformBrowser,null);assert.equal(root.firstChild,filmNode);assert.equal(root.scrollTop,500);assert.equal(prefs.focus,'catalog-platform-1');assert.equal(view.scroll,300);
 });

@@ -1,5 +1,9 @@
 # Original movie provider artwork and square buttons — 2026-12-24
 
+Superseded by [TV-only detail platforms](tv-only-detail-platforms.md): the user
+subsequently chose to remove the movie detail platform section entirely.
+The notes below describe debug 211 and its preceding implementation.
+
 The user asked to restore movie watch-provider images after reviewing debug
 210 on 117. Its screen showed square service icons centered inside much wider
 white buttons, leaving excessive side space.

@@ -52,13 +52,14 @@ test('TV platforms use detail data without a request; empty rows are hidden and 
  const {c,requests,panel}=harness();c.detail={kind:'tv',tmdbId:1,platforms:[{id:8,name:'<Netflix>'}]};c.loadDetailPlatforms();assert.equal(requests.length,0);assert.match(panel.innerHTML,/&lt;Netflix>/);assert.doesNotMatch(panel.innerHTML,/美国地区/);
  c.paintDetailPlatforms([]);assert.equal(panel.hidden,true);assert.equal(panel.innerHTML,'');
 });
-function platformLogoHarness(complete=false,naturalWidth=0){
+function platformLogoHarness(complete=false,naturalWidth=0,fallback=''){
  const h=harness(),classes=new Set(['has-logo']),logoClasses=new Set(['is-loading']),attributes={'aria-busy':'true'},spinner={hidden:false};
  const logo={classList:{add:s=>logoClasses.add(s),remove:s=>logoClasses.delete(s)},removeAttribute:s=>delete attributes[s],querySelector:()=>spinner};
- const img={complete,naturalWidth,hidden:false,parentNode:logo};
+ const imageAttributes=fallback?{'data-logo-fallback':fallback}:{};
+ const img={complete,naturalWidth,hidden:false,parentNode:logo,src:'/logo.png',getAttribute:s=>imageAttributes[s],removeAttribute:s=>delete imageAttributes[s]};
  const button={classList:{remove:s=>classes.delete(s)},querySelector:()=>img,getAttribute:()=> '0'};
  h.panel.querySelectorAll=()=>[button];h.c.detail={kind:'tv',tmdbId:1};
- h.c.paintDetailPlatforms([{id:213,name:'Netflix',logoUrl:'/logo.png'}]);
+ h.c.paintDetailPlatforms([{id:213,name:'Netflix',logoUrl:'/logo.png',logoFallbackUrl:fallback}]);
  return Object.assign(h,{classes,logoClasses,attributes,spinner,img,button});
 }
 test('platform logos show the shared ring until loaded without changing focus or button styling',()=>{
@@ -81,6 +82,23 @@ test('cached platform logos settle immediately and platforms without logos never
  assert.equal(failed.spinner.hidden,true);assert.equal(failed.classes.has('has-logo'),false);assert.equal(failed.img.hidden,true);
  const {c,panel}=harness();c.detail={kind:'movie',tmdbId:1};c.paintDetailPlatforms([{id:8,name:'Netflix'}]);
  assert.doesNotMatch(panel.innerHTML,/loading-spinner|aria-busy|has-logo/);assert.match(panel.innerHTML,/catalog-platform-name">Netflix/);
+});
+test('a failed network logo retries the original provider image once while retaining loading and focus',()=>{
+ const h=platformLogoHarness(false,0,'/provider.png'),focus=h.prefs.focus;
+ assert.match(h.panel.innerHTML,/data-logo-fallback="\/provider.png"/);
+ h.img.onerror();
+ assert.equal(h.img.src,'/provider.png');assert.equal(h.img.hidden,false);assert.equal(h.spinner.hidden,false);
+ assert.equal(h.logoClasses.has('is-loading'),true);assert.equal(h.attributes['aria-busy'],'true');assert.equal(h.classes.has('has-logo'),true);
+ h.img.naturalWidth=92;h.img.onload();
+ assert.equal(h.spinner.hidden,true);assert.equal(h.classes.has('has-logo'),true);assert.equal(h.prefs.focus,focus);assert.equal(h.requests.length,0);
+});
+test('cached network-image failures fall back once and two image failures end at the platform name',()=>{
+ const h=platformLogoHarness(true,0,'/provider.png');
+ assert.equal(h.img.src,'/provider.png');assert.equal(h.spinner.hidden,false);
+ h.img.onerror();
+ assert.equal(h.spinner.hidden,true);assert.equal(h.img.hidden,true);assert.equal(h.classes.has('has-logo'),false);
+ assert.equal(h.logoClasses.has('image-missing'),true);assert.equal(h.attributes['aria-busy'],undefined);
+ h.img.onerror();assert.equal(h.img.src,'/provider.png');
 });
 test('detail platform row uses bounded horizontal focus and connects episodes to cast',()=>{
  const {c,prefs,panel}=harness();c.platformBrowser=null;

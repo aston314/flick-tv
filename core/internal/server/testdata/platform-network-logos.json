@@ -1,0 +1,139 @@
+{
+  "verifiedOn": "2026-12-24",
+  "networks": [
+    {
+      "id": 213,
+      "name": "Netflix",
+      "logoPath": "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png",
+      "source": "/api/catalog/tv/66732"
+    },
+    {
+      "id": 1024,
+      "name": "Prime Video",
+      "logoPath": "/w7HfLNm9CWwRmAMU58udl2L7We7.png",
+      "source": "/api/catalog/tv/76479"
+    },
+    {
+      "id": 2552,
+      "name": "Apple TV",
+      "logoPath": "/bngHRFi794mnMq34gfVcm9nDxN1.png",
+      "source": "/api/catalog/tv/95396"
+    },
+    {
+      "id": 2739,
+      "name": "Disney+",
+      "logoPath": "/1edZOYAfoyZyZ3rklNSiUpXX30Q.png",
+      "source": "/api/catalog/tv/82856"
+    },
+    {
+      "id": 453,
+      "name": "Hulu",
+      "logoPath": "/pqUTCleNUiTLAVlelGxUgWn1ELh.png",
+      "source": "/api/catalog/tv/69478"
+    },
+    {
+      "id": 3186,
+      "name": "HBO Max",
+      "logoPath": "/nmU0UMDJB3dRRQSTUqawzF2Od1a.png",
+      "source": "/api/catalog/tv/110492"
+    },
+    {
+      "id": 4330,
+      "name": "Paramount+",
+      "logoPath": "/fi83B1oztoS47xxcemFdPMhIzK.png",
+      "source": "/api/catalog/tv/103516"
+    },
+    {
+      "id": 3353,
+      "name": "Peacock",
+      "logoPath": "/gIAcGTjKKr0KOHL5s4O36roJ8p7.png",
+      "source": "/api/catalog/tv/120998"
+    }
+  ],
+  "providers": [
+    {
+      "id": 350,
+      "name": "Apple TV",
+      "logoPath": "/v9SnyvYt0U3KGgBH3Sbh3z4yODe.png",
+      "networkId": 2552,
+      "source": "/api/catalog/movie/157336/platforms"
+    },
+    {
+      "id": 2303,
+      "name": "Paramount Plus Premium",
+      "logoPath": "/4N4BMd0Mm0kHAmF7RZgL5lW3cwc.png",
+      "networkId": 4330,
+      "source": "/api/catalog/movie/157336/platforms"
+    },
+    {
+      "id": 2616,
+      "name": "Paramount Plus Essential",
+      "logoPath": "/uPWQPyF4nqwtfPNmGcFcenU57HG.png",
+      "networkId": 4330,
+      "source": "/api/catalog/movie/157336/platforms"
+    },
+    {
+      "id": 337,
+      "name": "Disney Plus",
+      "logoPath": "/5eZ872CghnHFLB1j8grszbrx0dx.png",
+      "networkId": 2739,
+      "source": "/api/catalog/movie/299534/platforms"
+    },
+    {
+      "id": 9,
+      "name": "Amazon Prime Video",
+      "logoPath": "/gMZdpavHmxFNnLpMHwVxfqeux2g.png",
+      "networkId": 1024,
+      "source": "/api/catalog/movie/1184918/platforms"
+    },
+    {
+      "id": 2100,
+      "name": "Amazon Prime Video with Ads",
+      "logoPath": "/tpwTT1FpWqLLhxUfAuDavIXDDfI.png",
+      "networkId": 1024,
+      "source": "/api/catalog/movie/1184918/platforms"
+    },
+    {
+      "id": 8,
+      "name": "Netflix",
+      "logoPath": "/rK1KljqmbvO9HQa1PBFLILWah72.png",
+      "networkId": 213,
+      "source": "/api/catalog/movie/1234821/platforms"
+    },
+    {
+      "id": 1796,
+      "name": "Netflix Standard with Ads",
+      "logoPath": "/eGUwOOIxcazwEBxqJpSN5sWEu6V.png",
+      "networkId": 213,
+      "source": "/api/catalog/movie/1234821/platforms"
+    },
+    {
+      "id": 15,
+      "name": "Hulu",
+      "logoPath": "/44uAnmSqvA4yBOdbPWN8YgQHjWm.png",
+      "networkId": 453,
+      "source": "/api/catalog/movie/1242898/platforms"
+    },
+    {
+      "id": 1899,
+      "name": "HBO Max",
+      "logoPath": "/skypuy7SXuugIQeYg0IglmzoKaS.png",
+      "networkId": 3186,
+      "source": "/api/catalog/movie/950387/platforms"
+    },
+    {
+      "id": 386,
+      "name": "Peacock Premium",
+      "logoPath": "/a1UIdq5BrkcAxnxcUhFsNbXnxeu.png",
+      "networkId": 3353,
+      "source": "/api/catalog/movie/603692/platforms"
+    },
+    {
+      "id": 387,
+      "name": "Peacock Premium Plus",
+      "logoPath": "/yrEwyMzEKdqAoGhaWUARtIxByol.png",
+      "networkId": 3353,
+      "source": "/api/catalog/movie/603692/platforms"
+    }
+  ]
+}

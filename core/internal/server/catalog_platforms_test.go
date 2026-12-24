@@ -62,8 +62,8 @@ func TestMoviePlatformsKeepOneMarketAndCacheDeduplicatedAvailability(t *testing.
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Region != "US" || result.Attribution != "JustWatch" || len(result.Items) != 2 || result.Items[0].ID != 9 || result.Items[1].ID != 8 {
 			t.Fatalf("unexpected platform response: %d %s", w.Code, w.Body.String())
 		}
-		if result.Items[1].LogoURL != "https://image.tmdb.org/t/p/w92/netflix.png" {
-			t.Fatal("logo should use a small TMDB size")
+		if result.Items[1].LogoURL != "https://image.tmdb.org/t/p/w154/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" || result.Items[1].LogoFallbackURL != "https://image.tmdb.org/t/p/w92/netflix.png" {
+			t.Fatal("a verified network logo should retain the original provider logo as fallback")
 		}
 	}
 	if calls != 1 {

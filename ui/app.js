@@ -1356,7 +1356,9 @@
     var code = { ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 23, ' ': 32 }[event.key];
     if (code && key(code)) event.preventDefault();
   });
-  document.addEventListener('pointerover', function (event) { var node = event.target; while (node && node !== document && !node.classList.contains('focusable')) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (state.focused !== node.getAttribute('data-focus')) interactionRevision += 1; focusNode(node); } });
+  // Scrolling can emit pointerover beneath a stationary pointer. Only pointer
+  // movement should replace a focus target chosen with the remote or a button.
+  document.addEventListener(window.PointerEvent ? 'pointermove' : 'mousemove', function (event) { var node = event.target; while (node && node !== document && !(node.classList && node.classList.contains('focusable'))) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (state.focused !== node.getAttribute('data-focus')) interactionRevision += 1; focusNode(node); } });
   ['mousedown','touchstart'].forEach(function (name) { document.addEventListener(name, function () { interactionRevision += 1; }); });
   document.addEventListener('wheel', function (event) {
     interactionRevision += 1;

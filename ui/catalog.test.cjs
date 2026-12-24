@@ -279,7 +279,7 @@ function detailFocusHarness({cast=true,seasons=true,episodes=true,overview=false
  const group=(name,nodes)=>{const g={classList:{contains:value=>value===name},children:nodes,querySelectorAll:()=>nodes};nodes.forEach(n=>{n.parentNode=g;});return g;};
  const people=group('catalog-cast-row',cast?[node('catalog-cast-0'),node('catalog-cast-1')]:[]);
  const modeGroup=group('catalog-episode-source-modes',tv&&seasons?[node('catalog-episode-mode-online'),node('catalog-episode-mode-torrent')]:[]);
- const viewGroup=group('catalog-episode-view-modes',tv&&seasons?[node('catalog-episode-view-cards'),node('catalog-episode-view-compact')]:[]);
+ const viewGroup=group('catalog-episode-view-modes',tv&&seasons?[node('catalog-episode-view-cards'),node('catalog-episode-view-compact'),node('catalog-episode-latest')]:[]);
  const toolbar={classList:{contains:value=>value==='catalog-episode-heading'},querySelectorAll:()=>[...modeGroup.children,...viewGroup.children]};modeGroup.parentNode=toolbar;viewGroup.parentNode=toolbar;
  const seasonGroup=group('catalog-seasons',seasons?[node('catalog-season-1'),node('catalog-season-2')]:[]);
  const episodeGroup=group('catalog-episode-grid',episodes?[1,2,3].map(n=>node('catalog-episode-'+n)):[]);
@@ -319,6 +319,11 @@ test('TV detail makes the episode source explicit before season/episode navigati
  c.move(modes[0],'right');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(modes[1],'right');assert.equal(focused.at(-1),'catalog-episode-view-cards');
  c.move(views[0],'right');assert.equal(focused.at(-1),'catalog-episode-view-compact');
+ c.move(views[1],'right');assert.equal(focused.at(-1),'catalog-episode-latest');
+ const beforeBoundary=focused.length;c.move(views[2],'right');assert.equal(focused.length,beforeBoundary);
+ c.move(views[2],'left');assert.equal(focused.at(-1),'catalog-episode-view-compact');
+ c.move(views[2],'down');assert.equal(focused.at(-1),'catalog-season-1');
+ c.move(views[2],'up');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(views[0],'left');assert.equal(focused.at(-1),'catalog-episode-mode-torrent');
  c.move(views[1],'down');assert.equal(focused.at(-1),'catalog-season-1');
  c.move(seasons[0],'down');assert.equal(focused.at(-1),'catalog-episode-1');
@@ -578,6 +583,7 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
  ]});
  assert.match(container.innerHTML,/loading="lazy"/);
  assert.match(container.innerHTML,/future\.jpg/);
+ assert.match(container.innerHTML,/data-episode="1" data-air-date="2000-01-01"/);
  assert.match(container.innerHTML,/尚未播出/);
  assert.match(container.innerHTML,/<span class="episode-compact-number" aria-hidden="true">第 9 集<\/span>/);
  assert.match(container.innerHTML,/<span class="episode-number">第 9 集<\/span>/);

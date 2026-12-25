@@ -68,6 +68,16 @@ not postponed, and a winning block cancels other copies via the normal path.
 One 100 ms timer runs only while urgent requests are active with multiple
 peers. See [`docs/validation/torrent-urgent-request-race.md`](../docs/validation/torrent-urgent-request-race.md).
 
+The third client patch temporarily limits new readahead requests on a proven
+helper while another peer holds a stalled current block. The limit preserves
+roughly two observed response times of queued data, plus two blocks; urgent
+requests retain the normal quota and may use a newly freed slot before the
+ordinary half-full refill threshold. Existing useful requests are left in
+flight. Single-peer downloads, peers without a clear recent advantage and
+ordinary downloads keep their existing policy. See
+[`docs/validation/torrent-urgent-queue-reservation.md`](../docs/validation/torrent-urgent-queue-reservation.md)
+for controlled before/after timing and throughput checks.
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote
@@ -126,7 +136,7 @@ Build/test the host adapter:
 ```sh
 python3 scripts/prepare_torrserver.py
 cd torrent/client-patched
-go test -race -run 'TestFlickSeekQueue|TestFlickUrgentRace|TestChokeGuard' .
+go test -race -run 'TestFlickSeekQueue|TestFlickUrgentRace|TestFlickUrgentQueue|TestChokeGuard' .
 cd ../engine
 go test -race -tags=nosqlite ./...
 go test -race -tags=nosqlite server/torr/storage/torrstor server/torr/utils

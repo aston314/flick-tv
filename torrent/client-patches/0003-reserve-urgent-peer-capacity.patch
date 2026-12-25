@@ -1,0 +1,481 @@
+--- a/connection.go
++++ b/connection.go
+@@ -609,7 +609,15 @@
+ 		}
+ 		cn.requestsNeedPruning = false
+ 	}
+-	if len(cn.requests) <= cn.requestsLowWater {
++	requestLimit := cn.nominalMaxRequests()
++	readaheadLimit := cn.urgentReadaheadLimit(time.Now(), requestLimit)
++	if readaheadLimit < requestLimit {
++		torrent.Add("urgent queue reservations", 1)
++	}
++	// A newly free slot may serve the current gap immediately; waiting for
++	// the old half-full threshold defeats the temporary queue reservation.
++	refillForUrgency := readaheadLimit < requestLimit && len(cn.requests) < requestLimit
++	if len(cn.requests) <= cn.requestsLowWater || refillForUrgency {
+ 		if cn.t.networkingEnabled && cn.PeerChoked {
+ 			// Interest is about wanted pieces, independently of the peer's choke.
+ 			// Avoid scanning every chunk when only Allowed Fast requests can be sent.
+@@ -632,7 +640,11 @@
+ 					filledBuffer = true
+ 					return false
+ 				}
+-				if len(cn.requests) >= cn.nominalMaxRequests() {
++				limit := requestLimit
++				if readaheadLimit < requestLimit && cn.t.piecePriority(pieceIndex) < PiecePriorityNow {
++					limit = readaheadLimit
++				}
++				if len(cn.requests) >= limit {
+ 					return false
+ 				}
+ 				// Choking is looked at here because our interest is dependent
+--- a/urgent_requests.go
++++ b/urgent_requests.go
+@@ -1,6 +1,10 @@
+ package torrent
+ 
+-import "time"
++import (
++	"time"
++
++	pp "github.com/anacrolix/torrent/peer_protocol"
++)
+ 
+ const (
+ 	urgentRetryInterval = 100 * time.Millisecond
+@@ -83,6 +87,17 @@
+ // Only the current piece can race, only one early backup per block, and at
+ // most four blocks at a time. The ordinary timeout remains the final fallback.
+ func (c *connection) canRaceUrgentRequest(r request, now time.Time) bool {
++	queued := int64(r.Length)
++	for pending := range c.requests {
++		queued += int64(pending.Length)
++	}
++	return c.urgentRequestAdvantage(r, now, queued)
++}
++
++// queued includes the proposed copy. Queue reservations use the same safety
++// checks as early racing, but estimate delivery after the background queue
++// drains to its temporary limit instead of assuming it is already empty.
++func (c *connection) urgentRequestAdvantage(r request, now time.Time, queued int64) bool {
+ 	t := c.t
+ 	if !t.networkingEnabled || t.closed.IsSet() || c.closed.IsSet() ||
+ 		t.requestStrategy != 3 || t.piecePriority(pieceIndex(r.Index)) != PiecePriorityNow ||
+@@ -99,10 +114,6 @@
+ 	if copies != 1 || c.recentDownload.last.IsZero() || now.Sub(c.recentDownload.last) > 2*urgentRaceMinAge {
+ 		return false
+ 	}
+-	queued := int64(r.Length)
+-	for pending := range c.requests {
+-		queued += int64(pending.Length)
+-	}
+ 	ours, known := c.recentDownload.deliveryTime(now, queued)
+ 	if !known {
+ 		return false
+@@ -130,6 +141,53 @@
+ 		return ours*2 <= theirs && theirs-ours >= urgentRaceMinGain
+ 	}
+ 	return false
++}
++
++// Temporarily stop replenishing distant work on a peer that can clearly help
++// a stalled current read. Keep roughly two observed response times of data
++// pipelined (+2 blocks), with at least one slot available for urgent work.
++// In-flight useful requests are never cancelled or reissued by this policy.
++func (c *connection) urgentReadaheadLimit(now time.Time, nominal int) int {
++	t := c.t
++	if nominal < 2 || t.requestStrategy != 3 || len(t.conns) < 2 ||
++		!t.networkingEnabled || t.closed.IsSet() || c.closed.IsSet() ||
++		len(t.urgentRaceRequests) >= maxUrgentRaces {
++		return nominal
++	}
++	response, known := c.recentDownload.deliveryTime(now, 0)
++	if !known {
++		return nominal
++	}
++	oneBlock, _ := c.recentDownload.deliveryTime(now, int64(t.chunkSize))
++	transfer := oneBlock - response
++	if transfer <= 0 {
++		return nominal
++	}
++	limit := int((2*response+transfer-1)/transfer) + 2
++	if limit >= nominal {
++		limit = nominal - 1
++	}
++	checked := 0
++	for piece := range t.activeRequestPieces {
++		if t.piecePriority(piece) != PiecePriorityNow || !c.PeerHasPiece(piece) ||
++			c.PeerChoked && !c.peerAllowedFast.Get(int(piece)) {
++			continue
++		}
++		useful := false
++		iterUndirtiedChunks(piece, t, func(cs chunkSpec) bool {
++			checked++
++			r := request{Index: pp.Integer(piece), chunkSpec: cs}
++			useful = c.urgentRequestAdvantage(r, now, int64(limit+1)*int64(t.chunkSize))
++			return !useful && checked < 16
++		})
++		if useful {
++			return limit
++		}
++		if checked >= 16 {
++			break
++		}
++	}
++	return nominal
+ }
+ 
+ func (t *Torrent) hasUrgentRequests() bool {
+--- a/urgent_race_test.go
++++ b/urgent_race_test.go
+@@ -140,8 +140,18 @@
+ 	once             sync.Once
+ }
+ 
+-func newUrgentWirePeer(t *testing.T, data []byte, fast, ignoreCancel bool, criticalPending chan struct{}) *urgentWirePeer {
++type urgentWireConfig struct {
++	readaheadPieces int
++	steady          bool
++	allPieces       bool
++}
++
++func newUrgentWirePeer(t *testing.T, data []byte, fast, ignoreCancel bool, criticalPending chan struct{}, options ...urgentWireConfig) *urgentWirePeer {
+ 	t.Helper()
++	var config urgentWireConfig
++	if len(options) != 0 {
++		config = options[0]
++	}
+ 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -187,9 +197,19 @@
+ 			_, err := conn.Write(msg.MustMarshalBinary())
+ 			return err == nil
+ 		}
+-		pieces := make([]bool, 8)
++		pieceCount := 8
++		if config.readaheadPieces != 0 {
++			pieceCount = config.readaheadPieces
++		}
++		pieces := make([]bool, pieceCount)
+ 		if fast {
+ 			pieces[1] = true
++			if config.readaheadPieces != 0 {
++				for i := 1; i < pieceCount; i++ {
++					pieces[i] = true
++				}
++			}
++			pieces[0] = config.allPieces
+ 		} else {
+ 			pieces[0] = true
+ 		}
+@@ -235,7 +255,7 @@
+ 				return
+ 			}
+ 			response := pp.Message{Type: pp.Piece, Index: msg.Index, Begin: msg.Begin, Piece: data[start:end]}
+-			if !fast && critical {
++			if !fast && critical && !config.steady {
+ 				workers.Add(1)
+ 				go func() {
+ 					defer workers.Done()
+--- /dev/null
++++ b/urgent_queue_test.go
+@@ -0,0 +1,185 @@
++package torrent
++
++import (
++	"testing"
++	"time"
++
++	pp "github.com/anacrolix/torrent/peer_protocol"
++)
++
++func queueUrgentReadahead(c *connection, count int) []request {
++	var queued []request
++	for i := 0; i < count; i++ {
++		r := request{Index: 1, chunkSpec: chunkSpec{Begin: pp.Integer(i * (16 << 10)), Length: 16 << 10}}
++		c.request(r, func(pp.Message) bool { return true })
++		queued = append(queued, r)
++	}
++	return queued
++}
++
++func onlyFirstUrgentBlockMissing(c *connection) {
++	for i := 1; i < int(c.t.pieces[0].numChunks()); i++ {
++		c.t.pieces[0].dirtyChunks.Add(i)
++	}
++}
++
++func TestFlickUrgentQueueKeepsUsefulInFlightWorkAndDrainsReadahead(t *testing.T) {
++	_, helper, _, now := urgentRaceFixture(t)
++	warmUrgentHelper(helper, now, 8)
++	helper.PeerMaxRequests = 16
++	helper.chunksReceivedWhileExpecting = 64 // A previously proven fast connection.
++	helper.cumulativeExpectedToReceiveChunks = time.Second
++	queued := queueUrgentReadahead(helper, 12)
++	helper.requestsLowWater = 6
++	onlyFirstUrgentBlockMissing(helper)
++	if limit := helper.urgentReadaheadLimit(now, 16); limit < 2 || limit >= 12 {
++		t.Fatalf("no bounded queue reservation: %d", limit)
++	}
++	// The current queue is still too busy to satisfy the early-race estimate.
++	// No still-useful request may be cancelled, and no new distant work added.
++	helper.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type == pp.Cancel || m.Type == pp.Request {
++			t.Fatalf("changed useful in-flight work while draining: %v", m)
++		}
++		return true
++	})
++	for _, r := range queued {
++		if _, ok := helper.requests[r]; !ok {
++			t.Fatal("lost useful readahead")
++		}
++		if helper.t.pendingRequests[r] != 1 || helper.t.lastRequested[r] == nil || helper.validReceiveChunks[r] != 1 {
++			t.Fatal("changed accounting for useful readahead")
++		}
++	}
++	// Enough background data arrives to cross the old half-full threshold.
++	// The legacy refill would replenish this queue with distant work again.
++	for i, r := range queued[:6] {
++		helper.deleteRequest(r)
++		helper.t.pieces[1].dirtyChunks.Add(i)
++	}
++	helper.requestsLowWater = 6
++	helper.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type == pp.Cancel || m.Type == pp.Request {
++			t.Fatalf("replenished the busy queue instead of letting it drain: %v", m)
++		}
++		return true
++	})
++	if len(helper.requests) != 6 {
++		t.Fatal("distant readahead occupied the reserved capacity")
++	}
++}
++
++func TestFlickUrgentQueueUsesNewSlotBeforeOldLowWater(t *testing.T) {
++	owner, helper, urgent, now := urgentRaceFixture(t)
++	helper.PeerMaxRequests = 8
++	helper.chunksReceivedWhileExpecting = 64
++	helper.cumulativeExpectedToReceiveChunks = time.Second
++	warmUrgentHelper(helper, now, 64)
++	queued := queueUrgentReadahead(helper, 8)
++	helper.requestsLowWater = 4
++	onlyFirstUrgentBlockMissing(helper)
++	helper.deleteRequest(queued[0])
++	helper.t.pieces[1].dirtyChunks.Add(0)
++	requests := 0
++	helper.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type == pp.Cancel {
++			t.Fatal("cancelled still-useful data")
++		}
++		if m.Type == pp.Request {
++			if newRequestFromMessage(&m) != urgent {
++				t.Fatalf("free slot went to distant readahead: %v", m)
++			}
++			requests++
++		}
++		return true
++	})
++	if requests != 1 || len(helper.requests) != 8 || owner.t.pendingRequests[urgent] != 2 {
++		t.Fatalf("waited for half-full queue: urgent=%d pending=%d", requests, len(helper.requests))
++	}
++}
++
++func TestFlickUrgentQueueRestoresNormalRefillAfterGapClears(t *testing.T) {
++	owner, helper, urgent, now := urgentRaceFixture(t)
++	helper.PeerMaxRequests, helper.chunksReceivedWhileExpecting = 16, 64
++	helper.cumulativeExpectedToReceiveChunks = time.Second
++	queueUrgentReadahead(helper, 2)
++	helper.requestsLowWater = 8
++	owner.deleteRequest(urgent)
++	owner.t.pendingPieces.Remove(0)
++	if limit := helper.urgentReadaheadLimit(now, 16); limit != 16 {
++		t.Fatalf("reservation survived the current gap: %d", limit)
++	}
++	helper.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type == pp.Request && m.Index != 1 {
++			t.Fatalf("unexpected request after recovery: %v", m)
++		}
++		return true
++	})
++	if len(helper.requests) != 16 {
++		t.Fatalf("normal throughput quota did not return: %d", len(helper.requests))
++	}
++}
++
++func TestFlickUrgentQueueReservationGuards(t *testing.T) {
++	cases := map[string]func(*connection, *connection, request, time.Time){
++		"single peer":    func(owner, helper *connection, _ request, _ time.Time) { delete(owner.t.conns, helper) },
++		"other strategy": func(owner, _ *connection, _ request, _ time.Time) { owner.t.requestStrategy = 2 },
++		"readahead only": func(owner, _ *connection, _ request, _ time.Time) {
++			owner.t.pendingPieces.Set(0, PiecePriorityReadahead.BitmapPriority())
++		},
++		"young current request": func(owner, _ *connection, r request, now time.Time) {
++			owner.requestStarted[r] = now.Add(-100 * time.Millisecond)
++		},
++		"no recent speed": func(_, helper *connection, _ request, _ time.Time) { helper.recentDownload = recentPeerDownload{} },
++		"old speed burst": func(_, helper *connection, _ request, now time.Time) {
++			warmUrgentHelper(helper, now.Add(-time.Second), 64)
++		},
++		"equal speed":       func(owner, helper *connection, _ request, _ time.Time) { owner.recentDownload = helper.recentDownload },
++		"choked":            func(_, helper *connection, _ request, _ time.Time) { helper.PeerChoked = true },
++		"unavailable piece": func(_, helper *connection, _ request, _ time.Time) { helper.peerSentHaveAll = false },
++		"closed helper":     func(_, helper *connection, _ request, _ time.Time) { helper.closed.Set() },
++		"closed owner":      func(owner, _ *connection, _ request, _ time.Time) { owner.closed.Set() },
++		"closed torrent":    func(owner, _ *connection, _ request, _ time.Time) { owner.t.closed.Set() },
++		"network disabled":  func(owner, _ *connection, _ request, _ time.Time) { owner.t.networkingEnabled = false },
++		"backup budget full": func(owner, _ *connection, _ request, _ time.Time) {
++			owner.t.urgentRaceRequests = make(map[request]struct{})
++			for i := 0; i < maxUrgentRaces; i++ {
++				owner.t.urgentRaceRequests[request{Index: 2, chunkSpec: chunkSpec{Begin: pp.Integer(i)}}] = struct{}{}
++			}
++		},
++	}
++	for name, change := range cases {
++		t.Run(name, func(t *testing.T) {
++			owner, helper, r, now := urgentRaceFixture(t)
++			warmUrgentHelper(helper, now, 8)
++			if helper.urgentReadaheadLimit(now, 16) == 16 {
++				t.Fatal("guard fixture was not eligible before the change")
++			}
++			change(owner, helper, r, now)
++			if got := helper.urgentReadaheadLimit(now, 16); got != 16 {
++				t.Fatalf("unnecessary readahead restriction: %d", got)
++			}
++		})
++	}
++}
++
++func TestFlickUrgentQueueRetainsAllowedFastAndBackpressure(t *testing.T) {
++	_, helper, r, _ := urgentRaceFixture(t)
++	helper.PeerMaxRequests = 8
++	helper.chunksReceivedWhileExpecting = 64
++	helper.cumulativeExpectedToReceiveChunks = time.Second
++	helper.PeerChoked, helper.Interested = true, true
++	helper.peerAllowedFast.Add(0)
++	onlyFirstUrgentBlockMissing(helper)
++	requests := 0
++	helper.fillWriteBuffer(func(m pp.Message) bool {
++		if m.Type != pp.Request || newRequestFromMessage(&m) != r {
++			t.Fatalf("Allowed Fast/backpressure was bypassed: %v", m)
++		}
++		requests++
++		return false
++	})
++	if requests != 1 || len(helper.requests) != 1 {
++		t.Fatal("did not yield after the message buffer filled")
++	}
++}
+--- /dev/null
++++ b/urgent_queue_wire_test.go
+@@ -0,0 +1,109 @@
++package torrent
++
++import (
++	"bytes"
++	"context"
++	"crypto/sha1"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/anacrolix/torrent/bencode"
++	"github.com/anacrolix/torrent/metainfo"
++)
++
++// The helper has enough useful readahead to remain busy throughout the stall.
++// Unlike the original race fixture, it cannot empty its queue after warmup.
++// Continue reading after the gap to measure recovery of sequential throughput.
++func TestFlickUrgentQueueBusyWirePeer(t *testing.T) {
++	for _, mode := range []string{"stalled_multi_peer", "steady_multi_peer", "steady_single_peer"} {
++		t.Run(mode, func(t *testing.T) { runUrgentQueueWirePeer(t, mode) })
++	}
++}
++
++func runUrgentQueueWirePeer(t *testing.T, mode string) {
++	const pieceSize, pieces = 64 << 10, 32
++	data := make([]byte, pieces*pieceSize)
++	for i := range data {
++		data[i] = byte(i*37 + i/pieceSize)
++	}
++	info := metainfo.Info{Name: "urgent-queue.bin", Length: int64(len(data)), PieceLength: pieceSize}
++	for off := 0; off < len(data); off += pieceSize {
++		sum := sha1.Sum(data[off : off+pieceSize])
++		info.Pieces = append(info.Pieces, sum[:]...)
++	}
++	infoBytes, err := bencode.Marshal(info)
++	if err != nil {
++		t.Fatal(err)
++	}
++	critical := make(chan struct{})
++	var slow *urgentWirePeer
++	if mode == "steady_single_peer" {
++		close(critical)
++	} else {
++		slow = newUrgentWirePeer(t, data, false, false, critical, urgentWireConfig{steady: mode == "steady_multi_peer"})
++	}
++	fast := newUrgentWirePeer(t, data, true, false, critical, urgentWireConfig{readaheadPieces: pieces, allPieces: slow == nil})
++	cfg := NewDefaultClientConfig()
++	cfg.DataDir, cfg.DefaultStorage = t.TempDir(), &seekQueueStorage{}
++	cfg.NoDHT, cfg.NoDefaultPortForwarding, cfg.DisableTrackers = true, true, true
++	cfg.DisablePEX, cfg.DisableUTP, cfg.DisableIPv6 = true, true, true
++	cfg.DisableEncryption, cfg.NoUpload, cfg.ListenPort = true, true, 0
++	client, err := NewClient(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer client.Close()
++	tor, err := client.AddTorrent(&metainfo.MetaInfo{InfoBytes: infoBytes})
++	if err != nil {
++		t.Fatal(err)
++	}
++	reader := tor.Files()[0].NewReader()
++	defer reader.Close()
++	reader.SetReadahead(int64(len(data)))
++	peers := []Peer{{IP: net.ParseIP("127.0.0.1"), Port: fast.port()}}
++	if slow != nil {
++		peers = append(peers, Peer{IP: net.ParseIP("127.0.0.1"), Port: slow.port()})
++	}
++	tor.AddPeers(peers)
++	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
++	defer cancel()
++	got := make([]byte, len(data))
++	started := time.Now()
++	n, err := reader.ReadContext(ctx, got[:pieceSize])
++	gap := time.Since(started)
++	if err != nil || n != pieceSize || !bytes.Equal(got[:n], data[:pieceSize]) {
++		t.Fatalf("busy helper did not recover the current piece: n=%d err=%v wait=%s", n, err, gap)
++	}
++	recovered := time.Now()
++	for n < len(got) {
++		read, readErr := reader.ReadContext(ctx, got[n:])
++		n += read
++		if readErr != nil && n != len(got) {
++			t.Fatalf("sequential read did not recover: n=%d err=%v", n, readErr)
++		}
++	}
++	if !bytes.Equal(got, data) {
++		t.Fatal("normal piece verification/data changed")
++	}
++	sequential := time.Since(recovered)
++	stats := tor.Stats()
++	duplicateBytes := stats.BytesReadData.Int64() - stats.BytesReadUsefulData.Int64()
++	if duplicateBytes != 0 || stats.ActivePeers != len(peers) {
++		t.Fatalf("unexpected duplicate payload or lost peer: duplicate bytes=%d active peers=%d", duplicateBytes, stats.ActivePeers)
++	}
++	fast.mu.Lock()
++	backups := fast.criticalRequests
++	fast.mu.Unlock()
++	wantBackups := 1
++	if mode == "steady_multi_peer" {
++		wantBackups = 0
++	}
++	if backups != wantBackups {
++		t.Fatalf("critical block was requested %d times from the helper", backups)
++	}
++	if mode == "stalled_multi_peer" && gap >= 900*time.Millisecond {
++		t.Errorf("current gap waited for the ordinary duplicate timeout: %s", gap)
++	}
++	t.Logf("busy helper: current gap=%s; remaining %d verified bytes=%s (%.2f MiB/s); total=%s; duplicate payload=%d bytes", gap, len(data)-pieceSize, sequential, float64(len(data)-pieceSize)/(1<<20)/sequential.Seconds(), time.Since(started), duplicateBytes)
++}

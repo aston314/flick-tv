@@ -193,10 +193,10 @@ func (e *engine) prepare(w http.ResponseWriter, r *http.Request) {
 				job.mu.Lock()
 				job.stage = "buffering"
 				job.mu.Unlock()
-				err = s.tor.PreloadContext(ctx, fileID, target, progress)
+				err = measuredPreload(ctx, s.tor, fileID, target, progress)
 			}
 		} else {
-			err = s.tor.PreloadContext(ctx, fileID, target, progress)
+			err = measuredPreload(ctx, s.tor, fileID, target, progress)
 		}
 		job.finish(err)
 		job.mu.Lock()

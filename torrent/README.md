@@ -78,6 +78,13 @@ ordinary downloads keep their existing policy. See
 [`docs/validation/torrent-urgent-queue-reservation.md`](../docs/validation/torrent-urgent-queue-reservation.md)
 for controlled before/after timing and throughput checks.
 
+The seventh TorrServer patch adds an optional head/tail preload timing observer.
+The engine writes one small summary at completion or cancellation, distinguishing
+a completed head waiting for tail data from head-bound delay. It changes no read
+layout or completion policy. See
+[`docs/validation/torrent-preload-head-tail-timing.md`](../docs/validation/torrent-preload-head-tail-timing.md)
+for the controlled evidence and the outstanding physical-device measurement.
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote

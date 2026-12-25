@@ -1,0 +1,96 @@
+--- a/torr/preload.go
++++ b/torr/preload.go
+@@ -24,6 +24,13 @@
+ // PreloadContext preserves TorrServer's head/tail prebuffer layout while
+ // allowing the embedding app to cancel waiting reads and observe failure.
+ func (t *Torrent) PreloadContext(ctx context.Context, index int, size int64, progress func(int64, int64)) error {
++	return t.PreloadContextWithTiming(ctx, index, size, progress, nil)
++}
++
++// PreloadContextWithTiming observes the existing reads without changing their
++// layout or completion policy. The observer runs once after both reads end.
++func (t *Torrent) PreloadContextWithTiming(ctx context.Context, index int, size int64, progress func(int64, int64), timing func(PreloadTiming)) (result error) {
++	started := time.Now()
+ 	if ctx.Err() != nil {
+ 		return ctx.Err()
+ 	}
+@@ -176,12 +183,41 @@
+ 	var wg sync.WaitGroup
+ 	var preloadErr error
+ 	var startErr error
++	measured := PreloadTiming{HeadTargetBytes: readerStartEnd, TailComplete: readerEndStart <= readerStartEnd}
++	if readerEndStart > readerStartEnd {
++		measured.TailTargetBytes = readerEndEnd - readerEndStart
++	}
++	// The tail writer publishes its fields before wg.Wait returns. Register
++	// this before starting either reader; the deferred observer sees only
++	// joined data, including cancellation and partial-read outcomes.
++	defer func() {
++		measured.Total = time.Since(started)
++		measured.Result = "ready"
++		if result != nil {
++			measured.Result = "failed"
++			if errors.Is(result, context.Canceled) {
++				measured.Result = "cancelled"
++			}
++		}
++		if measured.HeadComplete && measured.TailTargetBytes > 0 && measured.TailFinished > measured.HeadFinished {
++			measured.TailOnlyWait = max(time.Duration(0), measured.Joined-measured.HeadFinished)
++		}
++		if timing != nil {
++			timing(measured)
++		}
++	}()
+ 
+ 	// Start end range preload if needed
+ 	if readerEndStart > readerStartEnd {
+ 		wg.Add(1)
+ 		go func() {
+ 			defer wg.Done()
++			offset := readerEndStart
++			defer func() {
++				measured.TailReadBytes = offset - readerEndStart
++				measured.TailComplete = preloadErr == nil && offset == readerEndEnd
++				measured.TailFinished = time.Since(started)
++			}()
+ 
+ 			// Check if we should still preload
+ 			t.muTorrent.Lock()
+@@ -210,7 +246,6 @@
+ 				return
+ 			}
+ 
+-			offset := readerEndStart
+ 			tmp := make([]byte, 32768)
+ 			for offset < readerEndEnd {
+ 				want := min(int64(len(tmp)), readerEndEnd-offset)
+@@ -285,8 +320,12 @@
+ 		}
+ 	}
+ 
++	measured.HeadReadBytes = offset
++	measured.HeadComplete = startErr == nil && offset == readerStartEnd
++	measured.HeadFinished = time.Since(started)
+ 	// Wait for end range preload to complete
+ 	wg.Wait()
++	measured.Joined = time.Since(started)
+ 
+ 	// Check if end range preload failed
+ 	if preloadErr != nil {
+--- /dev/null
++++ b/torr/preload_timing.go
+@@ -0,0 +1,14 @@
++package torr
++
++import "time"
++
++// Read completion is different from piece verification and a player's first
++// frame. Durations share one start time and never include filenames or URLs.
++type PreloadTiming struct {
++	HeadTargetBytes, TailTargetBytes int64
++	HeadReadBytes, TailReadBytes     int64
++	HeadComplete, TailComplete       bool
++	HeadFinished, TailFinished       time.Duration
++	Joined, Total, TailOnlyWait      time.Duration
++	Result                           string
++}

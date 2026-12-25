@@ -52,7 +52,7 @@ button { font: inherit; color: inherit; }
 .nav-list::-webkit-scrollbar { display: none; }
 .nav-section { flex: 0 0 auto; }
 .nav-settings { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--line); }
-.nav-item { position: relative; display: block; width: 100%; height: 60px; margin: 0; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 20px; line-height: 28px; font-weight: 500; text-align: left; cursor: pointer; transition: background .16s ease, color .16s ease; }
+.nav-item { position: relative; display: block; width: 100%; height: 60px; margin: 0; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 24px; line-height: 32px; font-weight: 500; text-align: left; cursor: pointer; transition: background .16s ease, color .16s ease; }
 .nav-item + .nav-item { margin-top: 10px; }
 .nav-item-content { display: flex; height: 100%; align-items: center; }
 .nav-item-content > span:last-child { white-space: nowrap; }

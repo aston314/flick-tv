@@ -28,7 +28,7 @@ function appHarness(meta=files,startHash=hash,library){
  const scope={state,dialog,window:{FlickSourceModel:Source,FlickPlayerModel:Player},escape:String,bytes:String,
   button:(id,label,action)=>'<button data-focus="'+id+'" data-action="'+action+'">'+label+'</button>',
   Selection:{icon:()=>''},Loading:{set(){}},focus:id=>focused.push(id),toast:s=>toasts.push(s),
-  closeDialog(){state.busy=false;state.dialog=false;},refreshTransfers(){},
+  closeDialog(){state.busy=false;state.dialog=false;},transferPoll:{invalidate(){}},refreshTransfers(){},
   request(path,method,body,done){requests.push({path,body});if(path==='/api/torrent/resolve')done(null,{name:'Test',infohash:hash,files:meta});else if(path==='/api/torrent/start')done(null,{infohash:startHash});else throw Error(path);},
   loadLibrary(done){state.library=(library||meta.map(f=>({id:hash+':'+f.index,torrentId:hash,index:f.index,title:f.relative_path,position:f.index===7?900:0,duration:1000}))).map(x=>Object.assign({},x));done();},
   player:{open(item,queue){opened.push({item,queue});}}

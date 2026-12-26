@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -84,4 +85,47 @@ func (s *Server) catalogEpisodeProgress(w http.ResponseWriter, r *http.Request, 
 		result["latest"] = nil
 	}
 	writeJSON(w, 200, result)
+}
+
+// Movie detail shows the latest genuine persisted viewing record, regardless
+// of the source used. It is informational and does not change source routing.
+func (s *Server) catalogMovieProgress(w http.ResponseWriter, r *http.Request, rawID string) {
+	id, valid := catalogInt(rawID, 1, 2147483647)
+	imdb := r.URL.Query().Get("imdbId")
+	if !valid || (imdb != "" && !catalogProgressIMDB.MatchString(imdb)) || r.URL.Query().Has("season") || r.URL.Query().Has("episode") {
+		catalogError(w, 400, "无效的电影标识")
+		return
+	}
+	var latest *onlineWatchProgress
+	onlineID := fmt.Sprintf("online-movie-%d", id)
+	s.mu.RLock()
+	for key, entry := range s.state.History {
+		if s.state.HiddenMedia[key] || entry.Duration <= 0 || entry.Position < 0 ||
+			math.IsNaN(entry.Duration) || math.IsNaN(entry.Position) || math.IsInf(entry.Duration, 0) || math.IsInf(entry.Position, 0) ||
+			(!entry.Started && entry.Position == 0 && !entry.Completed) {
+			continue
+		}
+		identity := entry.SubtitleContext
+		if identity == nil {
+			if key != onlineID {
+				continue
+			}
+		} else if identity.Kind != "movie" || identity.Season != 0 || identity.Episode != 0 ||
+			(identity.TMDBID > 0 && identity.TMDBID != id) ||
+			(identity.TMDBID <= 0 && (imdb == "" || identity.IMDB != imdb)) {
+			continue
+		}
+		position := math.Min(entry.Position, entry.Duration)
+		progress := position / entry.Duration
+		if entry.Completed {
+			progress = 1
+		}
+		candidate := onlineWatchProgress{Position: position, Duration: entry.Duration, Completed: entry.Completed, Progress: progress, UpdatedAt: entry.UpdatedAt}
+		if latest == nil || candidate.UpdatedAt > latest.UpdatedAt || (candidate.UpdatedAt == latest.UpdatedAt && candidate.Progress > latest.Progress) {
+			copy := candidate
+			latest = &copy
+		}
+	}
+	s.mu.RUnlock()
+	writeJSON(w, 200, map[string]interface{}{"latest": latest})
 }

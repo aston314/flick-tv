@@ -551,6 +551,10 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		s.catalogRecommendations(w, r, kind, parts[1])
 		return
 	}
+	if kind == "movie" && len(parts) == 3 && parts[2] == "progress" {
+		s.catalogMovieProgress(w, r, parts[1])
+		return
+	}
 	if kind == "tv" && len(parts) == 3 && parts[2] == "progress" {
 		s.catalogEpisodeProgress(w, r, parts[1])
 		return

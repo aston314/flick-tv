@@ -60,3 +60,36 @@ func TestEpisodeProgressWithoutSeasonReturnsLatestPlayedEpisodeAcrossSeasons(t *
 		t.Fatalf("wrong resume target: %+v", result.Latest)
 	}
 }
+
+func TestMovieDetailProgressLatestExactTitleAndHiddenHistory(t *testing.T) {
+	s := New(product.Load(), "test", false, "")
+	movie := func(id int) *subtitleIdentity {
+		return &subtitleIdentity{Kind: "movie", TMDBID: id, IMDB: "tt1234567"}
+	}
+	s.state.History = map[string]HistoryEntry{
+		"online-movie-41": {Position: 10, Duration: 100, UpdatedAt: 1},
+		"torrent":         {SubtitleContext: movie(41), Position: 55, Duration: 100, UpdatedAt: 3},
+		"hidden":          {SubtitleContext: movie(41), Position: 90, Duration: 100, UpdatedAt: 7},
+		"wrong":           {SubtitleContext: movie(42), Position: 90, Duration: 100, UpdatedAt: 9},
+		"legacy":          {SubtitleContext: movie(0), Position: 99, Duration: 100, UpdatedAt: 2},
+		"tv":              {SubtitleContext: &subtitleIdentity{Kind: "tv", TMDBID: 41, Episode: 5}, Position: 99, Duration: 100, UpdatedAt: 10},
+		"unstarted":       {SubtitleContext: movie(41), Duration: 100, UpdatedAt: 12},
+	}
+	s.state.HiddenMedia["hidden"] = true
+	w := send(t, s, "GET", "/api/catalog/movie/41/progress?imdbId=tt1234567", "")
+	var result struct {
+		Latest *onlineWatchProgress `json:"latest"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Latest == nil || result.Latest.Progress != .55 {
+		t.Fatalf("wrong movie progress: %d %s %v", w.Code, w.Body.String(), err)
+	}
+	w = send(t, s, "GET", "/api/catalog/movie/99/progress", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.Latest != nil {
+		t.Fatalf("unexpected movie history: %s", w.Body.String())
+	}
+	for _, path := range []string{"/api/catalog/movie/0/progress", "/api/catalog/movie/41/progress?season=1", "/api/catalog/movie/41/progress?imdbId=bad"} {
+		if got := send(t, s, "GET", path, ""); got.Code != 400 {
+			t.Fatal(path, got.Code)
+		}
+	}
+}

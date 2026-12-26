@@ -20,10 +20,10 @@ test('switching season or detail rejects stale progress responses',()=>{
 test('the series action becomes a direct resume target with the right season and episode',()=>{
  const label={textContent:'选择剧集'},button={setAttribute(k,v){this[k]=v;},querySelector:()=>label};
  const requests=[],detail={kind:'tv',tmdbId:1396,imdbId:'tt0903747',seasons:[{season_number:1},{season_number:2},{season_number:3}]};
- const c=Object.assign(Object.create(Catalog.prototype),{active:true,detail,generation:7,root:{querySelector:()=>button},pending:[],options:{request(path,method,body,done){requests.push({path,done});return{};}}});
+ const c=Object.assign(Object.create(Catalog.prototype),{active:true,detail,generation:7,root:{querySelector:selector=>selector==='[data-focus="catalog-watch"]'?button:null},pending:[],options:{request(path,method,body,done){requests.push({path,done});return{};}}});
  c.refreshEpisodeResume();assert.equal(requests[0].path,'/api/catalog/tv/1396/progress?imdbId=tt0903747');
  requests[0].done(null,{latest:{season:3,episode:2,position:600,duration:1200,progress:.5,updatedAt:123}});
- assert.equal(label.textContent,'继续观看 · 第 3 季第 2 集');assert.equal(button['aria-label'],label.textContent);
+ assert.equal(label.textContent,'继续观看');assert.equal(button['aria-label'],'继续观看 · 第 3 季第 2 集');
  assert.deepEqual(c.episodeResume,{season:3,episode:2,position:600,duration:1200,progress:.5,completed:false,updatedAt:123});
 });
 test('completed resume target is labeled as replay and a same-season click opens that episode',()=>{
@@ -45,4 +45,23 @@ test('Android detail return control never receives Up focus; browser and desktop
  window.FlickTVApp={getPlatform:()=> 'android'};c.focusDetailBack();assert.deepEqual(focused,[]);
  window.FlickTVApp={getPlatform:()=> 'desktop'};c.focusDetailBack();assert.deepEqual(focused,['catalog-back']);
  delete window.FlickTVApp;c.focusDetailBack();assert.deepEqual(focused,['catalog-back','catalog-back']);
+});
+
+test('detail progress remains independent of focus, exact episode identity, and known duration',()=>{
+ const nodes={label:{},track:{},fill:{style:{}},percent:{}};
+ const row={hidden:true,querySelector:s=>({'[data-detail-progress-label]':nodes.label,'[data-detail-progress-track]':nodes.track,'[data-detail-progress-fill]':nodes.fill,'[data-detail-progress-percent]':nodes.percent})[s]};
+ const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>row},detail:{kind:'tv',seasons:[{season_number:1},{season_number:2}]}});
+ c.paintDetailProgress({season:2,episode:7,progress:.42,duration:100},true);
+ assert.equal(row.hidden,false);assert.equal(nodes.label.textContent,'上次观看 · 第 2 季第 7 集');assert.equal(nodes.fill.style.width,'42%');assert.equal(nodes.percent.textContent,'42%');
+ c.paintDetailProgress({season:2,episode:7,duration:0,progress:null},true);assert.equal(nodes.track.hidden,true);assert.equal(nodes.percent.hidden,true);
+ c.paintDetailProgress({completed:true},false);assert.equal(nodes.label.textContent,'已看完');assert.equal(nodes.percent.textContent,'100%');
+ c.paintDetailProgress(null,false);assert.equal(row.hidden,true);assert.equal(nodes.fill.style.width,'0%');
+});
+test('movie detail progress reads one exact title and rejects stale responses',()=>{
+ const requests=[],shown=[],detail={kind:'movie',tmdbId:71,imdbId:'tt1234567'};
+ const c=Object.assign(Object.create(Catalog.prototype),{active:true,detail,generation:1,pending:[],options:{request(path,m,b,done){requests.push({path,done});return{};}},paintDetailProgress(item,series){shown.push({item,series});}});
+ c.refreshDetailResume();assert.equal(requests[0].path,'/api/catalog/movie/71/progress?imdbId=tt1234567');
+ c.refreshDetailResume();requests[0].done(null,{latest:{progress:.8}});assert.equal(shown.length,0);
+ requests[1].done(null,{latest:{progress:.5,duration:100}});assert.deepEqual(shown,[{item:{progress:.5,duration:100},series:false}]);
+ c.refreshDetailResume();c.detail={kind:'movie',tmdbId:72};requests[2].done(null,{latest:{progress:.9}});assert.equal(shown.length,1);
 });

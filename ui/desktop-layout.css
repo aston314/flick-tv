@@ -44,7 +44,7 @@
 .desktop-host .page-content { padding-top:12px; }
 .desktop-host .catalog-search-toggle { flex-basis:30px; width:30px; height:30px; padding:5px; }
 .desktop-host .catalog-search-toggle svg { width:18px; height:18px; }
-.desktop-host .catalog-button, .desktop-host .library-manage-button, .desktop-host .transfer-manage-button { min-height:36px; padding:7px 12px; border-radius:8px; font-size:14px; line-height:20px; }
+.desktop-host .catalog-button, .desktop-host .library-manage-button, .desktop-host .transfer-manage-button { min-height:36px; padding:7px 12px; border-radius:var(--control-radius); font-size:14px; line-height:20px; }
 .desktop-host .catalog-toolbar { margin:10px 0 5px; }
 .desktop-host .catalog-filter-row { margin-bottom:4px; }
 .desktop-host .catalog-filter-choices .catalog-button { min-height:34px; margin:0 8px 8px 0; padding:6px 12px; border-radius:99px; font-size:14px; }
@@ -95,7 +95,9 @@
 .desktop-host .person-biography.is-collapsed { max-height:6.6em; }
 .desktop-host .catalog-synopsis { margin:8px 0 12px; }
 .desktop-host .catalog-detail-actions .catalog-button { min-height:40px; padding:8px 14px; font-size:15px; line-height:22px; margin:0 8px 8px 0; }
-.desktop-host .catalog-detail-actions .source-filter-icon { margin-right:7px; }
+.desktop-host .catalog-detail-actions .source-filter-icon { margin-right:0; }
+.desktop-host .catalog-detail-actions .catalog-button .source-filter-label { margin-left:7px; }
+.desktop-host .catalog-detail-progress { font-size:13px; line-height:19px; gap:7px; }
 .desktop-host .catalog-cast, .desktop-host .catalog-episodes, .desktop-host .catalog-sources, .desktop-host .catalog-platforms, .desktop-host .catalog-recommendations, .desktop-host .catalog-collection { margin-top:18px; }
 .desktop-host .catalog-platform-heading h3, .desktop-host .catalog-cast h3, .desktop-host .catalog-episodes h3, .desktop-host .catalog-recommendations h3, .desktop-host .catalog-collection h3, .desktop-host .person-works h3 { font-size:18px; }
 .desktop-host .catalog-platform-button { min-height:48px; padding:6px 12px; margin-right:9px; }
@@ -159,7 +161,7 @@
 .desktop-host .settings-choice-heading { min-height:20px; margin-bottom:8px; }
 .desktop-host .settings-choice-title { font-size:15px; }
 .desktop-host .settings-choice-feedback, .desktop-host .settings-help { font-size:13px; }
-.desktop-host .settings-inline-options .settings-option { min-height:34px; padding:6px 10px; line-height:20px; font-size:14px; border-radius:8px; }
+.desktop-host .settings-inline-options .settings-option { min-height:34px; padding:6px 10px; line-height:20px; font-size:14px; border-radius:var(--control-radius); }
 .desktop-host .settings-inline-options .selection-check { flex-basis:16px; width:16px; height:16px; margin-left:5px; }
 .desktop-host .settings-inline-options .selection-icon { width:16px; height:16px; }
 .desktop-host .settings-pane .downloader-field { gap:8px; min-height:46px; padding:7px 10px; }
@@ -217,7 +219,7 @@
 .desktop-host .catalog-search-clear { flex-basis:30px; width:30px; height:30px; padding:6px; margin-right:7px; }
 .desktop-host .catalog-search-clear svg { width:18px; height:18px; }
 
-.desktop-host .downloader-actions .player-button, .desktop-host .torrent-input .player-button, .desktop-host .empty-actions .player-button, .desktop-host .settings-persistence-error .player-button { min-height:36px; padding:7px 12px; font-size:14px; line-height:20px; border-radius:8px; }
+.desktop-host .downloader-actions .player-button, .desktop-host .torrent-input .player-button, .desktop-host .empty-actions .player-button, .desktop-host .settings-persistence-error .player-button { min-height:36px; padding:7px 12px; font-size:14px; line-height:20px; border-radius:var(--control-radius); }
 .desktop-host .menu-heading { min-height:44px; }
 .desktop-host .menu-heading strong { font-size:16px; }
 .desktop-host .menu-heading .player-button, .desktop-host .menu-body .player-button, .desktop-host .menu-body .subtitle-choice { font-size:14px; line-height:1.45; }

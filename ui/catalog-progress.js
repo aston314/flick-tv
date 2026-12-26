@@ -5,7 +5,7 @@
     var item=this.episodeResume,detail=this.detail;
     if(!item)return '选择剧集';
     var seasons=detail&&detail.seasons||[],seasonCount=seasons.filter(function(season){return Number(season.season_number)>0;}).length;
-    var location=(seasonCount>1?'第 '+item.season+' 季':'')+'第 '+item.episode+' 集';
+    var location=(seasonCount>1||item.season!==1?'第 '+item.season+' 季':'')+'第 '+item.episode+' 集';
     return (item.completed?'重新观看 · ':'继续观看 · ')+location;
   };
   Catalog.prototype.refreshEpisodeResume=function(){
@@ -18,13 +18,43 @@
       var latest=result.latest;
       self.episodeResume=latest&&Number(latest.episode)>0&&Number(latest.season)>=0?{
         season:Number(latest.season),episode:Number(latest.episode),position:Number(latest.position)||0,duration:Number(latest.duration)||0,
-        progress:Number(latest.progress)||0,completed:!!latest.completed,updatedAt:Number(latest.updatedAt)||0
+        progress:latest.progress!=null&&isFinite(Number(latest.progress))?Number(latest.progress):null,completed:!!latest.completed,updatedAt:Number(latest.updatedAt)||0
       }:null;
       var button=self.root.querySelector('[data-focus="catalog-watch"]');
       if(!button)return;
       var label=button.querySelector('[data-episode-resume-label]');
-      if(label)label.textContent=self.episodeResumeLabel();
+      if(label)label.textContent=self.episodeResume?(self.episodeResume.completed?'重新观看':'继续观看'):'选择剧集';
       button.setAttribute('aria-label',self.episodeResumeLabel());
+      self.paintDetailProgress(self.episodeResume,true);
+    }));
+  };
+  Catalog.prototype.paintDetailProgress=function(item,series){
+    var row=this.root.querySelector('[data-detail-progress]');
+    if(!row||!row.querySelector)return;
+    var label=row.querySelector('[data-detail-progress-label]'),track=row.querySelector('[data-detail-progress-track]'),fill=row.querySelector('[data-detail-progress-fill]'),percentLabel=row.querySelector('[data-detail-progress-percent]');
+    if(!label||!track||!fill||!percentLabel)return;
+    row.hidden=!item;
+    if(!item){label.textContent='';track.hidden=true;percentLabel.hidden=true;percentLabel.textContent='';fill.style.width='0%';return;}
+    var location='';
+    if(series){
+      var seasons=(this.detail&&this.detail.seasons||[]).filter(function(season){return Number(season.season_number)>0;});
+      location=(seasons.length>1||item.season!==1?'第 '+item.season+' 季':'')+'第 '+item.episode+' 集';
+    }
+    label.textContent=item.completed?(location?'已看完 · '+location:'已看完'):(location?'上次观看 · '+location:'上次观看');
+    var raw=Number(item.progress),known=!!item.completed||(Number(item.duration)>0&&item.progress!=null&&isFinite(raw));
+    var percent=item.completed?100:known?Math.max(0,Math.min(100,raw*100)):0;
+    track.hidden=!known;percentLabel.hidden=!known;fill.style.width=percent+'%';percentLabel.textContent=known?Math.round(percent)+'%':'';
+  };
+  Catalog.prototype.refreshDetailResume=function(){
+    if(!this.active||!this.detail||!this.detail.tmdbId)return;
+    if(this.detail.kind==='tv'){this.refreshEpisodeResume();return;}
+    if(this.detail.kind!=='movie')return;
+    var self=this,detail=this.detail,generation=this.generation,revision=(this.movieResumeRevision||0)+1;
+    this.movieResumeRevision=revision;
+    var path='/api/catalog/movie/'+detail.tmdbId+'/progress'+(detail.imdbId?'?imdbId='+encodeURIComponent(detail.imdbId):'');
+    this.pending.push(this.options.request(path,'GET',null,function(error,result){
+      if(error||!result||self.detail!==detail||self.generation!==generation||self.movieResumeRevision!==revision)return;
+      self.paintDetailProgress(result.latest||null,false);
     }));
   };
   Catalog.prototype.refreshEpisodeProgress=function(){

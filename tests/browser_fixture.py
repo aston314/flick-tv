@@ -97,7 +97,10 @@ class Handler(SimpleHTTPRequestHandler):
    return self.send_json({'items':[dict(title('movie'),tmdbId=300+i,title='参演作品 '+str(i+1),posterUrl='/fixture-poster/%d.svg'%(300+i)) for i in range(20)],'page':1,'total':20,'hasMore':False})
   if re.fullmatch(r'/api/catalog/person/\d+',p):return self.send_json({'id':91,'name':'测试演员','movieCount':20,'tvCount':0,'biography':'合成演员资料，仅用于测试。'})
   if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):return self.send_json({'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01'} for i in range(1,21)]})
-  if re.search('/progress$',p):return self.send_json({'items':[], 'episodes':[]})
+  if re.fullmatch(r'/api/catalog/movie/\d+/progress',p):return self.send_json({'latest':{'position':270,'duration':900,'progress':.3,'updatedAt':10}})
+  if re.fullmatch(r'/api/catalog/tv/\d+/progress',p):
+   entry={'season':2,'episode':7,'position':450,'duration':900,'progress':.5,'updatedAt':10}
+   return self.send_json({'latest':entry,'episodes':{'7':entry} if q.get('season')==['2'] else {}})
   if p=='/api/history':return self.send_json({'items':[],'epoch':0})
   if p.startswith('/api/'):return self.send_json({'items':[],'platforms':[]})
   return self.send_error(404)

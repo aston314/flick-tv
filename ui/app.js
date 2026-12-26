@@ -177,6 +177,7 @@
       if (state.page === 'library' && !catalog.active) renderLibrary();
       if (catalog) catalog.resumeSources();
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
+      if (catalog && catalog.refreshDetailResume) catalog.refreshDetailResume();
       transferPoll.tick(transferPollingNeeded());
     },
     settings: function () { navigate('settings'); selectSettingsCategory('display'); focusSettingChoice('setting-sidebar'); }
@@ -290,7 +291,7 @@
     idle: function () {
       if (!catalog) return;
       if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
-      if (!player.item && catalog.detail && catalog.refreshEpisodeResume) catalog.refreshEpisodeResume();
+      if (!player.item && catalog.detail && catalog.refreshDetailResume) catalog.refreshDetailResume();
       browsing.loaded = false;
       if (!player.item && state.page === 'library') browsing.load(true);
       if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.sourceMode === 'online' && catalog.refreshOnlineProgress) catalog.refreshOnlineProgress();

@@ -600,7 +600,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-overview.is-collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; max-height: 5.4em; }
 .catalog-synopsis .catalog-button { min-height: 44px; padding: 8px 10px; margin: 8px 0 0 -10px; border-color: transparent; background: transparent; color: var(--cyan); }
 .catalog-detail-actions { display: flex; flex-wrap: wrap; }
-.catalog-detail-actions .catalog-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-primary-height); min-height: var(--control-primary-height); margin: 0 16px 12px 0; padding: 12px 16px; border-color: transparent; background: rgba(9,12,24,.55); font-size: var(--control-primary-font-size); line-height: 28px; font-weight: 600; }
+.catalog-detail-actions .catalog-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-primary-height); min-height: var(--control-primary-height); margin: 0 16px 12px 0; padding: 12px 16px; border-color: rgba(245,247,255,.26); background: rgba(245,247,255,.15); font-size: var(--control-primary-font-size); line-height: 28px; font-weight: 600; }
 .catalog-detail-actions .catalog-button .source-filter-label { margin-left: 12px; }
 .catalog-detail-actions .catalog-button:focus, .catalog-detail-actions .catalog-button.is-focused { background: var(--text); color: var(--bg); text-shadow: none; }
 html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(.is-focused) .source-filter-label { display: none; }

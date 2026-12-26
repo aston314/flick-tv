@@ -30,3 +30,17 @@ test('recent episode badge selects the latest retained actually watched title, n
  assert.equal(M.latestByTitle([unplayed,first,latest])['tmdb-tv-42'],latest);
  assert.equal(M.latestByTitle([unplayed])['tmdb-tv-42'],undefined);
 });
+
+test('media type filters classify trusted metadata, legacy episodes, and unknown locals without filename guesses',()=>{
+ const movie={id:'a',subtitleContext:{kind:'movie',tmdbId:1}};
+ const tv={id:'b',kind:'tv',tmdbId:2};
+ const legacy={id:'online-tv-9-s1-e1'};
+ const localEpisode={id:'c',series:'Sample',season:1,episode:4};
+ const local={id:'d',title:'S01E02.mkv'};
+ const rows=[movie,tv,legacy,localEpisode,local];
+ assert.deepEqual(M.filterType(rows,'all'),rows);
+ assert.deepEqual(M.filterType(rows,'movie'),[movie]);
+ assert.deepEqual(M.filterType(rows,'tv'),[tv,legacy,localEpisode]);
+ assert.deepEqual(M.filterType(rows,'other'),[local]);
+ assert.equal(M.mediaKind({subtitleContext:{kind:'tv'},kind:'movie'}),'tv');
+});

@@ -224,3 +224,7 @@
 }
 
 .desktop-host .library-episode-badge { left:7px; bottom:7px; max-width:calc(100% - 14px); padding:3px 6px; border-radius:5px; font-size:12px; line-height:17px; }
+
+.desktop-host .library-toolbar { margin-bottom:10px; }
+.desktop-host .library-type-filter .library-type-button { min-height:34px; padding:6px 12px; margin:3px 4px; font-size:14px; line-height:20px; border-radius:99px; }
+.desktop-host .library-toolbar .library-management { margin:3px 0 3px auto; }

@@ -26,6 +26,7 @@ def badge_library():
  for n,season,ep,kind,tid,updated in [(1,1,2,'tv',77,20),(2,2,7,'tv',77,30),(3,0,0,'movie',78,10),(4,0,0,'tv',88,15)]:
   name={77:'星光旅程',78:'测试电影',88:'季集未知剧集'}[tid]
   rows.append({'id':'fixture-'+str(n),'title':name,'position':300,'duration':900,'progress':1/3,'started':True,'updatedAt':updated,'posterUrl':'/fixture-poster/%d.svg'%tid,'subtitleContext':{'kind':kind,'tmdbId':tid,'title':name,'displayTitle':name,'season':season,'episode':ep,'episodeName':'片刻星光' if n==1 else '', 'year':2025,'score':8,'posterUrl':'/fixture-poster/%d.svg'%tid,'backdropThumbnailUrl':'/fixture-poster/%d.svg'%tid},'playbackSource':{'type':'online','provider':'Fixture','line':'测试'}})
+ rows.append({'id':'fixture-local','title':'未分类本地视频','position':90,'duration':180,'progress':.5,'started':True,'updatedAt':5,'posterUrl':'/fixture-poster/93.svg'})
  return rows
 def badge_watched():
  return [{'id':'tmdb-%s-%d'%(kind,tid),'kind':kind,'tmdbId':tid,'title':name,'posterUrl':'/fixture-poster/%d.svg'%tid,'backdropThumbnailUrl':'/fixture-poster/%d.svg'%tid,'score':8,'year':2025} for kind,tid,name in [('tv',77,'星光旅程'),('movie',78,'测试电影'),('tv',88,'季集未知剧集')]]

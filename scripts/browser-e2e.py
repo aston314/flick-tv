@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Loopback-only headless Chromium test; needs Python 3 and Node >=22."""
 import argparse
+import contextlib
+import errno
+import signal
 import os
 from pathlib import Path
 import shutil
@@ -30,9 +33,53 @@ def terminate(proc):
             proc.wait()
 
 
+@contextlib.contextmanager
+def disposable_profile():
+    path = tempfile.mkdtemp(prefix="flick-browser-")
+    try:
+        yield path
+    finally:
+        for attempt in range(20):
+            try:
+                shutil.rmtree(path)
+                break
+            except FileNotFoundError:
+                if not Path(path).exists():
+                    break
+            except OSError as exc:
+                if exc.errno not in (errno.ENOTEMPTY, errno.EBUSY):
+                    raise
+            time.sleep(.15)
+        else:
+            raise RuntimeError("Disposable Chromium profile did not become removable: "+path)
+
+
+def terminate_browser(proc):
+    if proc is None:
+        return
+    # The headless instance has its own session, not the developer browser.
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=5)
+    # A renderer/utility descendant can outlive its browser parent briefly.
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def run(chrome, output, size, desktop=False):
     label = "x".join(map(str, size))
-    with tempfile.TemporaryDirectory(prefix="flick-browser-") as tmp, \
+    with disposable_profile() as tmp, \
             (output / (label + "-chrome.log")).open("w") as chrome_log, \
             (output / (label + "-fixture.log")).open("w") as fixture_log:
         fixture = browser = None
@@ -50,7 +97,7 @@ def run(chrome, output, size, desktop=False):
                 "--disable-sync", "--no-first-run", "--disable-default-apps", "--no-proxy-server",
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--disable-dev-shm-usage",
                 "--window-size="+str(size[0])+","+str(size[1]), "about:blank"
-            ], stdout=chrome_log, stderr=subprocess.STDOUT)
+            ], stdout=chrome_log, stderr=subprocess.STDOUT, start_new_session=True)
             endpoint = Path(tmp) / "DevToolsActivePort"
             for _ in range(150):
                 if browser.poll() is not None:
@@ -68,7 +115,7 @@ def run(chrome, output, size, desktop=False):
             subprocess.run(["node", str(ROOT/"tests/browser_e2e.cjs"), port, debug, str(output), *map(str,size), str(browser.pid), "desktop" if desktop else "tv"],
                            check=True, timeout=180)
         finally:
-            terminate(browser)
+            terminate_browser(browser)
             terminate(fixture)
 
 

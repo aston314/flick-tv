@@ -93,6 +93,39 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await badge('tmdb-movie-78'),'');
     await snap('library-all-episode-badge');
   }
+  async function checkLibraryTypes(){
+    const activeType=()=>ev('document.querySelector("[data-library-type][aria-pressed=true]").getAttribute("data-library-type")');
+    const ids=()=>ev('Array.from(document.querySelectorAll(".library-grid [data-id]")).map(x=>x.getAttribute("data-id"))');
+    await select('[data-focus="library-continue"]');
+    await key(20);assert.equal(await active(),'library-type-all');
+    await key(22);assert.equal(await active(),'library-type-movie');await key(23);
+    assert.equal(await activeType(),'movie');assert.deepEqual(await ids(),['fixture-3']);
+    await key(22);await key(23);assert.equal(await activeType(),'tv');
+    assert.ok((await ids()).includes('fixture-1')&&(await ids()).includes('fixture-2')&&(await ids()).includes('fixture-4'));
+    assert.ok(!(await ids()).includes('fixture-3')&&!(await ids()).includes('fixture-local'));
+    await key(20);assert.match(await active(),/^card-/);await key(19);assert.equal(await active(),'library-type-tv');
+    await snap('library-type-tv');
+    await key(22);await key(23);assert.equal(await activeType(),'other');
+    assert.ok((await ids()).includes('fixture-local')&&!(await ids()).includes('fixture-3'));
+    await select('[data-focus="library-browsing"]');assert.equal(await activeType(),'other');
+    await wait('document.querySelector(".empty-state h2").textContent==="暂无其他记录。"');
+    await select('[data-focus="library-type-tv"]');assert.deepEqual((await ids()).sort(),['tmdb-tv-77','tmdb-tv-88']);
+    await select('[data-focus="library-all"]');assert.equal(await activeType(),'tv');
+    assert.ok((await ids()).includes('tmdb-tv-77')&&!(await ids()).includes('tmdb-movie-78')&&!(await ids()).includes('fixture-local'));
+    await select('[data-focus="library-type-movie"]');assert.deepEqual(await ids(),['tmdb-movie-78']);
+    await key(22);await key(22);await key(22);assert.equal(await active(),'library-manage');await key(23);
+    await select('[data-focus="library-select-all"]');
+    assert.equal(await ev('document.querySelectorAll(".library-grid [aria-checked=true]").length'),1);
+    await select('[data-focus="library-delete-all"]');
+    assert.ok(await ev('document.querySelector(".library-delete-dialog p").textContent.includes("「电影」分类")&&document.querySelector(".library-delete-dialog p").textContent.includes("1 项")'));
+    await select('[data-focus="library-delete-cancel"]');
+    await select('[data-focus="library-type-tv"]');
+    assert.equal(await ev('document.querySelectorAll(".library-grid [aria-checked=true]").length'),0);
+    assert.equal(await ev('document.querySelector("[data-focus=library-delete-selected]").disabled'),true);
+    await select('[data-focus="library-manage"]');await select('[data-focus="library-type-all"]');
+    assert.ok((await ids()).includes('tmdb-movie-78')&&(await ids()).includes('fixture-local'));
+    await snap('library-types-all');
+  }
   const sourcePane = '(()=>{let p=document.querySelector(".source-results");while(p&&!(p.scrollHeight>p.clientHeight+20&&["auto","scroll"].includes(getComputedStyle(p).overflowY)))p=p.parentElement;return p;})()';
   const bounds = () => ev('(()=>{let p='+sourcePane+', r=p.getBoundingClientRect(),a=document.activeElement.getBoundingClientRect();return {top:p.scrollTop,max:p.scrollHeight-p.clientHeight,visible:a.top>=r.top-2&&a.bottom<=r.bottom+2,filter:document.querySelector(".source-filterbar-tv").getBoundingClientRect().top};})()');
   async function preparePage(page) {
@@ -171,7 +204,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await resize(1280,800);assert.equal(await ev('window.keptInput===document.activeElement'),true);
       await snap('desktop-settings');
       await select('[data-page="transfers"]');await snap('desktop-transfers');
-      await checkLibraryBadges();
+      await checkLibraryBadges();await checkLibraryTypes();
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
       await select('[data-page="settings"]');await select('[data-focus="settings-category-display"]');await select('#setting-sidebar [data-setting-value="expanded"]');
       await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
@@ -381,7 +414,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await ev('document.querySelectorAll(".settings-option[aria-haspopup=dialog]").length'),0);
     assert.equal(await ev('Array.from(document.querySelectorAll("[role=dialog]")).some(x=>x.getBoundingClientRect().width>0)'),false);
     await snap('settings-download');
-    await checkLibraryBadges();
+    await checkLibraryBadges();await checkLibraryTypes();
     assert.deepEqual(errors,[],'uncaught browser exceptions');
     console.log(width+'x'+height+' passed',JSON.stringify(final));
   } catch(error) {

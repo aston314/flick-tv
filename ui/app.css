@@ -964,3 +964,13 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .library-episode-badge { position:absolute; left:10px; bottom:10px; z-index:3; max-width:calc(100% - 20px); padding:5px 8px; border:1px solid rgba(113,217,233,.35); border-radius:7px; background:rgba(9,12,24,.9); color:#e4fbff; font-size:14px; font-weight:700; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
 
 .library-grid .library-episode-meta { min-height:1.25em; line-height:1.25; }
+
+/* One second row: type filters left, management right. Leave clearance for the
+   TV focus ring; the row may wrap only when the real window is narrow. */
+.library-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; margin:0 0 14px; }
+.library-type-filter { display:flex; flex-wrap:wrap; align-items:center; margin:0 -5px; }
+.library-type-filter .library-type-button { margin:4px 5px; padding:9px 16px; min-height:44px; border-radius:99px; font-size:var(--control-font-size); line-height:24px; }
+.library-type-button[aria-pressed="true"] { color:var(--cyan); border-color:rgba(113,217,233,.45); background:rgba(113,217,233,.14); }
+.library-type-button.focusable:focus,.library-type-button.focusable.is-focused { border-color:transparent; }
+.library-toolbar .library-management { margin:4px 0 4px auto; }
+.library-toolbar .library-management.is-active { padding:6px 8px; }

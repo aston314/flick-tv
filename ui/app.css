@@ -13,7 +13,12 @@
   --gold: #f2c879;
   --danger: #ff899b;
   --sidebar-width: 224px;
-  --detail-gutter: 32px;
+  /* The page edge is shared by headings, grids, cards and full-bleed details.
+     Keep the inner scroll clearance larger than the external 6px focus ring. */
+  --content-outer-gutter: 18px;
+  --content-focus-gutter: 10px;
+  --content-gutter: calc(var(--content-outer-gutter) + var(--content-focus-gutter));
+  --detail-gutter: var(--content-gutter);
   --control-font-size: 18px;
   --control-height: 50px;
   --control-icon-size: 24px;
@@ -72,8 +77,8 @@ button { font: inherit; color: inherit; }
 .sidebar-icons .nav-glyph { flex: 0 0 36px; width: 36px; height: 36px; margin-right: 0; }
 .sidebar-icons .nav-glyph svg { width: 36px; height: 36px; }
 .focusable:focus, .focusable.is-focused { position: relative; z-index: 3; outline: 0; box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--cyan), 0 8px 24px rgba(113,217,233,.32); }
-.main-area { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 28px 24px 0; overflow: hidden; }
-.topbar { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 0 6px 8px; }
+.main-area { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 28px var(--content-outer-gutter) 0; overflow: hidden; }
+.topbar { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 0 var(--content-focus-gutter) 8px; }
 .page-heading { display: flex; align-items: center; }
 .catalog-search-toggle { display: block; flex: 0 0 36px; width: 36px; height: 36px; margin-left: 18px; padding: 5px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-2); color: var(--muted); cursor: pointer; }
 .catalog-search-toggle svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -82,7 +87,7 @@ button { font: inherit; color: inherit; }
 .eyebrow { color: var(--cyan); font-size: 11px; letter-spacing: .19em; }
 h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
-.page-content { min-height: 0; flex: 1 1 auto; height: auto; overflow-y: auto; overflow-x: hidden; padding: 20px 6px 12px; }
+.page-content { min-height: 0; flex: 1 1 auto; height: auto; overflow-y: auto; overflow-x: hidden; padding: 20px var(--content-focus-gutter) 12px; }
 .hero { position: relative; min-height: 248px; display: flex; align-items: flex-end; padding: 30px 34px; overflow: hidden; border: 1px solid rgba(155,140,255,.2); border-radius: 26px; background: radial-gradient(circle at 80% 30%, rgba(113,217,233,.18), transparent 28%), linear-gradient(120deg, #182246, #131a35 50%, #25204b); }
 .hero:after { content: ""; position: absolute; width: 360px; height: 360px; right: 80px; top: -150px; border: 1px solid rgba(113,217,233,.18); border-radius: 50%; box-shadow: 0 0 0 28px rgba(113,217,233,.03), 0 0 0 56px rgba(113,217,233,.025); }
 .hero-copy { position: relative; z-index: 1; max-width: 520px; }
@@ -458,7 +463,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 @media (prefers-reduced-motion: reduce) { .nav-item, .media-card, .transfer-row, .player-seek::-webkit-slider-thumb { transition: none; } }
 
 /* TMDB catalog: same product palette, metadata and source selection are separate. */
-.catalog-browser { padding: 2px 4px 20px; }
+.catalog-browser { padding: 2px 0 20px; }
 .catalog-button { min-height: var(--control-height); padding: 11px 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); color: var(--text); font-size: var(--control-font-size); line-height: 26px; cursor: pointer; }
 .button-content { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; vertical-align: top; }
 .catalog-button[aria-pressed="true"] { color: var(--cyan); border-color: rgba(113,217,233,.35); background: rgba(113,217,233,.1); }

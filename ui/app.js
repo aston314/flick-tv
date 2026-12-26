@@ -5,7 +5,7 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0;
-  var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
+  var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -126,6 +126,7 @@
     if (player) player.resize();
     (window.requestAnimationFrame || window.setTimeout)(function () {
       if (document.activeElement && document.activeElement.classList.contains('focusable')) reveal(document.activeElement);
+      if (catalog) catalog.refreshProviderRail(true);
     });
   }
   function posterColumns() { return document.documentElement.getAttribute('data-sidebar-mode') === 'icons' ? 6 : 5; }
@@ -241,6 +242,7 @@
     (window.requestAnimationFrame || window.setTimeout)(function () {
       var active = document.activeElement;
       if (active && active.classList && active.classList.contains('focusable') && visible(active)) reveal(active);
+      if (catalog) catalog.refreshProviderRail(true);
     });
   }
   var historyJournal = new window.FlickReliability.HistoryJournal({

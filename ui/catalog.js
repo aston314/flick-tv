@@ -385,20 +385,57 @@
       self.submitSearch(value);
     });
   };
+  Catalog.prototype.refreshProviderRail = function (revealSelection) {
+    var row = this.root.querySelector('.catalog-provider-row');
+    if (!row) return;
+    var rail = row.querySelector('.catalog-provider-rail');
+    if (!rail) return;
+    var max = Math.max(0, rail.scrollWidth - rail.clientWidth);
+    // Async result counts (or sidebar size changes) can shrink the rail.
+    // Keep the keyboard focus, or the selected provider, within its ring-safe bounds.
+    if (revealSelection && rail.querySelector) {
+      var target = rail.querySelector('.is-focused') || rail.querySelector('[aria-pressed="true"]');
+      if (target === rail.firstElementChild) rail.scrollLeft = 0;
+      else if (target === rail.lastElementChild) rail.scrollLeft = max;
+      else if (target) {
+        var view = rail.getBoundingClientRect(), item = target.getBoundingClientRect();
+        var scale = view.width / rail.offsetWidth || 1, safe = 8 * scale;
+        if (item.left < view.left + safe) rail.scrollLeft -= (view.left + safe - item.left) / scale;
+        else if (item.right > view.right - safe) rail.scrollLeft += (item.right - view.right + safe) / scale;
+      }
+      if (this.view) this.view.providerScroll = rail.scrollLeft;
+    }
+    row.classList.toggle('has-before', rail.scrollLeft > 1);
+    row.classList.toggle('has-after', rail.scrollLeft < max - 1);
+  };
   Catalog.prototype.renderFilters = function () {
     var self = this, v = this.view, panel = this.root.querySelector('.catalog-filter-panel');
     if (!panel) return;
     if (this.kind === 'tv' && v.mode === 'section') { panel.innerHTML = ''; return; }
     function row(name, label, choices, selected, attribute) {
-      return '<div class="catalog-filter-row" data-filter-row="' + name + '" role="group" aria-label="' + label + '"><div class="catalog-filter-choices">' + choices.map(function (choice) {
+      var provider = name === 'provider';
+      var before = '<span class="catalog-provider-edge catalog-provider-before" aria-hidden="true"><svg viewBox="0 0 18 24"><path d="m11 6-6 6 6 6"/></svg></span>';
+      var after = '<span class="catalog-provider-edge catalog-provider-after" aria-hidden="true"><svg viewBox="0 0 18 24"><path d="m7 6 6 6-6 6"/></svg></span>';
+      return '<div class="catalog-filter-row' + (provider ? ' catalog-provider-row' : '') + '" data-filter-row="' + name + '" role="group" aria-label="' + label + '">' + (provider ? before : '') + '<div class="catalog-filter-choices' + (provider ? ' catalog-provider-rail' : '') + '">' + choices.map(function (choice) {
         var value = choice.id || choice[0], text = choice.label || choice[1], key = attribute === 'provider' ? 'provider' : 'category';
         return self.button('catalog-' + key + '-' + value, text, 'data-' + key + '="' + value + '" aria-pressed="' + (!v.query && selected === value) + '"');
-      }).join('') + '</div></div>';
+      }).join('') + '</div>' + (provider ? after : '') + '</div>';
     }
     var markup = '', isTVHome = this.kind === 'tv' && v.mode === 'feed' && v.provider === 'home';
     if (this.kind === 'tv') markup += row('provider', '平台', TV_PROVIDERS, v.provider || 'all', 'provider');
     if (!isTVHome) markup += row('category', this.kind === 'tv' ? '分类' : '类型', categoryOptions(this.kind, v.provider || 'all'), v.category, 'category');
     panel.innerHTML = markup;
+    var providerRail = panel.querySelector && panel.querySelector('.catalog-provider-rail');
+    if (providerRail) {
+      providerRail.scrollLeft = v.providerScroll || 0;
+      providerRail.onscroll = function () {
+        // Ignore callbacks from a detached rail after a filter/detail transition.
+        if (self.view !== v || self.root.querySelector('.catalog-provider-rail') !== this) return;
+        v.providerScroll = this.scrollLeft;
+        self.refreshProviderRail();
+      };
+      this.refreshProviderRail();
+    }
     Array.prototype.forEach.call(panel.querySelectorAll('[data-provider]'), function (button) {
       button.onclick = function () {
         v.query = '';
@@ -454,6 +491,7 @@
     footer.innerHTML = this.view.hasMore ? this.button('catalog-load-more', '加载更多', '') : this.view.items.length ? '<span>已显示全部结果</span>' : '';
     var more = footer.querySelector('button'); if (more) more.onclick = function () { self.load(true, true); };
     var count = this.root.querySelector('.catalog-count'); if (count) count.textContent = this.view.items.length ? this.view.items.length + ' 部' + (this.view.total ? ' / ' + this.view.total + ' 部' : '') : '';
+    if (this.kind === 'tv' && count) this.refreshProviderRail(true);
   };
   Catalog.prototype.scheduleMore = function () {
     var self = this; if (this.scrollScheduled) return;
@@ -467,6 +505,14 @@
     });
   };
   Catalog.prototype.onFocus = function (node) {
+    var rail = node.getAttribute('data-provider') && node.parentNode;
+    if (this.active && this.view && rail && rail.classList && rail.classList.contains('catalog-provider-rail')) {
+      // Focus reveal already ran, including keyboard and programmatic restoration.
+      if (node === rail.firstElementChild) rail.scrollLeft = 0;
+      else if (node === rail.lastElementChild) rail.scrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
+      this.view.providerScroll = rail.scrollLeft;
+      this.refreshProviderRail();
+    }
     if (this.active && this.platformBrowser && this.platformOnFocus) { this.platformOnFocus(node); return; }
     if (this.active && this.person && this.personOnFocus) { this.personOnFocus(node); return; }
     if (this.active && this.detail) { this.revealDetailHeader(node); return; }

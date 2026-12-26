@@ -27,6 +27,10 @@ failure. It runs 960×540, 1280×720 and 1920×1080 by default.
 
 Regression scenarios:
 
+* Movie and TV poster titles reserve equal two-line height with aligned year labels
+  and unchanged poster geometry; the production platform rail keeps the focused
+  first and last choices visible and preserves selection and Back navigation.
+
 * TV key dispatch: confirm source/download, open/close filters, navigate source
   cards top to bottom, focus the resumed episode, cancel and return to it.
 * A delayed second provider arrives while the user is interacting: the download
@@ -38,7 +42,7 @@ Regression scenarios:
   selected, cancel does not start playback, exact index and resume timestamp
   cross the native player boundary.
 * Synthetic update response does not interrupt playback; each new version is
-  shown only once; successful latest-version response removes badge on
+  shown only once (a controlled clock advances the hourly check); successful latest-version response removes badge on
   withdrawal and a later version can prompt.
 * In-flight progress saves fail; CDP crashes the synthetic renderer without
   graceful pagehide and a new page in the same browser profile replays the

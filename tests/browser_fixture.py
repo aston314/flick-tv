@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -15,7 +15,7 @@ def wait_control(name, desired=True):
   time.sleep(.025)
  return False
 def update_status():
- return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':0,'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
+ return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
 lock=threading.Lock()
 metrics={'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
 prefs={'sidebarMode':'icons','downloadClient':'aria2','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
@@ -58,7 +58,9 @@ class Handler(SimpleHTTPRequestHandler):
   if p=='/api/catalog/source-providers':
    return self.send_json({'providers':[{'id':'eztv','name':'EZTV'},{'id':'apibay','name':'API Bay'}] if q.get('kind')==['tv'] else [{'id':'yts','name':'YTS'},{'id':'apibay','name':'API Bay'}]})
   if p in ('/api/catalog/tv','/api/catalog/movie'):
-   k=p.split('/')[-1];return self.send_json({'items':[title(k)],'page':1,'total':1,'hasMore':False,'fixture':True})
+   k=p.split('/')[-1];short=title(k)
+   long=dict(short,tmdbId=short['tmdbId']+100,title='一场穿越漫长时光的星海之旅：梦境与未来的奇妙重逢以及遥远星球的故事')
+   return self.send_json({'items':[short,long],'page':1,'total':2,'hasMore':False,'fixture':True})
   if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):return self.send_json(title(p.split('/')[3]))
   if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):return self.send_json({'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01'} for i in range(1,21)]})
   if re.search('/progress$',p):return self.send_json({'items':[], 'episodes':[]})
@@ -89,7 +91,8 @@ class Handler(SimpleHTTPRequestHandler):
    if q.get('action')==['seen']:
     with lock: control['notified']=body['versionCode'];metrics['updateSeen']+=1
    else:
-    with lock: metrics['updateChecks']+=1
+    with lock:
+     metrics['updateChecks']+=1;control['attempt']=int(time.time())+control['clockOffset']
     if not wait_control('blockUpdate',False):return self.send_json({'error':'Update barrier timeout'},503)
    return self.send_json(update_status())
   if p=='/api/catalog/sources':

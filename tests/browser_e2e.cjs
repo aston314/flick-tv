@@ -53,6 +53,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const metrics = async () => await (await fetch(base+'/metrics')).json();
   const control = async value => {const result=await fetch(base+'/fixture-control',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});assert.ok(result.ok);};
+  let clockOffset=0;
+  const nextUpdateCheck=async settings=>{
+    clockOffset+=3601000;
+    await control({...settings,clockOffset:Math.floor(clockOffset/1000)});
+    await ev('window.fixtureClockOffset='+clockOffset);
+    const checks=(await metrics()).updateChecks;
+    await ev('window.FlickUpdateForeground(true)');
+    await metricWait(m=>m.updateChecks>checks);
+  };
   const metricWait = async predicate => {for(let i=0;i<120;i++){const m=await metrics();if(predicate(m))return m;await sleep(100);}throw Error('Metric predicate timed out: '+JSON.stringify(await metrics()));};
   const snap = async name => fs.writeFileSync(path.join(out,width+'x'+height+'-'+name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
   const key = code => ev('window.FlickTVKey('+code+')');
@@ -73,6 +82,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // Mock the native boundary (no video, tracker, media or external requests).
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`
       window.fixturePlayback=[];
+      window.fixtureClockOffset=${clockOffset};
+      const realNow=Date.now.bind(Date); Date.now=()=>realNow()+window.fixtureClockOffset;
       window.FlickTVApp={
         openSourceSession:(source,title,session,at)=>window.fixturePlayback.push({source,title,session,at}),
         playerCommand:()=>{},closeSource:()=>{},closeSourceAndRelease:()=>{},setVideoBounds:()=>{},capturePoster:()=>{},
@@ -84,6 +95,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   try {
     await preparePage(pages.find(t=>t.type==='page'));
     assert.equal(await active(),'nav-movies');
+    const checkPosterTitles=async selector=>{
+      await wait('document.querySelectorAll('+JSON.stringify(selector)+').length>=2');
+      const result=await ev('(()=>{var cards=Array.from(document.querySelectorAll('+JSON.stringify(selector)+')).slice(0,2);return cards.map(c=>{var t=c.querySelector(".card-title"),m=c.querySelector(".card-meta"),p=c.querySelector(".catalog-poster");return {text:t.textContent,height:t.getBoundingClientRect().height,clamp:getComputedStyle(t).webkitLineClamp,meta:m.getBoundingClientRect().top,poster:p.getBoundingClientRect().height};});})()');
+      assert.equal(result.length,2);
+      assert.ok(result[1].text.length>24 && result.every(r=>r.clamp==='2'),JSON.stringify(result));
+      assert.ok(Math.abs(result[0].height-result[1].height)<1.5&&Math.abs(result[0].meta-result[1].meta)<1.5&&Math.abs(result[0].poster-result[1].poster)<1.5,JSON.stringify(result));
+    };
+    await checkPosterTitles('.catalog-grid .catalog-card');
+    await snap('poster-titles');
     // Movie: pending state survives later provider redraw; use the real TV key entry.
     await select('[data-tmdb-id="41"]'); await select('[data-focus="catalog-find"]');
     const hash='b'.repeat(40),download='[data-focus="catalog-download-'+hash+'"]';
@@ -97,6 +117,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await control({releaseDownload:true,releaseProviders:false});
     await wait('document.querySelector('+JSON.stringify(download)+').getAttribute("aria-busy")!=="true"');
     await back(); await back(); await select('[data-page="shows"]');
+    await checkPosterTitles('.tv-home-rail .catalog-card');
+    // The TV platform rail uses real production choices, not simulated labels.
+    await focus('[data-focus="catalog-provider-home"]');
+    const railState=()=>ev('(()=>{var rail=document.querySelector(".catalog-provider-rail"),row=rail.parentElement,buttons=Array.from(rail.querySelectorAll(".focusable")),a=document.activeElement.getBoundingClientRect(),b=rail.getBoundingClientRect();return {count:buttons.length,last:buttons[buttons.length-1].getAttribute("data-focus"),first:buttons[0].getAttribute("data-focus"),left:rail.scrollLeft,max:rail.scrollWidth-rail.clientWidth,visible:a.left>=b.left-1&&a.right<=b.right+1,before:row.classList.contains("has-before"),after:row.classList.contains("has-after")};})()');
+    const head=await railState();assert.ok(head.count>8&&head.max>0&&head.after&&head.left<=2,JSON.stringify(head));
+    for(let i=1;i<head.count;i++)await key(22);
+    const tail=await railState();assert.equal(await active(),tail.last);
+    assert.ok(tail.visible&&tail.before&&!tail.after&&tail.max-tail.left<=2,JSON.stringify(tail));
+    await key(22);assert.equal(await active(),tail.last,'right boundary must not jump to another row');
+    await snap('platform-end');
+    await key(23);
+    await wait('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-focus")==='+JSON.stringify(tail.last));
+    await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
+    assert.equal(await ev('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-provider")'),'home');
     await select('.tv-home-rail [data-tmdb-id="42"]'); await select('[data-focus="catalog-find"]');
     await wait('!!document.querySelector(".source-resume-episode")');
     // An open filter must remain usable after a delayed provider returns.
@@ -138,10 +172,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.match(await active(),/^catalog-source-resume-/);
     assert.equal((await metrics()).startCalls,0,'cancel started a file');
     await back(); // leave the source modal before starting an automatic check
-    await control({update:58,blockUpdate:true,historyFail:true});
-    const checksBeforePlay=(await metrics()).updateChecks;
-    await ev('window.FlickUpdateForeground(true)');
-    await metricWait(m=>m.updateChecks>checksBeforePlay);
+    await nextUpdateCheck({update:58,blockUpdate:true,historyFail:true});
     await select('[data-focus="catalog-find"]');
     await select('.source-resume-item'); await wait('!!document.querySelector(".file-choices")');
     await select('[data-focus="files-play"]');
@@ -178,11 +209,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('!!document.querySelector(".update-dialog")');
     await snap('update');
     await key(23); await metricWait(m=>m.updateSeen===1);
-    await ev('window.FlickUpdateForeground(true)');await sleep(700);
-    assert.equal(await ev('!!document.querySelector(".update-dialog")'),false,'same version prompted twice');
-    await control({update:0});await ev('window.FlickUpdateForeground(true)');
+    await nextUpdateCheck({update:58});await sleep(700);
+    assert.equal(await ev('!!document.querySelector(".update-dialog")'),false,'same version prompted twice after next check');
+    await nextUpdateCheck({update:0});
     await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>x.hidden)');
-    await control({update:59});await ev('window.FlickUpdateForeground(true)');
+    await nextUpdateCheck({update:59});
     await wait('!!document.querySelector(".update-dialog")');
     assert.match(await ev('document.querySelector(".update-dialog").textContent'),/fixture-59/);
     await key(23);await metricWait(m=>m.updateSeen===2);

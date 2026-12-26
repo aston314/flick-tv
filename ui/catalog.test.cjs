@@ -257,7 +257,7 @@ test('download button keeps its card anchor when the shared focus style is appli
  const action=css.match(/\.source-card-download\s*\{([^}]+)\}/);
  const shell=css.match(/\.source-card-shell\s*\{([^}]+)\}/);
  const compactCard=css.match(/\.source-card\s*\{([^}]+)\}/);
- const actionCard=css.match(/\.source-card-shell\.has-download\s*>\s*\.source-card\s*\{([^}]+)\}/);
+ const actionCard=css.match(/\.source-card-shell\.has-download\s*>\s*\.source-card \.source-card-tags\s*\{([^}]+)\}/);
  assert.ok(focused,'download focus override exists');
  assert.ok(action&&shell,'download control and card shell styles exist');
  assert.match(shell[1],/display:\s*flex/);
@@ -265,8 +265,8 @@ test('download button keeps its card anchor when the shared focus style is appli
  assert.match(action[1],/border:\s*1px solid rgba\(185,199,255,/);
  assert.match(action[1],/z-index:\s*4/);
  assert.ok(compactCard&&actionCard,'compact and download-action card spacing are defined separately');
- assert.match(compactCard[1],/padding:\s*18px 16px 16px;/);
- assert.match(actionCard[1],/padding-bottom:\s*58px/);
+ assert.match(compactCard[1],/padding:\s*11px 12px 10px;/);
+ assert.match(actionCard[1],/padding-right:\s*110px/);
  assert.match(focused[1],/position:\s*absolute/);
  assert.match(focused[1],/right:\s*10px/);
  assert.match(focused[1],/bottom:\s*10px/);

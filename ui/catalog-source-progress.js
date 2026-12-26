@@ -63,13 +63,15 @@
       var request = self.options.request('/api/catalog/source-progress','POST',{kind:detail.kind,tmdbId:detail.tmdbId,hashes:hashes.slice(offset,offset + 1000)},function (error,result) {
         if (!self.active || !self.sourceOpen || self.sourceMode === 'online' || self.detail !== detail || self.sourceData !== data || self.sourceGeneration !== generation || self.sourceProgressRevision !== revision) return;
         self.sourceProgressRequest = null;
-        if (error || !result || !result.items) { self.sourceProgressError = true; self.paintSourceProgress(); return; }
+        if (error || !result || !result.items) { var errorAnchor=self.captureSourceScrollAnchor();self.sourceProgressError = true; self.paintSourceProgress();self.restoreSourceScrollAnchor(errorAnchor); return; }
         Object.keys(result.items).forEach(function (hash) { merged[hash] = result.items[hash]; });
         if (offset + 1000 < hashes.length) next(offset + 1000);
         else {
+          var anchor=self.captureSourceScrollAnchor();
           self.sourceProgress = merged; self.sourceProgressError = false; self.paintSourceProgress();
+          self.restoreSourceScrollAnchor(anchor);
           var current = typeof document !== 'undefined' && document.activeElement;
-          if (!self.sourceSuspended && current && /^catalog-source-(?:\d+|[a-f0-9]{40})$/.test(current.getAttribute('data-focus') || '')) self.options.focus(current.getAttribute('data-focus'));
+          if (!anchor.focus&&!self.sourceSuspended && current && /^catalog-source-(?:\d+|[a-f0-9]{40})$/.test(current.getAttribute('data-focus') || '')) self.options.focus(current.getAttribute('data-focus'));
         }
       });
       self.sourceProgressRequest = request; self.pending.push(request);

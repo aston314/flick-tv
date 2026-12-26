@@ -84,7 +84,7 @@
   Catalog.prototype.refreshTorrentSources=function(state){
     if(!this.torrentSourcesCurrent(state))return;
     var sources=this.sourceLayer.querySelector('.catalog-sources'),active=typeof document!=='undefined'?document.activeElement:null;
-    var focus=active&&active.getAttribute('data-focus')||'',oldTop=active&&active.getBoundingClientRect?active.getBoundingClientRect().top:0,scroll=sources.scrollTop;
+    var focus=active&&active.getAttribute('data-focus')||'',anchor=this.captureSourceScrollAnchor();
     var hadItems=!!(this.visibleSources&&this.visibleSources.length),self=this;
     var merged=Model.merge(state.sites.map(function(s){return s.items;}),state.identity.kind),conflicts=merged.filter(function(item){return item.episodeConflict;}).length;
     this.sourceData={items:merged.filter(function(item){return !item.episodeConflict;}),conflicts:conflicts,providers:state.sites.map(function(s){return{name:s.name,status:s.loading?'loading':s.error?'error':s.partial?'partial':'ok',count:s.items.length,searchedAt:s.searchedAt,cached:s.cached};}),loading:state.sites.some(function(s){return s.loading;}),imdbId:'',fixture:state.sites.some(function(s){return s.fixture;})};
@@ -95,17 +95,13 @@
     // A previous generation's callback cannot move focus. New items retain the
     // selected hash even if higher quality groups have arrived above it.
     if(!this.sourceSuspended){
-      if(/^catalog-(?:source|download)-[a-f0-9]{40}$/.test(focus)){
-        var replacement=this.sourceLayer.querySelector('[data-focus="'+focus+'"]');
-        if(replacement){
-          this.options.focus(focus);
-          // Anchor a scrolled list, but do not hide the source status row merely
-          // because a newly arrived warning adds height above a visible card.
-          if(scroll>1){var scale=sources.getBoundingClientRect().height/sources.offsetHeight||1;sources.scrollTop+=(replacement.getBoundingClientRect().top-oldTop)/scale;}
-        }else this.options.focus('source-refresh');
+      if(this.restoreSourceScrollAnchor(anchor)){
+        // Preserve the selected hash at the same offset within the results pane.
+      }else if(anchor.focus){
+        this.options.focus('source-refresh');
       }else if((!hadItems&&this.visibleSources&&this.visibleSources.length&&focus==='catalog-source-close')||(/^source-provider-retry-/.test(focus)&&active.hidden)){
         var first=sources.querySelector('.source-card');if(first)this.options.focus(first.getAttribute('data-focus'));else this.options.focus('source-refresh');
-      }else sources.scrollTop=scroll;
+      }
     }
     if(this.refreshSourceProgress&&this.sourceData.items.length)this.refreshSourceProgress();
   };

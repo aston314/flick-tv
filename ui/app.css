@@ -722,6 +722,19 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-header-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 
 .catalog-source-dialog .catalog-sources { flex: 1; min-height: 0; margin: 0; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 0; background: transparent; }
+/* Keep the torrent toolbar in its own region and scroll only content. On very
+   short windows, long provider messages or an expanded inline filter can
+   scroll the controls independently; the outer body remains a last fallback. */
+.catalog-source-dialog .torrent-source-body { padding: 8px 18px; }
+.torrent-source-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.torrent-source-controls { flex: 0 1 auto; min-height: 72px; max-height: 62%; padding: 6px 6px 10px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.torrent-source-scroll { flex: 1 1 176px; min-height: 176px; padding: 8px 6px 12px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.torrent-source-controls .source-heading { margin-bottom: 10px; }
+.torrent-source-controls .source-heading > .catalog-button { min-height: 46px; }
+.torrent-source-scroll .menu-note { margin: 0 0 8px; }
+.torrent-source-scroll .source-progress-status:empty { margin: 0; }
+.torrent-source-scroll .source-group:first-child { margin-top: 0; }
+
 .catalog-source-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: 36px 0; text-align: center; }
 .catalog-source-loading strong { margin-top: 24px; font-size: 20px; }
 .catalog-source-loading .menu-note { margin: 12px 0 0; }
@@ -782,48 +795,51 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-warning { margin: 0 0 14px; color: var(--gold); font-size: 16px; line-height: 1.6; }
 .source-filterbar { display: flex; flex-wrap: wrap; padding: 6px; margin: -6px -6px 10px; }
 .source-filterbar .catalog-button { max-width: 100%; min-height: 48px; margin: 0 14px 14px 0; padding: 10px 16px; white-space: nowrap; }
-.source-filterbar-tv { display: grid; grid-template-columns: repeat(4,max-content); justify-content: start; gap: 14px; margin-bottom: 24px; }
-.source-filterbar-tv .catalog-button { min-width: 0; width: auto; max-width: 240px; margin: 0; }
+.torrent-source-controls .source-filterbar { display: flex; flex-wrap: wrap; align-items: stretch; padding: 6px; margin: -6px -6px 0; }
+.torrent-source-controls .source-filterbar .catalog-button { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-width: 0; max-width: 100%; min-height: 46px; margin: 0 12px 12px 0; padding: 8px 11px; font-size: 16px; white-space: normal; text-align: left; }
+.torrent-source-controls .source-filterbar .source-filter-icon { width: 20px; height: 20px; margin-right: 7px; }
+.torrent-source-controls .source-filterbar .source-filter-label { overflow: visible; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
+.source-filterbar-tv { display: flex; flex-wrap: wrap; align-items: stretch; }
+
 .source-filter-icon { display: inline-flex; flex: 0 0 auto; width: var(--control-icon-size); height: var(--control-icon-size); margin-right: var(--control-gap); color: var(--muted); }
 .source-filter-icon svg { display: block; width: 100%; height: 100%; }
 .source-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-filterbar .catalog-button[aria-pressed="true"] .source-filter-icon { color: var(--cyan); }
 .source-filter-options { padding: 12px; margin: 0 0 18px; border: 1px solid rgba(113,217,233,.24); border-radius: 12px; background: var(--panel-2); }
 .source-filter-options .catalog-button { margin: 4px 8px 4px 0; }
-.source-group { margin: 18px 0 26px; }
-.source-group-heading { display: flex; align-items: center; padding: 0 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.source-group { margin: 14px 0 22px; }
+.source-group-heading { display: flex; align-items: center; padding: 0 0 9px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
 .source-group-heading strong { font-size: 18px; }
 .source-group-heading > span { margin-left: 12px; color: var(--muted); font-size: 16px; }
-.source-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 4px; margin: -4px; }
+.source-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 6px; margin: -6px; }
 .source-card-shell { position: relative; display: flex; min-width: 0; flex-direction: column; }
-.source-card { display: block; width: 100%; position: relative; flex: 1 1 auto; min-width: 0; min-height: 142px; padding: 18px 16px 16px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: rgba(27,36,64,.58); cursor: pointer; }
-.source-card-shell.has-download > .source-card { padding-bottom: 58px; }
-.source-card-download { position: absolute; right: 10px; bottom: 10px; z-index: 4; display: inline-flex; min-width: 94px; min-height: 38px; align-items: center; justify-content: center; gap: 7px; padding: 5px 11px; border: 1px solid rgba(185,199,255,.2); border-radius: 9px; background: rgba(21,29,54,.96); color: var(--muted); font-size: 16px; font-weight: 600; cursor: pointer; }
+.source-card { display: block; width: 100%; position: relative; flex: 1 1 auto; min-width: 0; min-height: 108px; padding: 11px 12px 10px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: rgba(27,36,64,.58); cursor: pointer; }
+.source-card-shell.has-download > .source-card .source-card-tags { padding-right: 110px; min-height: 38px; }
+.source-card-shell.has-download > .source-card .source-card-progress { padding-right: 110px; min-height: 30px; }
+.source-card-download { position: absolute; right: 10px; bottom: 10px; z-index: 4; display: inline-flex; min-width: 90px; max-width: 98px; min-height: 36px; align-items: center; justify-content: center; gap: 5px; padding: 5px 8px; border: 1px solid rgba(185,199,255,.2); border-radius: 9px; background: rgba(21,29,54,.96); color: var(--muted); font-size: 16px; font-weight: 600; cursor: pointer; }
 .source-card-download svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .source-card-download:focus, .source-card-download.is-focused { position: absolute; right: 10px; bottom: 10px; z-index: 4; border-color: transparent; color: var(--cyan); background: rgba(113,217,233,.14); }
 .source-card-download:disabled { opacity: .65; cursor: progress; }
 .source-card-copy { display: block; min-width: 0; }
-.source-card-meta-row { position: relative; display: block; margin-top: 14px; }
-.source-card.has-quality .source-card-meta { width: calc(100% - 116px); }
-.source-card-quality { position: absolute; top: 0; right: 0; display: block; max-width: 112px; overflow: hidden; color: rgba(210,220,244,.38); font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.045em; text-align: right; text-overflow: clip; white-space: nowrap; pointer-events: none; }
-.source-card:focus .source-card-quality, .source-card.is-focused .source-card-quality { color: rgba(210,220,244,.52); }
-.source-card-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 18px; line-height: 1.5; font-weight: 600; overflow-wrap: break-word; word-break: break-word; }
-.source-card-meta { display: block; min-width: 0; margin-top: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
+.source-card-meta-row { display: flex; align-items: center; position: relative; margin-top: 6px; }
+.source-card-quality { display: block; flex: 0 0 auto; margin-left: 10px; max-width: 110px; padding: 2px 7px; border: 1px solid rgba(185,199,255,.18); border-radius: 6px; background: rgba(185,199,255,.06); color: rgba(210,220,244,.9); font-size: 16px; line-height: 1.25; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.source-card:focus .source-card-quality, .source-card.is-focused .source-card-quality { color: var(--cyan); }
+.source-card-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 17px; line-height: 1.3; font-weight: 600; overflow-wrap: break-word; word-break: break-word; }
+.source-card-meta { display: block; flex: 1 1 auto; min-width: 0; margin-top: 0; font-size: 15px; line-height: 1.4; color: var(--muted); overflow-wrap: break-word; }
 .source-card-seeders { color: #e8f7ff; font-weight: 700; }
 .source-card-peers { color: #6f7fa6; }
-.source-card-tags { display: flex; flex-wrap: wrap; margin-top: 15px; }
-.source-card.has-quality.has-media-tags .source-card-tags { padding-right: 116px; }
-.source-card-tags > span { padding: 3px 6px; margin: 0 6px 4px 0; border: 1px solid rgba(185,199,255,.13); border-radius: 5px; background: rgba(185,199,255,.06); color: #c9d2e9; font-size: 14px; line-height: 1.3; }
+.source-card-tags { display: flex; flex-wrap: wrap; align-items: flex-start; margin-top: 7px; }
+.source-card-tags > span { padding: 2px 6px; margin: 0 6px 4px 0; border: 1px solid rgba(185,199,255,.13); border-radius: 5px; background: rgba(185,199,255,.06); color: #c9d2e9; font-size: 14px; line-height: 1.2; }
 .source-card-tags > .source-card-tag-media { color: #ffd98a; border-color: #6b5320; background: #2a2312; }
-.source-card-progress { display: block; margin-top: 12px; }
-.source-card-progress-label { display: block; color: var(--cyan); font-size: 16px; line-height: 1.5; }
-.source-card-progress .progress-track { display: block; height: 4px; margin-top: 7px; }
+.source-card-progress { display: block; margin-top: 6px; }
+.source-card-progress-label { display: block; color: var(--cyan); font-size: 15px; line-height: 1.4; }
+.source-card-progress .progress-track { display: block; height: 4px; margin-top: 4px; }
 .source-progress-status { display: block; }
 .source-progress-status:empty { display: none; }
-.source-filter-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
-.source-filter-options .catalog-button { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; }
-.source-resume-section { margin: -4px 0 18px; }
-.source-resume-heading { display: block; margin: 0 0 16px; color: var(--text); font-size: 18px; font-weight: 600; }
+.source-filter-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: 12px; }
+.source-filter-options .catalog-button { min-width: 0; margin: 0; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
+.source-resume-section { margin: 0 0 14px; }
+.source-resume-heading { display: block; margin: 0 0 12px; color: var(--text); font-size: 18px; font-weight: 600; }
 .source-resume-row { display: flex; gap: 10px; min-height: 0; padding: 5px 6px 8px; margin: -5px -6px -8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
 .source-resume-row::-webkit-scrollbar { display: none; }
 .source-resume-item { display: flex; flex: 0 0 82px; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 82px; min-height: 110px; padding: 4px 3px 6px; border: 1px solid rgba(185,199,255,.24); border-radius: 12px; background: rgba(185,199,255,.035); color: var(--text); cursor: pointer; }

@@ -5,7 +5,7 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {}, interactionRevision = 0;
-  var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
+  var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -87,6 +87,16 @@
       var controls=focusables(pane), bounds=pane.getBoundingClientRect(), r=node.getBoundingClientRect(), scale=bounds.height/pane.offsetHeight||1;
       if(node===controls[0] && r.bottom+(pane.scrollTop+10)*scale<=bounds.bottom) pane.scrollTop=0;
       if(node===controls[controls.length-1] && node!==controls[0] && r.top-(pane.scrollHeight-pane.clientHeight-pane.scrollTop+10)*scale>=bounds.top) pane.scrollTop=pane.scrollHeight-pane.clientHeight;
+    }
+    var resultPane=ancestor(node,'torrent-source-scroll',stage);
+    if(resultPane){
+      // Preserve real first/last boundaries without measuring every result.
+      var firstResult=resultPane.querySelector('.source-resume-item')||resultPane.querySelector('.source-card');
+      var list=resultPane.querySelector('.source-results'),group=list&&list.lastElementChild;
+      var grid=group&&group.querySelector('.source-grid'),lastShell=grid&&grid.lastElementChild;
+      var view=resultPane.getBoundingClientRect(),item=node.getBoundingClientRect(),ratio=view.height/resultPane.offsetHeight||1;
+      if(node===firstResult&&item.bottom+(resultPane.scrollTop+10)*ratio<=view.bottom)resultPane.scrollTop=0;
+      else if(lastShell&&lastShell.contains(node)&&node!==firstResult&&item.top-(resultPane.scrollHeight-resultPane.clientHeight-resultPane.scrollTop+10)*ratio>=view.top)resultPane.scrollTop=resultPane.scrollHeight-resultPane.clientHeight;
     }
     if (catalog && catalog.active) catalog.onFocus(node);
     if (browsing && state.page === 'library' && state.libraryMode !== 'continue') browsing.reveal(node.getAttribute('data-id'));

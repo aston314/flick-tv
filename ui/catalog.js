@@ -549,42 +549,75 @@
   };
   Catalog.prototype.backdropMarkup = function (title) {
     var nav = window.navigator || {}, android = /Android\s+(\d+)/i.exec(nav.userAgent || '');
-    // Older/low-memory TV WebViews still get the same dimmed color and a
-    // stationary image, without allocating a full-screen filtered layer.
-    var soften = (!android || Number(android[1]) >= 10) && !(nav.deviceMemory && nav.deviceMemory < 2);
-    var full = title.backdropUrl || '', thumbnail = title.backdropThumbnailUrl || full.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w1280(\/)/i,'$1w780$2');
-    // TV backgrounds are heavily veiled; a 780px landscape is sufficient
-    // and avoids waiting on the larger file. Keep the full asset on wide
-    // desktops. Never fetch both on a successful load or prefetch every card.
-    var wideDesktop = window.FlickDesktop === true && window.innerWidth >= 1280;
-    var url = wideDesktop ? full || thumbnail : thumbnail || full;
-    var alternate = wideDesktop ? thumbnail : full;
-    var e=this.e.bind(this), poster=soften&&url&&title.posterUrl;
-    return '<div class="catalog-backdrop'+(soften?' can-soften':'')+'" aria-hidden="true">'+
-      (url?'<img class="catalog-backdrop-main" decoding="async" fetchpriority="high" alt="" src="'+e(url)+'"'+(alternate&&alternate!==url?' data-fallback="'+e(alternate)+'"':'')+'>':'')+
-      (poster?'<img class="catalog-backdrop-placeholder" decoding="async" alt="" src="'+e(poster)+'">':'')+'</div>';
+    var capable = (!android || Number(android[1]) >= 10) && !(nav.deviceMemory && nav.deviceMemory < 2);
+    var tmdb = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i;
+    var source=title.backdropUrl||title.backdropThumbnailUrl||'', known=tmdb.test(source);
+    var full=title.backdropUrl||(known?source.replace(tmdb,'$1w1280$2'):source);
+    var medium=title.backdropThumbnailUrl||(known?source.replace(tmdb,'$1w780$2'):'');
+    var small=title.backdropPreviewUrl||(known?source.replace(tmdb,'$1w200$2'):'');
+    var url=capable?full||medium:medium||full;
+    var alternate=capable?medium:'';
+    var preview=!!(url&&small&&small!==url),e=this.e.bind(this);
+    // Same landscape composition at both sizes. Only queue the final image
+    // after the small preview is ready, or after a short bounded head start.
+    // Old/low-memory hardware caps the final decode at w780 when available.
+    return '<div class="catalog-backdrop'+(capable?' can-soften':'')+'" aria-hidden="true">'+
+      (url?'<img class="catalog-backdrop-main" decoding="async" fetchpriority="high" alt="" '+(preview?'data-src':'src')+'="'+e(url)+'"'+(alternate&&alternate!==url?' data-fallback="'+e(alternate)+'"':'')+'>':'')+
+      (preview?'<img class="catalog-backdrop-preview" decoding="async" fetchpriority="high" alt="" src="'+e(small)+'">':'')+'</div>';
   };
   Catalog.prototype.bindDetailBackdrop = function () {
-    var backdrop=this.root.querySelector('.catalog-backdrop');
-    if(!backdrop||!backdrop.querySelector)return;
-    var main=backdrop.querySelector('.catalog-backdrop-main'), placeholder=backdrop.querySelector('.catalog-backdrop-placeholder');
+    var self=this,backdrop=this.root.querySelector('.catalog-backdrop');
+    if(!backdrop||!backdrop.querySelector||backdrop._loadBound)return;
+    var main=backdrop.querySelector('.catalog-backdrop-main'),preview=backdrop.querySelector('.catalog-backdrop-preview');
     if(!main)return;
+    backdrop._loadBound=true;
+    var started=!!main.getAttribute('src'),finished=false,timer=null;
+    function connected(){return !self.root.contains||self.root.contains(backdrop);}
+    function clearTimer(){if(timer!==null){window.clearTimeout(timer);timer=null;}}
+    function begin(){
+      clearTimer();if(started||finished)return;
+      if(!connected()){
+        // No new image request after leaving; restoreFrame rebinds if needed.
+        backdrop._loadBound=false;main.onload=main.onerror=null;
+        if(preview)preview.onload=preview.onerror=null;
+        return;
+      }
+      started=true;main.src=main.getAttribute('data-src');main.removeAttribute('data-src');
+      if(main.complete){if(main.naturalWidth>0)ready();else failed();}
+    }
+    function previewReady(){
+      if(finished)return;
+      if(preview&&preview.naturalWidth>0)backdrop.classList.add('is-preview-ready');
+      begin();
+    }
     function ready(){
+      if(finished)return;finished=true;clearTimer();
       main.onload=main.onerror=null;main.hidden=false;
       backdrop.classList.add('is-ready');
-      // Same portrait URL as the foreground poster (normally already cached).
-      // Discard the temporary ambient layer after the brief crossfade.
-      if(placeholder)window.setTimeout(function(){if(placeholder.parentNode===backdrop)backdrop.removeChild(placeholder);},260);
+      if(preview){
+        preview.onload=preview.onerror=null;
+        window.setTimeout(function(){if(preview.parentNode===backdrop)backdrop.removeChild(preview);},260);
+      }
     }
     function failed(){
+      if(finished)return;
       var alternate=main.getAttribute('data-fallback');
       main.removeAttribute('data-fallback');
-      if(alternate){main.hidden=false;main.src=alternate;return;}
-      main.onload=main.onerror=null;
-      main.hidden=true;backdrop.classList.add('is-failed');
+      if(alternate&&connected()){main.hidden=false;main.src=alternate;return;}
+      finished=true;clearTimer();main.onload=main.onerror=null;main.hidden=true;
+      backdrop.classList.add('is-failed');
+      // If the first preview arrives later, it remains a usable background.
+      if(preview&&preview.complete&&preview.naturalWidth>0)backdrop.classList.add('is-preview-ready');
+      else if(preview)preview.onload=function(){backdrop.classList.add('is-preview-ready');};
     }
     main.onload=ready;main.onerror=failed;
-    if(main.complete){if(main.naturalWidth>0)ready();else failed();}
+    if(preview&&!started){
+      preview.onload=previewReady;
+      preview.onerror=function(){preview.hidden=true;begin();};
+      if(preview.complete){if(preview.naturalWidth>0)previewReady();else{preview.hidden=true;begin();}}
+      else timer=window.setTimeout(begin,350);
+    }else if(started&&main.complete){if(main.naturalWidth>0)ready();else failed();}
+    else if(!started)begin();
   };
   Catalog.prototype.syncDetailOverview = function () {
     if (!this.active || !this.detail || this.person || this.platformBrowser) return;

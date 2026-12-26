@@ -440,7 +440,7 @@ func TestCatalogCastPortraitsAreNormalizedAndBounded(t *testing.T) {
 
 func TestCatalogNormalizesSmallLandscapeBackdropForLibraryCards(t *testing.T) {
 	title := normalizeTitle(tmdbTitle{ID: 42, Title: "电影", Poster: "/poster.jpg", Backdrop: "/backdrop.jpg"}, "movie")
-	if title.Poster != "https://image.tmdb.org/t/p/w342/poster.jpg" || title.Backdrop != "https://image.tmdb.org/t/p/w1280/backdrop.jpg" || title.BackdropThumbnail != "https://image.tmdb.org/t/p/w780/backdrop.jpg" {
+	if title.Poster != "https://image.tmdb.org/t/p/w342/poster.jpg" || title.Backdrop != "https://image.tmdb.org/t/p/w1280/backdrop.jpg" || title.BackdropThumbnail != "https://image.tmdb.org/t/p/w780/backdrop.jpg" || title.BackdropPreview != "https://image.tmdb.org/t/p/w200/backdrop.jpg" {
 		t.Fatalf("TMDB image variants = poster %q, backdrop %q, thumbnail %q", title.Poster, title.Backdrop, title.BackdropThumbnail)
 	}
 }

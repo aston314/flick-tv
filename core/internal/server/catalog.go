@@ -196,6 +196,7 @@ type catalogTitle struct {
 	Poster                string             `json:"posterUrl"`
 	Backdrop              string             `json:"backdropUrl"`
 	BackdropThumbnail     string             `json:"backdropThumbnailUrl"`
+	BackdropPreview       string             `json:"backdropPreviewUrl,omitempty"`
 	Date                  string             `json:"date"`
 	Year                  string             `json:"year"`
 	Score                 float64            `json:"score"`
@@ -282,7 +283,7 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 	if kind == "tv" {
 		platforms = normalizePlatforms(t.Networks, "w154")
 	}
-	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Platforms: platforms, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: regionalDefault}
+	return catalogTitle{TMDBID: t.ID, Kind: kind, Title: title, OriginalTitle: original, Overview: t.Overview, Poster: tmdbImage(t.Poster, "w342"), Backdrop: tmdbImage(t.Backdrop, "w1280"), BackdropThumbnail: tmdbImage(t.Backdrop, "w780"), BackdropPreview: tmdbImage(t.Backdrop, "w200"), Date: date, Year: year, Score: t.Score, Runtime: t.Runtime, Status: t.Status, Tagline: t.Tagline, IMDB: imdb, Genres: genres, Seasons: t.Seasons, Cast: cast, Platforms: platforms, Collection: collection, OriginalLanguage: t.OriginalLanguage, OriginalLanguageName: langName, CountryCodes: uniqueCodes, Countries: countries, TorrentSearchAllowed: true, RegionalOnlineSources: regionalDefault}
 }
 
 // This is a default suggestion, never an availability gate. Use the existing

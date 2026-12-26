@@ -1,26 +1,43 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 global.window={FlickFocusModel:require('./focus-model'),FlickSourceModel:require('./source-model')};
 require('./catalog');const Catalog=window.FlickCatalog;
-test('TV requests the smaller backdrop first; wide desktop uses full size; legacy avoids poster blur',()=>{
+test('capable TV and desktop progressively request the same TMDB image; older devices cap final resolution',()=>{
  const markup=title=>Catalog.prototype.backdropMarkup.call({e:s=>String(s).replace(/"/g,'&quot;')},title);
  window.FlickDesktop=false;window.navigator={userAgent:'Android 11',deviceMemory:2};
- assert.match(markup({backdropUrl:'wide".jpg',backdropThumbnailUrl:'small.jpg'}),/can-soften.*aria-hidden="true".*src="small\.jpg" data-fallback="wide&quot;\.jpg"/);
+ const title={backdropUrl:'https://image.tmdb.org/t/p/w1280/abc.jpg',backdropThumbnailUrl:'https://image.tmdb.org/t/p/w780/abc.jpg',posterUrl:'poster.jpg'};
+ assert.match(markup(title),/data-src="https:\/\/image\.tmdb\.org\/t\/p\/w1280\/abc.jpg".*catalog-backdrop-preview.*src="https:\/\/image\.tmdb\.org\/t\/p\/w200\/abc.jpg"/);
+ assert.doesNotMatch(markup(title),/src="poster.jpg"/);
+ assert.match(markup({backdropUrl:'wide".jpg',backdropThumbnailUrl:'small.jpg'}),/src="wide&quot;\.jpg" data-fallback="small\.jpg"/);
  assert.equal((markup({backdropUrl:'wide.jpg',backdropThumbnailUrl:'small.jpg'}).match(/<img/g)||[]).length,1);
- assert.match(markup({backdropUrl:'https://image.tmdb.org/t/p/w1280/abc.jpg',posterUrl:'poster.jpg'}),/src="https:\/\/image\.tmdb\.org\/t\/p\/w780\/abc.jpg".*catalog-backdrop-placeholder.*src="poster.jpg"/);
- assert.match(markup({backdropThumbnailUrl:'small.jpg'}),/src="small\.jpg"/);
  assert.doesNotMatch(markup({}),/<img/);
- window.navigator={userAgent:'Android 6',deviceMemory:1};assert.doesNotMatch(markup({backdropUrl:'wide.jpg',posterUrl:'poster.jpg'}),/can-soften|placeholder/);
- window.navigator={userAgent:'Android 11',deviceMemory:1};assert.doesNotMatch(markup({backdropUrl:'wide.jpg'}),/can-soften/);
- window.FlickDesktop=true;window.innerWidth=1920;assert.match(markup({backdropUrl:'wide.jpg',backdropThumbnailUrl:'small.jpg'}),/src="wide\.jpg" data-fallback="small\.jpg"/);
+ window.navigator={userAgent:'Android 6',deviceMemory:1};assert.match(markup(title),/data-src="https:\/\/image\.tmdb\.org\/t\/p\/w780\/abc.jpg".*w200/);
+ assert.doesNotMatch(markup(title),/can-soften|data-fallback/);
+ window.FlickDesktop=true;window.navigator={userAgent:'desktop'};window.innerWidth=1920;
+ assert.match(markup(title),/data-src="https:\/\/image\.tmdb\.org\/t\/p\/w1280/);
  window.FlickDesktop=false;
 });
-test('one image request on success; fallback only once after error, fade removes temporary poster',()=>{
- let fallback='wide.jpg',timer,removed=false,changes=[];
- const main={complete:false,hidden:false,src:'small.jpg',getAttribute:()=>fallback,removeAttribute:()=>{fallback=null;}};
- const placeholder={};const backdrop={querySelector:s=>s==='.catalog-backdrop-main'?main:placeholder,classList:{add:n=>changes.push(n)},removeChild:n=>{assert.equal(n,placeholder);removed=true;}};placeholder.parentNode=backdrop;
- window.setTimeout=fn=>{timer=fn;};const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>backdrop}});
- c.bindDetailBackdrop();assert.equal(main.src,'small.jpg');main.onload();assert.equal(main.src,'small.jpg');assert.deepEqual(changes,['is-ready']);timer();assert.equal(removed,true);
- fallback='wide.jpg';changes=[];c.bindDetailBackdrop();main.onerror();assert.equal(main.src,'wide.jpg');main.onerror();assert.equal(main.hidden,true);assert.deepEqual(changes,['is-failed']);assert.equal(main.onerror,null);
+function artHarness(){
+ const attrs={'data-src':'large.jpg','data-fallback':'medium.jpg'},classes=new Set(),timers=new Map();let serial=0,connected=true,removed=false;
+ const main={complete:false,naturalWidth:0,hidden:false,getAttribute:k=>attrs[k]||null,removeAttribute:k=>delete attrs[k],get src(){return attrs.src;},set src(v){attrs.src=v;}};
+ const preview={complete:false,naturalWidth:0,hidden:false};
+ const backdrop={querySelector:s=>s==='.catalog-backdrop-main'?main:removed?null:preview,classList:{add:n=>classes.add(n)},removeChild:n=>{assert.equal(n,preview);removed=true;preview.parentNode=null;}};preview.parentNode=backdrop;
+ window.setTimeout=(fn,ms)=>{timers.set(++serial,{fn,ms});return serial;};window.clearTimeout=id=>timers.delete(id);
+ const c=Object.assign(Object.create(Catalog.prototype),{root:{querySelector:()=>backdrop,contains:()=>connected}});
+ const run=ms=>{for(const [id,t] of timers){if(t.ms===ms){timers.delete(id);t.fn();return true;}}return false;};
+ return {c,main,preview,classes,timers,run,removed:()=>removed,detach:()=>connected=false,attach:()=>connected=true};
+}
+test('w200 appears before w1280, fades after decode; one fallback on failure retains small image',()=>{
+ let h=artHarness();h.c.bindDetailBackdrop();assert.equal(h.main.src,undefined);
+ h.preview.naturalWidth=200;h.preview.onload();assert.equal(h.main.src,'large.jpg');assert.ok(h.classes.has('is-preview-ready'));assert.equal(h.run(350),false);
+ h.main.onload();assert.ok(h.classes.has('is-ready'));assert.equal(h.removed(),false);h.run(260);assert.equal(h.removed(),true);
+ h=artHarness();h.c.bindDetailBackdrop();h.preview.naturalWidth=200;h.preview.onload();
+ h.main.onerror();assert.equal(h.main.src,'medium.jpg');h.main.onerror();assert.equal(h.main.hidden,true);assert.ok(h.classes.has('is-failed')&&h.classes.has('is-preview-ready'));assert.equal(h.removed(),false);assert.equal(h.main.onerror,null);
+});
+test('sluggish thumbnail cannot block final request; leaving page prevents delayed work',()=>{
+ let h=artHarness();h.c.bindDetailBackdrop();assert.equal(h.run(350),true);assert.equal(h.main.src,'large.jpg');
+ h.preview.naturalWidth=200;h.preview.onload();assert.ok(h.classes.has('is-preview-ready'));h.main.onload();h.run(260);assert.equal(h.removed(),true);
+ h=artHarness();h.c.bindDetailBackdrop();h.detach();h.run(350);assert.equal(h.main.src,undefined);
+ h.attach();h.preview.complete=true;h.preview.naturalWidth=200;h.c.bindDetailBackdrop();assert.equal(h.main.src,'large.jpg');
 });
 test('lower focus dims once, return restores, scroll position can independently dim or restore, other screens do not change it',()=>{
  const top={},lower={},elsewhere={};let focused=top,dim=false,writes=0;

@@ -576,14 +576,14 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-backdrop img { position: absolute; top: -4px; left: -4px; display: block; width: calc(100% + 8px); height: calc(100% + 8px); object-fit: cover; object-position: center; transition: opacity .22s ease; }
 /* Offset the full-size landscape, not object-position (which does nothing
    when source and viewport both are 16:9). The left veil covers the seam. */
-.catalog-backdrop .catalog-backdrop-main { left: calc(10% - 4px); opacity: 0; z-index: 1; }
-.catalog-backdrop-placeholder { opacity: .30; z-index: 0; filter: blur(8px); }
-.catalog-backdrop.is-ready .catalog-backdrop-main { opacity: .90; }
-.catalog-backdrop.is-ready .catalog-backdrop-placeholder { opacity: 0; }
+.catalog-backdrop .catalog-backdrop-main, .catalog-backdrop .catalog-backdrop-preview { left: calc(10% - 4px); opacity: 0; }
+.catalog-backdrop-main { z-index: 1; }
+.catalog-backdrop-preview { z-index: 0; }
+.catalog-backdrop.is-preview-ready .catalog-backdrop-preview, .catalog-backdrop.is-ready .catalog-backdrop-main { opacity: .90; }
+.catalog-backdrop.is-ready .catalog-backdrop-preview { opacity: 0; }
 .catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: linear-gradient(90deg,#090c18 0%,#090c18 10%,rgba(9,12,24,.86) 24%,rgba(9,12,24,.66) 43%,rgba(9,12,24,.28) 100%), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
-.catalog-backdrop.is-ready.is-subdued .catalog-backdrop-main { opacity: .34; }
-.catalog-backdrop.is-subdued:not(.is-ready) .catalog-backdrop-placeholder { opacity: .15; }
-.catalog-backdrop.can-soften.is-subdued .catalog-backdrop-main { filter: blur(3px); }
+.catalog-backdrop.is-ready.is-subdued .catalog-backdrop-main, .catalog-backdrop.is-preview-ready.is-subdued:not(.is-ready) .catalog-backdrop-preview { opacity: .34; }
+.catalog-backdrop.can-soften.is-subdued .catalog-backdrop-main, .catalog-backdrop.can-soften.is-subdued .catalog-backdrop-preview { filter: blur(3px); }
 @media (prefers-reduced-motion: reduce) { .catalog-backdrop img { transition: none; } }
 .catalog-detail-identity { position: relative; z-index: 1; display: flex; align-items: flex-start; width: 100%; }
 .catalog-detail-poster { position: relative; flex: 0 0 180px; width: 180px; height: 270px; overflow: hidden; border-radius: 12px; background: #202b49; box-shadow: 0 10px 24px rgba(0,0,0,.25); }

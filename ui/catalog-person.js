@@ -37,6 +37,7 @@
     if (this.detail && this.collection && this.paintCollection) { this.paintCollection(); if (!this.collection.loaded && !this.collection.error) this.loadCollection(false); }
     frame.scrolls.forEach(function (value) { value.node.scrollLeft = value.left; });
     this.root.scrollTop = frame.scroll;
+    if(this.detail&&this.bindDetailBackdrop)this.bindDetailBackdrop();
     if(this.syncDetailOverview)this.syncDetailOverview();
     if (!this.options.focus(frame.focus)) this.options.focus(this.platformBrowser ? 'platform-category-' + this.platformBrowser.category : this.person ? 'person-kind-' + this.person.kind : this.detailActionFocus || 'catalog-find');
     return true;

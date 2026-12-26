@@ -115,16 +115,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // A real blocked landscape request must never hide the detail or trap focus.
     await control({blockBackdrop:true});const before=await metrics();
     await select('[data-tmdb-id="41"]');
-    await wait('document.querySelector(".catalog-backdrop-placeholder")&&document.querySelector(".catalog-backdrop-placeholder").naturalWidth>0');
-    const state=await ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector(".catalog-backdrop-main"),p=b.querySelector(".catalog-backdrop-placeholder");return{ready:b.classList.contains("is-ready"),pending:!i.complete,source:i.getAttribute("src"),preview:p.getAttribute("src"),poster:document.querySelector(".catalog-detail-poster img").getAttribute("src"),focus:document.activeElement.getAttribute("data-focus")};})()');
-    assert.ok(!state.ready&&state.pending&&state.preview===state.poster&&state.focus==='catalog-online',JSON.stringify(state));
-    assert.equal(state.source,desktop?'/fixture-backdrop.svg':'/fixture-backdrop-small.svg');
+    await wait('document.querySelector(".catalog-backdrop.is-preview-ready .catalog-backdrop-preview")&&document.querySelector(".catalog-backdrop-main").getAttribute("src")');
+    const state=await ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector(".catalog-backdrop-main"),p=b.querySelector(".catalog-backdrop-preview");return{ready:b.classList.contains("is-ready"),pending:!i.complete,source:i.getAttribute("src"),preview:p.getAttribute("src"),opacity:parseFloat(getComputedStyle(p).opacity),sameBounds:JSON.stringify([p.offsetLeft,p.offsetTop,p.offsetWidth,p.offsetHeight])===JSON.stringify([i.offsetLeft,i.offsetTop,i.offsetWidth,i.offsetHeight]),focus:document.activeElement.getAttribute("data-focus")};})()');
+    assert.ok(!state.ready&&state.pending&&state.preview==='/fixture-backdrop-preview.svg'&&state.sameBounds&&state.focus==='catalog-online',JSON.stringify(state));
+    assert.equal(state.source,'/fixture-backdrop.svg');await wait('parseFloat(getComputedStyle(document.querySelector(".catalog-backdrop-preview")).opacity)>.8');await snap('progressive-small-preview');
     await key(20);assert.match(await active(),/^catalog-cast-/);
     await key(19);assert.equal(await active(),'catalog-online');
     await control({blockBackdrop:false});await wait('!!document.querySelector(".catalog-backdrop.is-ready")');
     const after=await metrics();
-    assert.equal(after.backdropSmall-before.backdropSmall,desktop?0:1);
-    assert.equal(after.backdropLarge-before.backdropLarge,desktop?1:0);
+    assert.equal(after.backdropPreview-before.backdropPreview,1);
+    assert.equal(after.backdropSmall-before.backdropSmall,0);
+    assert.equal(after.backdropLarge-before.backdropLarge,1);
   }
   async function checkDetailEdge(selector){
     const g=await ev('(()=>{const h=document.querySelector('+JSON.stringify(selector)+'),s=getComputedStyle(h),r=h.getBoundingClientRect(),stage=document.getElementById("stage").getBoundingClientRect(),poster=h.querySelector(".catalog-detail-poster,.person-portrait"),p=poster.getBoundingClientRect(),scale=stage.width/document.getElementById("stage").offsetWidth;return {top:parseFloat(s.paddingTop),left:parseFloat(s.paddingLeft),posterTop:(p.top-stage.top)/scale,posterLeft:(p.left-stage.left)/scale,scroll:document.querySelector(".page-content").scrollTop,toolbarHidden:h.closest("section").querySelector(".catalog-detail-toolbar").hidden};})()');
@@ -132,7 +133,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     if(!desktop&&g.toolbarHidden&&g.scroll===0){assert.ok(Math.abs(g.posterTop-g.left)<1.1&&Math.abs(g.posterLeft-g.left)<1.1,JSON.stringify(g));}
   }
   async function checkDetailBackdrop(name,series){
-    await wait('document.querySelector(".catalog-backdrop.is-ready .catalog-backdrop-main")&&document.querySelector(".catalog-backdrop-main").naturalWidth>0&&!document.querySelector(".catalog-backdrop-placeholder")');
+    await wait('document.querySelector(".catalog-backdrop.is-ready .catalog-backdrop-main")&&document.querySelector(".catalog-backdrop-main").naturalWidth>0&&!document.querySelector(".catalog-backdrop-preview")');
     const read=()=>ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector("img"),r=b.getBoundingClientRect(),s=document.getElementById("stage").getBoundingClientRect(),h=document.querySelector(".catalog-detail-hero"),p=document.querySelector(".catalog-detail-sections"),root=document.querySelector(".page-content"),st=getComputedStyle(i);return{rect:[r.left,r.top,r.width,r.height],stage:[s.left,s.top,s.width,s.height],dim:b.classList.contains("is-subdued"),opacity:parseFloat(st.opacity),filter:st.filter,position:getComputedStyle(b).position,heroPadding:parseFloat(getComputedStyle(h).paddingLeft),sectionsPadding:parseFloat(getComputedStyle(p).paddingLeft),scroll:root.scrollTop,images:b.querySelectorAll("img").length,focus:document.activeElement.getAttribute("data-focus")};})()');
     await checkDetailEdge(".catalog-detail-hero");
     const bright=await read();assert.deepEqual(bright.rect,bright.stage);assert.equal(bright.position,'fixed');assert.equal(bright.dim,false);assert.ok(bright.opacity>.8&&bright.images===1,JSON.stringify(bright));assert.equal(bright.heroPadding,desktop?16:22);assert.equal(bright.sectionsPadding,bright.heroPadding);

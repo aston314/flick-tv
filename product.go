@@ -10,17 +10,19 @@ import (
 var manifest []byte
 
 type Config struct {
-	ProductID      string `json:"productId"`
-	DisplayName    string `json:"displayName"`
-	ApplicationID  string `json:"applicationId"`
-	VersionName    string `json:"versionName"`
-	VersionCode    int    `json:"versionCode"`
-	CanvasWidth    int    `json:"canvasWidth"`
-	CanvasHeight   int    `json:"canvasHeight"`
-	PlayerAdapter  string `json:"playerAdapter"`
-	TorrentAdapter string `json:"torrentAdapter"`
-	RemoteLibrary  bool   `json:"remoteLibrary"`
-	LinkDownloads  bool   `json:"linkDownloads"`
+	ProductID          string `json:"productId"`
+	DisplayName        string `json:"displayName"`
+	ApplicationID      string `json:"applicationId"`
+	VersionName        string `json:"versionName"`
+	VersionCode        int    `json:"versionCode"`
+	DesktopVersionCode int    `json:"desktopVersionCode"`
+	ReleaseRepository  string `json:"privateRepository"`
+	CanvasWidth        int    `json:"canvasWidth"`
+	CanvasHeight       int    `json:"canvasHeight"`
+	PlayerAdapter      string `json:"playerAdapter"`
+	TorrentAdapter     string `json:"torrentAdapter"`
+	RemoteLibrary      bool   `json:"remoteLibrary"`
+	LinkDownloads      bool   `json:"linkDownloads"`
 }
 
 func Load() Config {

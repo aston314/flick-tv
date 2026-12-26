@@ -887,3 +887,28 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .file-choice > .file-selection-control { position:relative; display:block; flex:0 0 26px; width:26px; height:26px; color:var(--bg); line-height:0; }
 .file-selection-control > .selection-icon { display:none; position:absolute; width:20px; height:20px; top:3px; left:3px; pointer-events:none; }
 .file-selection-control > input:checked + .selection-icon { display:block; }
+
+/* Shared TV/desktop settings workspace: stationary rail and independently scrolling options. */
+.page-content[data-view="settings"] { overflow: hidden; padding-top: 10px; padding-bottom: 6px; }
+.settings-workspace { height:100%; min-height:0; display:flex; align-items:stretch; }
+.settings-rail { display:flex; flex-direction:column; flex:0 0 212px; padding:10px 12px 10px 0; }
+.settings-category { position:relative; display:block; flex:0 0 auto; min-height:58px; padding:12px 18px; border:1px solid var(--line); border-radius:12px; background:var(--panel-2); color:var(--muted); text-align:left; font-size:20px; line-height:27px; cursor:pointer; }
+.settings-category + .settings-category { margin-top:14px; }
+.settings-category[aria-pressed="true"] { color:var(--cyan); background:rgba(113,217,233,.12); border-color:var(--cyan); }
+.settings-pane { flex:1; min-width:0; min-height:0; padding:10px 10px 22px; overflow-x:hidden; overflow-y:auto; }
+.settings-pane .settings-card { padding:18px; }
+.settings-pane .settings-card h2 { margin:0 0 18px; }
+.settings-pane .settings-choice { min-height:60px; padding:12px 16px; }
+.settings-pane .settings-choice + .settings-choice { margin-top:12px; }
+.settings-pane .downloader-field > span { flex-basis:164px; }
+.settings-pane .downloader-field > .downloader-endpoint { flex:1; }
+.settings-pane .downloader-field { gap:12px; min-height:60px; }
+.settings-pane .settings-choice-title { margin-right:12px; }
+.settings-pane .settings-choice-feedback { min-width:0; }
+.settings-pane .settings-choice-feedback:empty { display:none; }
+.settings-version { display:flex; justify-content:space-between; align-items:center; min-height:56px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel-2); font-size:20px; color:var(--text); }
+.settings-pane [data-update-notes], .settings-pane [data-update-link] { white-space:pre-wrap; overflow-wrap:break-word; }
+.settings-pane [data-update-actions] { margin:16px 0 10px; }
+.update-badge { display:inline-flex; align-items:center; justify-content:center; border-radius:50%; width:21px; height:21px; font:700 15px/21px Arial,sans-serif; background:var(--violet-2); color:#fff; position:absolute; right:8px; top:8px; pointer-events:none; }
+.sidebar-icons .nav-item .update-badge { display:inline-flex; }
+.update-dialog h2 { color:var(--text); }

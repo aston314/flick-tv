@@ -26,6 +26,11 @@ func main() {
 	stateDir := flag.String("state-dir", "", "private preferences and playback history directory")
 	parentPID := flag.Int("parent-pid", 0, "host PID; exit if it terminates")
 	desktop := flag.Bool("desktop", false, "enable desktop HTML5 media bridge")
+	hostID := flag.String("host-app-id", "", "Android host application ID")
+	hostName := flag.String("host-version-name", "", "Android host version name")
+	hostCode := flag.Int("host-version-code", 0, "Android host version code")
+	hostSDK := flag.Int("host-sdk", 0, "Android host SDK")
+	hostABIs := flag.String("host-abis", "", "Android host supported ABIs")
 	flag.Parse()
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(*port))
@@ -37,6 +42,7 @@ func main() {
 	defer stop()
 
 	core := server.New(product.Load(), *instance, *fixture, *transferURL)
+	core.ConfigureUpdateHost(*hostID, *hostName, *hostCode, *hostSDK, *hostABIs)
 	if *desktop {
 		core.ConfigureDesktopMediaOrigin("http://" + listener.Addr().String())
 	}

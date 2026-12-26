@@ -5,7 +5,7 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, historyQueue = [], savingHistory = false, focusedNode = null, contentFocus = {}, interactionRevision = 0;
-  var scrollRegions = ['settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
+  var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -82,6 +82,12 @@
     if (row) row.classList.add('has-focused-control');
     try { node.focus({ preventScroll: true }); } catch (_) { node.focus(); }
     reveal(node);
+    var pane=ancestor(node,'settings-pane',content);
+    if(pane){
+      var controls=focusables(pane), bounds=pane.getBoundingClientRect(), r=node.getBoundingClientRect(), scale=bounds.height/pane.offsetHeight||1;
+      if(node===controls[0] && r.bottom+(pane.scrollTop+10)*scale<=bounds.bottom) pane.scrollTop=0;
+      if(node===controls[controls.length-1] && node!==controls[0] && r.top-(pane.scrollHeight-pane.clientHeight-pane.scrollTop+10)*scale>=bounds.top) pane.scrollTop=pane.scrollHeight-pane.clientHeight;
+    }
     if (catalog && catalog.active) catalog.onFocus(node);
     if (browsing && state.page === 'library' && state.libraryMode !== 'continue') browsing.reveal(node.getAttribute('data-id'));
     return true;
@@ -845,6 +851,7 @@
   }
   function renderSettings() {
     var p = state.preferences, choices = {};
+    var previousPane = content.querySelector('.settings-pane'), previousScroll = previousPane ? previousPane.scrollTop : 0;
     function aria2Address(endpointValue) {
       var match = String(endpointValue || '').match(/^https?:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?(?:\/jsonrpc)?\/?$/i);
       if (!match) return {ip:'',port:6800};
@@ -874,7 +881,28 @@
     function providerOptions(group) { return onlineProviders.filter(function (row) { return row.group === group; }).map(function (row) { return [row.id, row.name]; }); }
     var regionalDefaults = providerOptions('regional'), onlineDefaults = providerOptions('online');
     var onlineConfigMarkup = regionalDefaults.length && onlineDefaults.length ? '<section class="settings-card" aria-labelledby="settings-online-title"><h2 id="settings-online-title">在线视频</h2><div class="settings-list">' + select('setting-regional-source','defaultRegionalProvider','亚洲影片默认源',regionalDefaults,p.defaultRegionalProvider) + select('setting-online-source','defaultOnlineProvider','其他影片默认源',onlineDefaults,p.defaultOnlineProvider) + '</div><p class="settings-help">按出品地区自动选择；跨地区合拍或地区不明时使用其他影片默认源。手动选源仅记在当前电影或整部剧。</p></section>' : '';
-    content.innerHTML = '<div class="settings-grid"><section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">显示</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section>' + onlineConfigMarkup + downloadConfigMarkup + '</div><div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
+    var categories = [
+      {id:'display',label:'界面与导航',markup:'<section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">界面与导航</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section>'}
+    ];
+    if (onlineConfigMarkup) categories.push({id:'online',label:'在线视频',markup:onlineConfigMarkup});
+    categories.push({id:'download',label:'种子下载',markup:downloadConfigMarkup});
+    categories.push({id:'system',label:'系统与更新',markup:'<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>' + button('settings-check-update','检查更新','check-update') + button('settings-copy-update','复制发行页','copy-update') + '</div><p class="settings-help" data-update-link hidden></p><p class="settings-help">更新检查只读取版本信息，不自动下载或安装。</p></section>'});
+    if (!categories.some(function(c){return c.id===state.settingsCategory;})) state.settingsCategory=categories[0].id;
+    content.innerHTML = '<div class="settings-workspace"><nav class="settings-rail" aria-label="设置分类">' + categories.map(function(c){return '<button type="button" class="settings-category focusable" data-focus="settings-category-'+c.id+'" data-settings-category="'+c.id+'" aria-pressed="'+(state.settingsCategory===c.id)+'">'+c.label+(c.id==='system'?'<span class="update-badge" aria-hidden="true" hidden>↻</span>':'')+'</button>';}).join('') + '</nav><div class="settings-pane">' + categories.map(function(c){return '<div data-settings-panel="'+c.id+'"'+(state.settingsCategory===c.id?'':' hidden')+'>'+c.markup+'</div>';}).join('') + '<div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div></div></div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
+    Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){
+      node.onclick=function(){ selectSettingsCategory(node.getAttribute('data-settings-category'));focusNode(node); };
+    });
+    content.querySelector('.settings-pane').scrollTop=previousScroll;
+    content.querySelector('[data-action="check-update"]').onclick=function(){checkUpdates(true);};
+    content.querySelector('[data-action="copy-update"]').onclick=function(){
+      var status=state.updateStatus, address=status&&(status.known?status.known.releaseUrl:status.releasePage);
+      if(!address)return;
+      if(window.FlickTVApp&&window.FlickTVApp.copyUpdateLink){window.FlickTVApp.copyUpdateLink(address);}
+      else if(window.runtime&&window.runtime.ClipboardSetText){window.runtime.ClipboardSetText(address).then(function(){toast('已复制发行页');},function(){toast('请手动复制发行页地址');});}
+      else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(address).then(function(){toast('已复制发行页');},function(){toast('请手动复制发行页地址');});}
+      else toast('请手动复制发行页地址');
+    };
+    paintUpdateStatus();
     Object.keys(choices).forEach(function (id) {
       var choice = document.getElementById(id), definition = choices[id];
       choice.onclick = function () { openSettingChoices(choice, definition.label, definition.values, definition.field); };
@@ -885,6 +913,13 @@
     };
     bindDownloaderSettings();
     updateSettingsFeedback();
+  }
+  function selectSettingsCategory(id) {
+    if (state.settingsCategory===id) return;
+    state.settingsCategory=id;
+    Array.prototype.forEach.call(content.querySelectorAll('[data-settings-panel]'),function(node){node.hidden=node.getAttribute('data-settings-panel')!==id;});
+    Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){node.setAttribute('aria-pressed',String(node.getAttribute('data-settings-category')===id));});
+    content.querySelector('.settings-pane').scrollTop=0;
   }
   function downloaderEndpointValue(client, raw) {
     var value = String(raw || '').trim();
@@ -1224,24 +1259,41 @@
   }
   function moveSettings(current, direction) {
     if (state.page !== 'settings' || !content.contains(current)) return false;
+    var rail=content.querySelector('.settings-rail'), pane=content.querySelector('.settings-pane');
+    var category=ancestor(current,'settings-category',content), rows=focusables(pane);
+    if(category){
+      if(direction==='left') focusNav('settings');
+      else if(direction==='right') {selectSettingsCategory(category.getAttribute('data-settings-category')); rows=focusables(pane);if(rows.length)focusNode(rows[0]);}
+      else if(direction==='up'||direction==='down'){
+        var cats=focusables(rail),next=window.FlickFocusModel.adjacent(focusIndex(cats,current),cats.length,direction);
+        if(next>=0){selectSettingsCategory(cats[next].getAttribute('data-settings-category'));focusNode(cats[next]);}
+      }
+      return true;
+    }
     var actions = ancestor(current,'downloader-actions',content);
     if (actions && (direction === 'left' || direction === 'right')) {
       var controls = focusables(actions), target = window.FlickFocusModel.adjacent(focusIndex(controls,current),controls.length,direction);
       if (target >= 0) focusNode(controls[target]);
-      else if (direction === 'left') focusNav('settings');
+      else if (direction === 'left') focus('settings-category-'+state.settingsCategory,rail);
       return true;
     }
-    var rows = focusables(content), index = focusIndex(rows,current);
-    if (actions && (direction === 'up' || direction === 'down')) {
-      var buttons = focusables(actions);
-      index = focusIndex(rows, direction === 'up' ? buttons[0] : buttons[buttons.length - 1]);
+    var index=focusIndex(rows,current);
+    if(actions && (direction==='up'||direction==='down')){
+      var buttons=focusables(actions);index=focusIndex(rows,direction==='up'?buttons[0]:buttons[buttons.length-1]);
     }
-    if (direction === 'left') focusNav('settings');
-    else if (direction === 'up' || direction === 'down') {
-      var next = window.FlickFocusModel.adjacent(index,rows.length,direction);
-      if (direction === 'up' && (next === 0 || (next < 0 && index === 0))) content.scrollTop = 0;
-      if (next >= 0) focusNode(rows[next]);
-      else if (direction === 'up' && index === 0) focusNav('settings');
+    if(direction==='left') focus('settings-category-'+state.settingsCategory,rail);
+    else if(direction==='up'||direction==='down'){
+      var next=window.FlickFocusModel.adjacent(index,rows.length,direction);
+      if(next>=0) focusNode(rows[next]);
+      var edge=next>=0?next:index;
+      if(edge===0 && direction==='up'){
+        if(next<0 || rows[0].getBoundingClientRect().bottom-pane.getBoundingClientRect().top+pane.scrollTop<=pane.clientHeight*(pane.getBoundingClientRect().height/pane.offsetHeight)) pane.scrollTop=0;
+      }
+      if(edge===rows.length-1 && direction==='down'){
+        var before=pane.scrollTop, bottom=pane.scrollHeight-pane.clientHeight;
+        pane.scrollTop=bottom;
+        if(next>=0 && rows[edge].getBoundingClientRect().top<pane.getBoundingClientRect().top+8*(pane.getBoundingClientRect().height/pane.offsetHeight)) pane.scrollTop=before;
+      }
     }
     return true;
   }
@@ -1295,7 +1347,7 @@
     }
     var directions = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
     if (directions[code]) { var before = state.focused; move(directions[code]); if (before !== state.focused) interactionRevision += 1; return true; }
-    if (code === 23 || code === 66) { if (node && !node.disabled) node.click(); return true; }
+    if (code === 23 || code === 66) { if(node && node.hasAttribute('data-settings-category')) return moveSettings(node,'right'); if (node && !node.disabled) node.click(); return true; }
     return false;
   }
   function back() {
@@ -1367,7 +1419,7 @@
       if (container.classList && scrollRegions.some(function (name) { return container.classList.contains(name); }) && container.scrollHeight > container.clientHeight) break;
       container = container.parentNode;
     }
-    if (!container || container === stage || !container.contains(active)) return;
+    if (!container || container === stage || container.classList.contains('settings-pane') || !container.contains(active)) return;
     window.clearTimeout(wheelTimer);
     wheelTimer = window.setTimeout(function () {
       if (document.activeElement !== active || !document.documentElement.contains(container) || !visible(active)) return;
@@ -1387,6 +1439,75 @@
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page')); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }
+  var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true;
+  function updatePath(action,manual){
+    var params=window.location.search||'';
+    var fixturePlatform=params.indexOf('updatePlatform=desktop')>=0?'macos-universal':'android';
+    return '/api/updates?action='+action+'&platform='+fixturePlatform+(params.indexOf('updateFixture=1')>=0?'&demo=1':'')+(manual?'&manual=1':'');
+  }
+  function updateBadge(){
+    var known=state.updateStatus && state.updateStatus.known;
+    Array.prototype.forEach.call(document.querySelectorAll('.update-badge'),function(node){node.hidden=!known;});
+  }
+  function paintUpdateStatus(){
+    updateBadge();
+    if(state.page!=='settings')return;
+    var version=content.querySelector('[data-current-version]'), message=content.querySelector('[data-update-message]');
+    if(!version||!message)return;
+    var status=state.updateStatus, known=status&&status.known, notes=content.querySelector('[data-update-notes]'), link=content.querySelector('[data-update-link]'), check=content.querySelector('[data-action="check-update"]');
+    version.textContent=status?status.currentVersion+' · '+status.currentCode:'读取中…';
+    message.textContent=updateInFlight?'正在检查更新…': !status?'尚未检查':!status.supported?'当前预览环境不提供更新检查':known?'发现新版本 '+known.versionName+(status.failure?'（本次检查失败，保留上次结果）':''):status.failure?'暂时无法检查，稍后重试。':status.attempt?'已是最新版本':'尚未检查';
+    notes.hidden=!known||!known.notes;notes.textContent=known&&known.notes||'';
+    link.hidden=!status||!status.supported;
+    link.textContent=status&&status.supported?'手动更新：在浏览器打开 '+(known?known.releaseUrl:status.releasePage)+' ，选择本机对应的发行包。':'';
+    check.hidden=!!status&&!status.supported;
+    content.querySelector('[data-action="copy-update"]').hidden=!status||!status.supported;
+    check.setAttribute('aria-busy',String(updateInFlight));
+  }
+  function updateSafe(){
+    var active=document.activeElement;
+    return updateStarted&&updateForeground&&!document.hidden&&!player.item&&!state.busy&&!modalScope()&&!(active&&(active.tagName==='INPUT'||active.tagName==='TEXTAREA'||active.tagName==='SELECT'));
+  }
+  function maybeUpdateReminder(){
+    var status=state.updateStatus, known=status&&status.known;
+    if(!known||!updateSafe()||known.versionCode<=Math.max(status.notified||0,updateShownCode))return;
+    updateShownCode=known.versionCode;
+    state.dialogReturnFocus=state.focused;state.dialog=true;dialog.hidden=false;
+    dialog.innerHTML='<section class="dialog-card update-dialog" role="dialog" aria-modal="true"><h2>发现新版本 '+escape(known.versionName)+'</h2><p class="settings-help">可在设置 · 系统与更新中查看发行信息，手动更新。</p><div class="dialog-actions">'+button('update-later','稍后','update-later')+button('update-settings','查看更新','update-settings')+'</div></section>';
+    dialog.querySelector('[data-action="update-later"]').onclick=closeDialog;
+    dialog.querySelector('[data-action="update-settings"]').onclick=function(){closeDialog();navigate('settings');selectSettingsCategory('system');focus('settings-category-system',content);};
+    focus('update-later',dialog);
+    request(updatePath('seen',false),'POST',{versionCode:known.versionCode},function(error,result){if(!error&&result){state.updateStatus=result;paintUpdateStatus();}});
+  }
+  function checkUpdates(manual){
+    if(updateInFlight||(!manual&&!updateSafe()))return;
+    updateInFlight=true; paintUpdateStatus();
+    request(updatePath('check',manual),'POST',{},function(error,result){
+      updateInFlight=false;
+      if(!error&&result)state.updateStatus=result;
+      if(error&&state.updateStatus)state.updateStatus.failure=true;
+      paintUpdateStatus();
+      if(manual&&error)toast('暂时无法检查更新，请重试');
+      if(manual&&!error&&result&&result.known){
+        updateShownCode=result.known.versionCode;
+        request(updatePath('seen',false),'POST',{versionCode:updateShownCode},function(err,value){if(!err&&value){state.updateStatus=value;paintUpdateStatus();}});
+      }
+      if(!manual)window.setTimeout(maybeUpdateReminder,500);
+    });
+  }
+  function updateTick(){
+    if(!updateStarted||!updateSafe())return;
+    maybeUpdateReminder();
+    var now=Date.now();
+    if(now<updateDueTick||now-updateDueTick>=60000){
+      updateDueTick=now;
+      var status=state.updateStatus, seconds=Math.floor(now/1000);
+      if(!status||status.supported&&(!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600))checkUpdates(false);
+    }
+  }
+  window.FlickUpdateForeground=function(active){updateForeground=!!active;if(active){updateDueTick=0;updateTick();}};
+  document.addEventListener('visibilitychange',function(){if(!document.hidden){updateDueTick=0;updateTick();}});
+  window.addEventListener('focus',function(){updateDueTick=0;updateTick();});
   function start() {
     fit();
     request('/api/settings', 'GET', null, function (error, settings) {
@@ -1402,12 +1523,12 @@
         loadLibrary(function (error) {
           if (error) { window.FlickStartup.fail('媒体库读取失败，请重试'); return; }
           document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers();
-          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); });
+          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); updateStarted=true; updateTick(); });
         });
       });
     });
   }
   window.addEventListener('resize', fit); window.addEventListener('pageshow', fit);
-  window.setInterval(function () { if (state.page === 'transfers' || (player.item && player.item.torrentId)) refreshTransfers(); }, 3000);
+  window.setInterval(function () { updateTick(); if (state.page === 'transfers' || (player.item && player.item.torrentId)) refreshTransfers(); }, 3000);
   start();
 }());

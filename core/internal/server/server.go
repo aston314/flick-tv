@@ -36,6 +36,7 @@ type Server struct {
 	passive                 passiveSubtitleService
 	phoneInput              phoneInputService
 	desktopMedia            *desktopMedia
+	updates                 updateService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -89,6 +90,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.torrentSourceProviders(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/catalog/"):
 		s.serveCatalog(w, r)
+	case r.URL.Path == "/api/updates":
+		s.updateAPI(w, r)
 	case r.URL.Path == "/api/settings":
 		s.settings(w, r)
 	case r.URL.Path == "/api/downloaders/config":

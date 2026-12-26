@@ -228,6 +228,16 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        @JavascriptInterface public void copyUpdateLink(String value) {
+            if (value == null || value.length() > 2048 || !value.startsWith("https://github.com/")) return;
+            main.post(() -> {
+                ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Flick 发行页", value));
+                    Toast.makeText(MainActivity.this, "发行页地址已复制", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
         @JavascriptInterface public void setTextEditing(boolean editing) { textEditing = editing; }
         @JavascriptInterface public void finishTextEditing() {
             textEditing = false;
@@ -432,6 +442,16 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         immersive();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.FlickUpdateForeground&&window.FlickUpdateForeground(true)", null);
+    }
+
+    @Override protected void onPause() {
+        if (web != null) web.evaluateJavascript("window.FlickUpdateForeground&&window.FlickUpdateForeground(false)", null);
+        super.onPause();
     }
 
     @Override protected void onStop() {

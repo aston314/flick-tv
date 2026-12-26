@@ -31,6 +31,16 @@ public final class CoreService extends Service {
             command.add("0");
             command.add("-instance-id");
             command.add(instance);
+            command.add("-host-app-id");
+            command.add(BuildConfig.APPLICATION_ID);
+            command.add("-host-version-name");
+            command.add(BuildConfig.VERSION_NAME);
+            command.add("-host-version-code");
+            command.add(String.valueOf(BuildConfig.VERSION_CODE));
+            command.add("-host-sdk");
+            command.add(String.valueOf(android.os.Build.VERSION.SDK_INT));
+            command.add("-host-abis");
+            command.add(android.text.TextUtils.join(",", android.os.Build.SUPPORTED_ABIS));
             command.add("-state-dir");
             command.add(new File(getFilesDir(), "core-state").getAbsolutePath());
             if (transfer != null && transfer.ensureRunning()) {

@@ -958,3 +958,9 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .library-title-card.is-selected.is-focused .catalog-poster:before { content: none; }
 .library-grid .media-card.is-selected:focus .poster,
 .library-grid .media-card.is-selected.is-focused .poster { box-shadow: none; }
+
+/* Exact episode identity stays on the poster, clear of top-right source/rating
+   and top-left management selection. It is informational, not a focus target. */
+.library-episode-badge { position:absolute; left:10px; bottom:10px; z-index:3; max-width:calc(100% - 20px); padding:5px 8px; border:1px solid rgba(113,217,233,.35); border-radius:7px; background:rgba(9,12,24,.9); color:#e4fbff; font-size:14px; font-weight:700; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+
+.library-grid .library-episode-meta { min-height:1.25em; line-height:1.25; }

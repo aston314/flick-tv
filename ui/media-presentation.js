@@ -17,15 +17,21 @@
     var identity = context(item);
     return identity.tmdbId && identity.kind === 'tv' ? title(item) : item && item.series || '';
   }
-  function episodeLabel(item) {
+  function episodeInfo(item) {
     var identity = context(item);
     var season = Number(identity.season || item && item.season);
     var episode = Number(identity.episode || item && item.episode);
-    if (identity.kind !== 'tv' && !(item && item.series)) return '';
-    if (!(season > 0) || !(episode > 0)) return '';
-    var name = String(identity.episodeName || '').trim();
+    if (identity.kind === 'movie' || item && item.kind === 'movie') return null;
+    if (identity.kind !== 'tv' && !(item && (item.kind === 'tv' || item.series))) return null;
+    if (!isFinite(season) || !isFinite(episode) || season <= 0 || episode <= 0 ||
+        Math.floor(season) !== season || Math.floor(episode) !== episode) return null;
+    var name = String(identity.episodeName || item && item.episodeName || '').trim();
     if (windowEpisodeNameIsNumber(name, episode)) name = '';
-    return '第 ' + season + ' 季 · 第 ' + episode + ' 集' + (name ? ' · ' + name : '');
+    return {season:season,episode:episode,name:name,badge:'第'+season+'季 · 第'+episode+'集'};
+  }
+  function episodeLabel(item) {
+    var info=episodeInfo(item);
+    return info ? '第 ' + info.season + ' 季 · 第 ' + info.episode + ' 集' + (info.name ? ' · ' + info.name : '') : '';
   }
   function windowEpisodeNameIsNumber(name, episode) {
     if (!name) return false;
@@ -115,6 +121,7 @@
     title: title,
     displayTitle: displayTitle,
     episodeLabel: episodeLabel,
+    episodeInfo: episodeInfo,
     poster: poster,
     portraitPoster: portraitPoster,
     preparationPoster: preparationPoster,

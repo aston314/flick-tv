@@ -73,6 +73,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const select = async sel => {await focus(sel);await key(23);};
   const active = () => ev('document.activeElement.getAttribute("data-focus")');
+  async function checkLibraryBadges(){
+    await select('[data-page="library"]');await select('[data-focus="library-continue"]');
+    await wait('!!document.querySelector("[data-id=fixture-1] .library-episode-badge")');
+    const badge=(id)=>ev('(()=>{const card=document.querySelector('+JSON.stringify('[data-id="'+id+'"]')+'),b=card&&card.querySelector(".library-episode-badge");return b?b.textContent:"";})()');
+    assert.equal(await badge('fixture-1'),'第1季 · 第2集');assert.equal(await badge('fixture-2'),'第2季 · 第7集');
+    assert.equal(await badge('fixture-3'),'');assert.equal(await badge('fixture-4'),'');
+    assert.equal(await ev('document.querySelector("[data-id=fixture-1] .card-meta").textContent'),'片刻星光');
+    assert.ok(await ev('Math.abs(document.querySelector("[data-id=fixture-1] .progress-track").getBoundingClientRect().top-document.querySelector("[data-id=fixture-2] .progress-track").getBoundingClientRect().top)<1.5'),'episode name must not shift aligned progress bars');
+    await focus('[data-id="fixture-1"]');await snap('library-episode-badge');
+    await select('[data-focus="library-manage"]');await select('[data-id="fixture-1"]');
+    const corners=await ev('(()=>{const c=document.querySelector("[data-id=fixture-1]"),b=c.querySelector(".library-episode-badge").getBoundingClientRect(),m=c.querySelector(".library-selection-mark").getBoundingClientRect(),s=c.querySelector(".library-source-badge").getBoundingClientRect();return {safe:b.top>m.bottom&&b.top>s.bottom,checked:c.getAttribute("aria-checked"),label:c.getAttribute("aria-label")};})()');
+    assert.ok(corners.safe&&corners.checked==='true'&&corners.label.includes('第1季 · 第2集'),JSON.stringify(corners));
+    await select('[data-focus="library-manage"]');
+    await select('[data-focus="library-browsing"]');await wait('!!document.querySelector("[data-id=tmdb-tv-77] .library-episode-badge")');
+    assert.equal(await badge('tmdb-tv-77'),'第2季 · 第7集');assert.equal(await badge('tmdb-movie-78'),'');assert.equal(await badge('tmdb-tv-88'),'');
+    await snap('library-recent-episode-badge');
+    await select('[data-focus="library-all"]');assert.equal(await badge('tmdb-tv-77'),'第2季 · 第7集');
+    assert.equal(await badge('tmdb-movie-78'),'');
+    await snap('library-all-episode-badge');
+  }
   const sourcePane = '(()=>{let p=document.querySelector(".source-results");while(p&&!(p.scrollHeight>p.clientHeight+20&&["auto","scroll"].includes(getComputedStyle(p).overflowY)))p=p.parentElement;return p;})()';
   const bounds = () => ev('(()=>{let p='+sourcePane+', r=p.getBoundingClientRect(),a=document.activeElement.getBoundingClientRect();return {top:p.scrollTop,max:p.scrollHeight-p.clientHeight,visible:a.top>=r.top-2&&a.bottom<=r.bottom+2,filter:document.querySelector(".source-filterbar-tv").getBoundingClientRect().top};})()');
   async function preparePage(page) {
@@ -95,7 +115,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.getElementById("app")&&!document.getElementById("app").hidden');
   }
   try {
-    if(desktop)await control({desktop:true,releaseProviders:true});
+    if(desktop)await control({desktop:true,releaseProviders:true,libraryBadges:true});
     await preparePage(pages.find(t=>t.type==='page'));
     assert.equal(await active(),'nav-movies');
     const checkPosterTitles=async selector=>{
@@ -151,7 +171,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await resize(1280,800);assert.equal(await ev('window.keptInput===document.activeElement'),true);
       await snap('desktop-settings');
       await select('[data-page="transfers"]');await snap('desktop-transfers');
-      await select('[data-page="library"]');await snap('desktop-library');
+      await checkLibraryBadges();
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
       await select('[data-page="settings"]');await select('[data-focus="settings-category-display"]');await select('#setting-sidebar [data-setting-value="expanded"]');
       await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
@@ -301,7 +321,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.ok(crashed,'Chrome did not confirm disposable renderer termination');
     console.log('Synthetic renderer terminated',browserCrash||'Inspector.targetCrashed');
     ws.close();
-    await control({historyFail:false,blockUpdate:false});
+    await control({historyFail:false,blockUpdate:false,libraryBadges:true});
     const newPage=await (await fetch(dev+'/json/new?about:blank',{method:'PUT'})).json();
     await preparePage(newPage);
     const recovered=await metricWait(m=>!!m.history[journal.id]);
@@ -361,6 +381,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await ev('document.querySelectorAll(".settings-option[aria-haspopup=dialog]").length'),0);
     assert.equal(await ev('Array.from(document.querySelectorAll("[role=dialog]")).some(x=>x.getBoundingClientRect().width>0)'),false);
     await snap('settings-download');
+    await checkLibraryBadges();
     assert.deepEqual(errors,[],'uncaught browser exceptions');
     console.log(width+'x'+height+' passed',JSON.stringify(final));
   } catch(error) {

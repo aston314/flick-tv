@@ -222,3 +222,5 @@
   .desktop-host .nav-item:hover, .desktop-host .catalog-button:hover, .desktop-host .settings-option:hover, .desktop-host .settings-category:hover { color:var(--text); background:var(--panel-3); }
   .desktop-host .catalog-card:hover:not(.is-focused):not(:focus) .catalog-poster { box-shadow:0 0 0 2px rgba(113,217,233,.55); }
 }
+
+.desktop-host .library-episode-badge { left:7px; bottom:7px; max-width:calc(100% - 14px); padding:3px 6px; border-radius:5px; font-size:12px; line-height:17px; }

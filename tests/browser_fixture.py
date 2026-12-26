@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -21,6 +21,14 @@ metrics={'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0
 prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
+def badge_library():
+ rows=[]
+ for n,season,ep,kind,tid,updated in [(1,1,2,'tv',77,20),(2,2,7,'tv',77,30),(3,0,0,'movie',78,10),(4,0,0,'tv',88,15)]:
+  name={77:'星光旅程',78:'测试电影',88:'季集未知剧集'}[tid]
+  rows.append({'id':'fixture-'+str(n),'title':name,'position':300,'duration':900,'progress':1/3,'started':True,'updatedAt':updated,'posterUrl':'/fixture-poster/%d.svg'%tid,'subtitleContext':{'kind':kind,'tmdbId':tid,'title':name,'displayTitle':name,'season':season,'episode':ep,'episodeName':'片刻星光' if n==1 else '', 'year':2025,'score':8,'posterUrl':'/fixture-poster/%d.svg'%tid,'backdropThumbnailUrl':'/fixture-poster/%d.svg'%tid},'playbackSource':{'type':'online','provider':'Fixture','line':'测试'}})
+ return rows
+def badge_watched():
+ return [{'id':'tmdb-%s-%d'%(kind,tid),'kind':kind,'tmdbId':tid,'title':name,'posterUrl':'/fixture-poster/%d.svg'%tid,'backdropThumbnailUrl':'/fixture-poster/%d.svg'%tid,'score':8,'year':2025} for kind,tid,name in [('tv',77,'星光旅程'),('movie',78,'测试电影'),('tv',88,'季集未知剧集')]]
 def items(kind,provider):
  if kind=='tv':
   if provider=='eztv':
@@ -58,7 +66,8 @@ class Handler(SimpleHTTPRequestHandler):
    time.sleep(4.1)
    with lock: metrics['transferConcurrent']-=1
    return self.send_json({'items':[]})
-  if p=='/api/library':return self.send_json({'items':[dict({'id':A+':'+str(i),'torrentId':A,'index':i,'title':'Synthetic.Sample.S02E%02d.mp4'%(i+1),'position':900 if i==6 else 0,'duration':1000},**history.get(A+':'+str(i),{})) for i in range(10)] if started else []})
+  if p=='/api/library/watched' and control['libraryBadges']:return self.send_json({'items':badge_watched()})
+  if p=='/api/library':return self.send_json({'items':(badge_library() if control['libraryBadges'] else [])+([dict({'id':A+':'+str(i),'torrentId':A,'index':i,'title':'Synthetic.Sample.S02E%02d.mp4'%(i+1),'position':900 if i==6 else 0,'duration':1000},**history.get(A+':'+str(i),{})) for i in range(10)] if started else [])})
   if p=='/api/catalog/source-providers':
    return self.send_json({'providers':[{'id':'eztv','name':'EZTV'},{'id':'apibay','name':'API Bay'}] if q.get('kind')==['tv'] else [{'id':'yts','name':'YTS'},{'id':'apibay','name':'API Bay'}]})
   if p in ('/api/catalog/tv','/api/catalog/movie'):

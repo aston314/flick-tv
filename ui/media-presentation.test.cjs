@@ -133,3 +133,9 @@ test('persisted torrent snapshots survive loss of engine metadata and newer file
   const current=presentation.playbackSource({torrentId:'hash',filename:'Example.2160p.BluRay.x265-Other.mkv',sizeBytes:8*1073741824,playbackSource:saved});
   assert.equal(presentation.sourceSummary(current),'2160p · 8.0 GB · BluRay · Other');
 });
+
+test('episode badge uses exact positive integer seasons and episodes, not the filename or a movie',()=>{
+ assert.equal(presentation.episodeInfo({subtitleContext:{kind:'tv',season:1,episode:2,episodeName:'第 2 集'}}).badge,'第1季 · 第2集');
+ assert.equal(presentation.episodeInfo({series:'Legacy',season:2,episode:8}).badge,'第2季 · 第8集');
+ for(const item of [{title:'S01E02'}, {subtitleContext:{kind:'movie',season:1,episode:2}}, {subtitleContext:{kind:'tv',season:1}}, {subtitleContext:{kind:'tv',season:1,episode:1.5}}, {subtitleContext:{kind:'tv',season:0,episode:1}}]) assert.equal(presentation.episodeInfo(item),null);
+});

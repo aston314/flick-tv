@@ -302,8 +302,11 @@
     historyJournal.enqueue(entry);
   }
   function button(id, text, action) { return '<button class="player-button focusable" data-focus="' + id + '" data-action="' + action + '">' + text + '</button>'; }
-  function card(item) {
-    if (state.libraryMode === 'browsing' || item.catalogEntry) return titleCard(item);
+  function episodeBadge(info) {
+    return info ? '<span class="library-episode-badge" aria-hidden="true">'+escape(info.badge)+'</span>' : '';
+  }
+  function card(item, latest) {
+    if (state.libraryMode === 'browsing' || item.catalogEntry) return titleCard(item,latest);
     var presentation = window.FlickMediaPresentation;
     var title = presentation.title(item), posterUrl = state.libraryMode === 'continue' ? presentation.poster(item) : presentation.portraitPoster(item);
     var source = state.libraryMode === 'continue' ? presentation.playbackSource(item) : null;
@@ -311,28 +314,27 @@
     var sourceIcon = source && source.type === 'torrent' ? '<path d="M5 4v9a7 7 0 0 0 14 0V4h-5v9a2 2 0 0 1-4 0V4z"/><path d="M5 8h5m4 0h5"/>' : '<path d="m8 5 11 7-11 7z"/>';
     var sourceBadge = source ? '<span class="library-source-badge" aria-hidden="true"><svg viewBox="0 0 24 24">' + sourceIcon + '</svg></span>' : '';
     var sourceNote = source ? '<div class="library-source-summary">' + escape(sourceLabel) + '</div>' : '';
-    var episode = presentation.episodeLabel(item);
+    var episode = presentation.episodeInfo(item);
     var identity = item.subtitleContext || {};
-    var meta = [episode || identity.year || (source ? '' : item.meta || 'Torrent 视频'), item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
+    var meta = [episode ? episode.name : identity.year || (source ? '' : item.meta || 'Torrent 视频'), item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
     var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + '，' + meta + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta ? '<div class="card-meta">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
-  function titleCard(item) {
+  function titleCard(item,latest) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
     var meta = [item.year || '年份待定', item.kind === 'tv' ? '剧集' : '电影'].join(' · ');
     var imageUrl = window.FlickMediaPresentation.portraitPoster(item);
+    var last=item.latest || latest, episode=item.kind==='tv' ? window.FlickMediaPresentation.episodeInfo(last) : null;
     var note = '';
-    if (!isBrowse && item.members) {
-      var last = item.latest;
-      note = window.FlickMediaPresentation.episodeLabel(last) || item.members.length + ' 个播放记录';
-    }
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(imageUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    if (!isBrowse && item.members) note=episode ? episode.name : item.members.length + ' 个播放记录';
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? '，最近记录 '+episode.badge : '') + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(imageUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
   function renderLibrary() {
     var presentation = window.FlickMediaPresentation;
     var isContinue = state.libraryMode === 'continue', isBrowsing = state.libraryMode === 'browsing';
     var items = visibleLibraryItems();
+    var latest = isBrowsing ? window.FlickLibraryModel.latestByTitle(state.library) : {};
     var tabs = '<div class="library-switch" role="tablist" aria-label="片库内容">' +
       '<button class="library-tab focusable' + (isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + isContinue + '" data-library-mode="continue" data-focus="library-continue">继续观看' +
       (state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length ? '<span class="library-tab-count">' + state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length + '</span>' : '') +
@@ -364,7 +366,7 @@
           Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
       });
       var titleGrid = isBrowsing || (!isContinue && key === 'titles');
-      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : landscapeColumns()) + '">' + rows.map(card).join('') + '</div>';
+      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : landscapeColumns()) + '">' + rows.map(function(item){return card(item,latest[item.id]);}).join('') + '</div>';
     }).join('');
     bindLibraryTabs();
     bindLibraryManagement();

@@ -23,3 +23,10 @@ test('detail entry mode follows the latest playback source for the same movie or
  assert.equal(M.playbackMode({kind:'tv',tmdbId:43,latest:online},[torrent]),'online','grouped library rows prefer their own latest member');
  assert.equal(M.playbackMode({kind:'tv',tmdbId:99},[]),'');
 });
+
+test('recent episode badge selects the latest retained actually watched title, not an unplayed file',()=>{
+ const record=(id,updatedAt,season,episode,position)=>({id,updatedAt,position,subtitleContext:{kind:'tv',tmdbId:42,season,episode}});
+ const first=record('a',10,1,1,45), latest=record('b',20,2,4,70), unplayed=record('c',50,3,1,0);
+ assert.equal(M.latestByTitle([unplayed,first,latest])['tmdb-tv-42'],latest);
+ assert.equal(M.latestByTitle([unplayed])['tmdb-tv-42'],undefined);
+});

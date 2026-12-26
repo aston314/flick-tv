@@ -26,6 +26,19 @@
     }).sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0); });
     return matches.length ? sourceMode(matches[0]) : '';
   }
+  function latestOrder(a,b) {
+    var aa = a.subtitleContext || {}, bb = b.subtitleContext || {};
+    return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(bb.season || 0) - Number(aa.season || 0) || Number(bb.episode || 0) - Number(aa.episode || 0) || String(a.id).localeCompare(String(b.id));
+  }
+  function latestByTitle(items) {
+    var latest={};
+    (items||[]).forEach(function(item){
+      if(!item.started&&!(Number(item.position)>0)&&!item.completed)return;
+      var id=identity(item);
+      if(id&&(!latest[id.key]||latestOrder(item,latest[id.key])<0))latest[id.key]=item;
+    });
+    return latest;
+  }
   function all(items, browsed) {
     var result = [], groups = {}, snapshots = {};
     (browsed || []).forEach(function (item) { snapshots[item.id] = item; });
@@ -40,10 +53,7 @@
     });
     result.forEach(function (item) {
       if (!item.catalogEntry) return;
-      item.members.sort(function (a,b) {
-        var aa = a.subtitleContext || {}, bb = b.subtitleContext || {};
-        return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(bb.season || 0) - Number(aa.season || 0) || Number(bb.episode || 0) - Number(aa.episode || 0) || String(a.id).localeCompare(String(b.id));
-      });
+      item.members.sort(latestOrder);
       var last = item.members[0], context = last.subtitleContext || {}, snapshot = snapshots[item.id] || {};
       item.title = snapshot.title || context.displayTitle || context.title || last.title;
       item.posterUrl = snapshot.posterUrl || context.posterUrl || last.posterUrl || '';
@@ -66,5 +76,5 @@
     return items.map(function (item,i) { return {item:item,index:positions[item.id] == null ? ids.length + i : positions[item.id]}; })
       .sort(function (a,b) { return a.index - b.index; }).map(function (entry) { return entry.item; });
   }
-  return { identity:identity,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
+  return { identity:identity,latestByTitle:latestByTitle,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
 }));

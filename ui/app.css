@@ -15,7 +15,7 @@
   --sidebar-width: 224px;
   /* The page edge is shared by headings, grids, cards and full-bleed details.
      Keep the inner scroll clearance larger than the external 6px focus ring. */
-  --content-outer-gutter: 18px;
+  --content-outer-gutter: 12px;
   --content-focus-gutter: 10px;
   --content-gutter: calc(var(--content-outer-gutter) + var(--content-focus-gutter));
   --detail-gutter: var(--content-gutter);
@@ -553,14 +553,14 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-inline-spinner { display: inline-block; width: 17px; height: 17px; margin-right: 10px; vertical-align: -3px; border: 2px solid rgba(113,217,233,.2); border-top-color: var(--cyan); border-right-color:var(--violet); border-radius: 50%; animation: flick-spin .9s linear infinite; }
 .detail-mode .main-area { padding: 0; }
 .detail-mode .page-content { padding: 0; background: var(--bg); }
-.catalog-detail { position: relative; padding: 0 0 44px; }
+.catalog-detail { position: relative; z-index: 0; padding: 0 0 44px; }
 .catalog-detail-toolbar { position: absolute; top: 28px; left: var(--detail-gutter); z-index: 4; }
 .catalog-detail-toolbar .catalog-button { background: rgba(16,22,42,.6); }
 .catalog-detail-toolbar .source-filter-icon { color: inherit; }
 .catalog-detail-state { min-height: 440px; padding: 112px var(--detail-gutter) 32px; }
 .catalog-detail-state:focus { outline: 0; }
-/* Full-width backdrop with the original 117 veil and top-aligned foreground. */
-.catalog-detail-hero { position: relative; padding: 112px var(--detail-gutter) 28px; background: linear-gradient(155deg,#19213b,var(--bg) 90%); }
+/* Movie and series share a stationary stage-size backdrop. Only content scrolls. */
+.catalog-detail-hero { position: relative; z-index: 1; padding: 112px var(--detail-gutter) 28px; }
 .android-detail .catalog-detail-hero { padding-top: 32px; }
 .android-detail .catalog-detail-state { padding-top: 32px; }
 .catalog-detail.detail-loading-page, .person-page.detail-loading-page { height: 100%; padding-bottom: 0; }
@@ -568,10 +568,15 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-state.catalog-detail-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; min-height: 300px; padding: 80px var(--detail-gutter); text-align: center; }
 .catalog-detail-loading .loading-spinner, .catalog-source-loading .loading-spinner { flex: 0 0 auto; width: 72px; height: 72px; border-width: 5px; }
 .catalog-detail-loading p { margin: 24px 0 0; color: var(--muted); font-size: 18px; line-height: 1.6; }
-.catalog-detail-hero:after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 140px; background: linear-gradient(0deg,var(--bg),rgba(9,12,24,0)); pointer-events: none; }
-.catalog-backdrop { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; opacity: .2; pointer-events: none; }
-.catalog-backdrop img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(90deg,#10162a 0,transparent 80%); }
+/* The fixed layer is inside the transformed TV stage, not the scrolling hero.
+   Dark left/bottom gradients preserve title, synopsis and control contrast.
+   Reuse one decoded image; transition opacity only, never a live blur animation. */
+.catalog-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; overflow: hidden; background: radial-gradient(ellipse at 80% 20%, #26314c, var(--bg) 75%); pointer-events: none; }
+.catalog-backdrop img { position: absolute; top: -4px; left: -4px; display: block; width: calc(100% + 8px); height: calc(100% + 8px); object-fit: cover; object-position: center; opacity: .90; transition: opacity .22s ease; }
+.catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(90deg,rgba(9,12,24,.88),rgba(9,12,24,.69) 43%,rgba(9,12,24,.32)), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
+.catalog-backdrop.is-subdued img { opacity: .34; }
+.catalog-backdrop.can-soften.is-subdued img { filter: blur(3px); }
+@media (prefers-reduced-motion: reduce) { .catalog-backdrop img { transition: none; } }
 .catalog-detail-identity { position: relative; z-index: 1; display: flex; align-items: flex-start; width: 100%; }
 .catalog-detail-poster { position: relative; flex: 0 0 180px; width: 180px; height: 270px; overflow: hidden; border-radius: 12px; background: #202b49; box-shadow: 0 10px 24px rgba(0,0,0,.25); }
 .catalog-detail-poster img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
@@ -582,7 +587,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-original-title { margin: 0 0 12px; color: var(--muted); font-size: 16px; }
 .catalog-detail-meta { color: #c3cae0; font-size: 16px; line-height: 1.7; margin: 15px 0; }
 .catalog-synopsis { margin: 12px 0 20px; }
-.catalog-overview { color: var(--muted); font-size: 18px; line-height: 1.8; margin: 0; overflow-wrap: break-word; }
+.catalog-overview { color: #e1e7f7; font-size: 18px; line-height: 1.8; margin: 0; overflow-wrap: break-word; }
 .catalog-overview.is-collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; max-height: 5.4em; }
 .catalog-synopsis .catalog-button { min-height: 44px; padding: 8px 10px; margin: 8px 0 0 -10px; border-color: transparent; background: transparent; color: var(--cyan); }
 .catalog-detail-actions { display: flex; flex-wrap: wrap; }
@@ -594,7 +599,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-release-copy > span { display: block; margin-top: 3px; color: var(--muted); font-size: 16px; line-height: 1.5; }
 .catalog-detail-actions [data-focus="catalog-online"], .catalog-detail-actions [data-focus="catalog-watch"] { color: #090c18; background: var(--violet); border-color: var(--violet); text-shadow: none; }
 .catalog-detail-actions .source-filter-icon { width: var(--control-primary-icon-size); height: var(--control-primary-icon-size); margin-right: 12px; color: inherit; }
-.catalog-detail-sections { padding: 0 var(--detail-gutter); }
+.catalog-detail-sections { position: relative; z-index: 1; padding: 0 var(--detail-gutter); }
 .catalog-cast, .catalog-episodes, .catalog-sources { margin-top: 24px; }
 .catalog-detail-sections > section:first-child { margin-top: 0; }
 .catalog-cast { padding: 0; margin-top: 38px; }

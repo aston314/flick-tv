@@ -107,8 +107,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key(20);assert.match(await active(),/^catalog-(category|provider)-/);
     assert.equal(await ev('getComputedStyle(document.querySelector('+JSON.stringify(search)+')).boxShadow'),'none','search focus ring clears immediately');
   }
+  async function checkGutter(){
+    const x=await ev('(()=>{const m=document.querySelector(".main-area"),p=document.querySelector(".page-content"),h=document.querySelector(".page-heading h1"),mr=m.getBoundingClientRect(),hr=h.getBoundingClientRect(),scale=mr.width/m.offsetWidth;return{gutter:parseFloat(getComputedStyle(m).paddingLeft)+parseFloat(getComputedStyle(p).paddingLeft),heading:(hr.left-mr.left)/scale,right:parseFloat(getComputedStyle(m).paddingRight)+parseFloat(getComputedStyle(p).paddingRight)};})()');
+    assert.equal(x.gutter,desktop?16:22);assert.equal(x.right,x.gutter);assert.ok(Math.abs(x.heading-x.gutter)<1.1,JSON.stringify(x));
+  }
+  async function checkDetailBackdrop(name,series){
+    await wait('document.querySelector(".catalog-backdrop img")&&document.querySelector(".catalog-backdrop img").naturalWidth>0');
+    const read=()=>ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector("img"),r=b.getBoundingClientRect(),s=document.getElementById("stage").getBoundingClientRect(),h=document.querySelector(".catalog-detail-hero"),p=document.querySelector(".catalog-detail-sections"),root=document.querySelector(".page-content"),st=getComputedStyle(i);return{rect:[r.left,r.top,r.width,r.height],stage:[s.left,s.top,s.width,s.height],dim:b.classList.contains("is-subdued"),opacity:parseFloat(st.opacity),filter:st.filter,position:getComputedStyle(b).position,heroPadding:parseFloat(getComputedStyle(h).paddingLeft),sectionsPadding:parseFloat(getComputedStyle(p).paddingLeft),scroll:root.scrollTop,images:b.querySelectorAll("img").length,focus:document.activeElement.getAttribute("data-focus")};})()');
+    const bright=await read();assert.deepEqual(bright.rect,bright.stage);assert.equal(bright.position,'fixed');assert.equal(bright.dim,false);assert.ok(bright.opacity>.8&&bright.images===1,JSON.stringify(bright));assert.equal(bright.heroPadding,desktop?16:22);assert.equal(bright.sectionsPadding,bright.heroPadding);
+    await wait('!document.getElementById("toast").classList.contains("is-visible")');
+    await snap(name+'-bright');
+    await key(20);assert.match(await active(),series?/^catalog-episode-/:/^catalog-cast-/);
+    await wait('document.querySelector(".catalog-backdrop").classList.contains("is-subdued")');await sleep(300);
+    const lower=await read();assert.equal(lower.dim,true);assert.ok(lower.opacity<.4,JSON.stringify(lower));assert.deepEqual(lower.rect,bright.rect);
+    if(series){for(let i=0;i<5;i++)await key(20);await sleep(300);const deep=await read();assert.ok(deep.scroll>0&&deep.dim,JSON.stringify(deep));assert.deepEqual(deep.rect,bright.rect);}
+    await snap(name+'-subdued');
+    if(series && desktop){const held=await active();await ev('document.querySelector(".page-content").scrollTop=0');await wait('!document.querySelector(".catalog-backdrop").classList.contains("is-subdued")');assert.equal(await active(),held);}
+    for(let i=0;i<12;i++){if(/^catalog-(online|find|watch)$/.test(await active()))break;await key(19);}
+    assert.match(await active(),/^catalog-(online|find|watch)$/);await sleep(300);
+    const restored=await read();assert.equal(restored.dim,false);assert.ok(restored.opacity>.8&&restored.scroll<=1,JSON.stringify(restored));assert.deepEqual(restored.rect,bright.rect);await snap(name+'-restored');
+  }
   async function checkLibraryBadges(){
-    await select('[data-page="library"]');await select('[data-focus="library-continue"]');
+    await select('[data-page="library"]');await checkGutter();await select('[data-focus="library-continue"]');
     await wait('!!document.querySelector("[data-id=fixture-1] .library-episode-badge")');
     const badge=(id)=>ev('(()=>{const card=document.querySelector('+JSON.stringify('[data-id="'+id+'"]')+'),b=card&&card.querySelector(".library-episode-badge");return b?b.textContent:"";})()');
     assert.equal(await badge('fixture-1'),'第1季 · 第2集');assert.equal(await badge('fixture-2'),'第2季 · 第7集');
@@ -189,7 +209,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   try {
     if(desktop)await control({desktop:true,releaseProviders:true,libraryBadges:true});
     await preparePage(pages.find(t=>t.type==='page'));
-    assert.equal(await active(),'nav-movies');
+    assert.equal(await active(),'nav-movies');await checkGutter();
     const checkPosterTitles=async selector=>{
       await wait('document.querySelectorAll('+JSON.stringify(selector)+').length>=2');
       const result=await ev('(()=>{var cards=Array.from(document.querySelectorAll('+JSON.stringify(selector)+')).slice(0,2);return cards.map(c=>{var t=c.querySelector(".card-title"),m=c.querySelector(".card-meta"),p=c.querySelector(".catalog-poster"),tr=t.getBoundingClientRect(),mr=m.getBoundingClientRect(),pr=p.getBoundingClientRect(),style=getComputedStyle(t);return {text:t.textContent,height:t.offsetHeight,line:parseFloat(style.lineHeight),clamp:style.webkitLineClamp,gap:(mr.top-tr.bottom)/(tr.height/t.offsetHeight),top:pr.top,poster:pr.height};});})()');
@@ -227,25 +247,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await resize(1280,800,1);assert.deepEqual(await geometry(),retina,'DPR must not change layout density');
       await snap('desktop-retina');
       await select('[data-tmdb-id="41"]');await wait('!!document.querySelector(".catalog-detail-identity")');
-      await snap('desktop-detail');
+      await checkDetailBackdrop('desktop-movie-backdrop',false);await snap('desktop-detail');
       await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');
       await resize(1920,1080);let actor=await check(1920,1080);assert.ok(actor.cols>=wide.cols);
       await focus('.person-work-grid .catalog-card:nth-child(2)');
       await key(20);assert.equal(await ev('Array.from(document.querySelector(".person-work-grid").children).indexOf(document.activeElement)'),actor.cols+1);
       await snap('desktop-actor');
-      await resize(1280,800);await back();
+      await resize(1280,800);await back();assert.ok(await ev('document.querySelector(".catalog-backdrop").classList.contains("is-subdued")'),'restored actor focus must restore dim backdrop');
       await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
       await resize(800,450);await snap('desktop-source-small');
       assert.ok(await ev('(()=>{const p=document.querySelector(".torrent-source-scroll"),b=p.getBoundingClientRect();return b.top>=0&&b.bottom<=450&&b.height>95&&p.scrollHeight>p.clientHeight;})()'));
       await focus('.source-card');await key(20);
       assert.match(await active(),/^catalog-source-/);
       await back();await back();
-      await select('[data-page="shows"]');await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
+      await select('[data-page="shows"]');await checkGutter();await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
       await checkSearchRing('desktop-tv-search-focus');await checkProviderAlignment('desktop-platform-alignment');
       await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
-      await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');
-      await resize(800,450);await snap('desktop-episode-small');
-      await back();await select('[data-page="settings"]');
+      await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');await resize(800,450);await checkDetailBackdrop('desktop-tv-backdrop',true);
+      await snap('desktop-episode-small');
+      await back();await select('[data-page="settings"]');await checkGutter();
       assert.equal(await active(),'settings-category-display','desktop nav activation enters selected category immediately');
       await key(21);assert.equal(await active(),'nav-settings');await key(22);assert.equal(await active(),'settings-category-display');
       await select('[data-focus="settings-category-online"]');
@@ -255,16 +275,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await ev('window.keptInput=document.activeElement');
       await resize(1280,800);assert.equal(await ev('window.keptInput===document.activeElement'),true);
       await snap('desktop-settings');
-      await select('[data-page="transfers"]');await snap('desktop-transfers');
+      await select('[data-page="transfers"]');await checkGutter();await snap('desktop-transfers');
       await checkLibraryBadges();await checkLibraryTypes();
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
-      await select('[data-page="settings"]');assert.equal(await active(),'settings-category-download','desktop re-entry remembers category');await select('[data-focus="settings-category-display"]');await select('#setting-sidebar [data-setting-value="expanded"]');
+      await select('[data-page="settings"]');await checkGutter();assert.equal(await active(),'settings-category-download','desktop re-entry remembers category');await select('[data-focus="settings-category-display"]');await select('#setting-sidebar [data-setting-value="expanded"]');
       await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
       const expanded=await check(1280,800);assert.ok(expanded.cols<=retina.cols);
       await snap('desktop-expanded');
       await resize(800,450);await check(800,450);
-      await select('[data-page="settings"]');await select('[data-focus="settings-category-download"]');
+      await select('[data-page="settings"]');await checkGutter();await select('[data-focus="settings-category-download"]');
       const endpoint=await ev('document.querySelector("[data-focus=downloader-endpoint]").getBoundingClientRect().toJSON()');
       assert.ok(endpoint.width>120);
       await focus('[data-focus="downloader-endpoint"]');const prior=await active();
@@ -285,7 +305,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const tvCanvas=await ev('(()=>{let s=document.getElementById("stage"),r=s.getBoundingClientRect();return {logical:s.offsetWidth,width:r.width,height:r.height};})()');
     assert.deepEqual(tvCanvas,{logical:1280,width:Number(width),height:Number(height)});
     // Movie: pending state survives later provider redraw; use the real TV key entry.
-    await select('[data-tmdb-id="41"]'); await select('[data-focus="catalog-find"]');
+    await select('[data-tmdb-id="41"]'); await checkDetailBackdrop('movie-backdrop',false);await select('[data-focus="catalog-find"]');
     const hash='b'.repeat(40),download='[data-focus="catalog-download-'+hash+'"]';
     await select(download);
     await metricWait(m=>m.downloads===1);
@@ -296,7 +316,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal((await metrics()).downloads,1,'duplicate download after provider redraw');
     await control({releaseDownload:true,releaseProviders:false});
     await wait('document.querySelector('+JSON.stringify(download)+').getAttribute("aria-busy")!=="true"');
-    await back(); await back(); await select('[data-page="shows"]');
+    await back(); await back(); await select('[data-page="shows"]');await checkGutter();
     await checkPosterTitles('.tv-home-rail .catalog-card');
     await key(22);assert.match(await active(),/^tv-home-/);
     await posterRing('.tv-home-rail .catalog-card:first-child','tv-poster-rounded-focus');
@@ -314,7 +334,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-focus")==='+JSON.stringify(tail.last));
     await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
     assert.equal(await ev('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-provider")'),'home');
-    await select('.tv-home-rail [data-tmdb-id="42"]'); await select('[data-focus="catalog-find"]');
+    await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');await checkDetailBackdrop('tv-backdrop',true); await select('[data-focus="catalog-find"]');
     await wait('!!document.querySelector(".source-resume-episode")');
     // An open filter must remain usable after a delayed provider returns.
     await select('[data-source-filter="quality"]');
@@ -430,12 +450,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key(23);await metricWait(m=>m.updateSeen===2);
     await metricWait(m=>m.transferConcurrent===0);
     await control({resetTransferMetrics:true});
-    await select('[data-page="transfers"]');
+    await select('[data-page="transfers"]');await checkGutter();
     const final = await metricWait(m=>m.transferCalls>=2);
     assert.ok(final.transferCalls>=2);assert.equal(final.transferPeak,1);
     assert.equal(final.downloads,1);assert.equal(final.startCalls,1);
     // Settings choices stay in the page, with selection distinct from focus.
-    await select('[data-page="settings"]');
+    await select('[data-page="settings"]');await checkGutter();
     assert.equal(await active(),'settings-category-display','TV nav OK enters selected category without a second key');
     await key(21);assert.equal(await active(),'nav-settings');
     await key(22);assert.equal(await active(),'settings-category-display');
@@ -473,7 +493,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await ev('document.querySelectorAll(".settings-option[aria-haspopup=dialog]").length'),0);
     assert.equal(await ev('Array.from(document.querySelectorAll("[role=dialog]")).some(x=>x.getBoundingClientRect().width>0)'),false);
     await snap('settings-download');
-    await select('[data-page="movies"]');await select('[data-page="settings"]');
+    await select('[data-page="movies"]');await select('[data-page="settings"]');await checkGutter();
     assert.equal(await active(),'settings-category-download','re-entry focuses remembered category, not stale setting control');
     await key(21);assert.equal(await active(),'nav-settings');await key(23);assert.equal(await active(),'settings-category-download');
     await checkLibraryBadges();await checkLibraryTypes();

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const css = fs.readFileSync(require.resolve('./app.css'), 'utf8');
 const person = fs.readFileSync(require.resolve('./catalog-person.css'), 'utf8');
 test('top-level TV page and full-bleed details use one content edge with focus clearance', () => {
-  assert.match(css, /--content-outer-gutter: 18px;/);
+  assert.match(css, /--content-outer-gutter: 12px;/);
   assert.match(css, /--content-focus-gutter: 10px;/);
   assert.match(css, /--content-gutter: calc\(var\(--content-outer-gutter\) \+ var\(--content-focus-gutter\)\);/);
   assert.match(css, /--detail-gutter: var\(--content-gutter\);/);
@@ -15,7 +15,7 @@ test('top-level TV page and full-bleed details use one content edge with focus c
   assert.match(css, /\.detail-mode \.main-area \{ padding: 0; \}/);
   assert.match(css, /\.detail-mode \.page-content \{ padding: 0; background: var\(--bg\); \}/);
   assert.match(css, /\.catalog-detail-hero \{[^}]*padding: 112px var\(--detail-gutter\) 28px;/);
-  assert.match(css, /\.catalog-detail-sections \{ padding: 0 var\(--detail-gutter\); \}/);
+  assert.match(css, /\.catalog-detail-sections \{[^}]*padding: 0 var\(--detail-gutter\); \}/);
   assert.match(css, /\.catalog-platform-page \{ padding: 28px var\(--detail-gutter\) 44px; \}/);
   assert.match(person, /\.person-hero \{[^}]*padding: 112px var\(--detail-gutter\) 40px;/);
   assert.match(person, /\.person-works \{ padding: 0 var\(--detail-gutter\); \}/);

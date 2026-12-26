@@ -504,6 +504,7 @@
       self.scrollScheduled = false;
       if (self.active && self.platformBrowser && self.schedulePlatformMore) { self.schedulePlatformMore(); return; }
       if (self.active && self.person && self.schedulePersonMore) { self.schedulePersonMore(); return; }
+      if (self.active && self.detail) { self.refreshDetailBackdrop(); return; }
       if(self.active&&!self.detail&&!self.person&&self.kind==='tv'&&self.view&&self.view.mode==='feed'&&self.root.scrollHeight-self.root.scrollTop-self.root.clientHeight<300){self.loadTVHomeBatch();return;}
       if (self.active && !self.detail && self.view && self.view.hasMore && !self.loading && !self.loadError && self.root.scrollHeight - self.root.scrollTop - self.root.clientHeight < 260) self.load(true, false);
     });
@@ -519,11 +520,33 @@
     }
     if (this.active && this.platformBrowser && this.platformOnFocus) { this.platformOnFocus(node); return; }
     if (this.active && this.person && this.personOnFocus) { this.personOnFocus(node); return; }
-    if (this.active && this.detail) { this.revealDetailHeader(node); return; }
+    if (this.active && this.detail) { this.revealDetailHeader(node); this.refreshDetailBackdrop(node); return; }
     if (!this.active || this.detail || !this.view || !this.view.hasMore || this.loading || this.loadError) return;
     var grid = this.root.querySelector('.catalog-grid'); if (!grid || node.parentNode !== grid) return;
     var index = Array.prototype.indexOf.call(grid.children, node);
     if (index >= Math.floor((grid.children.length - 1) / 5) * 5) this.load(true, false);
+  };
+  Catalog.prototype.refreshDetailBackdrop = function (node) {
+    if (!this.active || !this.detail || this.person || this.platformBrowser) return;
+    var page = this.root.querySelector('.catalog-detail');
+    if (!page || !page.querySelector || (node && !page.contains(node))) return;
+    var backdrop = page.querySelector('.catalog-backdrop'), hero = page.querySelector('.catalog-detail-hero'), sections = page.querySelector('.catalog-detail-sections');
+    if (!backdrop || !hero || !sections) return;
+    var scroll = this.root.scrollTop || 0;
+    // On D-pad entry into lower content, dim immediately even if the first
+    // episode/actor is already visible. Mouse-wheel return to scroll start
+    // restores the bright hero without moving the user's actual focus.
+    var lower = node ? sections.contains(node) : scroll > 1 && sections.contains(page.querySelector('.is-focused'));
+    var subdued = !!lower || scroll > Math.max(48,hero.offsetHeight * .30);
+    if (backdrop.classList.contains('is-subdued') !== subdued) backdrop.classList.toggle('is-subdued',subdued);
+  };
+  Catalog.prototype.backdropMarkup = function (title) {
+    var nav = window.navigator || {}, android = /Android\s+(\d+)/i.exec(nav.userAgent || '');
+    // Older/low-memory TV WebViews still get the same dimmed color and a
+    // stationary image, without allocating a full-screen filtered layer.
+    var soften = (!android || Number(android[1]) >= 10) && !(nav.deviceMemory && nav.deviceMemory < 2);
+    var url = title.backdropUrl || title.backdropThumbnailUrl;
+    return '<div class="catalog-backdrop'+(soften?' can-soften':'')+'" aria-hidden="true">'+(url?'<img alt="" src="'+this.e(url)+'">':'')+'</div>';
   };
   Catalog.prototype.revealDetailHeader = function (node) {
     var id = node.getAttribute('data-focus');
@@ -634,7 +657,7 @@
       var tag = Number(person.id) > 0 ? 'button' : 'div';
       return '<' + tag + ' class="catalog-person focusable" ' + (tag === 'button' ? 'type="button" data-person-id="' + Number(person.id) + '"' : 'tabindex="0" role="group"') + ' data-focus="catalog-cast-' + index + '" aria-label="' + e((tag === 'button' ? '查看演员：' : '') + person.name + (person.character ? '，饰演 ' + person.character : '')) + '"><span class="catalog-person-photo"><span class="catalog-person-placeholder" aria-hidden="true"><svg viewBox="0 2.5 48 48"><circle cx="24" cy="17" r="8"/><path d="M9 44v-4a15 15 0 0 1 30 0v4"/></svg></span>' + (person.profileUrl ? '<img loading="lazy" alt="" src="' + e(person.profileUrl) + '">' : '') + '</span><span class="catalog-person-name">' + e(person.name) + '</span>' + (person.character ? '<span class="catalog-person-role">' + e(person.character) + '</span>' : '') + '</' + tag + '>';
     }).join('') + '</div></section>' : '';
-    this.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-hero">' + (t.backdropUrl ? '<div class="catalog-backdrop"><img alt="" src="' + e(t.backdropUrl) + '"></div>' : '') + '<div class="catalog-detail-identity"><div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><div class="catalog-synopsis"><p id="catalog-overview" class="catalog-overview' + (expandable ? ' is-collapsed' : '') + '">' + e(overview) + '</p>' + (expandable ? b('catalog-overview-toggle','展开简介','aria-expanded="false" aria-controls="catalog-overview"') : '') + '</div><div class="catalog-detail-actions">' + actions + '</div></div></div></div><div class="catalog-detail-sections">' +
+    this.root.querySelector('.catalog-detail-body').innerHTML = this.backdropMarkup(t) + '<div class="catalog-detail-hero"><div class="catalog-detail-identity"><div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(t.posterUrl) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><div class="catalog-synopsis"><p id="catalog-overview" class="catalog-overview' + (expandable ? ' is-collapsed' : '') + '">' + e(overview) + '</p>' + (expandable ? b('catalog-overview-toggle','展开简介','aria-expanded="false" aria-controls="catalog-overview"') : '') + '</div><div class="catalog-detail-actions">' + actions + '</div></div></div></div><div class="catalog-detail-sections">' +
       (tv ? '<section class="catalog-episodes">' + episodeHeadingMarkup + '<div class="catalog-seasons" aria-label="选择季">' + (t.seasons || []).map(function (season) { return b('catalog-season-' + season.season_number,e(season.name || '第 ' + season.season_number + ' 季'),'data-season="' + season.season_number + '" aria-pressed="false"'); }).join('') + '</div><div class="catalog-episode-content" aria-live="polite" data-episode-list-mode="' + this.episodeListMode + '"></div></section>' : '') + (tv ? '<section class="catalog-platforms" aria-labelledby="catalog-platforms-title" hidden></section>' : '') + cast + (!tv && t.collection && t.collection.id>0 ? '<section class="catalog-collection" aria-labelledby="catalog-collection-title"><h3 id="catalog-collection-title">'+e(t.collection.name||'同系列电影')+'</h3><div class="collection-row"></div><div class="collection-status" role="status"></div></section>' : '') + '<section class="catalog-recommendations" aria-labelledby="catalog-recommendations-title"><h3 id="catalog-recommendations-title">猜你喜欢</h3><div class="recommendation-row"></div><div class="recommendation-status" role="status"></div></section></div>';
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-episode-playback-mode]'),function(button){button.onclick=function(){self.setEpisodePlaybackMode(this.getAttribute('data-episode-playback-mode'));};});
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-episode-view-mode]'),function(button){button.onclick=function(){self.setEpisodeListMode(this.getAttribute('data-episode-view-mode'));};});

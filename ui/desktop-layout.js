@@ -10,8 +10,8 @@
   }
   function layout(width,icons,fullWidth){
     var sidebar=icons?64:176;
-    // The ordinary and full-bleed detail gutters are both 20 CSS pixels.
-    var available=Math.max(0,width-(fullWidth?0:sidebar)-40);
+    // The ordinary and full-bleed detail gutters are both 16 CSS pixels.
+    var available=Math.max(0,width-(fullWidth?0:sidebar)-32);
     return {sidebar:sidebar,poster:columns(available,146,12),landscape:columns(available,220,8)};
   }
   return {layout:layout};

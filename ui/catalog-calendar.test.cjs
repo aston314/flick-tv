@@ -44,7 +44,7 @@ test('platform Week filter pagination keeps its date until a new first page is r
 test('a detail page does not dispatch additional home batches in the background',()=>{
  const original=window.requestAnimationFrame;window.requestAnimationFrame=fn=>fn();let loads=0;
  try{
-  const c=Object.assign(Object.create(Catalog.prototype),{active:true,kind:'tv',detail:{tmdbId:42},view:{mode:'feed'},root:{scrollHeight:500,scrollTop:0,clientHeight:500},loadTVHomeBatch(){loads++;}});
+  const c=Object.assign(Object.create(Catalog.prototype),{active:true,kind:'tv',detail:{tmdbId:42},view:{mode:'feed'},root:{scrollHeight:500,scrollTop:0,clientHeight:500,querySelector:()=>null},loadTVHomeBatch(){loads++;}});
   c.scheduleMore();assert.equal(loads,0);c.detail=null;c.scheduleMore();assert.equal(loads,1);
  }finally{window.requestAnimationFrame=original;}
 });

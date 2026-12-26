@@ -56,6 +56,9 @@ class Handler(SimpleHTTPRequestHandler):
    num=int(p.split('/')[-1].split('.')[0]);hue=num*37%360
    data=('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(%d,45%%,40%%)"/><stop offset="1" stop-color="hsl(%d,65%%,12%%)"/></linearGradient></defs><rect width="240" height="360" fill="url(#g)"/><circle cx="120" cy="140" r="62" stroke="#fff" stroke-opacity=".25" stroke-width="1" fill="none"/><path d="M120 85L164 162 120 200 76 162Z" fill="#fff" fill-opacity=".22"/><text x="120" y="284" text-anchor="middle" fill="#fff" font-size="24" font-family="sans-serif">SAMPLE %02d</text></svg>'%(hue,(hue+65)%360,num%100)).encode()
    self.send_response(200);self.send_header('Content-Type','image/svg+xml');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
+  if p=='/fixture-backdrop.svg':
+   data=b'<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#244262"/><stop offset=".58" stop-color="#dba56f"/><stop offset="1" stop-color="#704031"/></linearGradient></defs><rect width="1280" height="720" fill="url(#sky)"/><circle cx="1010" cy="178" r="100" fill="#ffd9a2" opacity=".88"/><path d="M0 590L275 350 515 540 806 273 1280 570V720H0Z" fill="#29384f"/><path d="M0 625L390 490 730 655 1010 470 1280 595V720H0Z" fill="#4c3544"/></svg>'
+   self.send_response(200);self.send_header('Content-Type','image/svg+xml');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
   if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[{'id':id,'name':name,'group':group} for group,rows in [('regional',[('ffzy','非凡'),('maoyan','佚名'),('yzzy','优质'),('lzi','量子'),('rycj','如意')]),('online',[('vidrock','Vidrock'),('hexa','Hexa'),('cinejoy','Cinejoy')])] for id,name in rows],'downloaderProfiles':{'aria2':{}},'fixture':True})
@@ -81,7 +84,8 @@ class Handler(SimpleHTTPRequestHandler):
    return self.send_json({'items':rows,'page':1,'total':len(rows),'hasMore':False,'fixture':True})
   if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):
    row=title(p.split('/')[3])
-   if control['desktop']:row.update(posterUrl='/fixture-poster/%d.svg'%row['tmdbId'],cast=[{'id':91,'name':'测试演员','character':'角色'}])
+   row.update(backdropUrl='/fixture-backdrop.svg',posterUrl='/fixture-poster/%d.svg'%row['tmdbId'])
+   if control['desktop'] or row['kind']=='movie':row.update(cast=[{'id':91,'name':'测试演员','character':'角色'}])
    return self.send_json(row)
   if re.fullmatch(r'/api/catalog/person/\d+/credits',p):
    return self.send_json({'items':[dict(title('movie'),tmdbId=300+i,title='参演作品 '+str(i+1),posterUrl='/fixture-poster/%d.svg'%(300+i)) for i in range(20)],'page':1,'total':20,'hasMore':False})

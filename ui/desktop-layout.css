@@ -2,7 +2,7 @@
    Shared Android/TV page markup, theme and fixed 1280×720 canvas stay intact. */
 .desktop-host {
   --sidebar-width: 176px;
-  --content-outer-gutter: 14px;
+  --content-outer-gutter: 10px;
   --content-focus-gutter: 6px;
   --control-font-size: 14px;
   --control-height: 36px;

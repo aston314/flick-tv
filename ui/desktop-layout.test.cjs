@@ -8,7 +8,7 @@ test('desktop width is continuous, not a physical resolution or device pixel rat
   assert.ok(small.landscape<large.landscape);
   for(const width of [800,960,1280,1440,1920,2560]){
    const x=layout(width,icons);
-   const w=(width-x.sidebar-40-(x.poster-1)*12)/x.poster;
+   const w=(width-x.sidebar-32-(x.poster-1)*12)/x.poster;
    assert.ok(w>=146&&x.poster<=12,JSON.stringify({width,x,w}));
   }
  }

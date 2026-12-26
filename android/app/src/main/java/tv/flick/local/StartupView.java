@@ -18,13 +18,20 @@ import android.widget.TextView;
 
 /** Native rendering of the shared 1280 x 720 startup composition. */
 final class StartupView extends FrameLayout {
+    // Matches the logical TV startup stack in ui/app.css.
+    private static final int RING_SIZE = 144, LOGO_SIZE = 88;
+    private static final float RING_STROKE = 2.5f;
+    private static final int STATUS_GAP = 24, STATUS_HEIGHT = 32, VERSION_GAP = 10, VERSION_HEIGHT = 20;
+    private static final int RETRY_GAP = 17, RETRY_HEIGHT = 50;
+    private static final int STACK_HEIGHT = RING_SIZE + STATUS_GAP + STATUS_HEIGHT + VERSION_GAP + VERSION_HEIGHT;
+    private static final float RING_RADIUS = (RING_SIZE - RING_STROKE) / 2f;
     private final TextView status;
     private final TextView version;
     private final Button retry;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF ringBounds = new RectF(-90.5f, -90.5f, 90.5f, 90.5f);
+    private final RectF ringBounds = new RectF(-RING_RADIUS, -RING_RADIUS, RING_RADIUS, RING_RADIUS);
     private final Drawable logo;
-    private final Shader glow = new RadialGradient(0, 0, 112,
+    private final Shader glow = new RadialGradient(0, 0, LOGO_SIZE,
             new int[]{0x436f63e8, 0x006f63e8}, null, Shader.TileMode.CLAMP);
     private Shader background;
     private boolean loading = true;
@@ -35,7 +42,7 @@ final class StartupView extends FrameLayout {
         setBackgroundColor(Color.rgb(9, 12, 24));
         setClickable(true);
         logo = context.getDrawable(R.drawable.flick_mark);
-        logo.setBounds(-56, -56, 56, 56);
+        logo.setBounds(-LOGO_SIZE / 2, -LOGO_SIZE / 2, LOGO_SIZE / 2, LOGO_SIZE / 2);
         LayoutInflater.from(context).inflate(R.layout.startup, this, true);
         status = findViewById(R.id.startup_status);
         version = findViewById(R.id.startup_version);
@@ -65,18 +72,19 @@ final class StartupView extends FrameLayout {
         retry.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17 * scale);
         int textWidth = Math.max(1, getMeasuredWidth() - Math.round(80 * scale));
         status.measure(MeasureSpec.makeMeasureSpec(textWidth, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(Math.round(32 * scale), MeasureSpec.EXACTLY));
+                MeasureSpec.makeMeasureSpec(Math.round(STATUS_HEIGHT * scale), MeasureSpec.EXACTLY));
         version.measure(MeasureSpec.makeMeasureSpec(textWidth, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(Math.round(20 * scale), MeasureSpec.EXACTLY));
+                MeasureSpec.makeMeasureSpec(Math.round(VERSION_HEIGHT * scale), MeasureSpec.EXACTLY));
         retry.measure(MeasureSpec.makeMeasureSpec(Math.round(140 * scale), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(Math.round(48 * scale), MeasureSpec.EXACTLY));
+                MeasureSpec.makeMeasureSpec(Math.round(RETRY_HEIGHT * scale), MeasureSpec.EXACTLY));
     }
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         float scale = scale();
-        layoutCentered(status, getHeight() / 2f + 76 * scale);
-        layoutCentered(version, getHeight() / 2f + 118 * scale);
-        layoutCentered(retry, getHeight() / 2f + 160 * scale);
+        float start = getHeight() / 2f - STACK_HEIGHT / 2f * scale;
+        layoutCentered(status, start + (RING_SIZE + STATUS_GAP) * scale);
+        layoutCentered(version, start + (RING_SIZE + STATUS_GAP + STATUS_HEIGHT + VERSION_GAP) * scale);
+        layoutCentered(retry, start + (STACK_HEIGHT + RETRY_GAP) * scale);
     }
 
     private void layoutCentered(View child, float top) {
@@ -99,15 +107,15 @@ final class StartupView extends FrameLayout {
         canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
         canvas.save();
         float scale = scale();
-        canvas.translate(getWidth() / 2f, getHeight() / 2f - 44 * scale);
+        canvas.translate(getWidth() / 2f, getHeight() / 2f + (RING_SIZE - STACK_HEIGHT) / 2f * scale);
         canvas.scale(scale, scale);
         paint.setShader(glow);
-        canvas.drawCircle(0, 0, 112, paint);
+        canvas.drawCircle(0, 0, LOGO_SIZE, paint);
         logo.draw(canvas);
         paint.setShader(null);
         if (loading) {
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(3);
+            paint.setStrokeWidth(RING_STROKE);
             paint.setColor(0x299b8cff);
             canvas.drawOval(ringBounds, paint);
             float angle = (SystemClock.uptimeMillis() % 1300) * 360f / 1300f;

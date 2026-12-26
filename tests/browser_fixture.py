@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -76,11 +76,15 @@ class Handler(SimpleHTTPRequestHandler):
    with lock: metrics['transferConcurrent']-=1
    return self.send_json({'items':[]})
   if p=='/api/library/watched' and control['libraryBadges']:return self.send_json({'items':badge_watched()})
+  if p=='/api/library' and not wait_control('blockLibrary',False):return self.send_json({'error':'Library barrier timeout'},503)
   if p=='/api/library':return self.send_json({'items':(badge_library() if control['libraryBadges'] else [])+([dict({'id':A+':'+str(i),'torrentId':A,'index':i,'title':'Synthetic.Sample.S02E%02d.mp4'%(i+1),'position':900 if i==6 else 0,'duration':1000},**history.get(A+':'+str(i),{})) for i in range(10)] if started else [])})
   if p=='/api/catalog/source-providers':
    return self.send_json({'providers':[{'id':'eztv','name':'EZTV'},{'id':'apibay','name':'API Bay'}] if q.get('kind')==['tv'] else [{'id':'yts','name':'YTS'},{'id':'apibay','name':'API Bay'}]})
   if p in ('/api/catalog/tv','/api/catalog/movie'):
-   k=p.split('/')[-1];short=title(k)
+   k=p.split('/')[-1]
+   if k=='movie' and not wait_control('blockMovies',False):return self.send_json({'error':'Movie barrier timeout'},503)
+   if k=='tv' and q.get('section') and not wait_control('blockTVHome',False):return self.send_json({'error':'TV barrier timeout'},503)
+   short=title(k)
    long=dict(short,tmdbId=short['tmdbId']+100,title='一场穿越漫长时光的星海之旅：梦境与未来的奇妙重逢以及遥远星球的故事')
    rows=[short,long]
    if control['desktop']:

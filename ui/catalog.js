@@ -323,7 +323,7 @@
       if(row.loaded||row.loading)return;
       pending+=1;
     });
-    if(!pending){home.loading=false;this.scheduleMore();return;}
+    if(!pending){home.loading=false;if(this.options.sidebarEntryReady)this.options.sidebarEntryReady();this.scheduleMore();return;}
     var completed=0;
     sections.forEach(function(section){
       var row=home.rows[section[0]];if(row.loaded||row.loading)return;
@@ -345,6 +345,7 @@
       else if(this.tvHome.nextIndex<TV_HOME_SECTIONS.length){this.loadTVHomeBatch();return;}
       else this.tvHome.pendingDown=null;
     }
+    if(this.options.sidebarEntryReady)this.options.sidebarEntryReady();
     this.scheduleMore();
   };
   Catalog.prototype.openTVHomeSection = function (id) {
@@ -643,6 +644,7 @@
         note.innerHTML = '<div class="catalog-message"><strong>' + (append ? '更多影片加载失败' : '媒体库暂时无法加载') + '</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-retry','重试') + '</div>';
         note.querySelector('[data-focus="catalog-retry"]').onclick = function () { self.load(append, true); };
         if (self.pendingDown || (focusResults && self.options.currentFocus() === from)) { self.pendingDown = null; self.options.focus('catalog-retry'); }
+        if(self.options.sidebarEntryReady)self.options.sidebarEntryReady();
         return;
       }
       var rows = result.items || [], seen = {};
@@ -660,6 +662,7 @@
         var cards = self.root.querySelector('.catalog-grid').children;
         var target = cards[Math.min(pending.index, cards.length - 1)]; if (target) self.options.focus(target.getAttribute('data-focus'));
       }
+      if(self.options.sidebarEntryReady)self.options.sidebarEntryReady();
       self.scheduleMore();
     }));
   };

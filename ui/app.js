@@ -5,7 +5,7 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryType: 'all', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var desktopHost = window.FlickDesktop === true, desktopLayout;
-  var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0;
+  var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0, sidebarEntry = null, sidebarCardFocus = {};
   var scrollRegions = ['settings-pane', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
@@ -84,6 +84,7 @@
   }
   function focusNode(node) {
     if (!node || !visible(node)) return false;
+    if(sidebarEntry&&node.getAttribute("data-focus")!==sidebarEntry.anchor)sidebarEntry=null;
     if (focusedNode && focusedNode !== node) {
       focusedNode.classList.remove('is-focused');
       var oldTimeline = ancestor(focusedNode, 'player-timeline', null);
@@ -93,7 +94,13 @@
     }
     focusedNode = node;
     state.focused = node.getAttribute('data-focus');
-    if (content.contains(node) && state.focused) contentFocus[state.page] = state.focused;
+    if (content.contains(node) && state.focused) {
+      contentFocus[state.page] = state.focused;
+      var entryCard=(state.page==='movies'||state.page==='shows')?node.classList.contains('catalog-card')&&node.hasAttribute('data-tmdb-id')&&ancestor(node,'catalog-browser',content):
+        state.page==='library'?node.classList.contains('media-card')&&ancestor(node,'library-grid',content):
+        state.page==='transfers'?node.classList.contains('transfer-row'):false;
+      if(entryCard)sidebarCardFocus[state.page]=state.focused;
+    }
     node.classList.add('is-focused');
     var timeline = ancestor(node, 'player-timeline', null);
     if (timeline) timeline.classList.add('is-seek-focused');
@@ -179,6 +186,7 @@
     var oldFocus = state.focused, scroll = content.scrollTop;
     renderLibrary(); content.scrollTop = scroll;
     if (!focus(oldFocus,content) && oldFocus.indexOf('card-') === 0) focus('library-browsing',content);
+    trySidebarEntry();
   }});
   var preferenceStore = new window.FlickPreferences.Store({
     request: request, get: function () { return state.preferences; }, update: updateSettingsFeedback
@@ -208,6 +216,7 @@
     preferences: function () { return state.preferences; }, persistPreferences: function () { preferenceStore.save(); },
     request: request, escape: escape, focus: focus, toast: toast, currentFocus: function () { return state.focused; },
     focusInteractionVersion: function () { return interactionRevision; },
+    sidebarEntryReady: trySidebarEntry,
     sidebar: function () { focusNav(state.page); },
     searchChanged: function (visible, expanded, kind) {
       var toggle = document.querySelector('[data-focus="catalog-search-toggle"]');
@@ -602,7 +611,39 @@
     });
     player.open(item, queue);
   }
-  function navigate(page) {
+  function sidebarCardSelector(page) {
+    if(page==='movies'||page==='shows')return '.catalog-browser .catalog-card[data-tmdb-id]';
+    if(page==='library')return '.library-grid .media-card';
+    if(page==='transfers')return '.transfer-list .transfer-row';
+    return '';
+  }
+  function trySidebarEntry(){
+    var pending=sidebarEntry;
+    if(!pending)return false;
+    if(pending.page!==state.page||pending.revision!==interactionRevision||document.hidden||state.dialog||player.item||state.focused!==pending.anchor||!document.activeElement||document.activeElement.getAttribute('data-focus')!==pending.anchor){sidebarEntry=null;return false;}
+    var selector=sidebarCardSelector(pending.page);
+    var cards=selector?Array.prototype.filter.call(content.querySelectorAll(selector),visible):[];
+    var remembered=sidebarCardFocus[pending.page];
+    var target=cards.filter(function(node){return node.getAttribute('data-focus')===remembered;})[0]||cards[0];
+    if(!target){
+      if((pending.page==='movies'||pending.page==='shows')&&(catalog.loading||(catalog.view&&catalog.view.mode==='feed'&&catalog.tvHome.loading)))return false;
+      if(pending.page==='library'&&state.libraryMode==='browsing'&&browsing.loading)return false;
+      if(pending.page==='transfers'&&pending.awaitTransfers)return false;
+      if(pending.page==='movies'||pending.page==='shows'){
+        target=content.querySelector('[data-focus="catalog-retry"],[data-focus^="tv-home-retry-"]');
+        if(!target||!visible(target))target=document.querySelector('[data-focus="catalog-search-toggle"]');
+      }else if(pending.page==='library'){
+        target=content.querySelector('[data-focus="library-browsing-retry"]')||
+          (state.libraryType!=='all'?content.querySelector('[data-focus="library-type-all"]'):content.querySelector('[data-focus="empty-browse"]'))||
+          content.querySelector('[data-library-mode="'+state.libraryMode+'"]');
+      }else if(pending.page==='transfers')target=content.querySelector('[data-focus="torrent-add"]');
+      if(!target||!visible(target))target=focusables(content)[0];
+    }
+    sidebarEntry=null;
+    return focusNode(target);
+  }
+  function navigate(page, enterContent) {
+    sidebarEntry=null;
     if (state.phoneInput) closeDialog();
     if (player.item) player.close(true);
     catalog.unmount();
@@ -612,9 +653,19 @@
     state.page = page; state.focused = 'nav-' + page; renderPage();
     content.scrollTop = state.pageScroll[page] || 0;
     if(page!=='settings'||!focusSelectedSettingsCategory())focusNav(page);
-    if (page === 'transfers') refreshTransfers();
-    else transferPoll.tick(transferPollingNeeded());
-    if (page === 'library') browsing.load();
+    if(enterContent&&page!=='settings')sidebarEntry={page:page,anchor:'nav-'+page,revision:interactionRevision,awaitTransfers:page==='transfers'};
+    if(page==='transfers'){
+      var entry=sidebarEntry;
+      if(entry)refreshTransfers(function(error){
+        if(sidebarEntry!==entry)return;
+        entry.awaitTransfers=false;
+        if(error&&error.code!=='cancelled')toast('任务加载失败：'+error.message);
+        trySidebarEntry();
+      });
+      else refreshTransfers();
+    }else transferPoll.tick(transferPollingNeeded());
+    if(page==='library')browsing.load();
+    trySidebarEntry();
   }
   function renderPage() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) {
@@ -1503,12 +1554,13 @@
       if (node.type === 'range') { node.value = Number(node.value) + (code === 21 ? -1 : 1) * Number(node.step || 1); var change = document.createEvent('Event'); change.initEvent('input', true, true); node.dispatchEvent(change); return true; }
     }
     var directions = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
+    if(directions[code])sidebarEntry=null;
     if (directions[code]) { var before = state.focused; move(directions[code]); if (before !== state.focused) interactionRevision += 1; return true; }
     if (code === 23 || code === 66) { if(node && node.hasAttribute('data-settings-category')) return moveSettings(node,'right'); if (node && !node.disabled) node.click(); return true; }
     return false;
   }
   function back() {
-    interactionRevision += 1;
+    sidebarEntry=null;interactionRevision += 1;
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
     if (catalog.back()) return true;
@@ -1602,7 +1654,7 @@
       if (nearest) focusNode(nearest);
     }, 32);
   });
-  Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page')); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page'),true); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }
   var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true, updateRevision=0;

@@ -167,6 +167,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   async function checkLibraryBadges(){
     await select('[data-page="library"]');await checkGutter();await select('[data-focus="library-continue"]');
     await wait('!!document.querySelector("[data-id=fixture-1] .library-episode-badge")');
+    await select('[data-page="library"]');assert.match(await active(),/^card-/);await focus('[data-focus="library-continue"]');
+
     const badge=(id)=>ev('(()=>{const card=document.querySelector('+JSON.stringify('[data-id="'+id+'"]')+'),b=card&&card.querySelector(".library-episode-badge");return b?b.textContent:"";})()');
     assert.equal(await badge('fixture-1'),'第1季 · 第2集');assert.equal(await badge('fixture-2'),'第2季 · 第7集');
     assert.equal(await badge('fixture-3'),'');assert.equal(await badge('fixture-4'),'');
@@ -238,7 +240,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
   const sourcePane = '(()=>{let p=document.querySelector(".source-results");while(p&&!(p.scrollHeight>p.clientHeight+20&&["auto","scroll"].includes(getComputedStyle(p).overflowY)))p=p.parentElement;return p;})()';
   const bounds = () => ev('(()=>{let p='+sourcePane+', r=p.getBoundingClientRect(),a=document.activeElement.getBoundingClientRect();return {top:p.scrollTop,max:p.scrollHeight-p.clientHeight,visible:a.top>=r.top-2&&a.bottom<=r.bottom+2,filter:document.querySelector(".source-filterbar-tv").getBoundingClientRect().top};})()');
-  async function preparePage(page) {
+  async function preparePage(page,verifyStartup=false) {
     await connect(page);
     await send('Page.enable'); await send('Runtime.enable'); await send('Inspector.enable');
     await send('Emulation.setFocusEmulationEnabled',{enabled:true});
@@ -255,13 +257,38 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         playerCommand:()=>{},closeSource:()=>{},closeSourceAndRelease:()=>{},setVideoBounds:()=>{},capturePoster:()=>{},
         setTextEditing:()=>{},setSelectFocused:()=>{}
       };`});
+    if(verifyStartup)await control({blockLibrary:true});
     await send('Page.navigate',{url:base+'/'});
+    if(verifyStartup){
+      await wait('document.querySelector(".startup-ring")&&document.getElementById("stage").style.width&& !document.getElementById("startup").hidden');
+      const g=await ev('(()=>{const q=s=>document.querySelector(s),b=q(".startup-brand"),l=q(".startup-logo"),r=q(".startup-ring"),t=q(".startup-status"),v=q(".startup-version"),stage=q("#stage"),x=b.getBoundingClientRect(),y=l.getBoundingClientRect(),sr=stage.getBoundingClientRect(),scale=sr.width/stage.offsetWidth;return {brand:b.offsetWidth,logo:l.offsetWidth,ring:r.offsetWidth,statusGap:(t.getBoundingClientRect().top-x.bottom)/scale,versionGap:(v.getBoundingClientRect().top-t.getBoundingClientRect().bottom)/scale,centered:Math.abs(x.left+x.width/2-y.left-y.width/2)<1&&Math.abs(x.top+x.height/2-y.top-y.height/2)<1,stackCentered:Math.abs((x.top+v.getBoundingClientRect().bottom)/2-(sr.top+sr.bottom)/2)<1};})()');
+      assert.equal(g.brand,desktop?132:144);assert.equal(g.ring,g.brand);assert.equal(g.logo,desktop?82:88);assert.ok(g.centered&&g.stackCentered,JSON.stringify(g));assert.ok(Math.abs(g.statusGap-(desktop?16:24))<1);assert.ok(Math.abs(g.versionGap-(desktop?4:10))<1);
+      await snap('startup-compact');
+      await control({blockLibrary:false});
+    }
     await wait('document.getElementById("app")&&!document.getElementById("app").hidden');
   }
   try {
     if(desktop)await control({desktop:true,releaseProviders:true,libraryBadges:true});
-    await preparePage(pages.find(t=>t.type==='page'));
+    await control({blockMovies:true});
+    await preparePage(pages.find(t=>t.type==='page'),true);
     assert.equal(await active(),'nav-movies');await checkGutter();
+    // Explicit OK, not merely arrow traversal, hands off to the first card once data is ready.
+    await key(23);assert.equal(await active(),'nav-movies');
+    await control({blockMovies:false});
+    await wait('/^catalog-movie-/.test(document.activeElement.getAttribute("data-focus"))');
+    assert.equal(await ev('document.activeElement===document.querySelector(".catalog-grid .catalog-card")'),true);
+    await key(22);const rememberedMovie=await active();
+    await select('[data-page="settings"]');assert.equal(await active(),'settings-category-display');
+    await select('[data-page="movies"]');assert.equal(await active(),rememberedMovie);
+    await key(21);await key(19);assert.match(await active(),/^catalog-category-/);
+    await control({blockTVHome:true});await select('[data-page="shows"]');assert.equal(await active(),'nav-shows');
+    await key(20);assert.equal(await active(),'nav-library');assert.equal(await ev('document.getElementById("page-title").textContent'),'电视剧');
+    await control({blockTVHome:false});await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
+    await sleep(150);assert.equal(await active(),'nav-library','late list arrival cannot steal focus after moving sidebar');
+    await key(19);await key(23);await wait('/^tv-home-/.test(document.activeElement.getAttribute("data-focus"))');
+    await key(19);assert.match(await active(),/^catalog-provider-/);
+    await select('[data-page="movies"]');await focus('[data-page="movies"]');
     const checkPosterTitles=async selector=>{
       await wait('document.querySelectorAll('+JSON.stringify(selector)+').length>=2');
       const result=await ev('(()=>{var cards=Array.from(document.querySelectorAll('+JSON.stringify(selector)+')).slice(0,2);return cards.map(c=>{var t=c.querySelector(".card-title"),m=c.querySelector(".card-meta"),p=c.querySelector(".catalog-poster"),tr=t.getBoundingClientRect(),mr=m.getBoundingClientRect(),pr=p.getBoundingClientRect(),style=getComputedStyle(t);return {text:t.textContent,height:t.offsetHeight,line:parseFloat(style.lineHeight),clamp:style.webkitLineClamp,gap:(mr.top-tr.bottom)/(tr.height/t.offsetHeight),top:pr.top,poster:pr.height};});})()');
@@ -504,6 +531,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await control({resetTransferMetrics:true});
     await select('[data-page="transfers"]');await checkGutter();
     const final = await metricWait(m=>m.transferCalls>=2);
+    assert.equal(await active(),'torrent-add');
     assert.ok(final.transferCalls>=2);assert.equal(final.transferPeak,1);
     assert.equal(final.downloads,1);assert.equal(final.startCalls,1);
     // Settings choices stay in the page, with selection distinct from focus.

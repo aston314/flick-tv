@@ -40,13 +40,13 @@ button { font: inherit; color: inherit; }
 #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; min-width: 1280px; min-height: 720px; transform-origin: 0 0; overflow: hidden; }
 .startup { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 35%, #1b2142 0, #090c18 52%, #060711 100%); }
 .native-startup #startup { visibility: hidden; }
-.startup-brand { position: relative; display: flex; align-items: center; justify-content: center; width: 184px; height: 184px; flex: 0 0 184px; }
-.startup-logo { display: block; width: 112px; height: 112px; border-radius: 37.333px; box-shadow: 0 0 60px rgba(111,99,232,.26); }
-.startup-ring { position: absolute; inset: 0; width: 184px; height: 184px; border: 3px solid rgba(155,140,255,.16); border-top-color: var(--cyan); border-right-color: var(--violet); border-radius: 50%; animation: spin 1.3s linear infinite; }
-.startup-status { height: 32px; line-height: 32px; margin-top: 28px; font-size: 22px; letter-spacing: .04em; }
+.startup-brand { position: relative; display: flex; align-items: center; justify-content: center; width: 144px; height: 144px; flex: 0 0 144px; }
+.startup-logo { display: block; width: 88px; height: 88px; border-radius: 29.333px; box-shadow: 0 0 46px rgba(111,99,232,.26); }
+.startup-ring { position: absolute; inset: 0; width: 144px; height: 144px; border: 2.5px solid rgba(155,140,255,.16); border-top-color: var(--cyan); border-right-color: var(--violet); border-radius: 50%; animation: spin 1.3s linear infinite; }
+.startup-status { height: 32px; line-height: 32px; margin-top: 24px; font-size: 22px; letter-spacing: .04em; }
 .startup-version { height: 20px; line-height: 20px; margin-top: 10px; color: var(--muted); font-size: 14px; }
 .startup.is-error .startup-ring { display: none; }
-.startup-retry { position: absolute; top: calc(50% + 160px); left: calc(50% - 70px); width: 140px; height: var(--control-height); border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel-2); color: var(--text); font-size: var(--control-font-size); cursor: pointer; }
+.startup-retry { position: absolute; top: calc(50% + 132px); left: calc(50% - 70px); width: 140px; height: var(--control-height); border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel-2); color: var(--text); font-size: var(--control-font-size); cursor: pointer; }
 .startup-retry:focus { outline: 2px solid var(--cyan); background: var(--panel-3); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .app-shell { position: absolute; inset: 0; display: flex; background: linear-gradient(120deg, #0a0e1d 0, #0c1122 45%, #10182e 100%); }

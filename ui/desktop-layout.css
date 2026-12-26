@@ -186,8 +186,8 @@
 .desktop-host .menu-heading h3 { font-size:16px; }
 .desktop-host .menu-body>.player-button { font-size:14px; padding:8px 10px; }
 .desktop-host .startup-brand { width:132px; height:132px; flex-basis:132px; }
-.desktop-host .startup-ring { width:132px; height:132px; }
-.desktop-host .startup-logo { width:82px; height:82px; border-radius:27px; }
+.desktop-host .startup-ring { width:132px; height:132px; border-width:3px; }
+.desktop-host .startup-logo { width:82px; height:82px; border-radius:27px; box-shadow:0 0 60px rgba(111,99,232,.26); }
 .desktop-host .startup-status { font-size:17px; margin-top:16px; }
 .desktop-host .startup-version { font-size:12px; margin-top:4px; }
 .desktop-host .startup-retry { top:calc(50% + 104px); }

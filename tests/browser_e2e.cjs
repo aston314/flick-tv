@@ -7,7 +7,7 @@ const base = 'http://127.0.0.1:' + port, dev = 'http://127.0.0.1:' + debug;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const pages = await (await fetch(dev + '/json/list')).json();
-  let ws, id = 0, crashed = false;
+  let ws, crashObserver, id = 0, crashed = false;
   const pending = new Map(), errors = [];
   const message = e => {
     const o = JSON.parse(e.data);
@@ -193,9 +193,30 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // Reopen in the same browser profile; the durable pending journal must
     // replay with the same writer and sequence, not rely on graceful exit.
     const journal=await ev('JSON.parse(localStorage.getItem("flick-pending-history-v1")).entries[0]');
-    const crashRequest=send('Page.crash').catch(()=>{});
-    for(let i=0;!crashed&&i<100;i++) await sleep(50);
-    assert.ok(crashed,'Chrome did not signal renderer crash');
+    // Chrome on Linux may disconnect the page session before delivering
+    // Inspector.targetCrashed. Observe the same target at the browser level
+    // too; a socket close or CDP timeout alone is not proof of a crash.
+    const {webSocketDebuggerUrl}=await (await fetch(dev+'/json/version')).json();
+    const targetId=(await (await fetch(dev+'/json/list')).json())
+      .find(t=>t.webSocketDebuggerUrl===ws.url).id;
+    crashObserver=new WebSocket(webSocketDebuggerUrl);
+    let browserCrash;
+    const discovery=new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('Target discovery timed out')),10000);
+      crashObserver.onmessage=e=>{
+        const o=JSON.parse(e.data);
+        if(o.id===1){clearTimeout(timer);o.error?reject(Error(JSON.stringify(o.error))):resolve();}
+        if(o.method==='Target.targetCrashed'&&o.params.targetId===targetId){browserCrash=o.params;crashed=true;}
+      };
+      crashObserver.onopen=()=>crashObserver.send(JSON.stringify({id:1,method:'Target.setDiscoverTargets',params:{discover:true}}));
+      crashObserver.onerror=()=>{clearTimeout(timer);reject(Error('Browser crash observer failed'));};
+    });
+    await discovery;
+    let crashError;
+    const crashRequest=send('Page.crash').catch(e=>{crashError=e.message;});
+    for(let i=0;!crashed&&i<400;i++) await sleep(50);
+    assert.ok(crashed,'Chrome did not signal renderer crash: '+(crashError||'no response'));
+    console.log('Synthetic renderer crash observed',browserCrash||'Inspector.targetCrashed');
     ws.close();
     await crashRequest;
     await control({historyFail:false,blockUpdate:false});
@@ -228,5 +249,5 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   } catch(error) {
     console.error('Last focus:',await active().catch(()=>'(unavailable)'),'browser exceptions:',JSON.stringify(errors));
     await snap('failure').catch(()=>{}); throw error;
-  } finally {if(ws)ws.close();}
+  } finally {if(ws)ws.close();if(crashObserver)crashObserver.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

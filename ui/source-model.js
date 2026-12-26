@@ -122,5 +122,32 @@
     });});
     return result;
   }
-  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, merge:merge };
+  // Presentation is shared by movie and television providers. Distinguish an
+  // unavailable service from a successfully completed search with zero matches.
+  function providerPresentation(site) {
+    var count = (site.items || []).length, error = String(site.error || ''), code = String(site.code || ''), label, detail = '';
+    if (site.loading) return {tone:'loading', label:site.revision>1?'重新搜索中':'正在搜索', detail:''};
+    if (error) {
+      if (code==='timeout'||/超时|timed?\s*out|timeout/i.test(error)) label='搜索超时';
+      else if (code==='connection'||/连接失败|无法连接|network error/i.test(error)) label='连接失败';
+      else if (/HTTP\s*([0-9]{3})/i.test(error)) label='服务异常 · HTTP '+RegExp.$1;
+      else if (code==='incomplete'||/响应中断|响应不完整/i.test(error)) label='响应不完整';
+      else if (code==='invalid_response'||/解析|数据异常|标识不匹配/i.test(error)) label='来源数据异常';
+      else {label='来源暂不可用';detail=error;}
+      if (count) label += ' · 保留上次结果';
+      return {tone:'error',label:label,detail:detail};
+    }
+    if (site.partial) return {tone:'partial',label:count+' 个 · 部分结果',detail:String(site.message||'')};
+    if (!count) return {tone:'empty',label:'无匹配结果',detail:String(site.message||'')};
+    return {tone:'ready',label:count+' 个资源',detail:String(site.message||'')};
+  }
+  function emptySearchPresentation(data) {
+    var all=data.providers||[],failed=all.filter(function(p){return p.status==='error'||p.status==='partial';});
+    if(data.loading) return {tone:'loading',title:'正在等待搜索结果',detail:'各来源独立搜索，有结果后会立即显示。'};
+    if(all.length&&all.every(function(p){return p.status==='error';})) return {tone:'error',title:'种子来源暂不可用',detail:'本次搜索未能完成，可单独重试失败来源，或重新搜索。'};
+    if(failed.length) return {tone:'partial',title:'部分来源暂不可用',detail:'已完成的来源暂无符合当前筛选的结果；可重试其他来源。'};
+    if((data.items||[]).length) return {tone:'empty',title:'当前筛选没有结果',detail:'可以调整季集或重置筛选，查看其他版本。'};
+    return {tone:'empty',title:'没有找到匹配的种子',detail:'来源已完成搜索，可稍后重新搜索。'};
+  }
+  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, merge:merge, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
 }));

@@ -828,7 +828,7 @@
         pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
     }
     var statuses = (data.providers || []).map(function (p) {
-      if (p.status === 'loading') return p.name + ' · 正在搜索';
+      if (p.status === 'loading') return '';
       var stamp = format(p.searchedAt || data.searchedAt);
       if (!stamp) return '';
       var cached = p.cached != null ? p.cached : data.cached;
@@ -844,6 +844,10 @@
       status.textContent = text ? '搜索时间：' + text : '';
       status.hidden = !text;
     }
+  };
+  Catalog.prototype.torrentEmptyCard = function (presentation, action) {
+    var tone=presentation.tone, symbol=tone==='loading'?'<span class="loading-spinner" aria-hidden="true"></span>':'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(tone==='empty'?'<circle cx="20" cy="20" r="12"/><path d="m29 29 10 10M15 20h10"/>':'<circle cx="24" cy="24" r="17"/><path d="M24 15v11m0 7h.01"/>')+'</svg>';
+    return '<div class="torrent-empty-card" data-empty-state="'+tone+'" role="status"><span class="torrent-empty-symbol">'+symbol+'</span><div class="torrent-empty-copy"><strong>'+this.e(presentation.title)+'</strong><p>'+this.e(presentation.detail)+'</p></div>'+(action||'')+'</div>';
   };
   Catalog.prototype.renderSources = function () {
     var self = this, data = this.sourceData, sources = this.sourceLayer.querySelector('.catalog-sources'), t = this.detail;
@@ -912,7 +916,7 @@
         var mediaTags = window.FlickSourceModel.mediaTags(item).map(function (tag) { return '<span class="source-card-tag-media">' + self.e(tag) + '</span>'; }).join('');
         return '<div class="source-card-shell' + (downloadEnabled ? ' has-download' : '') + '" data-source-shell="' + i + '"><button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + (mediaTags ? ' has-media-tags' : '') + '" data-focus="catalog-source-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + meta + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + mediaTags + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button>' + (downloadEnabled ? '<button type="button" class="source-card-download focusable" data-focus="catalog-download-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source-download="' + i + '" aria-label="下载此种子"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>下载</span></button>' : '') + '</div>';
       }).join('') + '</div></section>';
-    }).join('') || (data.loading ? '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">有结果后即可选择播放</p></div>' : '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>');
+    }).join('') || this.torrentEmptyCard(window.FlickSourceModel.emptySearchPresentation(data));
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
       var selected = self.visibleSources[Number(this.getAttribute('data-source'))];
       self.playSourceItem(selected,this.getAttribute('data-focus'));

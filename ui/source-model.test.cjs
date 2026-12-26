@@ -74,3 +74,27 @@ test('whole-series packs are a separate whole-show group, never shown as an exac
  assert.deepEqual(m.options(items,'season'),['1']);
  assert.equal(m.group(items,'tv',{season:'all',episode:'2',order:'asc'}).some(g=>g.seriesPack),false);
 });
+
+test('provider presentation shows concise distinct states and does not mistake an empty result for an outage',()=>{
+ const m=require('./source-model.js');
+ assert.deepEqual(m.providerPresentation({loading:true,revision:1}),{tone:'loading',label:'正在搜索',detail:''});
+ assert.deepEqual(m.providerPresentation({loading:true,revision:2}),{tone:'loading',label:'重新搜索中',detail:''});
+ assert.deepEqual(m.providerPresentation({items:[],error:'搜索超时，请重试此来源',code:'timeout'}),{tone:'error',label:'搜索超时',detail:''});
+ assert.equal(m.providerPresentation({items:[{}],error:'连接失败，请重试此来源',code:'connection'}).label,'连接失败 · 保留上次结果');
+ assert.equal(m.providerPresentation({items:[],error:'服务返回 HTTP 503'}).label,'服务异常 · HTTP 503');
+ assert.equal(m.providerPresentation({items:[],error:'响应中断',code:'incomplete'}).label,'响应不完整');
+ assert.equal(m.providerPresentation({items:[],error:'未知问题'}).detail,'未知问题');
+ assert.deepEqual(m.providerPresentation({items:[],error:null}),{tone:'empty',label:'无匹配结果',detail:''});
+ assert.deepEqual(m.providerPresentation({items:[{},{}],partial:true,message:'部分分页未加载'}),{tone:'partial',label:'2 个 · 部分结果',detail:'部分分页未加载'});
+ assert.equal(m.providerPresentation({items:[{},{}]}).label,'2 个资源');
+});
+
+test('empty torrent panel distinguishes loading, complete outage, partial outage and genuine no-match',()=>{
+ const m=require('./source-model.js');
+ assert.equal(m.emptySearchPresentation({loading:true,providers:[{status:'loading'}]}).tone,'loading');
+ assert.equal(m.emptySearchPresentation({providers:[{status:'error'},{status:'error'}]}).title,'种子来源暂不可用');
+ assert.equal(m.emptySearchPresentation({providers:[{status:'ok'},{status:'error'}]}).title,'部分来源暂不可用');
+ assert.equal(m.emptySearchPresentation({providers:[{status:'partial'}]}).tone,'partial');
+ assert.equal(m.emptySearchPresentation({providers:[{status:'ok'}],items:[{}]}).title,'当前筛选没有结果');
+ assert.equal(m.emptySearchPresentation({providers:[{status:'ok'}],items:[]}).title,'没有找到匹配的种子');
+});

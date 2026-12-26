@@ -614,5 +614,5 @@ test('search status exposes the actual per-source time, cache and failure, no fa
  assert.equal(c.sourceSearchStatus({providers:[{name:'EZTV',status:'partial'}],searchedAt:stamp,cached:false}),'EZTV · 12-26 10:24:22（部分结果）');
  assert.equal(c.sourceSearchStatus({providers:[{name:'EZTV',status:'error'}],searchedAt:stamp,cached:false}),'EZTV · 12-26 10:24:22（查询失败）');
  assert.equal(c.sourceSearchStatus({providers:[{name:'旧接口',status:'ok'}]}),'');
- assert.match(c.sourceSearchStatus({providers:[{name:'A',status:'loading'},{name:'B',status:'ok',searchedAt:stamp,cached:true}]}),/A · 正在搜索 · B · 12-26 10:24:22（缓存）/);
+ assert.match(c.sourceSearchStatus({providers:[{name:'A',status:'loading'},{name:'B',status:'ok',searchedAt:stamp,cached:true}]}),/B · 12-26 10:24:22（缓存）/);
 });

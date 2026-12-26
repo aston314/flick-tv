@@ -61,13 +61,15 @@ func (s *sourceService) cacheResult(key string, result sourceResult) {
 
 // Independently cache successful providers; retrying one failed movie index
 // neither refetches the others nor erases their already usable entries.
-func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string) sourceResult {
+func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string, refresh bool) sourceResult {
 	key := "movie:" + imdb + ":" + provider
 	s.mu.Lock()
 	cached, ok := s.cache[key]
 	s.mu.Unlock()
-	if ok && time.Now().Before(cached.until) {
-		return cached.result
+	if !refresh && ok && time.Now().Before(cached.until) {
+		result := cached.result
+		result.Cached = true
+		return result
 	}
 	started := time.Now()
 	name := ""
@@ -98,7 +100,7 @@ func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string
 			status.Attempts = failure.Attempts
 		}
 	}
-	result := sourceResult{IMDBID: imdb, Items: mergeChoices(items), Providers: []providerStatus{status}, Partial: err != nil}
+	result := sourceResult{IMDBID: imdb, Items: mergeChoices(items), Providers: []providerStatus{status}, Partial: err != nil, SearchedAt: time.Now().UnixMilli()}
 	result.Total = len(result.Items)
 	if ctx.Err() == nil {
 		s.cacheResult(key, result)

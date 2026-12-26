@@ -74,7 +74,7 @@ func TestNativeMovieKeepsYTSIfTorrentioFailsAndRejectsMismatchedMovie(t *testing
 	s.yts = upstream.URL + "/yts"
 	s.torrentio = upstream.URL
 	s.apibay = upstream.URL + "/apibay"
-	result := s.search(context.Background(), "movie", "tt0816692")
+	result := s.search(context.Background(), "movie", "tt0816692", false)
 	if len(result.Items) != 1 || !result.Partial || len(s.cache) != 0 || result.Providers[1].Status != "error" {
 		t.Fatalf("lost usable provider: %+v", result)
 	}

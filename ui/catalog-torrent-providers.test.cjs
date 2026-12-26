@@ -16,7 +16,7 @@ test('first provider is usable while the other is loading; failed provider retri
  assert.equal(c.sourceData.items[0].hash,hashA);assert.match(snapshots.at(-1).errors[1],/超时/);
  calls[3].done(null,response(hashB,'API Bay'));assert.equal(c.sourceData.items.length,2);assert.deepEqual(snapshots.at(-1).loading,[false,false,false]);
  const state=c.movieSources;c.loadMovieSource(state,state.sites[1]);c.loadMovieSource(state,state.sites[1]);
- assert.equal(calls.length,5);assert.equal(calls[4].path,'/api/catalog/sources?provider=torrentio');assert.equal(c.sourceData.items[0].hash,hashA);
+ assert.equal(calls.length,5);assert.equal(calls[4].path,'/api/catalog/sources?provider=torrentio&refresh=1');assert.equal(c.sourceData.items[0].hash,hashA);
  calls[4].done(null,response('c'.repeat(40),'1337x'));assert.equal(c.sourceData.items.length,3);
 });
 
@@ -41,4 +41,16 @@ test('descriptor cancellation and custom-provider discovery do not duplicate cus
  c.startMovieSources({kind:'movie',tmdbId:1});c.cancelMovieSources();assert.equal(calls[0].aborted,true);
  calls[0].done(null,{providers:[{id:'yts',name:'YTS'}]});assert.equal(calls.length,1);
  c.startMovieSources({kind:'movie',tmdbId:2});calls[1].done(null,{providers:[{id:'custom',name:'Custom'}]});assert.equal(calls.length,3);assert.equal(calls[2].path,'/api/catalog/sources?provider=custom');
+});
+
+test('explicit refresh bypasses every movie provider cache without changing title identity',()=>{
+ const {c,calls}=setup();c.cancelMovieSources();
+ c.startMovieSources({kind:'movie',tmdbId:1},true);
+ calls[4].done(null,{providers:[{id:'yts',name:'YTS'},{id:'apibay',name:'API Bay'}]});
+ assert.equal(calls[5].path,'/api/catalog/sources?provider=yts&refresh=1');
+ assert.equal(calls[6].path,'/api/catalog/sources?provider=apibay&refresh=1');
+ assert.deepEqual(calls[6].body,{kind:'movie',tmdbId:1});
+ calls[6].done(null,{...response(hashB,'API Bay'),searchedAt:123456,cached:false});
+ assert.equal(c.movieSources.sites[1].searchedAt,123456);
+ assert.equal(c.movieSources.sites[1].cached,false);
 });

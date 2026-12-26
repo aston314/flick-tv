@@ -802,5 +802,5 @@ func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "items": items})
+	writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "items": items, "searchedAt": time.Now().UnixMilli(), "cached": false, "providers": []providerStatus{{Name: "种子搜索", Status: "ok", Count: len(items)}}})
 }

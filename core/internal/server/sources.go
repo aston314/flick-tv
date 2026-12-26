@@ -44,11 +44,13 @@ type providerStatus struct {
 	ElapsedMS int64  `json:"elapsedMs,omitempty"`
 }
 type sourceResult struct {
-	IMDBID    string           `json:"imdbId"`
-	Items     []magnetChoice   `json:"items"`
-	Providers []providerStatus `json:"providers"`
-	Partial   bool             `json:"partial"`
-	Total     int              `json:"total"`
+	IMDBID     string           `json:"imdbId"`
+	Items      []magnetChoice   `json:"items"`
+	Providers  []providerStatus `json:"providers"`
+	Partial    bool             `json:"partial"`
+	Total      int              `json:"total"`
+	SearchedAt int64            `json:"searchedAt"`
+	Cached     bool             `json:"cached"`
 }
 
 func newSourceService() sourceService {
@@ -551,13 +553,15 @@ func (s *sourceService) television(ctx context.Context, imdb string) (sourceResu
 	}
 	return sourceResult{IMDBID: imdb, Items: items, Total: int(first.Count), Partial: partial || failed > 0, Providers: []providerStatus{{Name: "EZTV", Status: status, Count: len(items), Message: message}}}, nil
 }
-func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceResult {
+func (s *sourceService) search(ctx context.Context, kind, imdb string, refresh bool) sourceResult {
 	key := kind + ":" + imdb
 	s.mu.Lock()
 	cached, ok := s.cache[key]
 	s.mu.Unlock()
-	if ok && time.Now().Before(cached.until) {
-		return cached.result
+	if !refresh && ok && time.Now().Before(cached.until) {
+		result := cached.result
+		result.Cached = true
+		return result
 	}
 	result := sourceResult{IMDBID: imdb, Items: []magnetChoice{}, Providers: []providerStatus{}}
 	if kind == "tv" {
@@ -604,8 +608,9 @@ func (s *sourceService) search(ctx context.Context, kind, imdb string) sourceRes
 			}
 		}
 	}
-	// Empty failures are retried, and partial results are never cached as complete.
-	if !result.Partial {
+	result.SearchedAt = time.Now().UnixMilli()
+	// Empty failures are retried, and partial or canceled results are never cached as complete.
+	if !result.Partial && ctx.Err() == nil {
 		s.cacheResult(key, result)
 	}
 	return result
@@ -614,7 +619,7 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	started := time.Now()
 	if s.fixture {
 		items := []magnetChoice{{Title: "预览资源 1080p WEB-DL", Quality: "1080p", Provider: "预览", Codec: "HEVC", Size: "1.2 GB", Seeders: 8, Magnet: "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10", Season: 1, Episode: 1}}
-		writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "fixture": true, "items": items, "providers": []providerStatus{{Name: "预览", Status: "ok", Count: 1}}})
+		writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "fixture": true, "searchedAt": time.Now().UnixMilli(), "cached": false, "items": items, "providers": []providerStatus{{Name: "预览", Status: "ok", Count: 1}}})
 		return
 	}
 	token := s.tmdbCredential()
@@ -640,17 +645,18 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	var result sourceResult
+	refresh := r.URL.Query().Get("refresh") == "1"
 	if provider := r.URL.Query().Get("provider"); provider != "" {
-		result = s.sources.movieProvider(ctx, provider, imdb)
+		result = s.sources.movieProvider(ctx, provider, imdb, refresh)
 	} else {
-		result = s.sources.search(ctx, identity.Kind, imdb)
+		result = s.sources.search(ctx, identity.Kind, imdb, refresh)
 	}
 	searchStatus := "ok"
 	if result.Partial {
 		searchStatus = "partial"
 	}
-	log.Printf("torrent_search kind=%s status=%s provider_count=%d item_count=%d partial=%t elapsed_ms=%d", identity.Kind, searchStatus, len(result.Providers), len(result.Items), result.Partial, time.Since(started).Milliseconds())
-	writeJSON(w, 200, map[string]interface{}{"identity": identity, "imdbId": imdb, "configured": true, "fixture": false, "items": result.Items, "providers": result.Providers, "partial": result.Partial, "total": result.Total})
+	log.Printf("torrent_search kind=%s status=%s provider_count=%d item_count=%d partial=%t cached=%t elapsed_ms=%d", identity.Kind, searchStatus, len(result.Providers), len(result.Items), result.Partial, result.Cached, time.Since(started).Milliseconds())
+	writeJSON(w, 200, map[string]interface{}{"identity": identity, "imdbId": imdb, "configured": true, "fixture": false, "items": result.Items, "providers": result.Providers, "partial": result.Partial, "total": result.Total, "searchedAt": result.SearchedAt, "cached": result.Cached})
 }
 
 func sourceErrorAttempts(err error) int {

@@ -727,7 +727,7 @@
       if(self.finishPendingEpisodeOpen)self.finishPendingEpisodeOpen(number);
     }));
   };
-  Catalog.prototype.findSources = function (browseAll) {
+  Catalog.prototype.findSources = function (browseAll, refresh) {
     if (movieUpcoming(this.detail)) return;
     this.cancelOnline();
     if(this.cancelMovieSources)this.cancelMovieSources();
@@ -748,13 +748,13 @@
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     sources.innerHTML = '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">正在匹配影片信息，查找可播放的种子…</p></div>';
     this.options.focus('catalog-source-close');
-    if(t.kind==='movie'&&this.startMovieSources){this.startMovieSources(identity);return;}
-    this.sourceRequest = this.options.request('/api/catalog/sources','POST',identity,function (error,result) {
+    if(t.kind==='movie'&&this.startMovieSources){this.startMovieSources(identity, refresh);return;}
+    this.sourceRequest = this.options.request('/api/catalog/sources'+(refresh ? '?refresh=1' : ''),'POST',identity,function (error,result) {
       if (!self.active || !self.sourceOpen || generation !== self.generation || sourceGeneration !== self.sourceGeneration) return;
       self.sourceRequest = null; sources.setAttribute('aria-busy','false');
       if (error) {
         sources.innerHTML = '<div class="catalog-message"><strong>种子资源暂时无法加载</strong><p class="menu-error">' + self.e(error.message) + '</p>' + self.button('catalog-source-retry','重试') + '</div>';
-        sources.querySelector('button').onclick = function () { self.findSources(browseAll); }; self.options.focus('catalog-source-retry'); return;
+        sources.querySelector('button').onclick = function () { self.findSources(browseAll, true); }; self.options.focus('catalog-source-retry'); return;
       }
       self.sourceData = result;
       self.sourceProgress = {}; self.sourceProgressError = false;
@@ -820,21 +820,48 @@
     var torrentButton=this.sourceLayer.querySelector('[data-focus="catalog-source-torrents"]');if(torrentButton)torrentButton.onclick = function () { self.findSources(); };
     this.loadOnlineProviders();
   };
+  Catalog.prototype.sourceSearchStatus = function (data) {
+    function format(value) {
+      var date = new Date(Number(value)), pad = function (n) { return n < 10 ? '0' + n : String(n); };
+      if (!value || !isFinite(date.getTime())) return '';
+      return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' +
+        pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+    }
+    var statuses = (data.providers || []).map(function (p) {
+      if (p.status === 'loading') return p.name + ' · 正在搜索';
+      var stamp = format(p.searchedAt || data.searchedAt);
+      if (!stamp) return '';
+      var cached = p.cached != null ? p.cached : data.cached;
+      var label = p.status === 'error' ? '查询失败' : p.status === 'partial' ? '部分结果' : cached ? '缓存' : '新查询';
+      return p.name + ' · ' + stamp + '（' + label + '）';
+    }).filter(Boolean);
+    return statuses.join(' · ');
+  };
+  Catalog.prototype.paintSourceSearchStatus = function () {
+    var status = this.sourceLayer.querySelector('.source-search-status');
+    if (status) {
+      var text = this.sourceSearchStatus(this.sourceData || {});
+      status.textContent = text ? '搜索时间：' + text : '';
+      status.hidden = !text;
+    }
+  };
   Catalog.prototype.renderSources = function () {
     var self = this, data = this.sourceData, sources = this.sourceLayer.querySelector('.catalog-sources'), t = this.detail;
     if (!sources || !data || !t) return;
     var items = data.items || [], tv = t.kind === 'tv', f = this.sourceFilters;
     var fields = tv ? [['season','季'],['episode','集'],['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']] : [['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']];
     sources.innerHTML = '<div class="source-heading"><div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新搜索',self.e.bind(self))) + '</div>' +
+      '<div class="source-search-status" role="status" hidden></div>' +
       '<span class="source-progress-status menu-note" data-source-progress-status role="status"></span>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
       '<div class="source-warnings">' + ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) + '</div>' +
       '<div class="source-filterbar' + (tv ? ' source-filterbar-tv' : '') + '">' + fields.map(function (pair) { return self.button('source-filter-' + pair[0], '', 'data-source-filter="' + pair[0] + '"'); }).join('') + (tv ? this.button('source-sort',sourceFilterMarkup('sort','集数正序',self.e.bind(self))) : '') + this.button('source-reset',sourceFilterMarkup('reset','重置筛选',self.e.bind(self))) + '</div><div class="source-filter-options" hidden></div><section class="source-resume-section" data-source-resume-section hidden><strong class="source-resume-heading">已有播放进度种子</strong><div class="source-resume-row" data-source-resume-row></div></section><div class="source-results"></div>';
-    sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll); };
+    sources.querySelector('[data-focus="source-refresh"]').onclick = function () { self.findSources(self.sourceBrowseAll, true); };
     sources.querySelector('[data-focus="source-reset"]').onclick = function () { Object.keys(f).forEach(function (key) { f[key] = key === 'order' ? 'asc' : 'all'; }); self.updateSources(); };
     var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.onclick = function () { f.order = f.order === 'asc' ? 'desc' : 'asc'; self.updateSources(); };
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) { button.onclick = function () { self.sourceFilter(this.getAttribute('data-source-filter')); }; });
     this.updateSources();
+    this.paintSourceSearchStatus();
     if (this.refreshSourceProgress) this.refreshSourceProgress();
   };
   Catalog.prototype.sourceFilter = function (field) {

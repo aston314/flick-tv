@@ -9,8 +9,8 @@
   Catalog.prototype.movieSourcesCurrent=function(state){
     return this.movieSources===state&&this.active&&this.sourceOpen&&this.sourceMode==='torrent'&&this.generation===state.generation&&this.sourceGeneration===state.sourceGeneration;
   };
-  Catalog.prototype.startMovieSources=function(identity){
-    var self=this,state={identity:identity,generation:this.generation,sourceGeneration:this.sourceGeneration,listRequest:null,sites:[],rendered:false,order:{},nextOrder:0};
+  Catalog.prototype.startMovieSources=function(identity,refresh){
+    var self=this,state={identity:identity,forceRefresh:!!refresh,generation:this.generation,sourceGeneration:this.sourceGeneration,listRequest:null,sites:[],rendered:false,order:{},nextOrder:0};
     this.movieSources=state;this.sourceFilters={quality:'all',provider:'all',codec:'all',release:'all',season:'all',episode:'all',order:'asc'};
     this.sourceProgress={};this.sourceProgressError=false;
     function load(){
@@ -29,19 +29,20 @@
     var self=this,sources=this.sourceLayer.querySelector('.catalog-sources');
     sources.setAttribute('aria-busy','false');
     sources.innerHTML='<div class="catalog-message"><strong>种子来源暂时无法加载</strong><p class="menu-error">'+this.e(error?error.message:'请重试')+'</p>'+this.button('catalog-source-retry','重试')+'</div>';
-    sources.querySelector('button').onclick=function(){self.findSources();};
+    sources.querySelector('button').onclick=function(){self.findSources(false,true);};
     if(!this.sourceSuspended)this.options.focus('catalog-source-retry');
   };
   Catalog.prototype.loadMovieSource=function(state,site){
     if(!this.movieSourcesCurrent(state)||site.request)return;
     var self=this,revision=++site.revision;site.loading=true;site.error=null;
     this.paintMovieProviders(state);
-    var request=this.options.request('/api/catalog/sources?provider='+encodeURIComponent(site.id),'POST',state.identity,function(error,result){
+    var request=this.options.request('/api/catalog/sources?provider='+encodeURIComponent(site.id)+((state.forceRefresh||revision>1)?'&refresh=1':''),'POST',state.identity,function(error,result){
       if(!self.movieSourcesCurrent(state)||revision!==site.revision)return;
       site.request=null;site.loading=false;
       var provider=result&&result.providers&&result.providers[0];
       if(!error&&(!result||!Array.isArray(result.items)))error=new Error('来源结果不完整，请重试');
       if(!error&&provider&&provider.status==='error')error=new Error(provider.message||'暂时无法连接');
+      site.searchedAt=result&&result.searchedAt;site.cached=!!(result&&result.cached);
       if(error)site.error=error.message;else{site.items=result.items;site.imdb=result.imdbId;site.fixture=result.fixture;}
       self.refreshMovieSources(state);
     });site.request=request;
@@ -67,11 +68,11 @@
     var sources=this.sourceLayer.querySelector('.catalog-sources'),active=typeof document!=='undefined'?document.activeElement:null;
     var focus=active&&active.getAttribute('data-focus')||'',oldTop=active&&active.getBoundingClientRect?active.getBoundingClientRect().top:0,scroll=sources.scrollTop;
     var hadItems=!!(this.sourceData&&this.sourceData.items&&this.sourceData.items.length),self=this;
-    this.sourceData={items:Model.merge(state.sites.map(function(s){return s.items;})),providers:state.sites.map(function(s){return{name:s.name,status:s.loading?'loading':s.error?'error':'ok',count:s.items.length};}),loading:state.sites.some(function(s){return s.loading;}),imdbId:'',fixture:state.sites.some(function(s){return s.fixture;})};
+    this.sourceData={items:Model.merge(state.sites.map(function(s){return s.items;})),providers:state.sites.map(function(s){return{name:s.name,status:s.loading?'loading':s.error?'error':'ok',count:s.items.length,searchedAt:s.searchedAt,cached:s.cached};}),loading:state.sites.some(function(s){return s.loading;}),imdbId:'',fixture:state.sites.some(function(s){return s.fixture;})};
     state.sites.forEach(function(s){if(s.imdb)self.sourceData.imdbId=s.imdb;});
     if(!state.rendered){this.renderSources();state.rendered=true;}
     else this.updateSources();
-    this.paintMovieProviders(state);sources.setAttribute('aria-busy',String(this.sourceData.loading));
+    this.paintMovieProviders(state);this.paintSourceSearchStatus();sources.setAttribute('aria-busy',String(this.sourceData.loading));
     // A previous generation's callback cannot move focus. New items retain the
     // selected hash even if higher quality groups have arrived above it.
     if(!this.sourceSuspended){

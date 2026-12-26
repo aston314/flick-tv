@@ -126,7 +126,7 @@ func TestMovieSearchRunsAPIBayAlongsideExistingSources(t *testing.T) {
 	s.yts = upstream.URL + "/yts"
 	s.torrentio = upstream.URL
 	s.apibay = upstream.URL + "/q.php"
-	result := s.search(context.Background(), "movie", "tt0816692")
+	result := s.search(context.Background(), "movie", "tt0816692", false)
 	if !apibayCalled.Load() || len(result.Providers) != 3 || len(result.Items) != 3 || result.Partial {
 		t.Fatalf("API Bay was not merged with existing indexes: %+v", result)
 	}
@@ -200,7 +200,7 @@ func TestMovieProviderFailuresAreClassifiedAndNotCached(t *testing.T) {
 		var calls atomic.Int32
 		s.client.Transport = subtitleTransport(func(r *http.Request) (*http.Response, error) { calls.Add(1); return nil, cause })
 		for i := 0; i < 2; i++ {
-			r := s.movieProvider(context.Background(), "torrentio", "tt0816692")
+			r := s.movieProvider(context.Background(), "torrentio", "tt0816692", false)
 			expected := "connection"
 			if errors.Is(cause, context.DeadlineExceeded) {
 				expected = "timeout"

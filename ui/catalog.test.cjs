@@ -606,3 +606,13 @@ test('upcoming air dates stay visible but cannot start a source search',()=>{
  assert.deepEqual(requests,['sources','sources'],'undated episodes beyond the last scheduled upcoming episode cannot start playback');
  assert.equal(toasts.at(-1),'该集尚未排期，暂不可播放');
 });
+
+test('search status exposes the actual per-source time, cache and failure, no fabricated timestamp',()=>{
+ const c=Object.create(Catalog.prototype), stamp=new Date(2026,11,26,10,24,22).getTime();
+ assert.equal(c.sourceSearchStatus({providers:[{name:'EZTV',status:'ok',count:1}],searchedAt:stamp,cached:true}),'EZTV · 12-26 10:24:22（缓存）');
+ assert.equal(c.sourceSearchStatus({providers:[{name:'EZTV',status:'ok',count:1}],searchedAt:stamp,cached:false}),'EZTV · 12-26 10:24:22（新查询）');
+ assert.equal(c.sourceSearchStatus({providers:[{name:'EZTV',status:'partial'}],searchedAt:stamp,cached:false}),'EZTV · 12-26 10:24:22（部分结果）');
+ assert.equal(c.sourceSearchStatus({providers:[{name:'EZTV',status:'error'}],searchedAt:stamp,cached:false}),'EZTV · 12-26 10:24:22（查询失败）');
+ assert.equal(c.sourceSearchStatus({providers:[{name:'旧接口',status:'ok'}]}),'');
+ assert.match(c.sourceSearchStatus({providers:[{name:'A',status:'loading'},{name:'B',status:'ok',searchedAt:stamp,cached:true}]}),/A · 正在搜索 · B · 12-26 10:24:22（缓存）/);
+});

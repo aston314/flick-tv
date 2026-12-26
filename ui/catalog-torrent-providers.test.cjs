@@ -86,3 +86,13 @@ test('duplicate resource identities with conflicting episode claims are excluded
  assert.equal(Model.group(merged,'tv',{season:'all',episode:'all'}).length,0);
  assert.equal(Model.group(merged,'tv',{season:'1',episode:'2'}).length,0);
 });
+
+test('torrent provider name and result share a single horizontal status line',()=>{
+ const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'app.css'),'utf8');
+ const copy=css.match(/\.source-provider-copy\s*\{([^}]+)\}/)[1];
+ assert.match(copy,/flex-direction:\s*row/);
+ assert.match(copy,/align-items:\s*center/);
+ assert.match(copy,/white-space:\s*nowrap/);
+ assert.doesNotMatch(copy,/flex-direction:\s*column/);
+ assert.match(css,/\.source-provider-label:before\s*\{[^}]*content:\s*"·"/);
+});

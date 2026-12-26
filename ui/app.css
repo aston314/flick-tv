@@ -746,11 +746,12 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-provider.is-error { color: var(--muted); border-color: var(--line); }
 /* Shared torrent provider cards, scoped away from online-video sources.
    Restrained cyan/amber state cues, with an explicit labelled retry action. */
-.source-provider-card { min-height: 58px; min-width: 160px; max-width: 100%; padding: 8px 12px; border-color: var(--line); background: rgba(21,29,54,.78); color: var(--muted); }
-.source-provider-indicator { display: flex; flex: 0 0 22px; width: 22px; height: 22px; align-items: center; justify-content: center; }
-.source-provider-indicator svg { display: block; width: 22px; height: 22px; }
-.source-provider-copy { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; line-height: 1.4; }
-.source-provider-name { color: var(--text); font-size: 17px; font-weight: 600; white-space: nowrap; }
+.source-provider-card { min-height: 50px; min-width: 0; max-width: 100%; padding: 5px 10px; gap: 7px; border-color: var(--line); background: rgba(21,29,54,.78); color: var(--muted); }
+.source-provider-indicator { display: flex; flex: 0 0 20px; width: 20px; height: 20px; align-items: center; justify-content: center; }
+.source-provider-indicator svg { display: block; width: 20px; height: 20px; }
+.source-provider-copy { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: row; align-items: center; gap: 6px; line-height: 1.4; white-space: nowrap; }
+.source-provider-name { color: var(--text); font-size: 16px; font-weight: 600; white-space: nowrap; }
+.source-provider-label:before { content: "·"; margin-right: 6px; color: var(--subtle); }
 .source-provider-label { color: var(--muted); font-size: 15px; white-space: nowrap; }
 .source-provider-card[data-provider-state="ready"] { border-color: rgba(113,217,233,.22); }
 .source-provider-card[data-provider-state="ready"] .source-provider-indicator,
@@ -762,7 +763,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-provider-card[data-provider-state="partial"] .source-provider-indicator,
 .source-provider-card[data-provider-state="partial"] .source-provider-label { color: var(--gold); }
 .source-provider-card[data-provider-state="loading"] .source-provider-indicator { color: var(--cyan); }
-.source-provider-card .source-provider-retry { display: inline-flex; flex: 0 0 auto; gap: 6px; align-items: center; justify-content: center; min-height: 38px; padding: 5px 10px; border: 1px solid rgba(185,199,255,.18); border-radius: 8px; background: var(--panel-3); color: var(--text); font-size: 16px; white-space: nowrap; }
+.source-provider-card .source-provider-retry { display: inline-flex; flex: 0 0 auto; gap: 6px; align-items: center; justify-content: center; min-height: 36px; padding: 4px 8px; border: 1px solid rgba(185,199,255,.18); border-radius: 8px; background: var(--panel-3); color: var(--text); font-size: 16px; white-space: nowrap; }
 .source-provider-card .source-provider-retry svg { width: 18px; height: 18px; }
 .source-provider-card .source-provider-retry[aria-busy="true"] { color: var(--muted); }
 .source-notice { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; padding: 8px 12px; border: 1px solid rgba(242,200,121,.15); border-radius: 9px; color: var(--muted); background: rgba(242,200,121,.04); font-size: 15px; line-height: 1.5; overflow-wrap: break-word; }

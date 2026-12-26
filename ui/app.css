@@ -899,6 +899,8 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .settings-category { position:relative; display:block; flex:0 0 auto; min-height:58px; padding:12px 18px; border:1px solid var(--line); border-radius:12px; background:var(--panel-2); color:var(--muted); text-align:left; font-size:20px; line-height:27px; cursor:pointer; }
 .settings-category + .settings-category { margin-top:14px; }
 .settings-category[aria-pressed="true"] { color:var(--cyan); background:rgba(113,217,233,.12); border-color:var(--cyan); }
+/* Selection remains visible by fill and text; the shared outer focus ring is the only border while focused. */
+.settings-category:focus, .settings-category.is-focused { border-color:transparent; }
 .settings-pane { flex:1; min-width:0; min-height:0; padding:10px 10px 22px; overflow-x:hidden; overflow-y:auto; }
 .settings-pane .settings-card { padding:18px; }
 .settings-pane .settings-card h2 { margin:0 0 18px; }

@@ -562,8 +562,8 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-state:focus { outline: 0; }
 /* Movie and series share a stationary stage-size backdrop. Only content scrolls. */
 .catalog-detail-hero { position: relative; z-index: 1; padding: 112px var(--detail-gutter) 28px; }
-.android-detail .catalog-detail-hero { padding-top: 32px; }
-.android-detail .catalog-detail-state { padding-top: 32px; }
+.android-detail .catalog-detail-hero { padding-top: var(--detail-gutter); }
+.android-detail .catalog-detail-state { padding-top: var(--detail-gutter); }
 .catalog-detail.detail-loading-page, .person-page.detail-loading-page { height: 100%; padding-bottom: 0; }
 .detail-loading-page > .catalog-detail-body, .detail-loading-page > .person-body { height: 100%; }
 .catalog-detail-state.catalog-detail-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; min-height: 300px; padding: 80px var(--detail-gutter); text-align: center; }

@@ -23,3 +23,11 @@ test('top-level TV page and full-bleed details use one content edge with focus c
   assert.match(css, /\.catalog-grid\[data-focus-columns="6"\] \{ grid-template-columns: repeat\(6,minmax\(0,1fr\)\); \}/);
   assert.match(css, /\.player-layer \{[^}]*left: var\(--sidebar-width\); top: 0; right: 0; bottom: 0;/);
 });
+
+test('Android detail hero and person top edge share the content gutter; desktop retains return toolbar space', () => {
+  assert.match(css,/\.android-detail \.catalog-detail-hero \{ padding-top: var\(--detail-gutter\); \}/);
+  assert.match(css,/\.android-detail \.catalog-detail-state \{ padding-top: var\(--detail-gutter\); \}/);
+  assert.match(person,/\.android-detail \.person-hero \{ padding-top: var\(--detail-gutter\); \}/);
+  const desktop=fs.readFileSync(require.resolve('./desktop-layout.css'),'utf8');
+  assert.match(desktop,/\.desktop-host \.catalog-detail-hero, \.desktop-host \.person-hero \{ padding:68px var\(--detail-gutter\) 20px; \}/);
+});

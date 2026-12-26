@@ -126,9 +126,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(after.backdropSmall-before.backdropSmall,desktop?0:1);
     assert.equal(after.backdropLarge-before.backdropLarge,desktop?1:0);
   }
+  async function checkDetailEdge(selector){
+    const g=await ev('(()=>{const h=document.querySelector('+JSON.stringify(selector)+'),s=getComputedStyle(h),r=h.getBoundingClientRect(),stage=document.getElementById("stage").getBoundingClientRect(),poster=h.querySelector(".catalog-detail-poster,.person-portrait"),p=poster.getBoundingClientRect(),scale=stage.width/document.getElementById("stage").offsetWidth;return {top:parseFloat(s.paddingTop),left:parseFloat(s.paddingLeft),posterTop:(p.top-stage.top)/scale,posterLeft:(p.left-stage.left)/scale,scroll:document.querySelector(".page-content").scrollTop,toolbarHidden:h.closest("section").querySelector(".catalog-detail-toolbar").hidden};})()');
+    assert.equal(g.left,desktop?16:22);assert.equal(g.top,desktop?68:g.toolbarHidden?22:112);
+    if(!desktop&&g.toolbarHidden&&g.scroll===0){assert.ok(Math.abs(g.posterTop-g.left)<1.1&&Math.abs(g.posterLeft-g.left)<1.1,JSON.stringify(g));}
+  }
   async function checkDetailBackdrop(name,series){
     await wait('document.querySelector(".catalog-backdrop.is-ready .catalog-backdrop-main")&&document.querySelector(".catalog-backdrop-main").naturalWidth>0&&!document.querySelector(".catalog-backdrop-placeholder")');
     const read=()=>ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector("img"),r=b.getBoundingClientRect(),s=document.getElementById("stage").getBoundingClientRect(),h=document.querySelector(".catalog-detail-hero"),p=document.querySelector(".catalog-detail-sections"),root=document.querySelector(".page-content"),st=getComputedStyle(i);return{rect:[r.left,r.top,r.width,r.height],stage:[s.left,s.top,s.width,s.height],dim:b.classList.contains("is-subdued"),opacity:parseFloat(st.opacity),filter:st.filter,position:getComputedStyle(b).position,heroPadding:parseFloat(getComputedStyle(h).paddingLeft),sectionsPadding:parseFloat(getComputedStyle(p).paddingLeft),scroll:root.scrollTop,images:b.querySelectorAll("img").length,focus:document.activeElement.getAttribute("data-focus")};})()');
+    await checkDetailEdge(".catalog-detail-hero");
     const bright=await read();assert.deepEqual(bright.rect,bright.stage);assert.equal(bright.position,'fixed');assert.equal(bright.dim,false);assert.ok(bright.opacity>.8&&bright.images===1,JSON.stringify(bright));assert.equal(bright.heroPadding,desktop?16:22);assert.equal(bright.sectionsPadding,bright.heroPadding);
     await wait('!document.getElementById("toast").classList.contains("is-visible")');
     await wait('!document.querySelector("[data-detail-progress]").hidden');
@@ -327,7 +333,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await snap('desktop-retina');
       await checkDelayedBackdrop();
       await checkDetailBackdrop('desktop-movie-backdrop',false);await snap('desktop-detail');
-      await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');
+      await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');await checkDetailEdge('.person-hero');
       await resize(1920,1080);let actor=await check(1920,1080);assert.ok(actor.cols>=wide.cols);
       await focus('.person-work-grid .catalog-card:nth-child(2)');
       await key(20);assert.equal(await ev('Array.from(document.querySelector(".person-work-grid").children).indexOf(document.activeElement)'),actor.cols+1);
@@ -384,7 +390,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const tvCanvas=await ev('(()=>{let s=document.getElementById("stage"),r=s.getBoundingClientRect();return {logical:s.offsetWidth,width:r.width,height:r.height};})()');
     assert.deepEqual(tvCanvas,{logical:1280,width:Number(width),height:Number(height)});
     // Movie: pending state survives later provider redraw; use the real TV key entry.
-    await checkDelayedBackdrop(); await checkDetailBackdrop('movie-backdrop',false);await select('[data-focus="catalog-find"]');
+    await ev('window.FlickTVApp.getPlatform=()=> "android"');
+    await checkDelayedBackdrop(); await checkDetailBackdrop('movie-backdrop',false);
+    await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');await checkDetailEdge('.person-hero');await snap('android-person-compact');await back();
+    await ev('delete window.FlickTVApp.getPlatform');await select('[data-focus="catalog-find"]');
     const hash='b'.repeat(40),download='[data-focus="catalog-download-'+hash+'"]';
     await select(download);
     await metricWait(m=>m.downloads===1);
@@ -413,7 +422,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-focus")==='+JSON.stringify(tail.last));
     await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
     assert.equal(await ev('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-provider")'),'home');
-    await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');await checkDetailBackdrop('tv-backdrop',true); await select('[data-focus="catalog-find"]');
+    await ev('window.FlickTVApp.getPlatform=()=> "android"');
+    await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');await checkDetailBackdrop('tv-backdrop',true);
+    await ev('delete window.FlickTVApp.getPlatform');await select('[data-focus="catalog-find"]');
     await wait('!!document.querySelector(".source-resume-episode")');
     // An open filter must remain usable after a delayed provider returns.
     await select('[data-source-filter="quality"]');

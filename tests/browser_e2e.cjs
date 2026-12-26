@@ -81,6 +81,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(focused.outer,'none');assert.ok(focused.ring.includes('0px 0px 0px '+(desktop?3:5)+'px')&&!focused.ring.includes('inset'),JSON.stringify(focused));
     if(name)await snap(name);
   }
+  async function checkProviderAlignment(name){
+    await focus('[data-focus="catalog-provider-home"]');
+    const state=()=>ev('(()=>{const rail=document.querySelector(".catalog-provider-rail"),row=rail.parentElement,a=document.activeElement.getBoundingClientRect(),r=rail.getBoundingClientRect(),first=rail.firstElementChild.getBoundingClientRect(),heading=document.querySelector(".page-heading h1").getBoundingClientRect(),arrow=row.querySelector(".catalog-provider-before").getBoundingClientRect(),scale=r.width/rail.offsetWidth;return {delta:(first.left-heading.left)/scale,left:rail.scrollLeft,max:rail.scrollWidth-rail.clientWidth,visible:a.left>=r.left+(row.classList.contains("has-before")?arrow.width:0)+(document.documentElement.classList.contains("desktop-host")?3:6)*scale-1&&a.right<=r.right-(document.documentElement.classList.contains("desktop-host")?3:6)*scale+1,count:rail.children.length,before:row.classList.contains("has-before"),after:row.classList.contains("has-after")};})()');
+    const head=await state();assert.ok(Math.abs(head.delta)<1.1&&head.left<=1&&!head.before&&head.visible,JSON.stringify(head));
+    await snap(name);
+    if(head.max>1){
+      for(let i=1;i<head.count;i++){await key(22);const x=await state();assert.ok(x.visible,JSON.stringify(x));}
+      const tail=await state();assert.ok(tail.before&&!tail.after&&tail.max-tail.left<=2,JSON.stringify(tail));
+      for(let i=1;i<head.count;i++){await key(21);const x=await state();assert.ok(x.visible,JSON.stringify(x));}
+      const returned=await state();assert.ok(Math.abs(returned.delta)<1.1&&returned.left<=1&&!returned.before,JSON.stringify(returned));
+    }
+  }
   async function checkSearchRing(name){
     const search='[data-focus="catalog-search-toggle"]';
     await focus('.catalog-filter-row:first-child .catalog-button[aria-pressed="true"]');
@@ -194,6 +206,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key(22);
     assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none','previous poster ring must clear');
     await posterRing('.catalog-grid .catalog-card:nth-child(2)');
+    assert.ok(await ev('Math.abs(document.querySelector(".catalog-filter-row .catalog-button").getBoundingClientRect().left-document.querySelector(".page-heading h1").getBoundingClientRect().left)<1.5'),'movie filter alignment unchanged');
     await checkSearchRing('movie-search-focus');await focus('.catalog-grid .catalog-card:nth-child(2)');
     if(desktop){
       assert.equal(await ev('window.FlickDesktop&&document.documentElement.classList.contains("desktop-host")'),true);
@@ -228,7 +241,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.match(await active(),/^catalog-source-/);
       await back();await back();
       await select('[data-page="shows"]');await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
-      await checkSearchRing('desktop-tv-search-focus');
+      await checkSearchRing('desktop-tv-search-focus');await checkProviderAlignment('desktop-platform-alignment');
       await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
       await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');
       await resize(800,450);await snap('desktop-episode-small');
@@ -287,7 +300,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await checkPosterTitles('.tv-home-rail .catalog-card');
     await key(22);assert.match(await active(),/^tv-home-/);
     await posterRing('.tv-home-rail .catalog-card:first-child','tv-poster-rounded-focus');
-    await checkSearchRing('tv-search-focus');
+    await checkSearchRing('tv-search-focus');await checkProviderAlignment('tv-platform-alignment');
     // The TV platform rail uses real production choices, not simulated labels.
     await focus('[data-focus="catalog-provider-home"]');
     const railState=()=>ev('(()=>{var rail=document.querySelector(".catalog-provider-rail"),row=rail.parentElement,buttons=Array.from(rail.querySelectorAll(".focusable")),a=document.activeElement.getBoundingClientRect(),b=rail.getBoundingClientRect();return {count:buttons.length,last:buttons[buttons.length-1].getAttribute("data-focus"),first:buttons[0].getAttribute("data-focus"),left:rail.scrollLeft,max:rail.scrollWidth-rail.clientWidth,visible:a.left>=b.left-1&&a.right<=b.right+1,before:row.classList.contains("has-before"),after:row.classList.contains("has-after")};})()');

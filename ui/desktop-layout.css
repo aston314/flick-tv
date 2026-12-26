@@ -52,6 +52,7 @@
 .desktop-host .catalog-provider-rail { padding:5px; }
 .desktop-host .catalog-provider-rail .catalog-button { margin:0 8px 0 0; }
 .desktop-host .catalog-provider-edge { flex-basis:14px; width:14px; }
+.desktop-host .catalog-provider-before { width:14px; }
 .desktop-host .catalog-provider-edge svg { width:14px; height:18px; }
 .desktop-host .catalog-count, .desktop-host .catalog-notice, .desktop-host .library-notice { font-size:13px; }
 .desktop-host .catalog-count { padding-top:7px; }

@@ -477,12 +477,14 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-filter-row { display: flex; align-items: flex-start; margin-bottom: 8px; }
 .catalog-filter-choices { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; }
 .catalog-filter-choices .catalog-button { min-height: 48px; margin: 0 12px 12px 0; padding: 9px 16px; border-radius: 99px; font-size: var(--control-font-size); }
-/* Platform filters remain inline; side indicators sit outside the focus-safe scroll viewport. */
-.catalog-provider-row { align-items: center; margin: -8px -7px 8px; }
+/* Platform buttons align with the heading at scroll start. The leading
+   indicator overlays only scrolled content; the trailing indicator stays outside. */
+.catalog-provider-row { position: relative; align-items: center; margin: -8px -7px 8px -8px; }
 .catalog-provider-rail { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 8px; }
 .catalog-provider-rail .catalog-button { flex: 0 0 auto; white-space: nowrap; margin: 0 12px 0 0; }
 .catalog-provider-rail .catalog-button:last-child { margin-right: 0; }
 .catalog-provider-edge { visibility: hidden; flex: 0 0 18px; width: 18px; color: var(--muted); line-height: 1; pointer-events: none; }
+.catalog-provider-before { position: absolute; z-index: 2; left: 0; top: 50%; transform: translateY(-50%); width: 18px; background: linear-gradient(90deg, var(--bg) 80%, transparent); }
 .catalog-provider-edge svg { display: block; width: 18px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .catalog-provider-row.has-before .catalog-provider-before, .catalog-provider-row.has-after .catalog-provider-after { visibility: visible; }
 .catalog-count { color: var(--muted); font-size: 16px; padding: 10px 0 0 12px; white-space: nowrap; }

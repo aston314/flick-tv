@@ -400,7 +400,11 @@
       else if (target) {
         var view = rail.getBoundingClientRect(), item = target.getBoundingClientRect();
         var scale = view.width / rail.offsetWidth || 1, safe = 8 * scale;
-        if (item.left < view.left + safe) rail.scrollLeft -= (view.left + safe - item.left) / scale;
+        // The leading arrow no longer reserves blank layout space at scroll start.
+        // Once scrolled, leave its actual width plus focus-ring clearance.
+        var before = row.querySelector('.catalog-provider-before');
+        var leftSafe = safe + (rail.scrollLeft > 1 && before ? (before.offsetWidth || 0) * scale : 0);
+        if (item.left < view.left + leftSafe) rail.scrollLeft -= (view.left + leftSafe - item.left) / scale;
         else if (item.right > view.right - safe) rail.scrollLeft += (item.right - view.right + safe) / scale;
       }
       if (this.view) this.view.providerScroll = rail.scrollLeft;
@@ -511,7 +515,7 @@
       if (node === rail.firstElementChild) rail.scrollLeft = 0;
       else if (node === rail.lastElementChild) rail.scrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
       this.view.providerScroll = rail.scrollLeft;
-      this.refreshProviderRail();
+      this.refreshProviderRail(true);
     }
     if (this.active && this.platformBrowser && this.platformOnFocus) { this.platformOnFocus(node); return; }
     if (this.active && this.person && this.personOnFocus) { this.personOnFocus(node); return; }

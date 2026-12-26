@@ -81,6 +81,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(focused.outer,'none');assert.ok(focused.ring.includes('0px 0px 0px '+(desktop?3:5)+'px')&&!focused.ring.includes('inset'),JSON.stringify(focused));
     if(name)await snap(name);
   }
+  async function checkSearchRing(name){
+    const search='[data-focus="catalog-search-toggle"]';
+    await focus('.catalog-filter-row:first-child .catalog-button[aria-pressed="true"]');
+    const common=await ev('getComputedStyle(document.activeElement).boxShadow');
+    assert.ok(common.includes('0px 0px 0px '+(desktop?3:6)+'px'),common);
+    await key(19);assert.equal(await active(),'catalog-search-toggle');
+    const ring=await ev('(()=>{const b=document.activeElement,s=getComputedStyle(b),r=b.getBoundingClientRect(),stage=document.getElementById("stage").getBoundingClientRect(),scale=stage.width/document.getElementById("stage").offsetWidth;return {shadow:s.boxShadow,border:s.borderColor,radius:s.borderRadius,clearance:Math.min(stage.right-r.right,r.top-stage.top)/scale};})()');
+    assert.equal(ring.shadow,common,'search button must not override shared focus thickness');
+    assert.equal(ring.radius,'50%');assert.equal(ring.border,'rgba(0, 0, 0, 0)');
+    assert.ok(ring.clearance>=(desktop?3:6),JSON.stringify(ring));
+    await snap(name);
+    await key(20);assert.match(await active(),/^catalog-(category|provider)-/);
+    assert.equal(await ev('getComputedStyle(document.querySelector('+JSON.stringify(search)+')).boxShadow'),'none','search focus ring clears immediately');
+  }
   async function checkLibraryBadges(){
     await select('[data-page="library"]');await select('[data-focus="library-continue"]');
     await wait('!!document.querySelector("[data-id=fixture-1] .library-episode-badge")');
@@ -180,6 +194,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key(22);
     assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none','previous poster ring must clear');
     await posterRing('.catalog-grid .catalog-card:nth-child(2)');
+    await checkSearchRing('movie-search-focus');await focus('.catalog-grid .catalog-card:nth-child(2)');
     if(desktop){
       assert.equal(await ev('window.FlickDesktop&&document.documentElement.classList.contains("desktop-host")'),true);
       await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
@@ -213,6 +228,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.match(await active(),/^catalog-source-/);
       await back();await back();
       await select('[data-page="shows"]');await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
+      await checkSearchRing('desktop-tv-search-focus');
       await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
       await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');
       await resize(800,450);await snap('desktop-episode-small');
@@ -271,6 +287,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await checkPosterTitles('.tv-home-rail .catalog-card');
     await key(22);assert.match(await active(),/^tv-home-/);
     await posterRing('.tv-home-rail .catalog-card:first-child','tv-poster-rounded-focus');
+    await checkSearchRing('tv-search-focus');
     // The TV platform rail uses real production choices, not simulated labels.
     await focus('[data-focus="catalog-provider-home"]');
     const railState=()=>ev('(()=>{var rail=document.querySelector(".catalog-provider-rail"),row=rail.parentElement,buttons=Array.from(rail.querySelectorAll(".focusable")),a=document.activeElement.getBoundingClientRect(),b=rail.getBoundingClientRect();return {count:buttons.length,last:buttons[buttons.length-1].getAttribute("data-focus"),first:buttons[0].getAttribute("data-focus"),left:rail.scrollLeft,max:rail.scrollWidth-rail.clientWidth,visible:a.left>=b.left-1&&a.right<=b.right+1,before:row.classList.contains("has-before"),after:row.classList.contains("has-after")};})()');

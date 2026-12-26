@@ -84,7 +84,7 @@ button { font: inherit; color: inherit; }
 .page-heading { display: flex; align-items: center; }
 .catalog-search-toggle { display: block; flex: 0 0 36px; width: 36px; height: 36px; margin-left: 18px; padding: 5px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-2); color: var(--muted); cursor: pointer; }
 .catalog-search-toggle svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.catalog-search-toggle.focusable:focus, .catalog-search-toggle.focusable.is-focused { box-shadow: 0 0 0 2px var(--cyan), 0 0 12px rgba(113,217,233,.32); }
+/* Search uses the same shared focus ring as other buttons (TV and desktop). */
 .catalog-search-toggle[aria-expanded="true"] { color: var(--cyan); border-color: rgba(113,217,233,.35); background: rgba(113,217,233,.1); }
 .eyebrow { color: var(--cyan); font-size: 11px; letter-spacing: .19em; }
 h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }

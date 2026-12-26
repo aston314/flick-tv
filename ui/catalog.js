@@ -882,12 +882,13 @@
     sources.querySelector('.source-results').innerHTML = groups.map(function (group,index) {
       return '<section class="source-group"><div class="source-group-heading"><strong>' + self.e(group.label) + '</strong><span>' + group.items.length + ' 个版本</span></div><div class="source-grid" data-focus-columns="2">' + group.items.map(function (item) {
         var i = self.visibleSources.length; self.visibleSources.push(item);
+        var downloadPending = downloadEnabled && self.sourceDownloadPending(item,preferences.downloadClient);
         var meta = [item.size ? self.e(item.size) : '', '<span class="source-card-seeders">' + self.e('做种 ' + (item.seeders || 0)) + '</span>', '<span class="source-card-peers">' + self.e('连接 ' + (item.peers || 0)) + '</span>', item.audio ? self.e(item.audio + ' 声道') : '', item.bitDepth ? self.e(item.bitDepth + ' bit') : ''].filter(function (v) { return !!v; }).join(' · ');
         var quality = String(item.quality || '').trim();
         if (/^(unknown|other|n\/?a|未标注|未知|其他|清晰度未知)$/i.test(quality)) quality = '';
         var tags = [item.pack ? '合集' : '',item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });
         var mediaTags = window.FlickSourceModel.mediaTags(item).map(function (tag) { return '<span class="source-card-tag-media">' + self.e(tag) + '</span>'; }).join('');
-        return '<div class="source-card-shell' + (downloadEnabled ? ' has-download' : '') + '" data-source-shell="' + i + '"><button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + (mediaTags ? ' has-media-tags' : '') + '" data-focus="catalog-source-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + meta + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + mediaTags + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button>' + (downloadEnabled ? '<button type="button" class="source-card-download focusable" data-focus="catalog-download-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source-download="' + i + '" aria-label="下载此种子"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>下载</span></button>' : '') + '</div>';
+        return '<div class="source-card-shell' + (downloadEnabled ? ' has-download' : '') + '" data-source-shell="' + i + '"><button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + (mediaTags ? ' has-media-tags' : '') + '" data-focus="catalog-source-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + meta + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + mediaTags + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button>' + (downloadEnabled ? '<button type="button" class="source-card-download focusable" data-focus="catalog-download-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source-download="' + i + '" aria-label="下载此种子"'+(downloadPending?' aria-busy="true"':'')+'>'+self.sourceDownloadMarkup(downloadPending)+'</button>' : '') + '</div>';
       }).join('') + '</div></section>';
     }).join('') || this.torrentEmptyCard(window.FlickSourceModel.emptySearchPresentation(data));
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
@@ -900,32 +901,73 @@
     }; });
     if (this.paintSourceProgress) this.paintSourceProgress();
   };
+  Catalog.prototype.sourceDownloadMarkup = function (busy) {
+    return busy ? '<span>正在提交…</span>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>下载</span>';
+  };
+  Catalog.prototype.sourceDownloadClient = function () {
+    var preferences = this.options.preferences ? this.options.preferences() || {} : {};
+    return preferences.downloadClient || '';
+  };
+  Catalog.prototype.sourceDownloadKey = function (item, client) {
+    // Hash the actual submission magnet first (including base32 and case
+    // normalization), falling back to the source ID when necessary.
+    var hash = window.FlickSourceModel.hash({magnet:item.magnet}) || window.FlickSourceModel.hash(item);
+    return String(client) + ':' + (hash || String(item.magnet || ''));
+  };
+  Catalog.prototype.sourceDownloadPending = function (item, client) {
+    return !!(this.sourceDownloadRequests && this.sourceDownloadRequests[this.sourceDownloadKey(item,client)]);
+  };
   Catalog.prototype.downloadSourceItem = function (selected, button) {
     if (!selected || !selected.magnet || !this.options.downloadMagnet) {
       if (this.options.toast) this.options.toast('此结果没有可提交的磁力链接');
       return;
     }
-    if(button.getAttribute&&button.getAttribute('aria-busy')==='true')return;
-    var self=this, original=button.innerHTML;
+    var self=this, client=this.sourceDownloadClient(), key=this.sourceDownloadKey(selected,client);
+    var requests=this.sourceDownloadRequests || (this.sourceDownloadRequests=Object.create(null));
+    if(requests[key])return;
+    var original=button.innerHTML, operation={};
+    requests[key]=operation;button.flickDownloadOperation=operation;
     if(button.setAttribute)button.setAttribute('aria-busy','true');
-    button.innerHTML='<span>正在提交…</span>';
-    this.options.downloadMagnet(selected.magnet,function(error,result){
-      if(button.removeAttribute)button.removeAttribute('aria-busy');
-      button.innerHTML=original;
+    button.innerHTML=this.sourceDownloadMarkup(true);
+    function finished(error,result){
+      if(requests[key]!==operation)return;
+      delete requests[key];
+      if(button.flickDownloadOperation===operation){
+        delete button.flickDownloadOperation;
+        if(button.removeAttribute)button.removeAttribute('aria-busy');
+        button.innerHTML=original;
+      }
+      // Slow providers, filters and dialog returns can all replace the old
+      // button. Restore any currently rendered button for this same operation.
+      if(self.sourceDownloadClient()===client && self.sourceLayer && self.sourceLayer.querySelectorAll){
+        Array.prototype.forEach.call(self.sourceLayer.querySelectorAll('[data-source-download]'),function(node){
+          var item=(self.visibleSources||[])[Number(node.getAttribute('data-source-download'))];
+          if(!item||self.sourceDownloadKey(item,client)!==key)return;
+          node.removeAttribute('aria-busy');node.innerHTML=self.sourceDownloadMarkup(false);
+        });
+      }
       if(self.options.toast)self.options.toast(error?'下载任务提交失败：'+error.message:'已提交到'+(result&&result.client==='aria2'?'Aria2':'qBittorrent'));
-    });
+    }
+    try{this.options.downloadMagnet(selected.magnet,finished);}catch(error){finished(error);}
   };
-  Catalog.prototype.playSourceItem = function (selected, returnFocus) {
+  Catalog.prototype.playSourceItem = function (selected, returnFocus, resumeEntry) {
     if (!selected || !this.options.playMagnet || !this.detail) return;
     var t=this.detail,data=this.sourceData||{},identity=this.sourceIdentity||{};
-    this.options.playMagnet(selected.magnet,returnFocus,{
+    // A TV pack can have several history records for the same seed. Carry the
+    // selected record separately from normal subtitle/playback metadata.
+    var resumeTarget=t.kind==='tv'&&(selected.pack||selected.seriesPack)&&resumeEntry?{
+      hash:resumeEntry.hash,fileId:resumeEntry.fileId||'',season:resumeEntry.season,episode:resumeEntry.episode
+    }:null;
+    var context={
       kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,originalLanguage:t.originalLanguage || '',
       title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,backdropThumbnailUrl:t.backdropThumbnailUrl,year:t.year,score:t.score,
       season:selected.seriesPack ? 0 : selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
       episode:selected.seriesPack ? 0 : selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,
       episodeName:selected.seriesPack ? '' : (this.selectedEpisode || {}).episodeName || '',
       torrentRelease:{title:selected.title || '',filename:selected.filename || selected.title || '',quality:selected.quality || '',release:selected.release || '',provider:selected.provider || '',season:Number(selected.season)||0,episode:Number(selected.episode)||0}
-    });
+    };
+    if(resumeTarget)this.options.playMagnet(selected.magnet,returnFocus,context,resumeTarget);
+    else this.options.playMagnet(selected.magnet,returnFocus,context);
   };
   Catalog.prototype.back = function () {
     if (!this.active) return false;

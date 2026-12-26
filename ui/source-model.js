@@ -72,10 +72,35 @@
       var row = rows.slice().sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(b.progress || 0) - Number(a.progress || 0); })[0];
       if (!row.completed && !(Number(row.position) > 0 && Number(row.duration) > 0)) return;
       seen[key] = true;
-      result.push({item:item,hash:key,progress:row.completed ? 100 : Math.max(0,Math.min(100,Number(row.progress || 0)*100)),updatedAt:Number(row.updatedAt || 0),position:Number(row.position || 0),duration:Number(row.duration || 0),completed:!!row.completed,episode:Number(row.episode || 0),season:Number(row.season || 0)});
+      result.push({item:item,hash:key,fileId:typeof row.fileId==='string'?row.fileId:'',progress:row.completed ? 100 : Math.max(0,Math.min(100,Number(row.progress || 0)*100)),updatedAt:Number(row.updatedAt || 0),position:Number(row.position || 0),duration:Number(row.duration || 0),completed:!!row.completed,episode:Number(row.episode || 0),season:Number(row.season || 0)});
     });
     result.sort(function (a,b) { return b.updatedAt-a.updatedAt || b.progress-a.progress || a.hash.localeCompare(b.hash); });
     return result;
+  }
+  // A saved file ID is stronger than a filename guess, but only inside the same
+  // torrent and with no contradiction in the recorded episode. Old history
+  // without a file ID may resume only a unique, explicitly parsed season/episode.
+  function resumeFile(resolvedHash, target, videos, parseEpisode) {
+    if (!target) return null;
+    var expected = hash({hash:target.hash}), actual = hash({hash:resolvedHash});
+    if (!expected || expected !== actual) return null;
+    var season = Number(target.season) || 0, episode = Number(target.episode) || 0;
+    var fileID = String(target.fileId || ''), match = /^([a-f0-9]{40}):(0|[1-9][0-9]*)$/i.exec(fileID);
+    var index = match ? Number(match[2]) : null;
+    if (fileID && (!match || match[1].toLowerCase() !== expected || !isFinite(index) || index > 2147483647)) return null;
+    if (!fileID && !(season > 0 && episode > 0)) return null;
+    var matches = (videos || []).filter(function (file) {
+      var fileIndex=Number(file.index);
+      if(file.index==null||!isFinite(fileIndex)||fileIndex<0||Math.floor(fileIndex)!==fileIndex)return false;
+      var info = parseEpisode(file, 0);
+      if (fileID) {
+        return file.index != null && Number(file.index) === index &&
+          !(season > 0 && info.season > 0 && info.season !== season) &&
+          !(episode > 0 && info.episode > 0 && info.episode !== episode);
+      }
+      return info.season === season && info.episode === episode;
+    });
+    return matches.length === 1 ? matches[0] : null;
   }
   function options(items, field) {
     var seen = {}, result = [];
@@ -149,5 +174,5 @@
     if((data.items||[]).length) return {tone:'empty',title:'当前筛选没有结果',detail:'可以调整季集或重置筛选，查看其他版本。'};
     return {tone:'empty',title:'没有找到匹配的种子',detail:'来源已完成搜索，可稍后重新搜索。'};
   }
-  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, merge:merge, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
+  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, resumeFile:resumeFile, merge:merge, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
 }));

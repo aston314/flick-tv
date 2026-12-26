@@ -165,7 +165,7 @@
       document.querySelector('.topbar').hidden = enabled;
       player.resize();
     },
-    playMagnet: function (magnet, returnTarget, subtitleContext) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext); },
+    playMagnet: function (magnet, returnTarget, subtitleContext, resumeTarget) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext, resumeTarget); },
     downloadMagnet: function (magnet, done) { request('/api/downloaders/add','POST',{magnet:magnet},done); },
     playOnline: function (item) { catalog.suspendSources(); player.open(item, [item]); }
   });
@@ -754,7 +754,7 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden && state.preparing && window.FlickTVApp) closeDialog(); });
   window.addEventListener('pagehide', function () { if (state.preparing) preparation.cancel(); });
-  function resolveTorrent(input, returnTarget, subtitleContext) {
+  function resolveTorrent(input, returnTarget, subtitleContext, resumeTarget) {
     if (state.busy) return;
     input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
     state.dialogReturnFocus = returnTarget || state.focused;
@@ -766,7 +766,12 @@
       state.busy = false;
       if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; var ring=dialog.querySelector('.loading-spinner');if(ring)ring.hidden=true;return; }
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
-      var requestedSeason = Number(subtitleContext && subtitleContext.season) || 0;
+      var matchedResumeFile = window.FlickSourceModel.resumeFile(resolved.infohash,resumeTarget,videos,window.FlickPlayerModel.torrentEpisodeInfo);
+      var resumeIndex = matchedResumeFile ? Number(matchedResumeFile.index) : null;
+      var requestedSeason = Number(matchedResumeFile && resumeTarget.season) || Number(subtitleContext && subtitleContext.season) || 0;
+      // Do not let stale detail selection override a matched history file.
+      // Keep history identity out of persisted subtitle context unless this
+      // exact file is actually selected and confirmed by the backend.
       var parsedEpisodes = videos.map(function (file) {
         return { index: Number(file.index), info: window.FlickPlayerModel.torrentEpisodeInfo(file, requestedSeason) };
       });
@@ -777,10 +782,16 @@
       packedEpisodes.forEach(function (entry) { packedEpisodeNumbers[entry.info.episode] = true; });
       var isSeasonPack = subtitleContext && subtitleContext.kind === 'tv' && requestedSeason > 0 && Object.keys(packedEpisodeNumbers).length > 1;
       var initiallySelected = {};
-      if (isSeasonPack) packedEpisodes.forEach(function (entry) { initiallySelected[entry.index] = true; });
-      if (videos.length !== 1) {
-        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>' + (isSeasonPack ? '已识别为第 ' + requestedSeason + ' 季合集，默认选中该季各集，可取消不想加入连续播放的集。' : '勾选想看的视频，可按顺序连续观看。') + '</p><div class="file-choices">' + videos.map(function (file, index) {
-          var selected = isSeasonPack ? !!initiallySelected[Number(file.index)] : index === 0;
+      if ((!resumeTarget || matchedResumeFile) && isSeasonPack) packedEpisodes.forEach(function (entry) { initiallySelected[entry.index] = true; });
+      if (matchedResumeFile) initiallySelected[resumeIndex] = true;
+      var requiresChoice = videos.length !== 1 || (!!resumeTarget && !matchedResumeFile);
+      if (requiresChoice) {
+        var selectionNote = resumeTarget ? (matchedResumeFile ?
+          '已定位上次观看的文件，保留勾选即可从该文件继续播放。' + (isSeasonPack ? ' 可取消不想加入连续播放的集。' : '') :
+          '无法准确匹配上次观看的文件，请手动选择要播放的视频。') :
+          isSeasonPack ? '已识别为第 ' + requestedSeason + ' 季合集，默认选中该季各集，可取消不想加入连续播放的集。' : '勾选想看的视频，可按顺序连续观看。';
+        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>' + selectionNote + '</p><div class="file-choices">' + videos.map(function (file, index) {
+          var selected = resumeTarget ? !!initiallySelected[Number(file.index)] : isSeasonPack ? !!initiallySelected[Number(file.index)] : index === 0;
           return '<label class="file-choice"><span class="file-selection-control"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (selected ? 'checked' : '') + '>'+Selection.icon()+'</span><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
         }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
         dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
@@ -792,30 +803,47 @@
       function startSelected(selected) {
         if (state.busy) return;
         if (!selected.length) { toast('请选择至少一个视频'); return; }
+        var resumePicked = matchedResumeFile && selected.indexOf(resumeIndex) >= 0;
+        var playbackContext=subtitleContext;
+        if(resumeTarget && subtitleContext){
+          playbackContext=Object.assign({},subtitleContext);
+          playbackContext.season=resumePicked ? Number(resumeTarget.season)||0 : Number((subtitleContext.torrentRelease||{}).season)||0;
+          playbackContext.episode=resumePicked ? Number(resumeTarget.episode)||0 : 0;
+          playbackContext.episodeName='';
+        }
         state.busy = true; if (start) { start.disabled = true; Loading.set(start,'正在准备播放…',true); }
         var ring=dialog.querySelector('.loading-spinner:not(.loading-spinner-small)');if(ring)ring.hidden=false;
         request('/api/torrent/start', 'POST', { input: input, files: selected }, function (error, result) {
           if (generation !== state.resolveGeneration) return;
           if (error) { selectionFailure('启动失败：' + error.message); return; }
+          if(resumePicked && (!result || window.FlickSourceModel.hash({hash:result.infohash})!==window.FlickSourceModel.hash({hash:resumeTarget.hash}))){
+            selectionFailure('启动结果与上次观看的种子不一致，请重新选择');return;
+          }
           loadLibrary(function (error) {
             if (generation !== state.resolveGeneration) return;
             if (error) { selectionFailure('媒体库加载失败，请重试'); return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
-            if (subtitleContext) queue.forEach(function (item) {
-              item.subtitleContext = Object.assign({},subtitleContext);
+            var exactResumeItem=resumePicked && queue.filter(function(item){return Number(item.index)===resumeIndex;})[0];
+            if(resumePicked && !exactResumeItem){selectionFailure('未能加载上次观看的文件，请重试');return;}
+            if (playbackContext) queue.forEach(function (item) {
+              var historicalIdentity=resumePicked && item===exactResumeItem;
+              item.subtitleContext = Object.assign({},playbackContext);
               if (item.subtitleContext.kind === 'tv') {
-                var parsedEpisode = episodeByFileIndex[Number(item.index)] || window.FlickPlayerModel.torrentEpisodeInfo(item, subtitleContext.season);
-                var episodeSeason = Number(parsedEpisode.season) || Number(item.season) || Number(subtitleContext.season) || 0;
-                var episodeNumber = Number(parsedEpisode.episode) || Number(item.episode) || (selected.length === 1 ? Number(subtitleContext.episode) : 0);
+                // On an explicit manual choice after a failed match, parse
+                // using the original seed season, not the mismatched history.
+                var parsedEpisode = resumeTarget && !resumePicked ? window.FlickPlayerModel.torrentEpisodeInfo(item,playbackContext.season) :
+                  episodeByFileIndex[Number(item.index)] || window.FlickPlayerModel.torrentEpisodeInfo(item, playbackContext.season);
+                var episodeSeason = (historicalIdentity && Number(resumeTarget.season)) || Number(parsedEpisode.season) || Number(item.season) || Number(playbackContext.season) || 0;
+                var episodeNumber = (historicalIdentity && Number(resumeTarget.episode)) || Number(parsedEpisode.episode) || Number(item.episode) || (selected.length === 1 ? Number(playbackContext.episode) : 0);
                 item.season = episodeSeason; item.episode = episodeNumber;
                 item.torrentEpisodeSeason = episodeSeason; item.torrentEpisodeNumber = episodeNumber;
                 if (episodeSeason) item.subtitleContext.season = episodeSeason;
                 if (episodeNumber) item.subtitleContext.episode = episodeNumber;
                 else delete item.subtitleContext.episode;
-                if ((subtitleContext.season && item.subtitleContext.season !== subtitleContext.season) ||
-                    (subtitleContext.episode && item.subtitleContext.episode !== subtitleContext.episode)) item.subtitleContext.episodeName = '';
+                if ((playbackContext.season && item.subtitleContext.season !== playbackContext.season) ||
+                    (playbackContext.episode && item.subtitleContext.episode !== playbackContext.episode)) item.subtitleContext.episodeName = '';
               }
-              if (subtitleContext.torrentRelease) item.torrentRelease = Object.assign({}, subtitleContext.torrentRelease);
+              if (playbackContext.torrentRelease) item.torrentRelease = Object.assign({}, playbackContext.torrentRelease);
             });
             if (!queue.length) { selectionFailure('未能加载选定的视频，请重试'); return; }
             queue.sort(function (a, b) {
@@ -824,13 +852,13 @@
                 String(a.title || '').localeCompare(String(b.title || ''));
             });
             queue.torrentEpisodeQueue = queue.length > 0 && queue.every(function (item) {
-              return item.subtitleContext && item.subtitleContext.kind === 'tv' && Number(item.torrentEpisodeSeason) === Number(subtitleContext && subtitleContext.season) && Number(item.torrentEpisodeNumber) > 0;
+              return item.subtitleContext && item.subtitleContext.kind === 'tv' && Number(item.torrentEpisodeSeason) === Number(playbackContext && playbackContext.season) && Number(item.torrentEpisodeNumber) > 0;
             });
-            queue.torrentEpisodeSeason = Number(subtitleContext && subtitleContext.season) || 0;
+            queue.torrentEpisodeSeason = Number(playbackContext && playbackContext.season) || 0;
             queue.torrentEpisodeChoices = queue;
-            var initialItem = queue.filter(function (item) {
-              return Number(item.torrentEpisodeSeason) === Number(subtitleContext && subtitleContext.season) &&
-                Number(item.torrentEpisodeNumber) === Number(subtitleContext && subtitleContext.episode);
+            var initialItem = exactResumeItem || queue.filter(function (item) {
+              return Number(item.torrentEpisodeSeason) === Number(playbackContext && playbackContext.season) &&
+                Number(item.torrentEpisodeNumber) === Number(playbackContext && playbackContext.episode);
             })[0] || queue[0];
             closeDialog(returnTarget || 'torrent-add'); refreshTransfers();
             player.open(initialItem, queue);
@@ -840,13 +868,13 @@
       function selectionFailure(message) {
         state.busy=false;if(start){start.disabled=false;Loading.set(start,'开始播放',false);}
         dialog.querySelector('[data-resolve-error]').textContent = message;
-        if (videos.length === 1) { var spinner = dialog.querySelector('.loading-spinner'); if (spinner) spinner.hidden = true; start.hidden = false; start.textContent = '重试'; start.onclick = function () { startSelected([videos[0].index]); }; focus('files-play'); }
+        if (!requiresChoice) { var spinner = dialog.querySelector('.loading-spinner'); if (spinner) spinner.hidden = true; start.hidden = false; start.textContent = '重试'; start.onclick = function () { startSelected([videos[0].index]); }; focus('files-play'); }
       }
-      if (videos.length === 1) { startSelected([videos[0].index]); return; }
+      if (!requiresChoice) { startSelected([videos[0].index]); return; }
       if (start) start.onclick = function () {
         startSelected(Array.prototype.map.call(dialog.querySelectorAll('input:checked'), function (node) { return Number(node.value); }));
       };
-      focus(videos.length ? 'file-' + videos[0].index : 'files-cancel');
+      focus(matchedResumeFile?'file-' + resumeIndex:videos.length ? 'file-' + videos[0].index : 'files-cancel');
     });
   }
   function renderSettings() {

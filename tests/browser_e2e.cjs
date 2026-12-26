@@ -2,10 +2,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const [port, debug, out, width = '1280', height = '720', browserPid] = process.argv.slice(2);
+const [port, debug, out, width = '1280', height = '720', browserPid, hostMode='tv'] = process.argv.slice(2);
 const base = 'http://127.0.0.1:' + port, dev = 'http://127.0.0.1:' + debug;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
+  const desktop=hostMode==='desktop';
   const pages = await (await fetch(dev + '/json/list')).json();
   let ws, crashObserver, id = 0, crashed = false;
   const pending = new Map(), errors = [];
@@ -81,6 +82,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await send('Emulation.setDeviceMetricsOverride',{width:Number(width),height:Number(height),deviceScaleFactor:1,mobile:false});
     // Mock the native boundary (no video, tracker, media or external requests).
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+      ${desktop?'window.runtime={};window.go={main:{App:{}}};':''}
       window.fixturePlayback=[];
       window.fixtureClockOffset=${clockOffset};
       const realNow=Date.now.bind(Date); Date.now=()=>realNow()+window.fixtureClockOffset;
@@ -93,6 +95,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.getElementById("app")&&!document.getElementById("app").hidden');
   }
   try {
+    if(desktop)await control({desktop:true,releaseProviders:true});
     await preparePage(pages.find(t=>t.type==='page'));
     assert.equal(await active(),'nav-movies');
     const checkPosterTitles=async selector=>{
@@ -104,6 +107,78 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     };
     await checkPosterTitles('.catalog-grid .catalog-card');
     await snap('poster-titles');
+    if(desktop){
+      assert.equal(await ev('window.FlickDesktop&&document.documentElement.classList.contains("desktop-host")'),true);
+      await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
+      const geometry=()=>ev('(()=>{const root=document.documentElement,stage=document.getElementById("stage"),grid=document.querySelector(".catalog-grid"),cards=Array.from(grid.children),p=cards[0].querySelector(".card-title"),b=stage.getBoundingClientRect(),rect=cards[0].getBoundingClientRect();return {w:root.clientWidth,h:root.clientHeight,sw:b.width,sh:b.height,scale:getComputedStyle(stage).transform,cols:Number(grid.getAttribute("data-focus-columns")),actual:cards.filter(c=>Math.abs(c.getBoundingClientRect().top-rect.top)<1).length,fs:parseFloat(getComputedStyle(p).fontSize),cardWidth:rect.width,overflow:root.scrollWidth>root.clientWidth+1};})()');
+      const resize=async(w,h,dpr=1)=>{await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:dpr,mobile:false});await wait('document.getElementById("stage").style.width==="'+w+'px"&&document.getElementById("stage").style.height==="'+h+'px"');await sleep(200);};
+      const check=async(w,h)=>{const g=await geometry();assert.equal(g.w,w);assert.equal(g.h,h);assert.equal(g.sw,w);assert.equal(g.sh,h);assert.equal(g.cols,g.actual);assert.equal(g.fs,14);assert.ok(!g.overflow&&g.cardWidth>=145,JSON.stringify(g));return g;};
+      await resize(1920,1080);const wide=await check(1920,1080);await snap('desktop-wide');
+      await focus('.catalog-grid .catalog-card:nth-child(13)');const kept=await active();
+      await ev('window.keptCard=document.activeElement');
+      await resize(800,450);const narrow=await check(800,450);
+      assert.ok(wide.cols>narrow.cols,JSON.stringify({wide,narrow}));assert.equal(await active(),kept);
+      assert.equal(await ev('window.keptCard===document.activeElement'),true);
+      assert.ok(await ev('(()=>{let a=document.activeElement.getBoundingClientRect(),b=document.getElementById("page-content").getBoundingClientRect();return a.top>=b.top-1&&a.bottom<=b.bottom+1;})()'));
+      await key(19);assert.equal(await ev('Array.from(document.querySelector(".catalog-grid").children).indexOf(document.activeElement)'),12-narrow.cols);
+      await snap('desktop-small');
+      await resize(1280,800,2);const retina=await check(1280,800);assert.ok(retina.cols>narrow.cols&&retina.cols<wide.cols);
+      await resize(1280,800,1);assert.deepEqual(await geometry(),retina,'DPR must not change layout density');
+      await snap('desktop-retina');
+      await select('[data-tmdb-id="41"]');await wait('!!document.querySelector(".catalog-detail-identity")');
+      await snap('desktop-detail');
+      await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');
+      await resize(1920,1080);let actor=await check(1920,1080);assert.ok(actor.cols>=wide.cols);
+      await focus('.person-work-grid .catalog-card:nth-child(2)');
+      await key(20);assert.equal(await ev('Array.from(document.querySelector(".person-work-grid").children).indexOf(document.activeElement)'),actor.cols+1);
+      await snap('desktop-actor');
+      await resize(1280,800);await back();
+      await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
+      await resize(800,450);await snap('desktop-source-small');
+      assert.ok(await ev('(()=>{const p=document.querySelector(".torrent-source-scroll"),b=p.getBoundingClientRect();return b.top>=0&&b.bottom<=450&&b.height>95&&p.scrollHeight>p.clientHeight;})()'));
+      await focus('.source-card');await key(20);
+      assert.match(await active(),/^catalog-source-/);
+      await back();await back();
+      await select('[data-page="shows"]');await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
+      await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
+      await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');
+      await resize(800,450);await snap('desktop-episode-small');
+      await back();await select('[data-page="settings"]');await select('[data-focus="settings-category-online"]');
+      await key(22);assert.match(await active(),/^setting-regional-source-/);await snap('desktop-settings-small');
+      await select('[data-focus="settings-category-download"]');await key(22);await key(20);
+      assert.equal(await active(),'downloader-endpoint');
+      await ev('window.keptInput=document.activeElement');
+      await resize(1280,800);assert.equal(await ev('window.keptInput===document.activeElement'),true);
+      await snap('desktop-settings');
+      await select('[data-page="transfers"]');await snap('desktop-transfers');
+      await select('[data-page="library"]');await snap('desktop-library');
+      await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
+      await select('[data-page="settings"]');await select('[data-focus="settings-category-display"]');await select('#setting-sidebar [data-setting-value="expanded"]');
+      await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
+      await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
+      const expanded=await check(1280,800);assert.ok(expanded.cols<=retina.cols);
+      await snap('desktop-expanded');
+      await resize(800,450);await check(800,450);
+      await select('[data-page="settings"]');await select('[data-focus="settings-category-download"]');
+      const endpoint=await ev('document.querySelector("[data-focus=downloader-endpoint]").getBoundingClientRect().toJSON()');
+      assert.ok(endpoint.width>120);
+      await focus('[data-focus="downloader-endpoint"]');const prior=await active();
+      const hover=await ev('document.querySelector("[data-focus=settings-category-online]").getBoundingClientRect().toJSON()');
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:hover.left+10,y:hover.top+10});
+      assert.equal(await active(),prior,'desktop hover should not steal focus');
+      const pane=await ev('document.querySelector(".settings-pane").getBoundingClientRect().toJSON()');
+      await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:pane.left+40,y:pane.top+120,deltaX:0,deltaY:530});
+      await sleep(250);assert.equal(await active(),prior,'desktop wheel should not steal focus');
+      assert.ok(await ev('document.querySelector(".settings-pane").scrollTop>0'));
+      await snap('desktop-expanded-minimum-settings');
+      assert.deepEqual(errors,[],'uncaught browser exceptions');console.log('Desktop responsiveness passed',JSON.stringify({wide,narrow,retina,expanded}));return;
+    }
+    // Desktop stylesheet and window density must never affect Android/TV.
+    assert.equal(await ev('window.FlickDesktop||document.documentElement.classList.contains("desktop-host")'),false);
+    assert.equal(await ev('document.querySelector(".catalog-grid").getAttribute("data-focus-columns")'),'6');
+    assert.equal(await ev('parseFloat(getComputedStyle(document.querySelector(".catalog-card .card-title")).fontSize)'),18);
+    const tvCanvas=await ev('(()=>{let s=document.getElementById("stage"),r=s.getBoundingClientRect();return {logical:s.offsetWidth,width:r.width,height:r.height};})()');
+    assert.deepEqual(tvCanvas,{logical:1280,width:Number(width),height:Number(height)});
     // Movie: pending state survives later provider redraw; use the real TV key entry.
     await select('[data-tmdb-id="41"]'); await select('[data-focus="catalog-find"]');
     const hash='b'.repeat(40),download='[data-focus="catalog-download-'+hash+'"]';

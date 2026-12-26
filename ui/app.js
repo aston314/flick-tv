@@ -4,6 +4,7 @@
   var Loading = window.FlickLoading;
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
+  var desktopHost = window.FlickDesktop === true, desktopLayout;
   var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0;
   var scrollRegions = ['settings-pane', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -120,8 +121,11 @@
     if (root.getAttribute('data-sidebar-mode') === (icons ? 'icons' : 'expanded')) return;
     root.setAttribute('data-sidebar-mode', icons ? 'icons' : 'expanded');
     root.classList.toggle('sidebar-icons', icons);
-    root.style.setProperty('--sidebar-width', icons ? '104px' : '224px');
-    Array.prototype.forEach.call(content.querySelectorAll('.catalog-browser > .catalog-grid, .library-grid.catalog-grid'),function(grid){grid.setAttribute('data-focus-columns',String(posterColumns()));});
+    if(desktopHost) updateDesktopDensity();
+    else {
+      root.style.setProperty('--sidebar-width', icons ? '104px' : '224px');
+      Array.prototype.forEach.call(content.querySelectorAll('.catalog-browser > .catalog-grid, .library-grid.catalog-grid'),function(grid){grid.setAttribute('data-focus-columns',String(posterColumns()));});
+    }
     Array.prototype.forEach.call(document.querySelectorAll('.nav-item'),function (node) { node.setAttribute('aria-label',node.querySelector('.nav-item-content > span:last-child').textContent); });
     if (player) player.resize();
     (window.requestAnimationFrame || window.setTimeout)(function () {
@@ -129,7 +133,28 @@
       if (catalog) catalog.refreshProviderRail(true);
     });
   }
-  function posterColumns() { return document.documentElement.getAttribute('data-sidebar-mode') === 'icons' ? 6 : 5; }
+  function updateDesktopDensity() {
+    var root=document.documentElement;
+    var next=window.FlickDesktopLayout.layout(root.clientWidth,root.getAttribute('data-sidebar-mode')==='icons',document.getElementById('app').classList.contains('detail-mode'));
+    if(!desktopLayout||desktopLayout.sidebar!==next.sidebar||desktopLayout.poster!==next.poster||desktopLayout.landscape!==next.landscape){
+      desktopLayout=next;
+      root.style.setProperty('--sidebar-width',next.sidebar+'px');
+      root.style.setProperty('--desktop-poster-columns',String(next.poster));
+      root.style.setProperty('--desktop-landscape-columns',String(next.landscape));
+      // Update the existing DOM and D-pad row count together. Keep scroll,
+      // data, player and the focused node; do not re-render on resize.
+      syncDesktopGrids();
+    }
+  }
+  // Cached nested detail frames may have been detached during a window resize.
+  function syncDesktopGrids(){
+    if(!desktopHost||!desktopLayout)return;
+    Array.prototype.forEach.call(content.querySelectorAll('.card-grid[data-focus-columns]'),function(grid){
+      grid.setAttribute('data-focus-columns',String(grid.classList.contains('catalog-grid')?desktopLayout.poster:desktopLayout.landscape));
+    });
+  }
+  function posterColumns() { return desktopHost&&desktopLayout?desktopLayout.poster:document.documentElement.getAttribute('data-sidebar-mode') === 'icons' ? 6 : 5; }
+  function landscapeColumns() { return desktopHost&&desktopLayout?desktopLayout.landscape:4; }
   var browsing = new window.FlickBrowseHistory.Controller({request:request,enrich:true,error:toast,update:function () {
     if (state.page !== 'library' || catalog.active || player.item || state.dialog || state.libraryManage || state.libraryMode === 'continue') return;
     var oldFocus = state.focused, scroll = content.scrollTop;
@@ -157,7 +182,7 @@
     settings: function () { navigate('settings'); selectSettingsCategory('display'); focusSettingChoice('setting-sidebar'); }
   });
   var catalog = new window.FlickCatalog(content, {
-    columns: posterColumns,
+    columns: posterColumns, syncDesktopGrids: syncDesktopGrids, personColumns: function(){return desktopHost?posterColumns():6;},
     sourceLayer: document.getElementById('catalog-source-layer'),
     preferences: function () { return state.preferences; },
     preferences: function () { return state.preferences; }, persistPreferences: function () { preferenceStore.save(); },
@@ -175,6 +200,7 @@
       document.getElementById('app').classList.toggle('detail-mode',enabled);
       document.querySelector('.sidebar').hidden = enabled;
       document.querySelector('.topbar').hidden = enabled;
+      if(desktopHost)updateDesktopDensity();
       player.resize();
     },
     playMagnet: function (magnet, returnTarget, subtitleContext, resumeTarget) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext, resumeTarget); },
@@ -236,8 +262,9 @@
   function fit() {
     var width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
     if (!width || !height) return;
-    var scale = Math.min(width / 1280, height / 720);
+    var scale = desktopHost ? 1 : Math.min(width / 1280, height / 720);
     stage.style.width = width / scale + 'px'; stage.style.height = height / scale + 'px'; stage.style.transform = 'scale(' + scale + ')';
+    if(desktopHost)updateDesktopDensity();
     player.resize();
     (window.requestAnimationFrame || window.setTimeout)(function () {
       var active = document.activeElement;
@@ -337,7 +364,7 @@
           Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
       });
       var titleGrid = isBrowsing || (!isContinue && key === 'titles');
-      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : 4) + '">' + rows.map(card).join('') + '</div>';
+      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>其他视频</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : landscapeColumns()) + '">' + rows.map(card).join('') + '</div>';
     }).join('');
     bindLibraryTabs();
     bindLibraryManagement();
@@ -1496,8 +1523,17 @@
   });
   // Scrolling can emit pointerover beneath a stationary pointer. Only pointer
   // movement should replace a focus target chosen with the remote or a button.
-  document.addEventListener(window.PointerEvent ? 'pointermove' : 'mousemove', function (event) { var node = event.target; while (node && node !== document && !(node.classList && node.classList.contains('focusable'))) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (state.focused !== node.getAttribute('data-focus')) interactionRevision += 1; focusNode(node); } });
-  ['mousedown','touchstart'].forEach(function (name) { document.addEventListener(name, function () { interactionRevision += 1; }); });
+  document.addEventListener(window.PointerEvent ? 'pointermove' : 'mousemove', function (event) { if(desktopHost)return; var node = event.target; while (node && node !== document && !(node.classList && node.classList.contains('focusable'))) node = node.parentNode; if (node && node !== document && node !== focusedNode && visible(node)) { if (state.focused !== node.getAttribute('data-focus')) interactionRevision += 1; focusNode(node); } });
+  ['mousedown','touchstart'].forEach(function (name) { document.addEventListener(name, function (event) {
+    interactionRevision += 1;
+    // Desktop hover is a visual affordance, not navigation. Actual clicks
+    // still update the shared focus/return target even in macOS WebKit.
+    if(desktopHost){var node=event.target;while(node&&node!==document&&!(node.classList&&node.classList.contains('focusable')))node=node.parentNode;if(node&&node!==document&&node!==focusedNode&&visible(node))focusNode(node);}
+  }); });
+  if(desktopHost)document.addEventListener('focusin',function(event){
+    var node=event.target;
+    if(node&&node!==focusedNode&&node.classList&&node.classList.contains('focusable')&&visible(node)){interactionRevision+=1;focusNode(node);}
+  });
   document.addEventListener('wheel', function (event) {
     interactionRevision += 1;
     var container = event.target, active = document.activeElement;
@@ -1505,7 +1541,7 @@
       if (container.classList && scrollRegions.some(function (name) { return container.classList.contains(name); }) && container.scrollHeight > container.clientHeight) break;
       container = container.parentNode;
     }
-    if (!container || container === stage || container.classList.contains('settings-pane') || !container.contains(active)) return;
+    if (desktopHost || !container || container === stage || container.classList.contains('settings-pane') || !container.contains(active)) return;
     window.clearTimeout(wheelTimer);
     wheelTimer = window.setTimeout(function () {
       if (document.activeElement !== active || !document.documentElement.contains(container) || !visible(active)) return;

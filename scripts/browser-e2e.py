@@ -30,7 +30,7 @@ def terminate(proc):
             proc.wait()
 
 
-def run(chrome, output, size):
+def run(chrome, output, size, desktop=False):
     label = "x".join(map(str, size))
     with tempfile.TemporaryDirectory(prefix="flick-browser-") as tmp, \
             (output / (label + "-chrome.log")).open("w") as chrome_log, \
@@ -65,7 +65,7 @@ def run(chrome, output, size):
                 time.sleep(.1)
             else:
                 raise RuntimeError("Chrome DevTools did not start")
-            subprocess.run(["node", str(ROOT/"tests/browser_e2e.cjs"), port, debug, str(output), *map(str,size), str(browser.pid)],
+            subprocess.run(["node", str(ROOT/"tests/browser_e2e.cjs"), port, debug, str(output), *map(str,size), str(browser.pid), "desktop" if desktop else "tv"],
                            check=True, timeout=180)
         finally:
             terminate(browser)
@@ -75,7 +75,8 @@ def run(chrome, output, size):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", default="build/browser-e2e")
-    parser.add_argument("--size", action="append", choices=["960x540","1280x720","1920x1080"])
+    parser.add_argument("--size", action="append", choices=["800x450","960x540","1280x720","1280x800","1920x1080"])
+    parser.add_argument("--desktop", action="store_true", help="exercise Wails host layout, including dynamic window resize")
     args = parser.parse_args()
     chrome = chrome_path()
     if not chrome:
@@ -84,8 +85,8 @@ def main():
     output=Path(args.out).resolve()
     output.mkdir(parents=True,exist_ok=True)
     print("Browser:", chrome, "Logs/screenshots:", output, flush=True)
-    for label in args.size or ["960x540","1280x720","1920x1080"]:
-        run(chrome,output,tuple(map(int,label.split("x"))))
+    for label in args.size or (["1920x1080"] if args.desktop else ["960x540","1280x720","1920x1080"]):
+        run(chrome,output,tuple(map(int,label.split("x"))),args.desktop)
 
 
 if __name__ == "__main__":

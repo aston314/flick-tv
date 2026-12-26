@@ -47,6 +47,7 @@ jobs:
         timeout-minutes: 10
         run: |
           python3 scripts/browser-e2e.py --out "${RUNNER_TEMP}/flick-browser-e2e"
+          python3 scripts/browser-e2e.py --desktop --out "${RUNNER_TEMP}/flick-browser-e2e/desktop"
       - name: Upload browser failure screenshots and logs
         if: failure()
         uses: actions/upload-artifact@v4

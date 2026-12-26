@@ -4,7 +4,7 @@ require('./catalog.js');require('./catalog-person.js');
 const Catalog=window.FlickCatalog;
 
 function harness(){
- const requests=[],focus=[],grid={innerHTML:'',children:[]},prefs={focus:'person-kind-movie'};
+ const requests=[],focus=[],grid={innerHTML:'',children:[],getAttribute:()=> '6'},prefs={focus:'person-kind-movie'};
  const c=new Catalog({addEventListener(){},querySelector:()=>grid},{escape:String,currentFocus:()=>prefs.focus,focus(id){focus.push(id);prefs.focus=id;return true;},request(path,method,body,done){const r={path,method,body,done,aborted:false,abort(){this.aborted=true;}};requests.push(r);return r;}});
  Object.assign(c,{active:true,generation:1,person:{id:10297,kind:'movie',data:{movieCount:50,tvCount:5},page:0,items:[],hasMore:false},personFooter(){},personTabs(){},scheduleMore(){},appendPersonWorks(items,append){const rows=items.map(item=>({parentNode:grid,getAttribute:()=>`person-work-${item.kind}-${item.tmdbId}`}));grid.children=append?grid.children.concat(rows):rows;}});
  return {c,requests,focus,prefs,grid};

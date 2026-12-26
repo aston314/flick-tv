@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -43,6 +43,10 @@ class Handler(SimpleHTTPRequestHandler):
   p=path.path;q=urllib.parse.parse_qs(path.query)
   if p=='/': self.path='/ui/index.html';return super().do_GET()
   if p.startswith('/ui/'): return super().do_GET()
+  if re.fullmatch(r'/fixture-poster/\d+\.svg',p):
+   num=int(p.split('/')[-1].split('.')[0]);hue=num*37%360
+   data=('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(%d,45%%,40%%)"/><stop offset="1" stop-color="hsl(%d,65%%,12%%)"/></linearGradient></defs><rect width="240" height="360" fill="url(#g)"/><circle cx="120" cy="140" r="62" stroke="#fff" stroke-opacity=".25" stroke-width="1" fill="none"/><path d="M120 85L164 162 120 200 76 162Z" fill="#fff" fill-opacity=".22"/><text x="120" y="284" text-anchor="middle" fill="#fff" font-size="24" font-family="sans-serif">SAMPLE %02d</text></svg>'%(hue,(hue+65)%360,num%100)).encode()
+   self.send_response(200);self.send_header('Content-Type','image/svg+xml');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
   if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[{'id':id,'name':name,'group':group} for group,rows in [('regional',[('ffzy','非凡'),('maoyan','佚名'),('yzzy','优质'),('lzi','量子'),('rycj','如意')]),('online',[('vidrock','Vidrock'),('hexa','Hexa'),('cinejoy','Cinejoy')])] for id,name in rows],'downloaderProfiles':{'aria2':{}},'fixture':True})
@@ -60,8 +64,18 @@ class Handler(SimpleHTTPRequestHandler):
   if p in ('/api/catalog/tv','/api/catalog/movie'):
    k=p.split('/')[-1];short=title(k)
    long=dict(short,tmdbId=short['tmdbId']+100,title='一场穿越漫长时光的星海之旅：梦境与未来的奇妙重逢以及遥远星球的故事')
-   return self.send_json({'items':[short,long],'page':1,'total':2,'hasMore':False,'fixture':True})
-  if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):return self.send_json(title(p.split('/')[3]))
+   rows=[short,long]
+   if control['desktop']:
+    rows+= [dict(short,tmdbId=short['tmdbId']+200+i,title=('星海纪行' if k=='movie' else '时间之旅')+' · 测试作品 '+str(i+1)) for i in range(18)]
+    rows=[dict(r,posterUrl='/fixture-poster/%d.svg'%r['tmdbId']) for r in rows]
+   return self.send_json({'items':rows,'page':1,'total':len(rows),'hasMore':False,'fixture':True})
+  if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):
+   row=title(p.split('/')[3])
+   if control['desktop']:row.update(posterUrl='/fixture-poster/%d.svg'%row['tmdbId'],cast=[{'id':91,'name':'测试演员','character':'角色'}])
+   return self.send_json(row)
+  if re.fullmatch(r'/api/catalog/person/\d+/credits',p):
+   return self.send_json({'items':[dict(title('movie'),tmdbId=300+i,title='参演作品 '+str(i+1),posterUrl='/fixture-poster/%d.svg'%(300+i)) for i in range(20)],'page':1,'total':20,'hasMore':False})
+  if re.fullmatch(r'/api/catalog/person/\d+',p):return self.send_json({'id':91,'name':'测试演员','movieCount':20,'tvCount':0,'biography':'合成演员资料，仅用于测试。'})
   if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):return self.send_json({'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01'} for i in range(1,21)]})
   if re.search('/progress$',p):return self.send_json({'items':[], 'episodes':[]})
   if p=='/api/history':return self.send_json({'items':[],'epoch':0})

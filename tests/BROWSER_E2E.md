@@ -1,9 +1,11 @@
-# Offline TV browser regression
+# Offline TV and desktop browser regression
 
 Run this from the checkout:
 
 ```sh
 python3 scripts/browser-e2e.py
+# Wails host layout: 1920×1080, 1280×800, 800×450 and DPR 1/2
+python3 scripts/browser-e2e.py --desktop
 # Iterate one viewport with a specific Chromium installation:
 CHROME_BIN=/path/to/chrome python3 scripts/browser-e2e.py --size 1280x720
 ```
@@ -44,7 +46,7 @@ Regression scenarios:
 * Synthetic update response does not interrupt playback; each new version is
   shown only once (a controlled clock advances the hourly check); successful latest-version response removes badge on
   withdrawal and a later version can prompt.
-* In-flight progress saves fail; CDP crashes the synthetic renderer without
+* In-flight progress saves fail; CDP identifies the disposable browser, whose renderer is forcibly terminated without
   graceful pagehide and a new page in the same browser profile replays the
   persisted progress with the same writer and nondecreasing sequence. This
   tests renderer restart/recovery, not Android process kill or filesystem
@@ -54,3 +56,12 @@ Regression scenarios:
 These tests complement the existing Java, Go, Node, and Python tests. Real
 Android WebView versions, hardware audio/video, actual network conditions,
 firmware upgrade/installation, and device 117 acceptance are not simulated.
+
+The desktop case injects only a synthetic Wails capability before the shared UI
+starts. It checks CSS-pixel stage bounds, poster column counts against actual
+rows, 14px text at every viewport, 1x/2x device pixel ratio, keeping the exact
+focused card and input through resize, nested actor browsing, both sidebar
+modes, detail/source dialogs, TV episode cards, settings, and mouse wheel/hover.
+The TV run also asserts the existing 1280×720 logical canvas, 18px poster
+titles and six-column icon-only rail have not changed. Native Wails WKWebView
+and WebView2 rendering/codec behavior still require platform acceptance.

@@ -13,7 +13,16 @@ public final class CoreService extends Service {
     private final IBinder binder = new LocalBinder();
     private CoreProcessSupervisor supervisor;
     private TransferProcessSupervisor transfer;
-    private boolean destroyed;
+    private volatile boolean destroyed;
+    private volatile TransferBinding transferBinding;
+    private static final class TransferBinding {
+        final TransferProcessSupervisor.ReadyEndpoint endpoint;
+        final String coreInstance;
+        TransferBinding(TransferProcessSupervisor.ReadyEndpoint endpoint, String coreInstance) {
+            this.endpoint = endpoint;
+            this.coreInstance = coreInstance;
+        }
+    }
 
     final class LocalBinder extends Binder {
         CoreService service() { return CoreService.this; }
@@ -22,7 +31,15 @@ public final class CoreService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         transfer = new TransferProcessSupervisor(this,
-                line -> Log.i("FlickTV", "transferd: " + line));
+                new TransferProcessSupervisor.Listener() {
+                    @Override public void log(String line) { Log.i("FlickTV", "transferd: " + line); }
+                    @Override public void stopped(TransferProcessSupervisor.ReadyEndpoint endpoint) {
+                        TransferBinding binding = transferBinding;
+                        if (!destroyed && supervisor != null && binding != null && binding.endpoint == endpoint) {
+                            supervisor.invalidate(binding.coreInstance);
+                        }
+                    }
+                });
         supervisor = new CoreProcessSupervisor(instance -> {
             File binary = new File(getApplicationInfo().nativeLibraryDir, "libflicktv.so");
             List<String> command = new ArrayList<>();
@@ -41,11 +58,27 @@ public final class CoreService extends Service {
             command.add(String.valueOf(android.os.Build.VERSION.SDK_INT));
             command.add("-host-abis");
             command.add(android.text.TextUtils.join(",", android.os.Build.SUPPORTED_ABIS));
+            command.add("-parent-pid");
+            command.add(Integer.toString(android.os.Process.myPid()));
             command.add("-state-dir");
             command.add(new File(getFilesDir(), "core-state").getAbsolutePath());
-            if (transfer != null && transfer.ensureRunning()) {
+            transferBinding = null;
+            TransferProcessSupervisor.ReadyEndpoint transferEndpoint = transfer != null && transfer.ensureRunning() ? transfer.readyEndpoint() : null;
+            if (transferEndpoint != null) {
+                transferBinding = new TransferBinding(transferEndpoint, instance);
+                // Death between reading endpoint and publishing binding must
+                // not leave core permanently pointing at a dead sidecar.
+                if (transferEndpoint != transfer.readyEndpoint()) {
+                    transferBinding = null;
+                    transferEndpoint = null;
+                }
+            }
+            if (destroyed) throw new java.io.IOException("service closed");
+            if (transferEndpoint != null) {
                 command.add("-transfer-url");
-                command.add(transfer.endpoint());
+                command.add(transferEndpoint.url);
+            } else {
+                Log.w("FlickTV", "torrent sidecar unavailable; starting core in online-only mode");
             }
             return new ProcessBuilder(command).redirectErrorStream(true).start();
         }, new CoreProcessSupervisor.Listener() {
@@ -61,10 +94,14 @@ public final class CoreService extends Service {
 
     CoreEndpoint endpoint() { return supervisor == null ? null : supervisor.endpoint(); }
     void ensureRunning() { if (!destroyed && supervisor != null) supervisor.ensureRunning(); }
+    void restart() { if (!destroyed && supervisor != null) supervisor.restart(); }
+    void invalidate() { if (!destroyed && supervisor != null) supervisor.invalidate(); }
+    boolean failed() { return supervisor != null && supervisor.failed(); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
 
     @Override public void onTaskRemoved(Intent rootIntent) {
+        destroyed = true;
         if (supervisor != null) supervisor.close();
         if (transfer != null) transfer.close();
         stopSelf();

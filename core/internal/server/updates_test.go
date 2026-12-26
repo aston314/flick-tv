@@ -78,11 +78,33 @@ func TestUpdateFixtureCadenceAndPersistence(t *testing.T) {
 	}
 	now = now.Add(time.Hour)
 	fresh := call(reopened, "POST", "action=check", "{}")
-	if fresh.Attempt == previous.Attempt || fresh.Known == nil {
+	if fresh.Attempt == previous.Attempt || fresh.Known != nil {
 		t.Fatal(fresh)
 	}
 	manual := call(reopened, "POST", "action=check&manual=1&platform=macos-universal&demo=1", "{}")
 	if manual.CurrentCode != s.cfg.DesktopVersionCode || manual.Known == nil {
 		t.Fatal(manual)
+	}
+}
+
+func TestUpdateManifestRollbackAndFailure(t *testing.T) {
+	// Exercise the production decision separately from network/platform routing.
+	current := 10
+	record := updateRecord{Known: &updateRelease{VersionCode: 13}, Notified: 13}
+	applyManifestResult(&record, &updateRelease{VersionCode: 11}, nil, current)
+	if record.Known == nil || record.Known.VersionCode != 11 || record.Failure || record.Notified != 13 {
+		t.Fatalf("lower compatible replacement: %+v", record)
+	}
+	applyManifestResult(&record, nil, fmt.Errorf("network failure"), current)
+	if record.Known == nil || record.Known.VersionCode != 11 || !record.Failure {
+		t.Fatalf("failed fetch must retain replacement: %+v", record)
+	}
+	applyManifestResult(&record, &updateRelease{VersionCode: current}, nil, current)
+	if record.Known != nil || record.Failure {
+		t.Fatalf("withdrawn update must clear: %+v", record)
+	}
+	applyManifestResult(&record, &updateRelease{VersionCode: current - 1}, nil, current)
+	if record.Known != nil || record.Failure {
+		t.Fatalf("older manifest must not offer downgrade: %+v", record)
 	}
 }

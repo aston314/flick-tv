@@ -1,4 +1,4 @@
-// Package parentwatch makes supervised sidecars stop after their desktop host exits.
+// Package parentwatch makes supervised processes stop after their configured host exits.
 package parentwatch
 
 import (
@@ -8,6 +8,10 @@ import (
 
 func Watch(ctx context.Context, pid int, cancel context.CancelFunc) {
 	if pid <= 0 {
+		return
+	}
+	if !alive(pid) {
+		cancel()
 		return
 	}
 	ticker := time.NewTicker(time.Second)

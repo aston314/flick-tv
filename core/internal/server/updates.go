@@ -172,13 +172,7 @@ func (s *Server) updateAPI(w http.ResponseWriter, r *http.Request) {
 				err = fmt.Errorf("update is incompatible with this device")
 			}
 		}
-		record.Failure = err != nil
-		if err == nil && found.VersionCode > current && (record.Known == nil || found.VersionCode >= record.Known.VersionCode) {
-			record.Known = found
-		}
-		if record.Known != nil && record.Known.VersionCode <= current {
-			record.Known = nil
-		}
+		applyManifestResult(&record, found, err, current)
 		u.busy = false
 		u.records[platform] = record
 		u.persist(s.stateDir)
@@ -188,6 +182,21 @@ func (s *Server) updateAPI(w http.ResponseWriter, r *http.Request) {
 	u.mu.Unlock()
 	writeJSON(w, 200, status)
 }
+
+// A successful compatible manifest is authoritative, even after withdrawal or rollback.
+func applyManifestResult(record *updateRecord, found *updateRelease, err error, current int) {
+	record.Failure = err != nil
+	if err == nil {
+		record.Known = nil
+		if found != nil && found.VersionCode > current {
+			record.Known = found
+		}
+	}
+	if record.Known != nil && record.Known.VersionCode <= current {
+		record.Known = nil
+	}
+}
+
 func (u *updateService) persist(dir string) {
 	if dir == "" {
 		return

@@ -1512,7 +1512,7 @@
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page')); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }
-  var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true;
+  var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true, updateRevision=0;
   function updatePath(action,manual){
     var params=window.location.search||'';
     var fixturePlatform=params.indexOf('updatePlatform=desktop')>=0?'macos-universal':'android';
@@ -1543,18 +1543,25 @@
   }
   function maybeUpdateReminder(){
     var status=state.updateStatus, known=status&&status.known;
-    if(!known||!updateSafe()||known.versionCode<=Math.max(status.notified||0,updateShownCode))return;
+    var seconds=Math.floor(Date.now()/1000);
+    if(!known||updateInFlight||status.busy||status.failure||!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600||!updateSafe()||known.versionCode<=Math.max(status.notified||0,updateShownCode))return;
     updateShownCode=known.versionCode;
     state.dialogReturnFocus=state.focused;state.dialog=true;dialog.hidden=false;
     dialog.innerHTML='<section class="dialog-card update-dialog" role="dialog" aria-modal="true"><h2>发现新版本 '+escape(known.versionName)+'</h2><p class="settings-help">可在设置 · 系统与更新中查看发行信息，手动更新。</p><div class="dialog-actions">'+button('update-later','稍后','update-later')+button('update-settings','查看更新','update-settings')+'</div></section>';
     dialog.querySelector('[data-action="update-later"]').onclick=closeDialog;
     dialog.querySelector('[data-action="update-settings"]').onclick=function(){closeDialog();navigate('settings');selectSettingsCategory('system');focus('settings-category-system',content);};
     focus('update-later',dialog);
-    request(updatePath('seen',false),'POST',{versionCode:known.versionCode},function(error,result){if(!error&&result){state.updateStatus=result;paintUpdateStatus();}});
+    markUpdateSeen(known.versionCode);
+  }
+  function markUpdateSeen(code){
+    var revision=updateRevision;
+    request(updatePath('seen',false),'POST',{versionCode:code},function(error,result){
+      if(!error&&result&&revision===updateRevision&&!updateInFlight){state.updateStatus=result;paintUpdateStatus();}
+    });
   }
   function checkUpdates(manual){
     if(updateInFlight||(!manual&&!updateSafe()))return;
-    updateInFlight=true; paintUpdateStatus();
+    updateInFlight=true; updateRevision++; paintUpdateStatus();
     request(updatePath('check',manual),'POST',{},function(error,result){
       updateInFlight=false;
       if(!error&&result)state.updateStatus=result;
@@ -1563,20 +1570,20 @@
       if(manual&&error)toast('暂时无法检查更新，请重试');
       if(manual&&!error&&result&&result.known){
         updateShownCode=result.known.versionCode;
-        request(updatePath('seen',false),'POST',{versionCode:updateShownCode},function(err,value){if(!err&&value){state.updateStatus=value;paintUpdateStatus();}});
+        markUpdateSeen(updateShownCode);
       }
       if(!manual)window.setTimeout(maybeUpdateReminder,500);
     });
   }
   function updateTick(){
     if(!updateStarted||!updateSafe())return;
-    maybeUpdateReminder();
     var now=Date.now();
     if(now<updateDueTick||now-updateDueTick>=60000){
       updateDueTick=now;
       var status=state.updateStatus, seconds=Math.floor(now/1000);
-      if(!status||status.supported&&(!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600))checkUpdates(false);
+      if(!status||status.supported&&(!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600)){checkUpdates(false);return;}
     }
+    maybeUpdateReminder();
   }
   window.FlickUpdateForeground=function(active){updateForeground=!!active;if(active){updateDueTick=0;updateTick();}};
   document.addEventListener('visibilitychange',function(){if(!document.hidden){updateDueTick=0;updateTick();}});
@@ -1596,7 +1603,7 @@
         loadLibrary(function (error) {
           if (error) { window.FlickStartup.fail('媒体库读取失败，请重试'); return; }
           document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers(); historyJournal.drain();
-          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); updateStarted=true; updateTick(); });
+          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast('种子服务暂未就绪，在线功能可用；可重启应用后重试'); updateStarted=true; updateTick(); });
         });
       });
     });

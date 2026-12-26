@@ -11,64 +11,107 @@ import java.util.List;
 import java.util.UUID;
 
 final class TransferProcessSupervisor implements AutoCloseable {
-    interface Listener { void log(String line); }
-
-    private final Context context;
-    private final Listener listener;
-    private Process process;
-    private String endpoint;
-    private boolean closed;
-
-    TransferProcessSupervisor(Context context, Listener listener) {
-        this.context = context.getApplicationContext();
-        this.listener = listener;
+    interface Listener { void log(String line); void stopped(ReadyEndpoint endpoint); }
+    static final class ReadyEndpoint {
+        final String url;
+        ReadyEndpoint(int port) { url = "http://127.0.0.1:" + port; }
     }
 
-    synchronized boolean ensureRunning() {
-        if (closed) return false;
-        if (running(process) && endpoint != null) return true;
-        endpoint = null;
+    private final CoreProcessSupervisor.Launcher launcher;
+    private final long timeoutMillis;
+    private final Listener listener;
+    private Process process;
+    private ReadyEndpoint endpoint;
+    private boolean closed;
+    private boolean starting;
+    private long generation;
+
+    TransferProcessSupervisor(Context context, Listener listener) {
+        this(instance -> launch(context.getApplicationContext(), instance), listener, 15000);
+    }
+
+    TransferProcessSupervisor(CoreProcessSupervisor.Launcher launcher, Listener listener, long timeoutMillis) {
+        this.launcher = launcher;
+        this.listener = listener;
+        this.timeoutMillis = timeoutMillis;
+    }
+
+    // Called on the core's worker; never hold the monitor across process creation.
+    boolean ensureRunning() {
+        final long token;
+        synchronized (this) {
+            if (closed) return false;
+            if (running(process) && endpoint != null) return true;
+            if (starting) return false;
+            starting = true;
+            token = ++generation;
+            endpoint = null;
+            if (process != null) { ProcessCleanup.stop(process); process = null; }
+        }
+        try {
+            return start(token);
+        } finally {
+            synchronized (this) {
+                if (generation == token) starting = false;
+                notifyAll();
+            }
+        }
+    }
+
+    private static Process launch(Context context, String instance) throws IOException {
         File binary = new File(context.getApplicationInfo().nativeLibraryDir,
                 "libflicktv-torrserver.so");
         File stateDir = new File(context.getFilesDir(), "torrserver-state");
         if (!stateDir.mkdirs() && !stateDir.isDirectory()) {
-            listener.log("torrent state directory unavailable");
-            return false;
+            throw new IOException("torrent state directory unavailable");
         }
         List<String> command = new ArrayList<>();
         command.add(binary.getAbsolutePath());
         command.add("--port");
         command.add("0");
         command.add("--instance-id");
-        command.add(UUID.randomUUID().toString());
+        command.add(instance);
         command.add("--state-dir");
         command.add(stateDir.getAbsolutePath());
         command.add("--playback-cache-mib");
         command.add("64");
         command.add("--parent-pid");
         command.add(Integer.toString(android.os.Process.myPid()));
-        try {
-            process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        } catch (IOException error) {
-            listener.log("torrent sidecar launch failed: " + error.getClass().getSimpleName());
-            process = null;
-            return false;
-        }
-        Thread reader = new Thread(() -> readOutput(process), "flick-tv-transfer-output");
-        reader.setDaemon(true);
-        reader.start();
-        long deadline = System.currentTimeMillis() + 15000;
-        while (!closed && endpoint == null && running(process)
-                && System.currentTimeMillis() < deadline) {
-            try { wait(160); } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
-        return endpoint != null && running(process);
+        return new ProcessBuilder(command).redirectErrorStream(true).start();
     }
 
-    synchronized String endpoint() { return endpoint; }
+    private boolean start(long token) {
+        String instance = UUID.randomUUID().toString();
+        final Process child;
+        try {
+            child = ProcessCleanup.TRANSFER.launch(launcher, instance);
+        } catch (IOException | RuntimeException error) {
+            listener.log("torrent sidecar launch failed: " + error.getClass().getSimpleName());
+            return false;
+        }
+        synchronized (this) {
+            if (closed || generation != token) { ProcessCleanup.stop(child); return false; }
+            process = child;
+            Thread reader = new Thread(() -> readOutput(child, instance), "flick-tv-transfer-output");
+            reader.setDaemon(true);
+            reader.start();
+            long deadline = System.nanoTime() + timeoutMillis * 1000000L;
+            while (!closed && generation == token && endpoint == null && running(child)
+                    && System.nanoTime() < deadline) {
+                try { wait(100); } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            if (process == child && endpoint != null && running(child) && !closed) return true;
+            if (process == child) { process = null; endpoint = null; ProcessCleanup.stop(child); }
+        }
+        listener.log("torrent sidecar readiness timed out or process exited");
+        return false;
+    }
+
+    synchronized String endpoint() { return endpoint == null ? null : endpoint.url; }
+    synchronized ReadyEndpoint readyEndpoint() { return endpoint; }
 
     private void releaseAllPlayback(String activeEndpoint) {
         if (activeEndpoint == null) return;
@@ -91,18 +134,19 @@ final class TransferProcessSupervisor implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
-        String activeEndpoint = endpoint;
+        generation++;
+        String activeEndpoint = endpoint == null ? null : endpoint.url;
         endpoint = null;
         Process child = process;
         process = null;
         new Thread(() -> {
             releaseAllPlayback(activeEndpoint);
-            if (child != null) child.destroy();
+            if (child != null) ProcessCleanup.stop(child);
         }, "flick-tv-playback-cache-release").start();
         notifyAll();
     }
 
-    private void readOutput(Process child) {
+    private void readOutput(Process child, String instance) {
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -110,10 +154,11 @@ final class TransferProcessSupervisor implements AutoCloseable {
                 synchronized (this) {
                     if (closed || process != child) continue;
                     String[] parts = line.trim().split("\\s+");
-                    if (parts.length >= 2 && "FLICK_TV_TRANSFERD_READY".equals(parts[0])) {
+                    if (parts.length == 3 && "FLICK_TV_TRANSFERD_READY".equals(parts[0]) && instance.equals(parts[2])) {
                         try {
                             int port = Integer.parseInt(parts[1]);
-                            endpoint = "http://127.0.0.1:" + port;
+                            if (port < 1 || port > 65535) continue;
+                            if (endpoint == null) endpoint = new ReadyEndpoint(port);
                             notifyAll();
                             continue;
                         } catch (NumberFormatException ignored) {
@@ -126,13 +171,17 @@ final class TransferProcessSupervisor implements AutoCloseable {
         } catch (IOException error) {
             listener.log("torrent sidecar output stopped: " + error.getClass().getSimpleName());
         } finally {
+            ReadyEndpoint stoppedEndpoint = null;
             synchronized (this) {
                 if (process == child) {
+                    if (!closed) stoppedEndpoint = endpoint;
                     process = null;
                     endpoint = null;
                     notifyAll();
                 }
             }
+            ProcessCleanup.stop(child);
+            if (stoppedEndpoint != null) { listener.log("torrent sidecar stopped; core must reconnect"); listener.stopped(stoppedEndpoint); }
         }
     }
 

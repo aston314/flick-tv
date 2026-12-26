@@ -43,17 +43,37 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService startupWorker = Executors.newSingleThreadExecutor();
     private FrameLayout root;
     private StartupView startup;
     private volatile WebView web;
     private NativePlayerController nativePlayer;
     private CoreEndpoint endpoint;
-    private CoreService service;
+    private volatile CoreService service;
     private boolean bound;
     private volatile boolean destroyed;
     private boolean confirming;
     private boolean uiReady;
     private int startupGeneration;
+    private boolean waitingForCore, resumed;
+    private int coreWaitGeneration;
+    private final Runnable healthMonitor = new Runnable() {
+        @Override public void run() {
+            if (destroyed || !resumed) return;
+            CoreService active = service;
+            if (!waitingForCore && endpoint != null && (active == null || active.endpoint() != endpoint)) {
+                endpoint = null;
+                // Do not silently reload a WebView underneath native playback.
+                // Its journal already persists checkpoints before sending to core.
+                if (nativePlayer != null) nativePlayer.close();
+                if (web != null) { root.removeView(web); web.destroy(); web = null; }
+                startupGeneration++;
+                startup.setVisibility(View.VISIBLE);
+                failStartup("服务已中断，请重试");
+            }
+            main.postDelayed(this, 1000);
+        }
+    };
     private Runnable startupTimeout;
     private volatile boolean textEditing;
     private volatile boolean selectFocused;
@@ -61,8 +81,9 @@ public final class MainActivity extends Activity {
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (destroyed) return;
             service = ((CoreService.LocalBinder) binder).service();
-            waitForCore();
+            if (web == null && !waitingForCore) startCoreWait();
         }
         @Override public void onServiceDisconnected(ComponentName name) { service = null; }
     };
@@ -90,24 +111,48 @@ public final class MainActivity extends Activity {
     }
 
     private void startCore() {
+        if (waitingForCore) return;
         startup.setVisibility(View.VISIBLE);
         startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
-        if (service != null) service.ensureRunning();
-        waitForCore();
+        if (service != null) {
+            if (endpoint == null && service.endpoint() != null && !waitingForCore) service.restart();
+            else service.ensureRunning();
+        } else bindCore();
+        startCoreWait();
     }
 
-    private void waitForCore() {
-        worker.execute(() -> {
-            long deadline = System.currentTimeMillis() + 15000;
-            while (!destroyed && System.currentTimeMillis() < deadline) {
-                CoreEndpoint endpoint = service == null ? null : service.endpoint();
-                if (endpoint != null && healthy(endpoint)) {
-                    main.post(() -> load(endpoint));
+    private void startCoreWait() {
+        if (destroyed || waitingForCore) return;
+        waitingForCore = true;
+        final int generation = ++coreWaitGeneration;
+        startup.setVisibility(View.VISIBLE);
+        uiReady = false;
+        startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
+        if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+        startupWorker.execute(() -> {
+            long deadline = android.os.SystemClock.elapsedRealtime() + 45000;
+            while (!destroyed && android.os.SystemClock.elapsedRealtime() < deadline) {
+                CoreService active = service;
+                CoreEndpoint candidate = active == null ? null : active.endpoint();
+                if (candidate != null && healthy(candidate)) {
+                    main.post(() -> {
+                        if (destroyed || generation != coreWaitGeneration) return;
+                        waitingForCore = false;
+                        if (service != active || active.endpoint() != candidate) { startCoreWait(); return; }
+                        load(candidate);
+                    });
                     return;
                 }
+                if (active != null && active.failed()) break;
                 try { Thread.sleep(160); } catch (InterruptedException ignored) { return; }
             }
-            main.post(() -> { if (!destroyed) startup.setStatus(getString(R.string.product_name) + " 启动失败", false); });
+            final boolean timedOut = android.os.SystemClock.elapsedRealtime() >= deadline;
+            main.post(() -> {
+                if (destroyed || generation != coreWaitGeneration) return;
+                waitingForCore = false;
+                if (timedOut && service != null) service.invalidate();
+                failStartup(getString(R.string.product_name) + " 启动失败，请重试");
+            });
         });
     }
 
@@ -460,10 +505,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        main.removeCallbacks(healthMonitor);
+        main.post(healthMonitor);
         if (web != null) web.evaluateJavascript("window.FlickUpdateForeground&&window.FlickUpdateForeground(true)", null);
     }
 
     @Override protected void onPause() {
+        resumed = false;
+        main.removeCallbacks(healthMonitor);
         if (web != null) web.evaluateJavascript("window.FlickUpdateForeground&&window.FlickUpdateForeground(false)", null);
         super.onPause();
     }
@@ -479,7 +529,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        coreWaitGeneration++;
+        main.removeCallbacks(healthMonitor);
         if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+        startupWorker.shutdownNow();
         worker.shutdownNow();
         if (nativePlayer != null) {
             nativePlayer.destroy();

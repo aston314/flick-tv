@@ -571,19 +571,24 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-detail-loading p { margin: 24px 0 0; color: var(--muted); font-size: 18px; line-height: 1.6; }
 /* The fixed layer is inside the transformed TV stage, not the scrolling hero.
    Dark left/bottom gradients preserve title, synopsis and control contrast.
-   Reuse one decoded image; transition opacity only, never a live blur animation. */
-.catalog-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; overflow: hidden; background: radial-gradient(ellipse at 80% 20%, #26314c, var(--bg) 75%); pointer-events: none; }
-.catalog-backdrop img { position: absolute; top: -4px; left: -4px; display: block; width: calc(100% + 8px); height: calc(100% + 8px); object-fit: cover; object-position: center; transition: opacity .22s ease; }
+   Transition opacity only, never a live blur animation. The temporary small
+   image is softened on capable devices; both sizes use identical framing. */
+.catalog-backdrop { --backdrop-bleed: 4px; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; overflow: hidden; background: radial-gradient(ellipse at 80% 20%, #26314c, var(--bg) 75%); pointer-events: none; }
+.catalog-backdrop.can-soften { --backdrop-bleed: 16px; }
+.catalog-backdrop img { position: absolute; top: calc(0px - var(--backdrop-bleed)); left: calc(0px - var(--backdrop-bleed)); display: block; width: calc(100% + var(--backdrop-bleed) + var(--backdrop-bleed)); height: calc(100% + var(--backdrop-bleed) + var(--backdrop-bleed)); object-fit: cover; object-position: center; transition: opacity .22s ease; }
 /* Offset the full-size landscape, not object-position (which does nothing
    when source and viewport both are 16:9). The left veil covers the seam. */
-.catalog-backdrop .catalog-backdrop-main, .catalog-backdrop .catalog-backdrop-preview { left: calc(10% - 4px); opacity: 0; }
+.catalog-backdrop .catalog-backdrop-main, .catalog-backdrop .catalog-backdrop-preview { left: calc(10% - var(--backdrop-bleed)); opacity: 0; }
 .catalog-backdrop-main { z-index: 1; }
 .catalog-backdrop-preview { z-index: 0; }
 .catalog-backdrop.is-preview-ready .catalog-backdrop-preview, .catalog-backdrop.is-ready .catalog-backdrop-main { opacity: .90; }
 .catalog-backdrop.is-ready .catalog-backdrop-preview { opacity: 0; }
 .catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: linear-gradient(90deg,#090c18 0%,#090c18 10%,rgba(9,12,24,.86) 24%,rgba(9,12,24,.66) 43%,rgba(9,12,24,.28) 100%), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
 .catalog-backdrop.is-ready.is-subdued .catalog-backdrop-main, .catalog-backdrop.is-preview-ready.is-subdued:not(.is-ready) .catalog-backdrop-preview { opacity: .34; }
-.catalog-backdrop.can-soften.is-subdued .catalog-backdrop-main, .catalog-backdrop.can-soften.is-subdued .catalog-backdrop-preview { filter: blur(3px); }
+/* Keep the w200 placeholder soft even when focus is already below the hero.
+   The shared bleed covers the blur kernel at the viewport edges. */
+.catalog-backdrop.can-soften .catalog-backdrop-preview { filter: blur(5px); }
+.catalog-backdrop.can-soften.is-subdued .catalog-backdrop-main { filter: blur(3px); }
 @media (prefers-reduced-motion: reduce) { .catalog-backdrop img { transition: none; } }
 .catalog-detail-identity { position: relative; z-index: 1; display: flex; align-items: flex-start; width: 100%; }
 .catalog-detail-poster { position: relative; flex: 0 0 180px; width: 180px; height: 270px; overflow: hidden; border-radius: 12px; background: #202b49; box-shadow: 0 10px 24px rgba(0,0,0,.25); }

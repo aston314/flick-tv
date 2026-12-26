@@ -238,6 +238,6 @@
 
 /* A narrow desktop window is for reading first; preserve the available text column. */
 @media (max-width: 900px) {
-  .desktop-host .catalog-backdrop-main, .desktop-host .catalog-backdrop-preview { left: calc(6% - 4px); }
+  .desktop-host .catalog-backdrop-main, .desktop-host .catalog-backdrop-preview { left: calc(6% - var(--backdrop-bleed)); }
   .desktop-host .catalog-detail-hero.has-backdrop .catalog-synopsis { max-width: 100%; }
 }

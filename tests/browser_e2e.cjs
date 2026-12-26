@@ -111,8 +111,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const x=await ev('(()=>{const m=document.querySelector(".main-area"),p=document.querySelector(".page-content"),h=document.querySelector(".page-heading h1"),mr=m.getBoundingClientRect(),hr=h.getBoundingClientRect(),scale=mr.width/m.offsetWidth;return{gutter:parseFloat(getComputedStyle(m).paddingLeft)+parseFloat(getComputedStyle(p).paddingLeft),heading:(hr.left-mr.left)/scale,right:parseFloat(getComputedStyle(m).paddingRight)+parseFloat(getComputedStyle(p).paddingRight)};})()');
     assert.equal(x.gutter,desktop?16:22);assert.equal(x.right,x.gutter);assert.ok(Math.abs(x.heading-x.gutter)<1.1,JSON.stringify(x));
   }
+  async function checkDelayedBackdrop(){
+    // A real blocked landscape request must never hide the detail or trap focus.
+    await control({blockBackdrop:true});const before=await metrics();
+    await select('[data-tmdb-id="41"]');
+    await wait('document.querySelector(".catalog-backdrop-placeholder")&&document.querySelector(".catalog-backdrop-placeholder").naturalWidth>0');
+    const state=await ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector(".catalog-backdrop-main"),p=b.querySelector(".catalog-backdrop-placeholder");return{ready:b.classList.contains("is-ready"),pending:!i.complete,source:i.getAttribute("src"),preview:p.getAttribute("src"),poster:document.querySelector(".catalog-detail-poster img").getAttribute("src"),focus:document.activeElement.getAttribute("data-focus")};})()');
+    assert.ok(!state.ready&&state.pending&&state.preview===state.poster&&state.focus==='catalog-online',JSON.stringify(state));
+    assert.equal(state.source,desktop?'/fixture-backdrop.svg':'/fixture-backdrop-small.svg');
+    await key(20);assert.match(await active(),/^catalog-cast-/);
+    await key(19);assert.equal(await active(),'catalog-online');
+    await control({blockBackdrop:false});await wait('!!document.querySelector(".catalog-backdrop.is-ready")');
+    const after=await metrics();
+    assert.equal(after.backdropSmall-before.backdropSmall,desktop?0:1);
+    assert.equal(after.backdropLarge-before.backdropLarge,desktop?1:0);
+  }
   async function checkDetailBackdrop(name,series){
-    await wait('document.querySelector(".catalog-backdrop img")&&document.querySelector(".catalog-backdrop img").naturalWidth>0');
+    await wait('document.querySelector(".catalog-backdrop.is-ready .catalog-backdrop-main")&&document.querySelector(".catalog-backdrop-main").naturalWidth>0&&!document.querySelector(".catalog-backdrop-placeholder")');
     const read=()=>ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector("img"),r=b.getBoundingClientRect(),s=document.getElementById("stage").getBoundingClientRect(),h=document.querySelector(".catalog-detail-hero"),p=document.querySelector(".catalog-detail-sections"),root=document.querySelector(".page-content"),st=getComputedStyle(i);return{rect:[r.left,r.top,r.width,r.height],stage:[s.left,s.top,s.width,s.height],dim:b.classList.contains("is-subdued"),opacity:parseFloat(st.opacity),filter:st.filter,position:getComputedStyle(b).position,heroPadding:parseFloat(getComputedStyle(h).paddingLeft),sectionsPadding:parseFloat(getComputedStyle(p).paddingLeft),scroll:root.scrollTop,images:b.querySelectorAll("img").length,focus:document.activeElement.getAttribute("data-focus")};})()');
     const bright=await read();assert.deepEqual(bright.rect,bright.stage);assert.equal(bright.position,'fixed');assert.equal(bright.dim,false);assert.ok(bright.opacity>.8&&bright.images===1,JSON.stringify(bright));assert.equal(bright.heroPadding,desktop?16:22);assert.equal(bright.sectionsPadding,bright.heroPadding);
     await wait('!document.getElementById("toast").classList.contains("is-visible")');
@@ -246,7 +261,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await resize(1280,800,2);const retina=await check(1280,800);await checkPosterTitles('.catalog-grid .catalog-card');assert.ok(retina.cols>narrow.cols&&retina.cols<wide.cols);
       await resize(1280,800,1);assert.deepEqual(await geometry(),retina,'DPR must not change layout density');
       await snap('desktop-retina');
-      await select('[data-tmdb-id="41"]');await wait('!!document.querySelector(".catalog-detail-identity")');
+      await checkDelayedBackdrop();
       await checkDetailBackdrop('desktop-movie-backdrop',false);await snap('desktop-detail');
       await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');
       await resize(1920,1080);let actor=await check(1920,1080);assert.ok(actor.cols>=wide.cols);
@@ -305,7 +320,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const tvCanvas=await ev('(()=>{let s=document.getElementById("stage"),r=s.getBoundingClientRect();return {logical:s.offsetWidth,width:r.width,height:r.height};})()');
     assert.deepEqual(tvCanvas,{logical:1280,width:Number(width),height:Number(height)});
     // Movie: pending state survives later provider redraw; use the real TV key entry.
-    await select('[data-tmdb-id="41"]'); await checkDetailBackdrop('movie-backdrop',false);await select('[data-focus="catalog-find"]');
+    await checkDelayedBackdrop(); await checkDetailBackdrop('movie-backdrop',false);await select('[data-focus="catalog-find"]');
     const hash='b'.repeat(40),download='[data-focus="catalog-download-'+hash+'"]';
     await select(download);
     await metricWait(m=>m.downloads===1);

@@ -545,8 +545,39 @@
     // Older/low-memory TV WebViews still get the same dimmed color and a
     // stationary image, without allocating a full-screen filtered layer.
     var soften = (!android || Number(android[1]) >= 10) && !(nav.deviceMemory && nav.deviceMemory < 2);
-    var url = title.backdropUrl || title.backdropThumbnailUrl;
-    return '<div class="catalog-backdrop'+(soften?' can-soften':'')+'" aria-hidden="true">'+(url?'<img alt="" src="'+this.e(url)+'">':'')+'</div>';
+    var full = title.backdropUrl || '', thumbnail = title.backdropThumbnailUrl || full.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w1280(\/)/i,'$1w780$2');
+    // TV backgrounds are heavily veiled; a 780px landscape is sufficient
+    // and avoids waiting on the larger file. Keep the full asset on wide
+    // desktops. Never fetch both on a successful load or prefetch every card.
+    var wideDesktop = window.FlickDesktop === true && window.innerWidth >= 1280;
+    var url = wideDesktop ? full || thumbnail : thumbnail || full;
+    var alternate = wideDesktop ? thumbnail : full;
+    var e=this.e.bind(this), poster=soften&&url&&title.posterUrl;
+    return '<div class="catalog-backdrop'+(soften?' can-soften':'')+'" aria-hidden="true">'+
+      (url?'<img class="catalog-backdrop-main" decoding="async" fetchpriority="high" alt="" src="'+e(url)+'"'+(alternate&&alternate!==url?' data-fallback="'+e(alternate)+'"':'')+'>':'')+
+      (poster?'<img class="catalog-backdrop-placeholder" decoding="async" alt="" src="'+e(poster)+'">':'')+'</div>';
+  };
+  Catalog.prototype.bindDetailBackdrop = function () {
+    var backdrop=this.root.querySelector('.catalog-backdrop');
+    if(!backdrop||!backdrop.querySelector)return;
+    var main=backdrop.querySelector('.catalog-backdrop-main'), placeholder=backdrop.querySelector('.catalog-backdrop-placeholder');
+    if(!main)return;
+    function ready(){
+      main.onload=main.onerror=null;main.hidden=false;
+      backdrop.classList.add('is-ready');
+      // Same portrait URL as the foreground poster (normally already cached).
+      // Discard the temporary ambient layer after the brief crossfade.
+      if(placeholder)window.setTimeout(function(){if(placeholder.parentNode===backdrop)backdrop.removeChild(placeholder);},260);
+    }
+    function failed(){
+      var alternate=main.getAttribute('data-fallback');
+      main.removeAttribute('data-fallback');
+      if(alternate){main.hidden=false;main.src=alternate;return;}
+      main.onload=main.onerror=null;
+      main.hidden=true;backdrop.classList.add('is-failed');
+    }
+    main.onload=ready;main.onerror=failed;
+    if(main.complete){if(main.naturalWidth>0)ready();else failed();}
   };
   Catalog.prototype.revealDetailHeader = function (node) {
     var id = node.getAttribute('data-focus');
@@ -669,6 +700,7 @@
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-person-id]'), function (button) { button.onclick = function () { if (self.openPerson) self.openPerson(Number(this.getAttribute('data-person-id'))); }; });
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.onclick = function () { self.loadSeason(Number(this.getAttribute('data-season'))); }; });
     this.imageFallbacks(this.root);
+    this.bindDetailBackdrop();
     if (tv) { var seasons = t.seasons || [], first = seasons.filter(function (s) { return s.season_number > 0; })[0] || seasons[0]; if (first) this.loadSeason(first.season_number); else this.root.querySelector('.catalog-episode-content').innerHTML = '<p class="menu-note">暂无可浏览的季集信息。</p>'; if(this.refreshEpisodeResume)this.refreshEpisodeResume(); }
     this.detailActionFocus = upcoming ? 'catalog-release-notice' : tv ? (hasSeasons ? 'catalog-watch' : 'catalog-no-episodes') : 'catalog-online'; this.options.focus(this.detailActionFocus);
     if (tv && this.loadDetailPlatforms) this.loadDetailPlatforms();

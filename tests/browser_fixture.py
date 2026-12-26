@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -17,7 +17,7 @@ def wait_control(name, desired=True):
 def update_status():
  return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
 lock=threading.Lock()
-metrics={'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
+metrics={'backdropSmall':0,'backdropLarge':0,'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
 prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
@@ -56,8 +56,13 @@ class Handler(SimpleHTTPRequestHandler):
    num=int(p.split('/')[-1].split('.')[0]);hue=num*37%360
    data=('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(%d,45%%,40%%)"/><stop offset="1" stop-color="hsl(%d,65%%,12%%)"/></linearGradient></defs><rect width="240" height="360" fill="url(#g)"/><circle cx="120" cy="140" r="62" stroke="#fff" stroke-opacity=".25" stroke-width="1" fill="none"/><path d="M120 85L164 162 120 200 76 162Z" fill="#fff" fill-opacity=".22"/><text x="120" y="284" text-anchor="middle" fill="#fff" font-size="24" font-family="sans-serif">SAMPLE %02d</text></svg>'%(hue,(hue+65)%360,num%100)).encode()
    self.send_response(200);self.send_header('Content-Type','image/svg+xml');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
-  if p=='/fixture-backdrop.svg':
+  if p in ('/fixture-backdrop.svg','/fixture-backdrop-small.svg'):
+   small=p.endswith('-small.svg')
+   with lock: metrics['backdropSmall' if small else 'backdropLarge']+=1
+   if not wait_control('blockBackdrop',False):return self.send_error(503)
+
    data=b'<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#244262"/><stop offset=".58" stop-color="#dba56f"/><stop offset="1" stop-color="#704031"/></linearGradient></defs><rect width="1280" height="720" fill="url(#sky)"/><circle cx="1010" cy="178" r="100" fill="#ffd9a2" opacity=".88"/><path d="M0 590L275 350 515 540 806 273 1280 570V720H0Z" fill="#29384f"/><path d="M0 625L390 490 730 655 1010 470 1280 595V720H0Z" fill="#4c3544"/></svg>'
+   if small:data=data.replace(b'width="1280" height="720"',b'width="780" height="439"',1)
    self.send_response(200);self.send_header('Content-Type','image/svg+xml');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
@@ -84,7 +89,7 @@ class Handler(SimpleHTTPRequestHandler):
    return self.send_json({'items':rows,'page':1,'total':len(rows),'hasMore':False,'fixture':True})
   if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):
    row=title(p.split('/')[3])
-   row.update(backdropUrl='/fixture-backdrop.svg',posterUrl='/fixture-poster/%d.svg'%row['tmdbId'])
+   row.update(backdropUrl='/fixture-backdrop.svg',backdropThumbnailUrl='/fixture-backdrop-small.svg',posterUrl='/fixture-poster/%d.svg'%row['tmdbId'])
    if control['desktop'] or row['kind']=='movie':row.update(cast=[{'id':91,'name':'测试演员','character':'角色'}])
    return self.send_json(row)
   if re.fullmatch(r'/api/catalog/person/\d+/credits',p):

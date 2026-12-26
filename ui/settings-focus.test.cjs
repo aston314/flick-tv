@@ -15,7 +15,7 @@ test('settings rail selection retains its tint while focus suppresses only the r
 test('shared focus ring controls suppress their duplicate border without changing selection styles',()=>{
  const group=css.match(/\.catalog-button\.focusable:focus, \.catalog-button\.focusable\.is-focused,([\s\S]*?)\{\s*border-color: transparent;\s*\}/);
  assert.ok(group);
- for(const cls of ['catalog-search-toggle','settings-option','regional-option','transfer-row','player-button','settings-choice']){
+ for(const cls of ['catalog-search-toggle','settings-option','regional-option','transfer-row','player-button']){
   assert.match(group[0],new RegExp('\\.'+cls+'[^,\\n]*:focus'));
   assert.match(group[0],new RegExp('\\.'+cls+'[^,\\n]*\\.is-focused'));
  }

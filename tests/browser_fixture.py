@@ -18,7 +18,7 @@ def update_status():
  return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
 lock=threading.Lock()
 metrics={'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
-prefs={'sidebarMode':'icons','downloadClient':'aria2','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
+prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
 def items(kind,provider):
@@ -45,7 +45,7 @@ class Handler(SimpleHTTPRequestHandler):
   if p.startswith('/ui/'): return super().do_GET()
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
-  if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[],'downloaderProfiles':{'aria2':{}},'fixture':True})
+  if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[{'id':id,'name':name,'group':group} for group,rows in [('regional',[('ffzy','非凡'),('maoyan','佚名'),('yzzy','优质'),('lzi','量子'),('rycj','如意')]),('online',[('vidrock','Vidrock'),('hexa','Hexa'),('cinejoy','Cinejoy')])] for id,name in rows],'downloaderProfiles':{'aria2':{}},'fixture':True})
   if p=='/api/capabilities':return self.send_json({'fixture':True,'torrentSidecar':False})
   if p=='/api/updates':return self.send_json(update_status())
   if p=='/api/transfers':

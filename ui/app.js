@@ -5,7 +5,7 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0;
-  var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
+  var scrollRegions = ['settings-pane', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
@@ -154,7 +154,7 @@
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
       transferPoll.tick(transferPollingNeeded());
     },
-    settings: function () { navigate('settings'); focus('setting-sidebar'); }
+    settings: function () { navigate('settings'); selectSettingsCategory('display'); focusSettingChoice('setting-sidebar'); }
   });
   var catalog = new window.FlickCatalog(content, {
     columns: posterColumns,
@@ -935,7 +935,10 @@
     function select(id, field, label, values, current) {
       choices[id] = { field: field, label: label, values: values };
       var selected = values.filter(function (v) { return String(v[0]) === String(current); })[0] || values[0];
-      return '<button type="button" id="' + id + '" data-focus="' + id + '" data-setting-field="' + field + '" class="settings-choice focusable" aria-haspopup="dialog" aria-label="' + escape(label + '，' + selected[1]) + '" value="' + escape(selected[0]) + '"><span class="settings-choice-content"><span class="settings-choice-title">' + label + '</span><span class="settings-choice-value"><span class="settings-choice-label">' + escape(selected[1]) + '</span><span class="settings-choice-feedback" data-setting-feedback aria-hidden="true"></span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button>';
+      return '<div id="' + id + '" class="settings-choice" data-setting-field="' + field + '" role="group" aria-labelledby="' + id + '-title"><div class="settings-choice-heading"><span id="' + id + '-title" class="settings-choice-title">' + escape(label) + '</span><span class="settings-choice-feedback" data-setting-feedback aria-hidden="true"></span></div><div class="settings-inline-options">' + values.map(function (value, index) {
+        var active = String(value[0]) === String(selected[0]);
+        return '<button type="button" class="player-button settings-option focusable" data-focus="' + id + '-' + index + '" data-setting-value="' + escape(value[0]) + '" aria-pressed="' + active + '">' + Selection.label(escape(value[1]),active) + '</button>';
+      }).join('') + '</div></div>';
     }
     var client = p.downloadClient || 'none', cfg = state.downloaders[client] || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
     var secretConfigured = isQB ? cfg.passwordConfigured : cfg.tokenConfigured;
@@ -978,10 +981,26 @@
     paintUpdateStatus();
     Object.keys(choices).forEach(function (id) {
       var choice = document.getElementById(id), definition = choices[id];
-      choice.onclick = function () { openSettingChoices(choice, definition.label, definition.values, definition.field); };
+      Array.prototype.forEach.call(choice.querySelectorAll('[data-setting-value]'),function(node,index){
+        node.onclick=function(){
+          var value=definition.values[index][0], field=definition.field, target=node.getAttribute('data-focus');
+          if(String(state.preferences[field])===String(value))return;
+          state.preferences[field]=value;
+          state.lastSettingFocus=target;
+          if(field==='downloadClient'){
+            state.downloaderStatus='';
+            renderSettings();
+            focus(target,content);
+          } else {
+            paintSettingChoice(choice);
+            focusNode(node);
+          }
+          preferenceStore.save();
+        };
+      });
     });
     content.querySelector('[data-action="retry-settings"]').onclick = function () {
-      focus(state.lastSettingFocus || 'setting-sidebar', content);
+      if(!focus(state.lastSettingFocus,content)){var current=focusables(content.querySelector('.settings-pane'))[0];if(current)focusNode(current);}
       preferenceStore.retry();
     };
     bindDownloaderSettings();
@@ -1142,40 +1161,25 @@
       var text = { saving:'正在保存…',error:'尚未保存',saved:'已保存',idle:'' }[phase];
       Loading.set(node.querySelector('[data-setting-feedback]'),text,phase==='saving');
       node.setAttribute('data-save-state', phase);
-      node.setAttribute('aria-label', node.querySelector('.settings-choice-title').textContent + '，' + node.querySelector('.settings-choice-label').textContent + (text ? '，' + text : ''));
+      paintSettingChoice(node);
     });
     content.querySelector('.settings-persistence-error').hidden = !preferenceStore.error;
     content.querySelector('.settings-persistence-error > span').textContent = sidebarFailed ? '菜单显示尚未保存，暂时保留原来的样式。' : '设置已在本次使用中生效，但尚未保存。';
     status.textContent = preferenceStore.error ? '设置尚未保存，请重试' : preferenceStore.saving ? '正在保存设置' : Object.keys(preferenceStore.touched).length ? '设置已保存' : '';
   }
-  function openSettingChoices(choice, label, values, field) {
-    state.dialogReturnFocus = choice.getAttribute('data-focus'); state.dialog = true;
-    dialog.hidden = false;
-    dialog.innerHTML = '<section class="dialog-card settings-options-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-options-title"><header class="settings-options-header"><h2 id="settings-options-title">' + escape(label) + '</h2>' + button('settings-options-close', '取消', 'cancel') + '</header><div class="settings-options">' + values.map(function (value, index) {
-      return '<button type="button" class="player-button settings-option focusable" data-focus="settings-option-' + index + '" data-setting-value="' + escape(value[0]) + '" aria-pressed="' + (String(value[0]) === choice.value) + '">' + Selection.label(escape(value[1]),String(value[0]) === choice.value) + '</button>';
-    }).join('') + '</div></section>';
-    dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
-    Array.prototype.forEach.call(dialog.querySelectorAll('[data-setting-value]'), function (node, index) {
-      node.onclick = function () {
-        var changed = choice.value !== String(values[index][0]);
-        choice.value = String(values[index][0]);
-        choice.querySelector('.settings-choice-label').textContent = values[index][1];
-        choice.setAttribute('aria-label', label + '，' + values[index][1]);
-        closeDialog();
-        if (changed) {
-          state.preferences[field] = values[index][0];
-          state.lastSettingFocus = choice.getAttribute('data-focus');
-          if (field === 'downloadClient') {
-            state.downloaderStatus = '';
-            renderSettings();
-            focus('setting-download-client', content);
-          }
-          preferenceStore.save();
-        }
-      };
+  function paintSettingChoice(group) {
+    var field=group.getAttribute('data-setting-field'), current=String(state.preferences[field]);
+    var options=group.querySelectorAll('[data-setting-value]');
+    var matched=Array.prototype.some.call(options,function(node){return node.getAttribute('data-setting-value')===current;});
+    Array.prototype.forEach.call(options,function(node,index){
+      var selected=node.getAttribute('data-setting-value')===current || (!matched && index===0);
+      node.setAttribute('aria-pressed',String(selected));
+      node.querySelector('.selection-check').innerHTML=Selection.mark(selected);
     });
-    var selected = dialog.querySelector('[aria-pressed="true"]') || dialog.querySelector('[data-setting-value]');
-    if (selected) focusNode(selected);
+  }
+  function focusSettingChoice(id){
+    var group=document.getElementById(id);
+    return group && focusNode(group.querySelector('[aria-pressed="true"]') || group.querySelector('.focusable'));
   }
   function focusables(root) {
     return Array.prototype.filter.call(root.querySelectorAll('.focusable'), visible);
@@ -1336,11 +1340,29 @@
     var category=ancestor(current,'settings-category',content), rows=focusables(pane);
     if(category){
       if(direction==='left') focusNav('settings');
-      else if(direction==='right') {selectSettingsCategory(category.getAttribute('data-settings-category')); rows=focusables(pane);if(rows.length)focusNode(rows[0]);}
+      else if(direction==='right') {selectSettingsCategory(category.getAttribute('data-settings-category')); rows=focusables(pane);if(rows.length){var group=ancestor(rows[0],'settings-choice',pane);if(group)focusSettingChoice(group.id);else focusNode(rows[0]);}}
       else if(direction==='up'||direction==='down'){
         var cats=focusables(rail),next=window.FlickFocusModel.adjacent(focusIndex(cats,current),cats.length,direction);
         if(next>=0){selectSettingsCategory(cats[next].getAttribute('data-settings-category'));focusNode(cats[next]);}
       }
+      return true;
+    }
+    var group=ancestor(current,'settings-choice',pane);
+    if(group){
+      if(direction==='left'||direction==='right'){
+        if(!focusAdjacent(focusables(group),current,direction)&&direction==='left')focus('settings-category-'+state.settingsCategory,rail);
+        return true;
+      }
+      // Move within a wrapped row first, then go to the adjacent logical
+      // setting rather than skipping inputs whose centers are farther right.
+      if(focusNearest(group,current,direction))return true;
+      var siblings=focusables(group), edgeIndex=focusIndex(rows,direction==='up'?siblings[0]:siblings[siblings.length-1]);
+      var nextRow=window.FlickFocusModel.adjacent(edgeIndex,rows.length,direction);
+      if(nextRow>=0){
+        var nextGroup=ancestor(rows[nextRow],'settings-choice',pane);
+        if(nextGroup)focusSettingChoice(nextGroup.id);else focusNode(rows[nextRow]);
+      }else if(direction==='up')pane.scrollTop=0;
+      else if(direction==='down')pane.scrollTop=pane.scrollHeight-pane.clientHeight;
       return true;
     }
     var actions = ancestor(current,'downloader-actions',content);
@@ -1357,7 +1379,7 @@
     if(direction==='left') focus('settings-category-'+state.settingsCategory,rail);
     else if(direction==='up'||direction==='down'){
       var next=window.FlickFocusModel.adjacent(index,rows.length,direction);
-      if(next>=0) focusNode(rows[next]);
+      if(next>=0){var targetGroup=ancestor(rows[next],'settings-choice',pane);if(targetGroup&&targetGroup!==group)focusSettingChoice(targetGroup.id);else focusNode(rows[next]);}
       var edge=next>=0?next:index;
       if(edge===0 && direction==='up'){
         if(next<0 || rows[0].getBoundingClientRect().bottom-pane.getBoundingClientRect().top+pane.scrollTop<=pane.clientHeight*(pane.getBoundingClientRect().height/pane.offsetHeight)) pane.scrollTop=0;
@@ -1371,15 +1393,6 @@
     return true;
   }
   function moveDialog(current, direction) {
-    var options = dialog.querySelector('.settings-options');
-    if (options) {
-      var choices = options.querySelectorAll('.focusable'), index = focusIndex(choices, current);
-      var target = window.FlickFocusModel.grid(index, choices.length, 2, direction);
-      if (current === dialog.querySelector('[data-focus="settings-options-close"]') && direction === 'down') focusNode(options.querySelector('[aria-pressed="true"]') || choices[0]);
-      else if (target >= 0) focusNode(choices[target]);
-      else if (direction === 'up') focus('settings-options-close', dialog);
-      return true;
-    }
     if (moveFileChoices(current, direction)) return true;
     var actions = dialog.querySelector('.dialog-actions');
     if (!actions) return true;

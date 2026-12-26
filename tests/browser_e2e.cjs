@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const [port, debug, out, width = '1280', height = '720'] = process.argv.slice(2);
+const [port, debug, out, width = '1280', height = '720', browserPid] = process.argv.slice(2);
 const base = 'http://127.0.0.1:' + port, dev = 'http://127.0.0.1:' + debug;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
@@ -193,32 +193,39 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // Reopen in the same browser profile; the durable pending journal must
     // replay with the same writer and sequence, not rely on graceful exit.
     const journal=await ev('JSON.parse(localStorage.getItem("flick-pending-history-v1")).entries[0]');
-    // Chrome on Linux may disconnect the page session before delivering
-    // Inspector.targetCrashed. Observe the same target at the browser level
-    // too; a socket close or CDP timeout alone is not proof of a crash.
+    // Deliberately kill only the renderers of the disposable browser
+    // launched by browser-e2e.py. Page.crash can hang inside Crashpad
+    // on Linux runners; SIGKILL avoids any pagehide or graceful exit.
     const {webSocketDebuggerUrl}=await (await fetch(dev+'/json/version')).json();
     const targetId=(await (await fetch(dev+'/json/list')).json())
       .find(t=>t.webSocketDebuggerUrl===ws.url).id;
     crashObserver=new WebSocket(webSocketDebuggerUrl);
-    let browserCrash;
-    const discovery=new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(Error('Target discovery timed out')),10000);
-      crashObserver.onmessage=e=>{
-        const o=JSON.parse(e.data);
-        if(o.id===1){clearTimeout(timer);o.error?reject(Error(JSON.stringify(o.error))):resolve();}
-        if(o.method==='Target.targetCrashed'&&o.params.targetId===targetId){browserCrash=o.params;crashed=true;}
-      };
-      crashObserver.onopen=()=>crashObserver.send(JSON.stringify({id:1,method:'Target.setDiscoverTargets',params:{discover:true}}));
-      crashObserver.onerror=()=>{clearTimeout(timer);reject(Error('Browser crash observer failed'));};
+    let browserCrash, browserCommandId=0, browserPending=new Map();
+    crashObserver.onmessage=e=>{
+      const o=JSON.parse(e.data);
+      if(o.id&&browserPending.has(o.id)){
+        const [resolve,reject,timer]=browserPending.get(o.id);clearTimeout(timer);browserPending.delete(o.id);
+        o.error?reject(Error(JSON.stringify(o.error))):resolve(o.result);
+      }
+      if(o.method==='Target.targetCrashed'&&o.params.targetId===targetId){browserCrash=o.params;crashed=true;}
+    };
+    await new Promise((r,j)=>{crashObserver.onopen=r;crashObserver.onerror=j;});
+    const browserSend=(method,params={})=>new Promise((resolve,reject)=>{
+      const id=++browserCommandId;
+      browserPending.set(id,[resolve,reject,setTimeout(()=>{browserPending.delete(id);reject(Error('Browser CDP timeout: '+method));},10000)]);
+      crashObserver.send(JSON.stringify({id,method,params}));
     });
-    await discovery;
-    let crashError;
-    const crashRequest=send('Page.crash').catch(e=>{crashError=e.message;});
-    for(let i=0;!crashed&&i<400;i++) await sleep(50);
-    assert.ok(crashed,'Chrome did not signal renderer crash: '+(crashError||'no response'));
-    console.log('Synthetic renderer crash observed',browserCrash||'Inspector.targetCrashed');
+    await browserSend('Target.setDiscoverTargets',{discover:true});
+    const {processInfo}=await browserSend('SystemInfo.getProcessInfo');
+    assert.ok(Number(browserPid)>1&&processInfo.some(p=>p.type==='browser'&&p.id===Number(browserPid)),
+      'refusing to terminate processes outside the disposable test browser');
+    const renderers=processInfo.filter(p=>p.type==='renderer'&&p.id>1&&p.id!==Number(browserPid));
+    assert.ok(renderers.length,'test browser has no renderer');
+    for(const p of renderers){try{process.kill(p.id,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}}
+    for(let i=0;!crashed&&i<200;i++) await sleep(50);
+    assert.ok(crashed,'Chrome did not confirm disposable renderer termination');
+    console.log('Synthetic renderer terminated',browserCrash||'Inspector.targetCrashed');
     ws.close();
-    await crashRequest;
     await control({historyFail:false,blockUpdate:false});
     const newPage=await (await fetch(dev+'/json/new?about:blank',{method:'PUT'})).json();
     await preparePage(newPage);
@@ -244,6 +251,41 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const final = await metricWait(m=>m.transferCalls>=2);
     assert.ok(final.transferCalls>=2);assert.equal(final.transferPeak,1);
     assert.equal(final.downloads,1);assert.equal(final.startCalls,1);
+    // Settings choices stay in the page, with selection distinct from focus.
+    await select('[data-page="settings"]');
+    await select('[data-focus="settings-category-display"]');
+    await key(22); assert.equal(await active(),'setting-sidebar-1');
+    await key(21);assert.equal(await active(),'setting-sidebar-0');
+    assert.equal(await ev('document.activeElement.getAttribute("aria-pressed")'),'false');
+    await key(23);
+    await wait('document.documentElement.getAttribute("data-sidebar-mode")==="expanded"');
+    await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
+    assert.equal(await ev('document.activeElement.getAttribute("aria-pressed")'),'true');
+    assert.equal(await ev('document.querySelector("#setting-sidebar [aria-pressed=true]").getAttribute("data-setting-value")'),'expanded');
+    await snap('settings-display');
+    await key(21);assert.equal(await active(),'settings-category-display');
+    await key(20);assert.equal(await active(),'settings-category-online');
+    await key(22);assert.equal(await active(),'setting-regional-source-0');
+    await key(22);await key(23);
+    await wait('document.querySelector("#setting-regional-source").getAttribute("data-save-state")==="saved"');
+    assert.equal(await ev('document.activeElement.getAttribute("data-setting-value")'),'maoyan');
+    await key(20);assert.match(await active(),/^setting-online-source-/);
+    await select('#setting-online-source [data-setting-value="cinejoy"]');
+    await wait('document.querySelector("#setting-online-source").getAttribute("data-save-state")==="saved"');
+    await snap('settings-online');
+    await select('[data-focus="settings-category-download"]');
+    await key(22);assert.equal(await active(),'setting-download-client-2');
+    await key(21);await key(23);assert.equal(await active(),'setting-download-client-1');
+    await wait('document.querySelector("#setting-download-client").getAttribute("data-save-state")==="saved"');
+    assert.ok(await ev('!!document.querySelector("[data-focus=downloader-username]")'));
+    await key(20);assert.equal(await active(),'downloader-endpoint');
+    await key(19);assert.equal(await active(),'setting-download-client-1');
+    await key(22);await key(23);
+    await wait('document.querySelector("#setting-download-client").getAttribute("data-save-state")==="saved"');
+    assert.ok(await ev('!!document.querySelector("[data-focus=downloader-port]")'));
+    assert.equal(await ev('document.querySelectorAll(".settings-option[aria-haspopup=dialog]").length'),0);
+    assert.equal(await ev('Array.from(document.querySelectorAll("[role=dialog]")).some(x=>x.getBoundingClientRect().width>0)'),false);
+    await snap('settings-download');
     assert.deepEqual(errors,[],'uncaught browser exceptions');
     console.log(width+'x'+height+' passed',JSON.stringify(final));
   } catch(error) {

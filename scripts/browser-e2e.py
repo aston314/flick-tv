@@ -65,7 +65,7 @@ def run(chrome, output, size):
                 time.sleep(.1)
             else:
                 raise RuntimeError("Chrome DevTools did not start")
-            subprocess.run(["node", str(ROOT/"tests/browser_e2e.cjs"), port, debug, str(output), *map(str,size)],
+            subprocess.run(["node", str(ROOT/"tests/browser_e2e.cjs"), port, debug, str(output), *map(str,size), str(browser.pid)],
                            check=True, timeout=180)
         finally:
             terminate(browser)

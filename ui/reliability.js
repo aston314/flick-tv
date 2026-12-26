@@ -60,7 +60,7 @@
         var self = this;
         saved.entries.forEach(function (entry) {
           if (!entry || typeof entry.id !== 'string' || !entry.id || entry.clientWriter !== self.writer || !validSequence(entry.clientSequence) || entry.clientSequence > self.sequence) throw new Error('invalid history entry');
-          self.items[entry.id] = { payload: entry, failures: 0, due: 0 };
+          self.items[entry.id] = { payload: entry, failures: 0, due: 0, restored: true };
         });
       } else {
         this.writer = newWriter();
@@ -120,7 +120,7 @@
     var self = this;
     (library || []).forEach(function (item) {
       var pending = self.items[item.id];
-      if (!pending || (self.deleting && self.deleting(item.id))) return;
+      if (!pending || pending.restored || (self.deleting && self.deleting(item.id))) return;
       var p = pending.payload;
       item.position = p.position; item.duration = p.duration; item.completed = p.completed;
       item.progress = p.duration > 0 ? p.position / p.duration : 0;
@@ -134,7 +134,7 @@
     if (this.active || this.paused) return;
     if (this.retryTimer != null) { this.options.clearTimer(this.retryTimer); this.retryTimer = null; }
     var keys = Object.keys(this.items);
-    if (!keys.length) return;
+    if (!keys.length) { this.reconcile(); return; }
     var now = this.now(), selected = null, soonest = Infinity;
     keys.forEach(function (key) {
       var row = self.items[key];
@@ -142,6 +142,7 @@
       if (row.due < soonest) soonest = row.due;
     });
     if (!selected) {
+      this.reconcile();
       if (isFinite(soonest) && (!this.options.visible || this.options.visible())) this.retryTimer = this.options.setTimer(function () { self.retryTimer = null; self.drain(); }, Math.max(0, soonest - now));
       return;
     }
@@ -155,6 +156,7 @@
       // A newer sequence from this same writer acknowledges that the sent write was superseded.
       if (!error && (!response || response.id !== sent.id || response.clientWriter !== sent.clientWriter || !validSequence(response.clientSequence) || response.clientSequence < sent.clientSequence)) error = new Error('history write not confirmed');
       if ((!error || fenced) && current && current.payload.clientSequence === sent.clientSequence) {
+        if (current.restored) self.reconcileNeeded = true;
         delete self.items[sent.id];
         self.persist();
       } else if (error && !fenced && current) {
@@ -168,6 +170,11 @@
       self.drain();
       if (!self.active && !self.paused && !self.pending() && self.options.idle) self.options.idle();
     });
+  };
+  HistoryJournal.prototype.reconcile = function () {
+    if (!this.reconcileNeeded) return;
+    this.reconcileNeeded = false;
+    if (this.options.reconcile) this.options.reconcile();
   };
   HistoryJournal.prototype.tick = function () {
     if (!this.active && this.retryTimer == null && this.pending()) this.drain();
@@ -187,7 +194,7 @@
       if (matches(id)) { next[id] = row; return; }
       var payload = copy(row.payload);
       payload.clientSequence = self.next();
-      next[id] = { payload: payload, failures: row.failures, due: row.due };
+      next[id] = { payload: payload, failures: row.failures, due: row.due, restored: row.restored };
     });
     this.items = next;
     if (!this.persist()) { this.items = before; return null; }

@@ -4,7 +4,7 @@
   var Loading = window.FlickLoading;
   var state = { page: 'movies', libraryMode: 'continue', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
-  var toastTimer, wheelTimer, focusedNode = null, contentFocus = {}, interactionRevision = 0;
+  var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0;
   var scrollRegions = ['settings-pane', 'settings-options', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function request(path, method, payload, done) {
@@ -248,6 +248,16 @@
     setTimer: function (fn, ms) { return window.setTimeout(fn, ms); },
     clearTimer: function (id) { window.clearTimeout(id); },
     visible: function () { return !document.hidden; },
+    reconcile: function () {
+      // A restored entry may have been fenced by an earlier acknowledged
+      // deletion; only reconcile with confirmed core state, never overlay it.
+      if (state.libraryDeleteBusy || state.transferDeleteBusy) return;
+      loadLibrary(function (error, applied) {
+        if (error || !applied || state.page !== 'library' || player.item || catalog.active || state.dialog || state.libraryManage) return;
+        var oldFocus = state.focused, scroll = content.scrollTop;
+        renderLibrary(); content.scrollTop = scroll; focus(oldFocus, content);
+      }, true);
+    },
     idle: function () {
       if (!catalog) return;
       if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
@@ -432,7 +442,7 @@
   function confirmLibraryRemoval() {
     var operation = state.libraryDeletePending;
     if (!operation || state.libraryDeleteBusy) return;
-    state.libraryDeleteBusy = true;
+    state.libraryDeleteBusy = true; libraryRequestRevision++;
     var ids = window.FlickLibraryModel.mediaIDs(operation.items);
     var collection = operation.mode === 'continue' ? 'history' : operation.mode === 'browsing' ? 'browsing' : 'media';
     var selectedMap = {};
@@ -657,7 +667,7 @@
   function confirmTransferRemoval() {
     var operation = state.transferDeletePending;
     if (!operation || state.transferDeleteBusy) return;
-    state.transferDeleteBusy = true;
+    state.transferDeleteBusy = true; libraryRequestRevision++;
     var ids = operation.items.map(function (item) { return item.id; });
     var historyFence = historyJournal.beforeDelete(window.FlickReliability.deletedMatcher([], ids));
     if (!historyFence) { state.transferDeleteBusy = false; toast('待保存观看记录无法确认，请稍后重试删除'); return; }
@@ -713,7 +723,14 @@
     }
   });
   function refreshTransfers(done) { transferPoll.refresh(done, !!done || !transferPollingNeeded()); }
-  function loadLibrary(done) { request('/api/library', 'GET', null, function (error, data) { if (!error) { state.library = data.items || []; historyJournal.applyPending(state.library); } if (done) done(error); }); }
+  function loadLibrary(done, speculative) {
+    var revision = ++libraryRequestRevision, sequence = historyJournal.sequence;
+    request('/api/library', 'GET', null, function (error, data) {
+      var applied = !error && (!speculative || (revision === libraryRequestRevision && sequence === historyJournal.sequence && !state.libraryDeleteBusy && !state.transferDeleteBusy));
+      if (applied) { state.library = data.items || []; historyJournal.applyPending(state.library); }
+      if (done) done(error, applied);
+    });
+  }
   function closeDialog(restoreFocus) {
     if (state.phoneInput) { phoneInput.close(); state.phoneInput = null; }
     if (state.libraryDeletePending) { closeLibraryDelete(); return; }

@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const {HistoryJournal, TransferPoll, historyStorage, deletedMatcher} = require('./reliability.js');
 function harness(shared) {
   const disk = shared || {value:'',writable:true};
-  const messages=[], writes=[], timers=new Map(); let now=1000, timerId=0, idle=0, visible=true;
+  const messages=[], writes=[], timers=new Map(); let now=1000, timerId=0, idle=0, reconciled=0, visible=true;
   const options = {
     now:()=>now, warn:message=>messages.push(message), visible:()=>visible,
     storage:{read:()=>disk.value,write:value=>{if(!disk.writable)return false;disk.value=value;return true;}},
     setTimer:(cb,ms)=>{const id=++timerId;timers.set(id,{cb,due:now+ms});return id;},clearTimer:id=>timers.delete(id),
     request:(path,method,payload,done)=>{assert.equal(path,'/api/history');assert.equal(method,'PUT');writes.push({payload,done});},
-    idle:()=>idle++
+    idle:()=>idle++,reconcile:()=>reconciled++
   };
   const journal = new HistoryJournal(options);
   return {disk,messages,writes,timers,journal,
@@ -19,7 +19,7 @@ function harness(shared) {
     fence(index){writes[index].done({status:409,code:'history_fenced'});},
     fail(index){writes[index].done({code:'timeout'});},
     saved(){return JSON.parse(disk.value);},
-    idle:()=>idle
+    idle:()=>idle,reconciled:()=>reconciled
   };
 }
 function entry(id, position) {return {id,title:id,position,duration:100,completed:false};}
@@ -48,8 +48,8 @@ test('timeout keeps latest progress, gives other queued media a turn and applies
 test('unconfirmed writes replay with same stable writer and version after a WebView origin/core restart',()=>{
   const a=harness();a.journal.enqueue(entry('A',21));const first=a.writes[0].payload;a.fail(0);
   const b=harness(a.disk);b.journal.load();b.journal.drain();assert.deepEqual(b.writes[0].payload,first);
-  const library=[entry('A',2)];b.journal.applyPending(library);assert.equal(library[0].position,21);
-  b.success(0);assert.deepEqual(b.saved().entries,[]);
+  const library=[entry('A',2)];b.journal.applyPending(library);assert.equal(library[0].position,2,'unconfirmed restored history must not reappear in the UI before checking a deletion fence');
+  b.success(0);assert.deepEqual(b.saved().entries,[]);assert.equal(b.reconciled(),1);
 });
 test('deletion rebases unrelated queue records, rejects stale callback removal and permits genuine rewatch',()=>{
   const h=harness();h.journal.enqueue(entry('target',10));h.journal.enqueue(entry('other',20));
@@ -67,8 +67,9 @@ test('lost deletion reply and crash: journal retained but backend cutoff discard
   const fence=a.journal.beforeDelete(deletedMatcher([],['torrent']));assert.ok(fence);assert.equal(a.saved().entries.length,2);
   // Restart before DELETE response; stale target is still present, unrelated record already rebased.
   const b=harness(a.disk);b.journal.load();b.journal.drain();assert.equal(b.writes[0].payload.id,'torrent:0');
+  const library=[entry('torrent:0',0)];b.journal.applyPending(library);assert.equal(library[0].position,0);
   b.fence(0);assert.equal(b.writes[1].payload.id,'other');assert.ok(b.writes[1].payload.clientSequence>fence.historyCutoff);
-  b.success(1);assert.deepEqual(b.saved().entries,[]);
+  b.success(1);assert.deepEqual(b.saved().entries,[]);assert.equal(b.reconciled(),1);
 });
 test('definitive deletion failure retains pending targets; disk failure blocks unsafe deletion preparation',()=>{
   const h=harness();h.journal.enqueue(entry('target',10));h.fail(0);h.journal.beforeDelete(deletedMatcher(['target'],[]));

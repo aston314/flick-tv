@@ -131,6 +131,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const read=()=>ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector("img"),r=b.getBoundingClientRect(),s=document.getElementById("stage").getBoundingClientRect(),h=document.querySelector(".catalog-detail-hero"),p=document.querySelector(".catalog-detail-sections"),root=document.querySelector(".page-content"),st=getComputedStyle(i);return{rect:[r.left,r.top,r.width,r.height],stage:[s.left,s.top,s.width,s.height],dim:b.classList.contains("is-subdued"),opacity:parseFloat(st.opacity),filter:st.filter,position:getComputedStyle(b).position,heroPadding:parseFloat(getComputedStyle(h).paddingLeft),sectionsPadding:parseFloat(getComputedStyle(p).paddingLeft),scroll:root.scrollTop,images:b.querySelectorAll("img").length,focus:document.activeElement.getAttribute("data-focus")};})()');
     const bright=await read();assert.deepEqual(bright.rect,bright.stage);assert.equal(bright.position,'fixed');assert.equal(bright.dim,false);assert.ok(bright.opacity>.8&&bright.images===1,JSON.stringify(bright));assert.equal(bright.heroPadding,desktop?16:22);assert.equal(bright.sectionsPadding,bright.heroPadding);
     await wait('!document.getElementById("toast").classList.contains("is-visible")');
+    const composition=await ev('(()=>{const stage=document.getElementById("stage"),sr=stage.getBoundingClientRect(),img=document.querySelector(".catalog-backdrop-main").getBoundingClientRect(),synopsis=document.querySelector(".catalog-synopsis").getBoundingClientRect(),overview=document.querySelector(".catalog-overview"),toggle=document.querySelector("[data-focus=catalog-overview-toggle]");return{shift:(img.left-sr.left+4*sr.width/stage.offsetWidth)/sr.width,synopsisEdge:(synopsis.right-sr.left)/sr.width,small:document.documentElement.classList.contains("desktop-host")&&innerWidth<=900,hidden:toggle.hidden,clamped:overview.classList.contains("is-collapsed"),height:overview.clientHeight,natural:overview.scrollHeight};})()');
+    assert.ok(Math.abs(composition.shift-(composition.small?.06:.10))<.002,JSON.stringify(composition));
+    assert.ok(composition.small||composition.synopsisEdge<.71,JSON.stringify(composition));
+    assert.ok(composition.clamped,JSON.stringify(composition));
+    if(!series){
+      assert.ok(!composition.hidden&&composition.natural>composition.height,JSON.stringify(composition));
+      await key(19);assert.equal(await active(),'catalog-overview-toggle');await key(23);
+      assert.equal(await ev('document.querySelector("[data-focus=catalog-overview-toggle]").getAttribute("aria-expanded")'),'true');
+      assert.ok(await ev('document.querySelector(".catalog-overview").clientHeight>'+composition.height),'expanding must reveal all wrapped text');
+      await key(23);assert.equal(await ev('document.querySelector("[data-focus=catalog-overview-toggle]").getAttribute("aria-expanded")'),'false');
+      await key(20);assert.equal(await active(),'catalog-online');
+    } else {assert.equal(composition.hidden,true,'short description has no redundant expand action');}
     await snap(name+'-bright');
     await key(20);assert.match(await active(),series?/^catalog-episode-/:/^catalog-cast-/);
     await wait('document.querySelector(".catalog-backdrop").classList.contains("is-subdued")');await sleep(300);

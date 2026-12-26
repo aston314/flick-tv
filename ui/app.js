@@ -269,7 +269,7 @@
     (window.requestAnimationFrame || window.setTimeout)(function () {
       var active = document.activeElement;
       if (active && active.classList && active.classList.contains('focusable') && visible(active)) reveal(active);
-      if (catalog) catalog.refreshProviderRail(true);
+      if (catalog) { catalog.refreshProviderRail(true); catalog.syncDetailOverview(); }
     });
   }
   var historyJournal = new window.FlickReliability.HistoryJournal({

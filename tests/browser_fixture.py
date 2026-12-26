@@ -90,6 +90,7 @@ class Handler(SimpleHTTPRequestHandler):
   if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):
    row=title(p.split('/')[3])
    row.update(backdropUrl='/fixture-backdrop.svg',backdropThumbnailUrl='/fixture-backdrop-small.svg',posterUrl='/fixture-poster/%d.svg'%row['tmdbId'])
+   if row['kind']=='movie':row['overview']='这是一份合成内容，用于验证长简介在较窄文字栏中的换行、展开和收起。'*7
    if control['desktop'] or row['kind']=='movie':row.update(cast=[{'id':91,'name':'测试演员','character':'角色'}])
    return self.send_json(row)
   if re.fullmatch(r'/api/catalog/person/\d+/credits',p):

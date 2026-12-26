@@ -233,3 +233,9 @@
 .desktop-host .library-toolbar { margin-bottom:10px; }
 .desktop-host .library-type-filter .library-type-button { min-height:34px; padding:6px 12px; margin:3px 4px; font-size:14px; line-height:20px; border-radius:99px; }
 .desktop-host .library-toolbar .library-management { margin:3px 0 3px auto; }
+
+/* A narrow desktop window is for reading first; preserve the available text column. */
+@media (max-width: 900px) {
+  .desktop-host .catalog-backdrop-main { left: calc(6% - 4px); }
+  .desktop-host .catalog-detail-hero.has-backdrop .catalog-synopsis { max-width: 100%; }
+}

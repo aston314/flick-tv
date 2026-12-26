@@ -37,3 +37,14 @@ test('lower focus dims once, return restores, scroll position can independently 
  root.scrollTop=0;c.refreshDetailBackdrop();assert.equal(dim,false);
  c.person={};c.refreshDetailBackdrop(lower);assert.equal(dim,false);
 });
+
+test('measured wrapping shows expand only when needed, preserves focused or expanded controls',()=>{
+ const overview={clientHeight:90,scrollHeight:90};let expanded=false,focused=false;
+ const button={hidden:true,getAttribute:()=>String(expanded),classList:{contains:()=>focused}};
+ const c=Object.assign(Object.create(Catalog.prototype),{active:true,detail:{},root:{querySelector:s=>s==='.catalog-overview'?overview:button}});
+ c.syncDetailOverview();assert.equal(button.hidden,true);
+ overview.scrollHeight=130;c.syncDetailOverview();assert.equal(button.hidden,false);
+ overview.scrollHeight=90;focused=true;c.syncDetailOverview();assert.equal(button.hidden,false);
+ focused=false;c.syncDetailOverview();assert.equal(button.hidden,true);
+ expanded=true;c.syncDetailOverview();assert.equal(button.hidden,false);
+});

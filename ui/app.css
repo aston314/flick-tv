@@ -573,11 +573,13 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
    Reuse one decoded image; transition opacity only, never a live blur animation. */
 .catalog-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; overflow: hidden; background: radial-gradient(ellipse at 80% 20%, #26314c, var(--bg) 75%); pointer-events: none; }
 .catalog-backdrop img { position: absolute; top: -4px; left: -4px; display: block; width: calc(100% + 8px); height: calc(100% + 8px); object-fit: cover; object-position: center; transition: opacity .22s ease; }
-.catalog-backdrop-main { opacity: 0; z-index: 1; }
+/* Offset the full-size landscape, not object-position (which does nothing
+   when source and viewport both are 16:9). The left veil covers the seam. */
+.catalog-backdrop .catalog-backdrop-main { left: calc(10% - 4px); opacity: 0; z-index: 1; }
 .catalog-backdrop-placeholder { opacity: .30; z-index: 0; filter: blur(8px); }
 .catalog-backdrop.is-ready .catalog-backdrop-main { opacity: .90; }
 .catalog-backdrop.is-ready .catalog-backdrop-placeholder { opacity: 0; }
-.catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: linear-gradient(90deg,rgba(9,12,24,.88),rgba(9,12,24,.69) 43%,rgba(9,12,24,.32)), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
+.catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: linear-gradient(90deg,#090c18 0%,#090c18 10%,rgba(9,12,24,.86) 24%,rgba(9,12,24,.66) 43%,rgba(9,12,24,.28) 100%), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
 .catalog-backdrop.is-ready.is-subdued .catalog-backdrop-main { opacity: .34; }
 .catalog-backdrop.is-subdued:not(.is-ready) .catalog-backdrop-placeholder { opacity: .15; }
 .catalog-backdrop.can-soften.is-subdued .catalog-backdrop-main { filter: blur(3px); }
@@ -592,6 +594,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-original-title { margin: 0 0 12px; color: var(--muted); font-size: 16px; }
 .catalog-detail-meta { color: #c3cae0; font-size: 16px; line-height: 1.7; margin: 15px 0; }
 .catalog-synopsis { margin: 12px 0 20px; }
+.catalog-detail-hero.has-backdrop .catalog-synopsis { max-width: 62%; }
 .catalog-overview { color: #e1e7f7; font-size: 18px; line-height: 1.8; margin: 0; overflow-wrap: break-word; }
 .catalog-overview.is-collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; max-height: 5.4em; }
 .catalog-synopsis .catalog-button { min-height: 44px; padding: 8px 10px; margin: 8px 0 0 -10px; border-color: transparent; background: transparent; color: var(--cyan); }

@@ -45,12 +45,12 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private FrameLayout root;
     private StartupView startup;
-    private WebView web;
+    private volatile WebView web;
     private NativePlayerController nativePlayer;
     private CoreEndpoint endpoint;
     private CoreService service;
     private boolean bound;
-    private boolean destroyed;
+    private volatile boolean destroyed;
     private boolean confirming;
     private boolean uiReady;
     private int startupGeneration;
@@ -205,6 +205,20 @@ public final class MainActivity extends Activity {
         private final WebView owner;
         AppBridge(WebView owner) { this.owner = owner; }
         @JavascriptInterface public String getPlatform() { return "android"; }
+        // WebView loopback origins change after a core restart. Keep the
+        // pending history journal in app-private, origin-independent storage.
+        @JavascriptInterface public String getPendingHistory() {
+            if (destroyed || web != owner) return null;
+            try { return getSharedPreferences("flick_pending_history", Context.MODE_PRIVATE).getString("journal", ""); }
+            catch (RuntimeException error) { return null; }
+        }
+        @JavascriptInterface public boolean setPendingHistory(String value) {
+            if (destroyed || web != owner || value == null || value.length() > 512 * 1024) return false;
+            // JavascriptInterface calls run on the bridge thread, not the UI thread.
+            // commit() confirms the write; apply() could lose it during process exit.
+            try { return getSharedPreferences("flick_pending_history", Context.MODE_PRIVATE).edit().putString("journal", value).commit(); }
+            catch (RuntimeException error) { return false; }
+        }
         @JavascriptInterface public String lanAddress() { return PhoneInputNetwork.address(MainActivity.this); }
         @JavascriptInterface public void startupState(String state, String message) {
             main.post(() -> {

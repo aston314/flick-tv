@@ -23,6 +23,7 @@ type Server struct {
 	fixture                 bool
 	transfer                string
 	mu                      sync.RWMutex
+	historyRemovalMu        sync.Mutex
 	state                   diskState
 	stateDir                string
 	client                  *http.Client
@@ -430,9 +431,10 @@ func (s *Server) removeTorrents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		historyFence
 		IDs []string `json:"ids"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 5000 {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 5000 || !body.historyFence.valid() {
 		http.Error(w, "invalid torrent removal", http.StatusBadRequest)
 		return
 	}
@@ -444,25 +446,33 @@ func (s *Server) removeTorrents(w http.ResponseWriter, r *http.Request) {
 		}
 		ids[id] = struct{}{}
 	}
+	// A slow engine failure must not roll back over a later acknowledged delete.
+	s.historyRemovalMu.Lock()
+	defer s.historyRemovalMu.Unlock()
+	if r.Context().Err() != nil {
+		return
+	}
 	if s.transfer != "" {
 		// Remove local progress before asking the engine to forget the task.
 		// If the engine rejects the request, restore the progress records so the
 		// library remains consistent with the still-existing torrent task.
-		previous, err := s.removeTorrentHistory(ids)
+		previous, fence, err := s.removeTorrentHistory(ids, body.historyFence)
 		if err != nil {
 			http.Error(w, "could not save torrent removal", http.StatusInternalServerError)
 			return
 		}
 		target := s.transfer + "/v1/torrents/remove"
-		requestBody, err := json.Marshal(body)
+		requestBody, err := json.Marshal(struct {
+			IDs []string `json:"ids"`
+		}{IDs: body.IDs})
 		if err != nil {
-			s.restoreTorrentHistory(previous)
+			s.restoreTorrentHistory(previous, fence)
 			http.Error(w, "could not encode torrent removal", http.StatusBadGateway)
 			return
 		}
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, bytes.NewReader(requestBody))
 		if err != nil {
-			s.restoreTorrentHistory(previous)
+			s.restoreTorrentHistory(previous, fence)
 			http.Error(w, "could not remove torrent task", http.StatusBadGateway)
 			return
 		}
@@ -471,19 +481,19 @@ func (s *Server) removeTorrents(w http.ResponseWriter, r *http.Request) {
 		}
 		resp, err := s.client.Do(req)
 		if err != nil {
-			s.restoreTorrentHistory(previous)
+			s.restoreTorrentHistory(previous, fence)
 			transferUnavailable(w)
 			return
 		}
 		defer resp.Body.Close()
 		responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if readErr != nil {
-			s.restoreTorrentHistory(previous)
+			s.restoreTorrentHistory(previous, fence)
 			http.Error(w, "could not read torrent removal response", http.StatusBadGateway)
 			return
 		}
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-			s.restoreTorrentHistory(previous)
+			s.restoreTorrentHistory(previous, fence)
 		}
 		for key, values := range resp.Header {
 			for _, value := range values {
@@ -505,6 +515,12 @@ func (s *Server) removeTorrents(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "torrent not found", http.StatusNotFound)
 			return
 		}
+	}
+	fence, fenceErr := s.applyHistoryFenceLocked(body.historyFence)
+	if fenceErr != nil {
+		s.mu.Unlock()
+		http.Error(w, "too many pending history writers", http.StatusConflict)
+		return
 	}
 	previousHistory := make(map[string]HistoryEntry)
 	for historyID, entry := range s.state.History {
@@ -541,6 +557,7 @@ func (s *Server) removeTorrents(w http.ResponseWriter, r *http.Request) {
 			s.state.History[historyID] = entry
 		}
 		s.previewVideos = previousVideos
+		s.rollbackHistoryFenceLocked(fence)
 		s.mu.Unlock()
 		http.Error(w, "could not save torrent removal", http.StatusInternalServerError)
 		return
@@ -558,9 +575,13 @@ func torrentHistoryID(torrentIDs map[string]struct{}, historyID string) bool {
 	return false
 }
 
-func (s *Server) removeTorrentHistory(torrentIDs map[string]struct{}) (map[string]HistoryEntry, error) {
+func (s *Server) removeTorrentHistory(torrentIDs map[string]struct{}, requestFence historyFence) (map[string]HistoryEntry, historyFenceSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fence, err := s.applyHistoryFenceLocked(requestFence)
+	if err != nil {
+		return nil, fence, err
+	}
 	previous := make(map[string]HistoryEntry)
 	for historyID, entry := range s.state.History {
 		if torrentHistoryID(torrentIDs, historyID) {
@@ -572,21 +593,22 @@ func (s *Server) removeTorrentHistory(torrentIDs map[string]struct{}) (map[strin
 		for historyID, entry := range previous {
 			s.state.History[historyID] = entry
 		}
-		return nil, err
+		s.rollbackHistoryFenceLocked(fence)
+		return nil, fence, err
 	}
-	return previous, nil
+	return previous, fence, nil
 }
 
-func (s *Server) restoreTorrentHistory(previous map[string]HistoryEntry) {
-	if len(previous) == 0 {
-		return
-	}
+func (s *Server) restoreTorrentHistory(previous map[string]HistoryEntry, fence historyFenceSnapshot) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.rollbackHistoryFenceLocked(fence)
 	for historyID, entry := range previous {
 		// Preserve newer progress if playback resumed while the engine request
 		// was in flight.
-		if current, exists := s.state.History[historyID]; exists && current.UpdatedAt > entry.UpdatedAt {
+		// This history ID was removed before the engine RPC, so any entry
+		// currently present was created later, even within the same second.
+		if _, exists := s.state.History[historyID]; exists {
 			continue
 		}
 		s.state.History[historyID] = entry

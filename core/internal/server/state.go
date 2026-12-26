@@ -45,6 +45,8 @@ type EpisodeTrimSettings struct {
 }
 
 type HistoryEntry struct {
+	ClientWriter    string            `json:"clientWriter,omitempty"`
+	ClientSequence  uint64            `json:"clientSequence,omitempty"`
 	SubtitleContext *subtitleIdentity `json:"subtitleContext,omitempty"`
 	PlaybackSource  *playbackSource   `json:"playbackSource,omitempty"`
 	ID              string            `json:"id"`
@@ -57,6 +59,7 @@ type HistoryEntry struct {
 }
 
 type diskState struct {
+	HistoryWriteFences     map[string]uint64             `json:"historyWriteFences,omitempty"`
 	RegionalOnlineProvider string                        `json:"regionalOnlineProvider,omitempty"`
 	OnlineProvider         string                        `json:"onlineProvider,omitempty"`
 	OnlineChoices          map[string]onlineTitleChoice  `json:"onlineChoices,omitempty"`
@@ -195,6 +198,7 @@ func (s *Server) OpenState(dir string) error {
 }
 
 type libraryRemoveRequest struct {
+	historyFence
 	Collection string   `json:"collection"`
 	IDs        []string `json:"ids"`
 	TorrentIDs []string `json:"torrentIds,omitempty"`
@@ -210,7 +214,7 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	var in libraryRemoveRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media" && in.Collection != "browsing" && in.Collection != "watched") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 {
+	if err := decoder.Decode(&in); err != nil || (in.Collection != "history" && in.Collection != "media" && in.Collection != "browsing" && in.Collection != "watched") || len(in.IDs) == 0 || len(in.IDs) > 5000 || len(in.TorrentIDs) > 5000 || !in.historyFence.valid() {
 		http.Error(w, "invalid library removal", http.StatusBadRequest)
 		return
 	}
@@ -236,6 +240,11 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 		s.removeWatched(w, in.IDs)
 		return
 	}
+	s.historyRemovalMu.Lock()
+	defer s.historyRemovalMu.Unlock()
+	if r.Context().Err() != nil {
+		return
+	}
 	if in.Collection == "media" && s.transfer != "" {
 		for _, torrentID := range in.TorrentIDs {
 			target := s.transfer + "/v1/torrents/" + url.PathEscape(torrentID) + "/release"
@@ -257,6 +266,12 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Lock()
+	fence, fenceErr := s.applyHistoryFenceLocked(in.historyFence)
+	if fenceErr != nil {
+		s.mu.Unlock()
+		http.Error(w, "too many pending history writers", http.StatusConflict)
+		return
+	}
 	previousHistory := make(map[string]HistoryEntry, len(s.state.History))
 	for key, value := range s.state.History {
 		previousHistory[key] = value
@@ -278,6 +293,7 @@ func (s *Server) removeLibraryEntries(w http.ResponseWriter, r *http.Request) {
 	if err := s.saveStateLocked(); err != nil {
 		s.state.History = previousHistory
 		s.state.HiddenMedia = previousHidden
+		s.rollbackHistoryFenceLocked(fence)
 		s.mu.Unlock()
 		http.Error(w, "could not save library removal", http.StatusInternalServerError)
 		return
@@ -417,13 +433,27 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		entry.Position = math.Min(entry.Position, entry.Duration)
-		if !validPlaybackSource(entry.PlaybackSource) {
-			http.Error(w, "invalid playback source", 400)
+		if !validPlaybackSource(entry.PlaybackSource) || !validHistoryWrite(entry.ClientWriter, entry.ClientSequence) {
+			http.Error(w, "invalid playback source or history sequence", 400)
 			return
 		}
 		entry.UpdatedAt = time.Now().Unix()
 		s.mu.Lock()
+		if r.Context().Err() != nil {
+			s.mu.Unlock()
+			return
+		}
+		if entry.ClientWriter != "" && entry.ClientSequence <= s.state.HistoryWriteFences[entry.ClientWriter] {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "history write superseded by deletion", "code": "history_fenced"})
+			return
+		}
 		old, exists := s.state.History[entry.ID]
+		if entry.ClientWriter != "" && entry.ClientWriter == old.ClientWriter && entry.ClientSequence <= old.ClientSequence {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusOK, old)
+			return
+		}
 		if entry.PlaybackSource == nil {
 			entry.PlaybackSource = old.PlaybackSource
 		}

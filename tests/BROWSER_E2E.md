@@ -29,8 +29,8 @@ failure. It runs 960×540, 1280×720 and 1920×1080 by default.
 
 Regression scenarios:
 
-* Movie and TV poster titles reserve equal two-line height with aligned year labels
-  and unchanged poster geometry; the production platform rail keeps the focused
+* Movie and TV poster titles use actual one- or two-line height with year labels immediately below
+  and aligned poster geometry; the production platform rail keeps the focused
   first and last choices visible and preserves selection and Back navigation.
 
 * TV key dispatch: confirm source/download, open/close filters, navigate source

@@ -3,8 +3,9 @@ const ctx={window:{},console};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(__dirname+'/catalog.js','utf8'),ctx);
 const Catalog=ctx.window.FlickCatalog;
 const css=fs.readFileSync(__dirname+'/app.css','utf8'),app=fs.readFileSync(__dirname+'/app.js','utf8');
-test('poster titles share a two-line fixed-height clamp and top-aligned content, without changing poster geometry or columns',()=>{
- assert.match(css,/\.catalog-card \.card-title, \.library-grid \.media-card \.card-title\s*\{[^}]*-webkit-line-clamp: 2[^}]*height: 54px; line-height: 27px[^}]*white-space: normal[^}]*overflow: hidden/);
+test('poster titles use natural height with a two-line cap and top-aligned posters, without changing columns',()=>{
+ assert.match(css,/\.catalog-card \.card-title, \.library-grid \.media-card \.card-title\s*\{[^}]*-webkit-line-clamp: 2[^}]*height: auto; max-height: 54px; line-height: 27px[^}]*white-space: normal[^}]*overflow: hidden/);
+ const desktop=fs.readFileSync(__dirname+'/desktop-layout.css','utf8');assert.match(desktop,/card-title[^}]*height:auto; max-height:40px; line-height:20px/);
  assert.match(css,/\.catalog-card, \.library-grid \.media-card\s*\{[^}]*display: flex; flex-direction: column; align-items: stretch/);
  assert.match(css,/\.catalog-poster\s*\{[^}]*padding-bottom: 150%/);
  assert.match(css,/\.tv-home-rail > \.catalog-card\s*\{[^}]*166px/);

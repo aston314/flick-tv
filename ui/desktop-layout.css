@@ -55,8 +55,8 @@
 .desktop-host .card-grid { gap:12px; grid-template-columns:repeat(var(--desktop-landscape-columns),minmax(0,1fr)); }
 .desktop-host .catalog-grid, .desktop-host .catalog-grid[data-focus-columns="6"], .desktop-host .person-work-grid { grid-template-columns:repeat(var(--desktop-poster-columns),minmax(0,1fr)); gap:12px; padding-bottom:14px; }
 .desktop-host .catalog-poster { border-radius:9px; margin-bottom:6px; }
-.desktop-host .catalog-card .card-title, .desktop-host .library-grid .media-card .card-title { height:40px; line-height:20px; font-size:14px; }
-.desktop-host .card-meta, .desktop-host .catalog-card .card-meta, .desktop-host .library-entry-note, .desktop-host .person-credit-role { font-size:12px; margin-top:3px; }
+.desktop-host .catalog-card .card-title, .desktop-host .library-grid .media-card .card-title { height:auto; max-height:40px; line-height:20px; font-size:14px; }
+.desktop-host .card-meta, .desktop-host .catalog-card .card-meta, .desktop-host .library-grid .card-meta, .desktop-host .library-entry-note, .desktop-host .person-credit-role { font-size:12px; margin-top:3px; }
 .desktop-host .card-body { padding:9px; }
 .desktop-host .catalog-card .card-body { padding:0 2px 4px; }
 .desktop-host .catalog-rating { padding:3px 6px; font-size:12px; }

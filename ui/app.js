@@ -589,7 +589,7 @@
     if (state.page === 'library') state.libraryScroll[state.libraryMode] = content.scrollTop;
     state.page = page; state.focused = 'nav-' + page; renderPage();
     content.scrollTop = state.pageScroll[page] || 0;
-    focusNav(page);
+    if(page!=='settings'||!focusSelectedSettingsCategory())focusNav(page);
     if (page === 'transfers') refreshTransfers();
     else transferPoll.tick(transferPollingNeeded());
     if (page === 'library') browsing.load();
@@ -1054,6 +1054,10 @@
     bindDownloaderSettings();
     updateSettingsFeedback();
   }
+  function focusSelectedSettingsCategory() {
+    var rail=content.querySelector('.settings-rail');
+    return rail?focusNode(rail.querySelector('[aria-pressed="true"]')||rail.querySelector('.settings-category')):false;
+  }
   function selectSettingsCategory(id) {
     if (state.settingsCategory===id) return;
     state.settingsCategory=id;
@@ -1258,6 +1262,7 @@
       return true;
     }
     if (direction === 'right') {
+      if(state.page==='settings'&&focusSelectedSettingsCategory())return true;
       if (contentFocus[state.page] && focus(contentFocus[state.page], content)) return true;
       var first = content.querySelector('.catalog-grid .focusable, .card-grid .focusable') || focusables(content)[0];
       if (first) focusNode(first);

@@ -65,3 +65,12 @@ test('resume shortcuts use all fetched results, exact resource progress and curr
  assert.equal(resume[0].item.quality,'2160p');
  assert.equal(S.resumeCandidates(items,entries,'tv',{season:3,episode:4}).length,0);
 });
+
+test('whole-series packs are a separate whole-show group, never shown as an exact episode',()=>{
+ const items=[{hash:'a'.repeat(40),season:1,episode:2},{hash:'b'.repeat(40),season:1,pack:true},{hash:'c'.repeat(40),pack:true,seriesPack:true}];
+ const m=require('./source-model.js');
+ assert.equal(m.group(items,'tv',{season:'1',episode:'2',order:'asc'}).flatMap(g=>g.items).length,2);
+ assert.equal(m.group(items,'tv',{season:'all',episode:'all',order:'asc'}).at(-1).label,'多季 / 全剧合集');
+ assert.deepEqual(m.options(items,'season'),['1']);
+ assert.equal(m.group(items,'tv',{season:'all',episode:'2',order:'asc'}).some(g=>g.seriesPack),false);
+});

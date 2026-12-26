@@ -2,10 +2,10 @@ const test=require('node:test'),assert=require('node:assert/strict');
 global.window={FlickSourceModel:require('./source-model.js')};
 require('./catalog.js');require('./catalog-torrent-providers.js');
 const Catalog=window.FlickCatalog,hashA='a'.repeat(40),hashB='b'.repeat(40);
-function setup(){
+function setup(identity={kind:'movie',tmdbId:1}){
  const calls=[],snapshots=[],c=Object.create(Catalog.prototype);
- Object.assign(c,{active:true,sourceOpen:true,sourceMode:'torrent',generation:2,sourceGeneration:3,options:{request(path,method,body,done){const r={path,body,done,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},paintMovieProviders(){},refreshMovieSources(state){this.sourceData={items:window.FlickSourceModel.merge(state.sites.map(s=>s.items))};snapshots.push({items:this.sourceData.items.slice(),loading:state.sites.map(s=>s.loading),errors:state.sites.map(s=>s.error)});}});
- c.startMovieSources({kind:'movie',tmdbId:1});calls[0].done(null,{providers:[{id:'yts',name:'YTS'},{id:'torrentio',name:'Torrentio'},{id:'apibay',name:'API Bay'}]});
+ Object.assign(c,{active:true,sourceOpen:true,sourceMode:'torrent',generation:2,sourceGeneration:3,options:{request(path,method,body,done){const r={path,body,done,aborted:false,abort(){this.aborted=true;}};calls.push(r);return r;}},paintTorrentProviders(){},refreshTorrentSources(state){this.sourceData={items:window.FlickSourceModel.merge(state.sites.map(s=>s.items),state.identity.kind)};snapshots.push({items:this.sourceData.items.slice(),loading:state.sites.map(s=>s.loading),errors:state.sites.map(s=>s.error)});}});
+ c.startTorrentSources(identity);calls[0].done(null,{providers:identity.kind==='tv'?[{id:'eztv',name:'EZTV'},{id:'apibay',name:'API Bay'}]:[{id:'yts',name:'YTS'},{id:'torrentio',name:'Torrentio'},{id:'apibay',name:'API Bay'}]});
  return{c,calls,snapshots};
 }
 const response=(hash,provider='YTS')=>({imdbId:'tt0816692',items:[{hash,provider,magnet:'magnet:?xt=urn:btih:'+hash}],providers:[{name:provider,status:'ok'}]});
@@ -15,7 +15,7 @@ test('first provider is usable while the other is loading; failed provider retri
  calls[2].done(null,{items:[],providers:[{name:'Torrentio',status:'error',message:'搜索超时'}]});
  assert.equal(c.sourceData.items[0].hash,hashA);assert.match(snapshots.at(-1).errors[1],/超时/);
  calls[3].done(null,response(hashB,'API Bay'));assert.equal(c.sourceData.items.length,2);assert.deepEqual(snapshots.at(-1).loading,[false,false,false]);
- const state=c.movieSources;c.loadMovieSource(state,state.sites[1]);c.loadMovieSource(state,state.sites[1]);
+ const state=c.torrentSources;c.loadTorrentSource(state,state.sites[1]);c.loadTorrentSource(state,state.sites[1]);
  assert.equal(calls.length,5);assert.equal(calls[4].path,'/api/catalog/sources?provider=torrentio&refresh=1');assert.equal(c.sourceData.items[0].hash,hashA);
  calls[4].done(null,response('c'.repeat(40),'1337x'));assert.equal(c.sourceData.items.length,3);
 });
@@ -33,24 +33,56 @@ test('same hash merges badges and seeders without modifying either provider resp
  assert.equal(merged.length,1);assert.deepEqual(merged[0].providers,['YTS','1337x']);assert.equal(merged[0].seeders,20);assert.equal(merged[0].codec,'HEVC');assert.equal(a.seeders,3);assert.equal(a.providers,undefined);
 });
 test('closing or replacing the dialog cancels both providers and refuses late responses',()=>{
- const {c,calls,snapshots}=setup();c.cancelMovieSources();assert.ok(calls.slice(1).every(r=>r.aborted));const count=snapshots.length;
- calls[1].done(null,response(hashA));calls[2].done(null,response(hashB));assert.equal(snapshots.length,count);assert.equal(c.movieSources,null);
+ const {c,calls,snapshots}=setup();c.cancelTorrentSources();assert.ok(calls.slice(1).every(r=>r.aborted));const count=snapshots.length;
+ calls[1].done(null,response(hashA));calls[2].done(null,response(hashB));assert.equal(snapshots.length,count);assert.equal(c.torrentSources,null);
 });
 test('descriptor cancellation and custom-provider discovery do not duplicate custom search',()=>{
- const calls=[],c=Object.create(Catalog.prototype);Object.assign(c,{active:true,sourceOpen:true,sourceMode:'torrent',generation:1,sourceGeneration:1,options:{request(path,method,body,done){const r={path,done,abort(){this.aborted=true;}};calls.push(r);return r;}},paintMovieProviders(){},refreshMovieSources(){}});
- c.startMovieSources({kind:'movie',tmdbId:1});c.cancelMovieSources();assert.equal(calls[0].aborted,true);
+ const calls=[],c=Object.create(Catalog.prototype);Object.assign(c,{active:true,sourceOpen:true,sourceMode:'torrent',generation:1,sourceGeneration:1,options:{request(path,method,body,done){const r={path,done,abort(){this.aborted=true;}};calls.push(r);return r;}},paintTorrentProviders(){},refreshTorrentSources(){}});
+ c.startTorrentSources({kind:'movie',tmdbId:1});c.cancelTorrentSources();assert.equal(calls[0].aborted,true);
  calls[0].done(null,{providers:[{id:'yts',name:'YTS'}]});assert.equal(calls.length,1);
- c.startMovieSources({kind:'movie',tmdbId:2});calls[1].done(null,{providers:[{id:'custom',name:'Custom'}]});assert.equal(calls.length,3);assert.equal(calls[2].path,'/api/catalog/sources?provider=custom');
+ c.startTorrentSources({kind:'movie',tmdbId:2});calls[1].done(null,{providers:[{id:'custom',name:'Custom'}]});assert.equal(calls.length,3);assert.equal(calls[2].path,'/api/catalog/sources?provider=custom');
 });
 
 test('explicit refresh bypasses every movie provider cache without changing title identity',()=>{
- const {c,calls}=setup();c.cancelMovieSources();
- c.startMovieSources({kind:'movie',tmdbId:1},true);
+ const {c,calls}=setup();c.cancelTorrentSources();
+ c.startTorrentSources({kind:'movie',tmdbId:1},true);
  calls[4].done(null,{providers:[{id:'yts',name:'YTS'},{id:'apibay',name:'API Bay'}]});
  assert.equal(calls[5].path,'/api/catalog/sources?provider=yts&refresh=1');
  assert.equal(calls[6].path,'/api/catalog/sources?provider=apibay&refresh=1');
  assert.deepEqual(calls[6].body,{kind:'movie',tmdbId:1});
  calls[6].done(null,{...response(hashB,'API Bay'),searchedAt:123456,cached:false});
- assert.equal(c.movieSources.sites[1].searchedAt,123456);
- assert.equal(c.movieSources.sites[1].cached,false);
+ assert.equal(c.torrentSources.sites[1].searchedAt,123456);
+ assert.equal(c.torrentSources.sites[1].cached,false);
+});
+
+test('TV discovery and two independently completing providers retain the selected season and episode',()=>{
+ const identity={kind:'tv',tmdbId:2,season:1,episode:2};
+ const {c,calls,snapshots}=setup(identity),Model=window.FlickSourceModel;
+ assert.equal(calls[0].path,'/api/catalog/source-providers?kind=tv');
+ assert.equal(calls[1].path,'/api/catalog/sources?provider=eztv');
+ assert.equal(calls[2].path,'/api/catalog/sources?provider=apibay');
+ assert.deepEqual(calls[1].body,identity);assert.deepEqual(calls[2].body,identity);
+ assert.equal(c.sourceFilters.season,'1');assert.equal(c.sourceFilters.episode,'2');
+ const selected={hash:hashB,provider:'API Bay',season:1,episode:2};
+ calls[2].done(null,{items:[selected,{hash:hashA,provider:'API Bay',season:1,episode:1}],providers:[{name:'API Bay',status:'ok'}]});
+ assert.deepEqual(snapshots.at(-1).loading,[true,false]);
+ assert.equal(Model.group(c.sourceData.items,'tv',c.sourceFilters)[0].items[0].hash,hashB);
+ calls[1].done(null,{items:[],providers:[{name:'EZTV',status:'error',message:'搜索超时'}]});
+ assert.equal(c.sourceData.items.length,2);
+ const state=c.torrentSources;c.loadTorrentSource(state,state.sites[0]);c.loadTorrentSource(state,state.sites[0]);
+ assert.equal(calls.length,4);assert.equal(calls[3].path,'/api/catalog/sources?provider=eztv&refresh=1');
+ assert.equal(c.sourceData.items.length,2);
+ calls[3].done(null,{items:[{hash:hashB,provider:'EZTV',season:1,episode:2}],providers:[{name:'EZTV',status:'partial',message:'部分分页未加载'}]});
+ assert.equal(state.sites[0].partial,true);assert.equal(c.sourceData.items.length,2);
+ assert.deepEqual(c.sourceData.items.find(x=>x.hash===hashB).providers,['EZTV','API Bay']);
+ c.loadTorrentSource(state,state.sites[0]);assert.equal(calls[4].path,'/api/catalog/sources?provider=eztv&refresh=1');
+ c.cancelTorrentSources();assert.equal(calls[4].aborted,true);
+});
+
+test('duplicate resource identities with conflicting episode claims are excluded rather than mislabelled',()=>{
+ const Model=window.FlickSourceModel;
+ const merged=Model.merge([[{hash:hashA,provider:'EZTV',season:1,episode:1}],[{hash:hashA,provider:'API Bay',season:1,episode:2}]],'tv');
+ assert.equal(merged.length,1);assert.equal(merged[0].episodeConflict,true);
+ assert.equal(Model.group(merged,'tv',{season:'all',episode:'all'}).length,0);
+ assert.equal(Model.group(merged,'tv',{season:'1',episode:'2'}).length,0);
 });

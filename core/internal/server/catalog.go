@@ -707,25 +707,26 @@ type sourceIdentity struct {
 	Episode *int   `json:"episode,omitempty"`
 }
 type magnetChoice struct {
-	Title     string   `json:"title"`
-	Magnet    string   `json:"magnet"`
-	Quality   string   `json:"quality"`
-	Size      string   `json:"size"`
-	Seeders   int      `json:"seeders"`
-	Hash      string   `json:"hash,omitempty"`
-	Filename  string   `json:"filename,omitempty"`
-	Provider  string   `json:"provider,omitempty"`
-	Providers []string `json:"providers,omitempty"`
-	Release   string   `json:"release,omitempty"`
-	Codec     string   `json:"codec,omitempty"`
-	BitDepth  string   `json:"bitDepth,omitempty"`
-	Audio     string   `json:"audio,omitempty"`
-	Peers     int      `json:"peers"`
-	SizeBytes int64    `json:"sizeBytes,omitempty"`
-	Uploaded  int64    `json:"uploaded,omitempty"`
-	Season    int      `json:"season,omitempty"`
-	Episode   int      `json:"episode,omitempty"`
-	Pack      bool     `json:"pack,omitempty"`
+	Title      string   `json:"title"`
+	Magnet     string   `json:"magnet"`
+	Quality    string   `json:"quality"`
+	Size       string   `json:"size"`
+	Seeders    int      `json:"seeders"`
+	Hash       string   `json:"hash,omitempty"`
+	Filename   string   `json:"filename,omitempty"`
+	Provider   string   `json:"provider,omitempty"`
+	Providers  []string `json:"providers,omitempty"`
+	Release    string   `json:"release,omitempty"`
+	Codec      string   `json:"codec,omitempty"`
+	BitDepth   string   `json:"bitDepth,omitempty"`
+	Audio      string   `json:"audio,omitempty"`
+	Peers      int      `json:"peers"`
+	SizeBytes  int64    `json:"sizeBytes,omitempty"`
+	Uploaded   int64    `json:"uploaded,omitempty"`
+	Season     int      `json:"season,omitempty"`
+	Episode    int      `json:"episode,omitempty"`
+	Pack       bool     `json:"pack,omitempty"`
+	SeriesPack bool     `json:"seriesPack,omitempty"`
 }
 
 func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
@@ -749,7 +750,7 @@ func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
 	}
 	endpoint := strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL"))
 	provider := r.URL.Query().Get("provider")
-	if provider != "" && (identity.Kind != "movie" || (endpoint == "" && provider != "yts" && provider != "torrentio" && provider != "apibay") || (endpoint != "" && provider != "custom")) {
+	if provider != "" && !supportsTorrentProvider(identity.Kind, provider, endpoint != "") {
 		catalogError(w, 400, "无效的种子来源")
 		return
 	}

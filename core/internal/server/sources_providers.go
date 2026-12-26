@@ -18,16 +18,39 @@ type sourceFetchError struct {
 
 func (e *sourceFetchError) Error() string { return e.Message }
 
-func (s *Server) movieSourceProviders(w http.ResponseWriter, r *http.Request) {
+func torrentProviderList(kind string, custom bool) []map[string]string {
+	if custom {
+		return []map[string]string{{"id": "custom", "name": "种子搜索"}}
+	}
+	if kind == "tv" {
+		return []map[string]string{{"id": "eztv", "name": "EZTV"}, {"id": "apibay", "name": "API Bay"}}
+	}
+	return []map[string]string{{"id": "yts", "name": "YTS"}, {"id": "torrentio", "name": "Torrentio"}, {"id": "apibay", "name": "API Bay"}}
+}
+
+func supportsTorrentProvider(kind, provider string, custom bool) bool {
+	for _, site := range torrentProviderList(kind, custom) {
+		if site["id"] == provider {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) torrentSourceProviders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	providers := []map[string]string{{"id": "yts", "name": "YTS"}, {"id": "torrentio", "name": "Torrentio"}, {"id": "apibay", "name": "API Bay"}}
-	if strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL")) != "" {
-		providers = []map[string]string{{"id": "custom", "name": "种子搜索"}}
+	kind := r.URL.Query().Get("kind")
+	if kind == "" {
+		kind = "movie" // preserve the original movie discovery contract
 	}
-	writeJSON(w, 200, map[string]interface{}{"providers": providers})
+	if kind != "movie" && kind != "tv" {
+		catalogError(w, 400, "无效的影片类型")
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"providers": torrentProviderList(kind, strings.TrimSpace(os.Getenv("FLICK_MAGNET_SEARCH_URL")) != "")})
 }
 
 func (s *sourceService) cacheResult(key string, result sourceResult) {
@@ -59,10 +82,14 @@ func (s *sourceService) cacheResult(key string, result sourceResult) {
 	s.cache[key] = sourceCacheEntry{result: result, until: time.Now().Add(5 * time.Minute), bytes: len(b)}
 }
 
-// Independently cache successful providers; retrying one failed movie index
-// neither refetches the others nor erases their already usable entries.
 func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string, refresh bool) sourceResult {
-	key := "movie:" + imdb + ":" + provider
+	return s.torrentProvider(ctx, "movie", provider, imdb, refresh)
+}
+
+// Every title kind/provider has its own cache and status; retrying one source
+// neither refetches the others nor erases their already usable entries.
+func (s *sourceService) torrentProvider(ctx context.Context, kind, provider, imdb string, refresh bool) sourceResult {
+	key := kind + ":" + imdb + ":" + provider
 	s.mu.Lock()
 	cached, ok := s.cache[key]
 	s.mu.Unlock()
@@ -73,23 +100,43 @@ func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string
 	}
 	started := time.Now()
 	name := ""
+	var result sourceResult
 	var items []magnetChoice
 	var err error
-	switch provider {
-	case "yts":
+	skipped := 0
+	switch {
+	case kind == "tv" && provider == "eztv":
+		name = "EZTV"
+		// Retain the existing EZTV parser and partial-page semantics.
+		result, err = s.television(ctx, imdb)
+	case kind == "tv" && provider == "apibay":
+		name = "API Bay"
+		items, skipped, err = s.apiBayChoices(ctx, imdb, true)
+	case kind == "movie" && provider == "yts":
 		name = "YTS"
 		items, err = s.movieYTS(ctx, imdb)
-	case "torrentio":
+	case kind == "movie" && provider == "torrentio":
 		name = "Torrentio"
 		items, err = s.movieTorrentio(ctx, imdb)
-	case "apibay":
+	case kind == "movie" && provider == "apibay":
 		name = "API Bay"
 		items, err = s.movieAPIBay(ctx, imdb)
 	default:
 		name = "未知来源"
 		err = errors.New("不支持的种子来源")
 	}
-	status := providerStatus{Name: name, Status: "ok", Count: len(items), ElapsedMS: time.Since(started).Milliseconds()}
+	status := providerStatus{Name: name, Status: "ok", Count: len(items)}
+	if len(result.Providers) > 0 {
+		status = result.Providers[0]
+	} else {
+		result = sourceResult{IMDBID: imdb, Items: mergeChoices(items)}
+		result.Total = len(result.Items)
+		status.Count = len(result.Items)
+	}
+	status.ElapsedMS = time.Since(started).Milliseconds()
+	if skipped > 0 && err == nil {
+		status.Message = "部分结果无法确认季集，已过滤"
+	}
 	if err != nil {
 		status.Status = "error"
 		status.Message = err.Error()
@@ -100,8 +147,10 @@ func (s *sourceService) movieProvider(ctx context.Context, provider, imdb string
 			status.Attempts = failure.Attempts
 		}
 	}
-	result := sourceResult{IMDBID: imdb, Items: mergeChoices(items), Providers: []providerStatus{status}, Partial: err != nil, SearchedAt: time.Now().UnixMilli()}
-	result.Total = len(result.Items)
+	result.IMDBID = imdb
+	result.Providers = []providerStatus{status}
+	result.Partial = result.Partial || err != nil
+	result.SearchedAt = time.Now().UnixMilli()
 	if ctx.Err() == nil {
 		s.cacheResult(key, result)
 	}

@@ -730,7 +730,7 @@
   Catalog.prototype.findSources = function (browseAll, refresh) {
     if (movieUpcoming(this.detail)) return;
     this.cancelOnline();
-    if(this.cancelMovieSources)this.cancelMovieSources();
+    if(this.cancelTorrentSources)this.cancelTorrentSources();
     var self = this, t = this.detail, generation = this.generation, sourceGeneration = ++this.sourceGeneration;
     if (!t || !t.tmdbId) return;
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
@@ -748,7 +748,7 @@
     var sources = this.sourceLayer.querySelector('.catalog-sources');
     sources.innerHTML = '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">正在匹配影片信息，查找可播放的种子…</p></div>';
     this.options.focus('catalog-source-close');
-    if(t.kind==='movie'&&this.startMovieSources){this.startMovieSources(identity, refresh);return;}
+    if(this.startTorrentSources){this.startTorrentSources(identity, refresh);return;}
     this.sourceRequest = this.options.request('/api/catalog/sources'+(refresh ? '?refresh=1' : ''),'POST',identity,function (error,result) {
       if (!self.active || !self.sourceOpen || generation !== self.generation || sourceGeneration !== self.sourceGeneration) return;
       self.sourceRequest = null; sources.setAttribute('aria-busy','false');
@@ -785,7 +785,7 @@
   };
   Catalog.prototype.closeSources = function (restoreFocus) {
     if (!this.sourceOpen) return false;
-    if(this.cancelMovieSources)this.cancelMovieSources();
+    if(this.cancelTorrentSources)this.cancelTorrentSources();
     this.cancelOnline();
     this.sourceOpen = false; this.sourceSuspended = false; this.sourceScroll = 0; this.sourceGeneration += 1; this.sourceFilterField = '';
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
@@ -806,7 +806,7 @@
     var key = [identity.kind,identity.tmdbId,identity.season,identity.episode].join(':');
     if (this.sourceOpen && this.sourceMode === 'online' && this.onlineKey === key) return;
     this.cancelOnline();
-    if(this.cancelMovieSources)this.cancelMovieSources();
+    if(this.cancelTorrentSources)this.cancelTorrentSources();
     var self = this, t = this.detail;
     if(t.kind==='tv'&&identity.episode!=null)this.setEpisodePlaybackMode('online');
     if (!this.sourceOpen) this.sourceReturn = button ? button.getAttribute('data-focus') : this.options.currentFocus();
@@ -884,8 +884,8 @@
     var preferences = this.options.preferences ? this.options.preferences() || {} : {};
     var downloadEnabled = preferences.downloadClient === 'qbittorrent' || preferences.downloadClient === 'aria2';
     var groups = window.FlickSourceModel.group(data.items || [],t.kind,f), visible = 0;
-    if(this.movieSources){
-      var state=this.movieSources;
+    if(this.torrentSources){
+      var state=this.torrentSources;
       groups.forEach(function(group){
         group.items.forEach(function(item){var key=window.FlickSourceModel.hash(item);if(!Object.prototype.hasOwnProperty.call(state.order,key))state.order[key]=state.nextOrder++;});
         group.items.sort(function(a,b){return state.order[window.FlickSourceModel.hash(a)]-state.order[window.FlickSourceModel.hash(b)];});
@@ -910,7 +910,7 @@
         if (/^(unknown|other|n\/?a|未标注|未知|其他|清晰度未知)$/i.test(quality)) quality = '';
         var tags = [item.pack ? '合集' : '',item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });
         var mediaTags = window.FlickSourceModel.mediaTags(item).map(function (tag) { return '<span class="source-card-tag-media">' + self.e(tag) + '</span>'; }).join('');
-        return '<div class="source-card-shell' + (downloadEnabled ? ' has-download' : '') + '" data-source-shell="' + i + '"><button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + (mediaTags ? ' has-media-tags' : '') + '" data-focus="catalog-source-' + (self.movieSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + meta + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + mediaTags + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button>' + (downloadEnabled ? '<button type="button" class="source-card-download focusable" data-focus="catalog-download-' + i + '" data-source-download="' + i + '" aria-label="下载此种子"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>下载</span></button>' : '') + '</div>';
+        return '<div class="source-card-shell' + (downloadEnabled ? ' has-download' : '') + '" data-source-shell="' + i + '"><button type="button" class="source-card focusable source-accent-' + sourceAccent(item.quality) + (quality ? ' has-quality' : '') + (mediaTags ? ' has-media-tags' : '') + '" data-focus="catalog-source-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source="' + i + '"><span class="source-card-copy"><strong class="source-card-title">' + self.e(item.title || item.filename || '未命名资源') + '</strong><span class="source-card-meta-row"><span class="source-card-meta">' + meta + '</span>' + (quality ? '<span class="source-card-quality" aria-hidden="true">' + self.e(quality) + '</span>' : '') + '</span><span class="source-card-tags">' + mediaTags + tags.map(function (tag) { return '<span>' + self.e(tag) + '</span>'; }).join('') + '</span><span class="source-card-progress" data-source-progress hidden><span class="source-card-progress-label" data-source-progress-label></span><span class="progress-track"><span class="progress-value" data-source-progress-fill></span></span></span></span></button>' + (downloadEnabled ? '<button type="button" class="source-card-download focusable" data-focus="catalog-download-' + (self.torrentSources ? window.FlickSourceModel.hash(item) : i) + '" data-source-download="' + i + '" aria-label="下载此种子"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>下载</span></button>' : '') + '</div>';
       }).join('') + '</div></section>';
     }).join('') || (data.loading ? '<div class="catalog-source-loading" role="status"><div class="loading-spinner" aria-hidden="true"></div><strong>正在搜索种子资源</strong><p class="menu-note">有结果后即可选择播放</p></div>' : '<div class="catalog-message"><strong>' + ((data.items || []).length ? '当前筛选没有结果' : '没有找到可用种子') + '</strong><p>' + ((data.items || []).length ? '可以切换季集或重置筛选查看其他版本。' : '可以重新搜索，或稍后再试。') + '</p></div>');
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source]'),function (button) { button.onclick = function () {
@@ -944,9 +944,9 @@
     this.options.playMagnet(selected.magnet,returnFocus,{
       kind:t.kind,tmdbId:t.tmdbId,imdbId:data.imdbId || t.imdbId,originalLanguage:t.originalLanguage || '',
       title:t.originalTitle || t.title,displayTitle:t.title,posterUrl:t.posterUrl,backdropThumbnailUrl:t.backdropThumbnailUrl,year:t.year,score:t.score,
-      season:selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
-      episode:selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,
-      episodeName:(this.selectedEpisode || {}).episodeName || '',
+      season:selected.seriesPack ? 0 : selected.season || identity.season || (this.selectedEpisode || {}).season || 0,
+      episode:selected.seriesPack ? 0 : selected.episode || identity.episode || (this.selectedEpisode || {}).episode || 0,
+      episodeName:selected.seriesPack ? '' : (this.selectedEpisode || {}).episodeName || '',
       torrentRelease:{title:selected.title || '',filename:selected.filename || selected.title || '',quality:selected.quality || '',release:selected.release || '',provider:selected.provider || '',season:Number(selected.season)||0,episode:Number(selected.episode)||0}
     });
   };

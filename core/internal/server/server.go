@@ -86,7 +86,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/library/remove":
 		s.removeLibraryEntries(w, r)
 	case r.URL.Path == "/api/catalog/source-providers":
-		s.movieSourceProviders(w, r)
+		s.torrentSourceProviders(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/catalog/"):
 		s.serveCatalog(w, r)
 	case r.URL.Path == "/api/settings":

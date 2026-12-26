@@ -404,6 +404,13 @@ func (s *sourceService) movieTorrentio(ctx context.Context, imdb string) ([]magn
 }
 
 func (s *sourceService) movieAPIBay(ctx context.Context, imdb string) ([]magnetChoice, error) {
+	items, _, err := s.apiBayChoices(ctx, imdb, false)
+	return items, err
+}
+
+// TV searches require the explicit all-category parameter and a trustworthy
+// season/episode classification. The existing movie query remains unchanged.
+func (s *sourceService) apiBayChoices(ctx context.Context, imdb string, tv bool) ([]magnetChoice, int, error) {
 	var payload []struct {
 		Name     string       `json:"name"`
 		Hash     string       `json:"info_hash"`
@@ -413,13 +420,16 @@ func (s *sourceService) movieAPIBay(ctx context.Context, imdb string) ([]magnetC
 		Added    sourceNumber `json:"added"`
 		IMDB     string       `json:"imdb"`
 	}
-	if err := s.get(ctx, s.apibay+"?q="+url.QueryEscape(imdb), &payload); err != nil {
-		return nil, err
+	query := s.apibay + "?q=" + url.QueryEscape(imdb)
+	if tv {
+		query += "&cat=0"
+	}
+	if err := s.get(ctx, query, &payload); err != nil {
+		return nil, 0, err
 	}
 	items := make([]magnetChoice, 0, min(len(payload), 1000))
+	skipped := 0
 	for _, result := range payload {
-		// APIBay searches by IMDb, but only accept rows that repeat the exact
-		// requested identity. Do not let a broad or malformed response mix films.
 		if normalizeIMDB(result.IMDB) != imdb {
 			continue
 		}
@@ -431,18 +441,26 @@ func (s *sourceService) movieAPIBay(ctx context.Context, imdb string) ([]magnetC
 		if hash == "" {
 			continue
 		}
-		filename := strings.ToValidUTF8(title, "")
-		items = append(items, magnetChoice{
-			Title: title, Filename: filename, Magnet: magnet, Hash: hash,
+		item := magnetChoice{
+			Title: title, Filename: strings.ToValidUTF8(title, ""), Magnet: magnet, Hash: hash,
 			Provider: "API Bay", Quality: releaseQuality(title), Release: releaseType(title), Codec: releaseCodec(title),
 			Seeders: int(result.Seeders), Peers: int(result.Leechers), Size: formatSourceBytes(int64(result.Size)),
 			SizeBytes: int64(result.Size), Uploaded: int64(result.Added),
-		})
+		}
+		if tv {
+			season, episode, pack, seriesPack, ok := classifyTVRelease(title)
+			if !ok {
+				skipped++
+				continue
+			}
+			item.Season, item.Episode, item.Pack, item.SeriesPack = season, episode, pack, seriesPack
+		}
+		items = append(items, item)
 		if len(items) >= 1000 {
 			break
 		}
 	}
-	return items, nil
+	return items, skipped, nil
 }
 
 type eztvPage struct {
@@ -647,7 +665,7 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	var result sourceResult
 	refresh := r.URL.Query().Get("refresh") == "1"
 	if provider := r.URL.Query().Get("provider"); provider != "" {
-		result = s.sources.movieProvider(ctx, provider, imdb, refresh)
+		result = s.sources.torrentProvider(ctx, identity.Kind, provider, imdb, refresh)
 	} else {
 		result = s.sources.search(ctx, identity.Kind, imdb, refresh)
 	}

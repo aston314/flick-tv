@@ -60,6 +60,7 @@
       var rows = entries[key] || [];
       if (kind === 'tv') {
         var selectedSeason=Number(selected.season)||0,selectedEpisode=Number(selected.episode)||0;
+        if(item.episodeConflict||(item.seriesPack&&(selectedSeason||selectedEpisode)))return;
         var itemSeason=Number(item.season)||0,itemEpisode=Number(item.episode)||0;
         if(selectedEpisode>0&&((selectedSeason>0&&itemSeason>0&&itemSeason!==selectedSeason)||(itemEpisode>0&&itemEpisode!==selectedEpisode)))return;
         var season = selectedSeason > 0 ? selectedSeason : itemSeason || null;
@@ -78,35 +79,43 @@
   }
   function options(items, field) {
     var seen = {}, result = [];
-    items.forEach(function (item) { var values = field === 'provider' ? item.providers || [item.provider] : [item[field]]; values.forEach(function (value) { if (value != null && value !== '' && !seen[value]) { seen[value] = true; result.push(String(value)); } }); });
+    items.forEach(function (item) { if ((field==='season'||field==='episode')&&(item.seriesPack||item.episodeConflict)) return; var values = field === 'provider' ? item.providers || [item.provider] : [item[field]]; values.forEach(function (value) { if (value != null && value !== '' && !seen[value]) { seen[value] = true; result.push(String(value)); } }); });
     return result.sort(function (a, b) { return field === 'quality' ? rank(b) - rank(a) : field === 'season' || field === 'episode' ? Number(a) - Number(b) : a.localeCompare(b); });
   }
   function matches(item, filters) {
+    if (item.episodeConflict) return false;
     return ['quality', 'provider', 'codec', 'release', 'season', 'episode'].every(function (field) {
       var value = filters[field]; if (value == null || value === '' || value === 'all') return true;
       if (field === 'provider') return (item.providers || [item.provider]).indexOf(value) >= 0;
+      if ((field === 'season' || field === 'episode') && (item.seriesPack || item.episodeConflict)) return false;
       if (field === 'episode' && item.pack) return true;
       return String(item[field] == null ? 0 : item[field]) === String(value);
     });
   }
-  function label(item, kind) { return kind === 'movie' ? item.quality || '其他' : item.pack ? '第 ' + item.season + ' 季 · 合集' : item.episode ? '第 ' + item.season + ' 季 · 第 ' + item.episode + ' 集' : '未标注季集'; }
+  function label(item, kind) { return kind === 'movie' ? item.quality || '其他' : item.seriesPack ? '多季 / 全剧合集' : item.pack ? '第 ' + item.season + ' 季 · 合集' : item.episode ? '第 ' + item.season + ' 季 · 第 ' + item.episode + ' 集' : '未标注季集'; }
   function group(items, kind, filters) {
     var groups = [], byKey = {};
     items.filter(function (item) { return matches(item, filters); }).forEach(function (item) {
-      var key = kind === 'movie' ? item.quality || '其他' : item.season + ':' + (item.pack ? 'pack' : item.episode || 0);
-      var row = byKey[key]; if (!row) { row = { key: key, label: label(item, kind), quality: item.quality, season: item.season || 0, episode: item.episode || 0, pack: item.pack, items: [] }; byKey[key] = row; groups.push(row); }
+      var key = kind === 'movie' ? item.quality || '其他' : item.seriesPack ? 'series-pack' : item.season + ':' + (item.pack ? 'pack' : item.episode || 0);
+      var row = byKey[key]; if (!row) { row = { key: key, label: label(item, kind), quality: item.quality, season: item.season || 0, episode: item.episode || 0, pack: item.pack, seriesPack: item.seriesPack, items: [] }; byKey[key] = row; groups.push(row); }
       row.items.push(item);
     });
-    groups.sort(function (a, b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) : (a.season - b.season || (a.pack ? 100000 : a.episode) - (b.pack ? 100000 : b.episode)) * (filters.order === 'desc' ? -1 : 1); });
+    groups.sort(function (a, b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) : ((a.seriesPack ? 100000 : a.season) - (b.seriesPack ? 100000 : b.season) || (a.pack ? 100000 : a.episode) - (b.pack ? 100000 : b.episode)) * (filters.order === 'desc' ? -1 : 1); });
     groups.forEach(function (row) { row.items.sort(function (a,b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) || (b.seeders || 0) - (a.seeders || 0) : (b.seeders || 0) - (a.seeders || 0) || rank(b.quality) - rank(a.quality); }); });
     return groups;
   }
-  function merge(lists) {
+  function merge(lists, kind) {
     var byHash={},result=[];
     lists.forEach(function(items){(items||[]).forEach(function(item){
       var key=hash(item);if(!key)return;
       var current=byHash[key];
       if(!current){current={};Object.keys(item).forEach(function(k){current[k]=item[k];});current.hash=key;current.providers=[];byHash[key]=current;result.push(current);}
+      else if(kind==='tv'&&!current.episodeConflict){
+        var a=!!(current.season||current.episode||current.seriesPack),b=!!(item.season||item.episode||item.seriesPack);
+        if(a&&b&&(Number(current.season||0)!==Number(item.season||0)||Number(current.episode||0)!==Number(item.episode||0)||!!current.pack!==!!item.pack||!!current.seriesPack!==!!item.seriesPack)){
+          current.season=0;current.episode=0;current.pack=false;current.seriesPack=false;current.episodeConflict=true;
+        }else if(!a&&b){current.season=item.season;current.episode=item.episode;current.pack=item.pack;current.seriesPack=item.seriesPack;}
+      }
       (item.providers||[item.provider]).forEach(function(p){if(p&&current.providers.indexOf(p)<0)current.providers.push(p);});
       current.seeders=Math.max(Number(current.seeders)||0,Number(item.seeders)||0);
       ['filename','codec','release','size','audio','bitDepth','magnet'].forEach(function(k){if(!current[k]&&item[k])current[k]=item[k];});

@@ -99,8 +99,8 @@ func TestCatalogSourcesCanRetryAPIBayByProviderID(t *testing.T) {
 	if result.Items[0].Hash != testHashA || result.Items[0].Provider != "API Bay" || result.Items[0].Seeders != 42 {
 		t.Fatalf("API Bay magnet or metadata lost: %+v", result.Items[0])
 	}
-	if response := send(t, s, "POST", "/api/catalog/sources?provider=apibay", `{"kind":"tv","tmdbId":1396,"season":1,"episode":1}`); response.Code != http.StatusBadRequest {
-		t.Fatalf("API Bay should be movie-only: %d %s", response.Code, response.Body.String())
+	if response := send(t, s, "POST", "/api/catalog/sources?provider=yts", `{"kind":"tv","tmdbId":1396,"season":1,"episode":1}`); response.Code != http.StatusBadRequest {
+		t.Fatalf("YTS should remain movie-only: %d %s", response.Code, response.Body.String())
 	}
 }
 

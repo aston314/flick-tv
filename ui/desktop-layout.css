@@ -11,6 +11,8 @@
   --control-primary-font-size: 15px;
   --control-primary-height: 40px;
   --control-primary-icon-size: 20px;
+  --poster-focus-gap: 1px;
+  --poster-focus-extent: 3px;
   --desktop-poster-columns: 6;
   --desktop-landscape-columns: 4;
   font-size: 14px;
@@ -33,8 +35,9 @@
 .desktop-host .nav-settings { padding-top:12px; }
 .desktop-host .nav-list .nav-item:focus, .desktop-host .nav-list .nav-item.is-focused { box-shadow:0 0 0 2px var(--cyan); }
 .desktop-host .focusable:focus, .desktop-host .focusable.is-focused { box-shadow:0 0 0 1px var(--bg),0 0 0 3px var(--cyan); }
-.desktop-host .catalog-card:focus, .desktop-host .catalog-card.is-focused { box-shadow:none; }
-.desktop-host .catalog-card:focus .catalog-poster:after, .desktop-host .catalog-card.is-focused .catalog-poster:after { border-width:3px; box-shadow:inset 0 0 0 1px var(--bg); }
+.desktop-host .catalog-card:focus, .desktop-host .catalog-card.is-focused,
+.desktop-host .library-grid .media-card:focus, .desktop-host .library-grid .media-card.is-focused,
+.desktop-host .catalog-tv-more-card:focus, .desktop-host .catalog-tv-more-card.is-focused { box-shadow:none; }
 .desktop-host .main-area { padding-top:16px; }
 .desktop-host .topbar { padding-bottom:4px; }
 .desktop-host h1 { font-size:24px; }
@@ -55,6 +58,7 @@
 .desktop-host .card-grid { gap:12px; grid-template-columns:repeat(var(--desktop-landscape-columns),minmax(0,1fr)); }
 .desktop-host .catalog-grid, .desktop-host .catalog-grid[data-focus-columns="6"], .desktop-host .person-work-grid { grid-template-columns:repeat(var(--desktop-poster-columns),minmax(0,1fr)); gap:12px; padding-bottom:14px; }
 .desktop-host .catalog-poster { border-radius:9px; margin-bottom:6px; }
+.desktop-host .library-grid .poster { border-radius:9px; }
 .desktop-host .catalog-card .card-title, .desktop-host .library-grid .media-card .card-title { height:auto; max-height:40px; line-height:20px; font-size:14px; }
 .desktop-host .card-meta, .desktop-host .catalog-card .card-meta, .desktop-host .library-grid .card-meta, .desktop-host .library-entry-note, .desktop-host .person-credit-role { font-size:12px; margin-top:3px; }
 .desktop-host .card-body { padding:9px; }

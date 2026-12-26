@@ -25,7 +25,7 @@ test('shared focus ring controls suppress their duplicate border without changin
  assert.match(css,/\.source-card-download:focus, \.source-card-download\.is-focused\s*\{[^}]*border-color: transparent/);
  assert.match(css,/\.downloader-endpoint:focus-within input\.focusable:focus,[^{}]*\{[^}]*box-shadow: none/);
  assert.match(css,/\.library-title-card\.is-selected:focus \.catalog-poster:before,[^{}]*\{ content: none; \}/);
- assert.match(css,/\.library-grid \.media-card\.is-selected:focus \.poster,[^{}]*\{ box-shadow: none; \}/);
+ assert.match(css,/\.library-grid \.media-card\.is-selected:focus \.poster:before,[^{}]*\{ content: none; \}/);
 });
 
 test('focus rings and border suppression switch immediately without lingering on the previous row',()=>{

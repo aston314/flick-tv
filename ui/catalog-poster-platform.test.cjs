@@ -38,3 +38,12 @@ test('async count shrinking the rail keeps last focused platform fully revealed 
  const c=Object.assign(Object.create(Catalog.prototype),{kind:'tv',view:{items:[{}],total:12},root:{querySelector:s=>s==='.catalog-provider-row'?row:s==='.catalog-count'?count:s==='.catalog-list-footer'?footer:null}});
  c.listFooter();assert.equal(count.textContent,'1 部 / 12 部');assert.equal(rail.scrollLeft,442);assert.equal(c.view.providerScroll,442);assert.deepEqual(classes,{'has-before':true,'has-after':false});
 });
+
+test('poster focus shadow follows the real poster radius outside artwork for all card shapes',()=>{
+ const ring=css.match(/\.catalog-card:focus \.catalog-poster,[\s\S]*?\{([^}]+)\}/);assert.ok(ring);
+ for(const selector of ['catalog-tv-more-card:focus .catalog-tv-more-poster','library-grid .media-card:focus .poster'])assert.ok(ring[0].includes(selector));
+ assert.match(ring[1],/box-shadow:\s*0 0 0 var\(--poster-focus-gap\) var\(--bg\), 0 0 0 var\(--poster-focus-extent\) var\(--cyan\)/);
+ assert.doesNotMatch(ring[1],/inset|border-radius|border:/);
+ assert.doesNotMatch(css,/\.catalog-card:focus \.catalog-poster:after/);
+ assert.match(css,/\.catalog-poster\.image-missing:after \{ content: '✦'/);
+});

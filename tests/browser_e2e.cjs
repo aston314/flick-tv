@@ -73,6 +73,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const select = async sel => {await focus(sel);await key(23);};
   const active = () => ev('document.activeElement.getAttribute("data-focus")');
+  async function posterRing(selector,name){
+    const before=await ev('(()=>{const c=document.querySelector('+JSON.stringify(selector)+'),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect();return{radius:getComputedStyle(p).borderRadius,rect:[r.x,r.y,r.width,r.height]};})()');
+    await focus(selector);
+    const focused=await ev('(()=>{const c=document.querySelector('+JSON.stringify(selector)+'),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect();return{radius:getComputedStyle(p).borderRadius,rect:[r.x,r.y,r.width,r.height],ring:getComputedStyle(p).boxShadow,outer:getComputedStyle(c).boxShadow};})()');
+    assert.equal(focused.radius,before.radius);assert.deepEqual(focused.rect,before.rect);
+    assert.equal(focused.outer,'none');assert.ok(focused.ring.includes('0px 0px 0px '+(desktop?3:5)+'px')&&!focused.ring.includes('inset'),JSON.stringify(focused));
+    if(name)await snap(name);
+  }
   async function checkLibraryBadges(){
     await select('[data-page="library"]');await select('[data-focus="library-continue"]');
     await wait('!!document.querySelector("[data-id=fixture-1] .library-episode-badge")');
@@ -81,10 +89,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await badge('fixture-3'),'');assert.equal(await badge('fixture-4'),'');
     assert.equal(await ev('document.querySelector("[data-id=fixture-1] .card-meta").textContent'),'片刻星光');
     assert.ok(await ev('Math.abs(document.querySelector("[data-id=fixture-1] .progress-track").getBoundingClientRect().top-document.querySelector("[data-id=fixture-2] .progress-track").getBoundingClientRect().top)<1.5'),'episode name must not shift aligned progress bars');
-    await focus('[data-id="fixture-1"]');await snap('library-episode-badge');
+    await key(20);await key(20);
+    await posterRing('[data-id="fixture-1"]','library-episode-badge');
     await select('[data-focus="library-manage"]');await select('[data-id="fixture-1"]');
     const corners=await ev('(()=>{const c=document.querySelector("[data-id=fixture-1]"),b=c.querySelector(".library-episode-badge").getBoundingClientRect(),m=c.querySelector(".library-selection-mark").getBoundingClientRect(),s=c.querySelector(".library-source-badge").getBoundingClientRect();return {safe:b.top>m.bottom&&b.top>s.bottom,checked:c.getAttribute("aria-checked"),label:c.getAttribute("aria-label")};})()');
     assert.ok(corners.safe&&corners.checked==='true'&&corners.label.includes('第1季 · 第2集'),JSON.stringify(corners));
+    assert.equal(await ev('getComputedStyle(document.querySelector("[data-id=fixture-1] .poster"),"::before").content'),'none','selected and focused must not stack an inner ring');
+    assert.match(await ev('getComputedStyle(document.querySelector("[data-id=fixture-1] .poster")).boxShadow'),/0px 0px 0px [35]px/);
+    assert.equal(await ev('getComputedStyle(document.querySelector("[data-id=fixture-1]")).boxShadow'),'none');
     await select('[data-focus="library-manage"]');
     await select('[data-focus="library-browsing"]');await wait('!!document.querySelector("[data-id=tmdb-tv-77] .library-episode-badge")');
     assert.equal(await badge('tmdb-tv-77'),'第2季 · 第7集');assert.equal(await badge('tmdb-movie-78'),'');assert.equal(await badge('tmdb-tv-88'),'');
@@ -131,6 +143,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   async function preparePage(page) {
     await connect(page);
     await send('Page.enable'); await send('Runtime.enable'); await send('Inspector.enable');
+    await send('Emulation.setFocusEmulationEnabled',{enabled:true});
     await send('Fetch.enable',{patterns:[{urlPattern:'*'}]});
     await send('Emulation.setDeviceMetricsOverride',{width:Number(width),height:Number(height),deviceScaleFactor:1,mobile:false});
     // Mock the native boundary (no video, tracker, media or external requests).
@@ -162,6 +175,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     };
     await checkPosterTitles('.catalog-grid .catalog-card');
     await snap('poster-titles');
+    await key(22);assert.match(await active(),/^catalog-movie-/);
+    await posterRing('.catalog-grid .catalog-card:first-child','poster-rounded-focus');
+    await key(22);
+    assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none','previous poster ring must clear');
+    await posterRing('.catalog-grid .catalog-card:nth-child(2)');
     if(desktop){
       assert.equal(await ev('window.FlickDesktop&&document.documentElement.classList.contains("desktop-host")'),true);
       await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
@@ -251,6 +269,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector('+JSON.stringify(download)+').getAttribute("aria-busy")!=="true"');
     await back(); await back(); await select('[data-page="shows"]');
     await checkPosterTitles('.tv-home-rail .catalog-card');
+    await key(22);assert.match(await active(),/^tv-home-/);
+    await posterRing('.tv-home-rail .catalog-card:first-child','tv-poster-rounded-focus');
     // The TV platform rail uses real production choices, not simulated labels.
     await focus('[data-focus="catalog-provider-home"]');
     const railState=()=>ev('(()=>{var rail=document.querySelector(".catalog-provider-rail"),row=rail.parentElement,buttons=Array.from(rail.querySelectorAll(".focusable")),a=document.activeElement.getBoundingClientRect(),b=rail.getBoundingClientRect();return {count:buttons.length,last:buttons[buttons.length-1].getAttribute("data-focus"),first:buttons[0].getAttribute("data-focus"),left:rail.scrollLeft,max:rail.scrollWidth-rail.clientWidth,visible:a.left>=b.left-1&&a.right<=b.right+1,before:row.classList.contains("has-before"),after:row.classList.contains("has-after")};})()');

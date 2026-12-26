@@ -45,6 +45,7 @@ test('resume row renders unfiltered played seeds as compact resolution and progr
  assert.match(row.innerHTML,/source-resume-progress/);
  assert.match(row.innerHTML,/1080p/);assert.match(row.innerHTML,/2160p/);
  assert.match(row.innerHTML,/2\.4 GB/);assert.match(row.innerHTML,/已观看 50%/);
+ assert.doesNotMatch(row.innerHTML,/source-resume-episode|source-resume-item-tv/,'movie shortcuts retain the original compact layout');
  assert.ok(row.innerHTML.indexOf(hashB)<row.innerHTML.indexOf(hashA),'most recently watched seed comes first');
  buttons[0].onclick.call(buttons[0]);
  assert.equal(played.length,1);assert.equal(played[0][0],items[1].magnet);
@@ -96,4 +97,32 @@ test('the final TV filter row enters the shortcut row before the regular results
  Object.assign(c,{active:true,sourceOpen:true,sourceMode:'torrent',sourceLayer:scope,options:{focus:id=>{focused.push(id);return true;}}});
  c.move(toolbarButtons[7],'down');
  assert.equal(focused.at(-1),'resume-2');
+});
+
+test('TV shortcuts render the recorded episode above quality, including latest pack progress and unknown history',()=>{
+ const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40),d='d'.repeat(40);
+ const row={innerHTML:'',contains:()=>false,querySelectorAll:()=>[]},section={hidden:true};
+ const cat=Object.create(Catalog.prototype);
+ Object.assign(cat,{sourceLayer:{querySelector:s=>s==='[data-source-resume-section]'?section:s==='[data-source-resume-row]'?row:null},detail:{kind:'tv'},sourceIdentity:{kind:'tv'},options:{escape:String},sourceData:{items:[
+  {hash:a,quality:'1080p',size:'1 GB',season:1,episode:2},
+  {hash:b,quality:'2160p',size:'12 GB',season:2,pack:true},
+  {hash:c,quality:'720p',size:'15 GB',seriesPack:true},
+  {hash:d,quality:'1080p',size:'3 GB',pack:true}
+ ]},sourceProgress:{
+  [a]:[{season:1,episode:2,progress:.3,position:300,duration:1000,updatedAt:8}],
+  [b]:[{season:2,episode:4,progress:.6,position:600,duration:1000,updatedAt:5},{season:2,episode:7,progress:.9,position:900,duration:1000,updatedAt:10}],
+  [c]:[{season:3,episode:12,completed:true,position:1000,duration:1000,updatedAt:6}],
+  [d]:[{progress:.4,position:400,duration:1000,updatedAt:1}]
+ }});
+ cat.paintResumeSources();
+ assert.equal(section.hidden,false);
+ assert.match(row.innerHTML,/source-resume-item-tv/);
+ assert.match(row.innerHTML,/class="source-resume-episode">第1季 · 第2集<\/span><strong class="source-resume-quality">1080p/);
+ assert.match(row.innerHTML,/aria-label="继续播放 第2季 · 第7集 · 2160p · 合集 · 12 GB · 已观看 90%"/);
+ assert.doesNotMatch(row.innerHTML,/第2季 · 第4集/);
+ assert.match(row.innerHTML,/第3季 · 第12集 · 720p · 合集 · 15 GB · 已看完/);
+ assert.match(row.innerHTML,/季集未记录/);
+ cat.sourceIdentity={kind:'tv',season:2,episode:4};cat.paintResumeSources();
+ assert.match(row.innerHTML,/第2季 · 第4集 · 2160p · 合集 · 12 GB · 已观看 60%/);
+ assert.doesNotMatch(row.innerHTML,/第2季 · 第7集/);
 });

@@ -5,6 +5,13 @@
     var rank=Model.rank(quality);
     return rank>=2000?'0':rank>=1000?'1':rank>=700?'2':rank>0?'3':'neutral';
   }
+  function resumeEpisodeLabel(entry) {
+    var season=Number(entry.season),episode=Number(entry.episode);
+    if(season>0&&episode>0)return '第'+season+'季 · 第'+episode+'集';
+    if(season>0)return '第'+season+'季 · 集数未知';
+    if(episode>0)return '第'+episode+'集 · 季未知';
+    return '季集未记录';
+  }
   Catalog.prototype.paintSourceProgress = function () {
     if (!this.sourceLayer || !this.detail) return;
     var self = this, filters = this.sourceFilters || {};
@@ -36,8 +43,9 @@
     section.hidden=!items.length;
     row.innerHTML=items.map(function(entry,index){
       var item=entry.item,quality=item.quality||'其他',size=String(item.size||'大小未知');
-      var label=quality+' · '+size+' · '+(entry.completed?'已看完':'已观看 '+Math.round(entry.progress)+'%');
-      return '<button type="button" class="source-resume-item focusable source-accent-'+sourceAccent(quality)+'" data-focus="catalog-source-resume-'+entry.hash+'" data-source-resume-index="'+index+'" aria-label="'+self.e('继续播放 '+label)+'"><strong class="source-resume-quality">'+self.e(quality)+'</strong><span class="source-resume-disc" aria-hidden="true"><svg viewBox="0 0 100 100"><circle class="source-resume-track" cx="50" cy="50" r="44" pathLength="100"></circle><circle class="source-resume-progress" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="'+(100-entry.progress)+'"></circle></svg><span>'+self.e(size)+'</span></span><small>'+self.e(entry.completed?'已看完':'已观看 '+Math.round(entry.progress)+'%')+'</small></button>';
+      var tv=self.detail.kind==='tv', episodeLabel=tv?resumeEpisodeLabel(entry):'', qualityLabel=quality+(tv&&(item.pack||item.seriesPack)?' · 合集':'');
+      var label=(episodeLabel?episodeLabel+' · ':'')+qualityLabel+' · '+size+' · '+(entry.completed?'已看完':'已观看 '+Math.round(entry.progress)+'%');
+      return '<button type="button" class="source-resume-item'+(tv?' source-resume-item-tv':'')+' focusable source-accent-'+sourceAccent(quality)+'" data-focus="catalog-source-resume-'+entry.hash+'" data-source-resume-index="'+index+'" aria-label="'+self.e('继续播放 '+label)+'">'+(tv?'<span class="source-resume-episode">'+self.e(episodeLabel)+'</span>':'')+'<strong class="source-resume-quality">'+self.e(qualityLabel)+'</strong><span class="source-resume-disc" aria-hidden="true"><svg viewBox="0 0 100 100"><circle class="source-resume-track" cx="50" cy="50" r="44" pathLength="100"></circle><circle class="source-resume-progress" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="'+(100-entry.progress)+'"></circle></svg><span>'+self.e(size)+'</span></span><small>'+self.e(entry.completed?'已看完':'已观看 '+Math.round(entry.progress)+'%')+'</small></button>';
     }).join('');
     Array.prototype.forEach.call(row.querySelectorAll('[data-source-resume-index]'),function(button){button.onclick=function(){var entry=self.sourceResumeItems[Number(this.getAttribute('data-source-resume-index'))];if(entry)self.playSourceItem(entry.item,this.getAttribute('data-focus'));};});
     if(hadFocus&&focused){var replacement=this.sourceLayer.querySelector('[data-focus="'+focused+'"]');if(replacement)this.options.focus(focused);else this.options.focus('source-refresh');}

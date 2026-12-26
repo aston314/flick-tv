@@ -825,6 +825,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .source-resume-row { display: flex; gap: 10px; min-height: 0; padding: 5px 6px 8px; margin: -5px -6px -8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
 .source-resume-row::-webkit-scrollbar { display: none; }
 .source-resume-item { display: flex; flex: 0 0 82px; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 82px; min-height: 110px; padding: 4px 3px 6px; border: 1px solid rgba(185,199,255,.24); border-radius: 12px; background: rgba(185,199,255,.035); color: var(--text); cursor: pointer; }
+/* TV shortcuts identify the actual watched episode; movie cards stay compact. */
+.source-resume-item-tv { flex-basis: 122px; min-width: 122px; }
+.source-resume-episode { display: block; max-width: 100%; margin: 1px 0 3px; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.3; text-align: center; overflow-wrap: break-word; }
+.source-resume-item-tv .source-resume-quality { font-size: 15px; }
 .source-resume-item:before { display: none; }
 .source-resume-item:focus, .source-resume-item.is-focused { border-color: rgba(113,217,233,.75); background: rgba(113,217,233,.08); }
 .source-resume-quality { display: block; max-width: 100%; margin-bottom: 4px; color: var(--text); font-size: 16px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -30,6 +30,24 @@
     xhr.send(payload == null ? null : JSON.stringify(payload));
     return xhr;
   }
+  var libraryArtScheduled=false,libraryArt=window.FlickLibraryArtwork;
+  var artworkPainter=new libraryArt.Painter({now:Date.now,createImage:function(){return document.createElement('img');},setTimer:function(fn,ms){return window.setTimeout(fn,ms);},clearTimer:function(id){window.clearTimeout(id);},rescan:scheduleLibraryArtwork});
+  var artworkLoader=new libraryArt.Loader({request:function(path,done){var xhr=request(path,'GET',null,done);xhr.timeout=15000;return xhr;},paint:function(row,url){artworkPainter.paint(row,url);},rescan:scheduleLibraryArtwork});
+  function scheduleLibraryArtwork(){
+    if(libraryArtScheduled)return;
+    libraryArtScheduled=true;
+    (window.requestAnimationFrame||function(fn){window.setTimeout(fn,16);})(function(){
+      libraryArtScheduled=false;
+      if(document.hidden||state.page!=='library'||state.libraryMode!=='continue'||state.dialog||(catalog&&catalog.active)||(player&&player.item))return;
+      var rows=[];
+      Array.prototype.forEach.call(content.querySelectorAll('[data-episode-art]'),function(node){
+        if(libraryArt.visibleIn(content,node))rows.push({key:node.getAttribute('data-episode-art'),node:node});
+      });
+      artworkLoader.scan(rows);
+    });
+  }
+  content.addEventListener('scroll',scheduleLibraryArtwork);
+  window.addEventListener('resize',scheduleLibraryArtwork);
   function toast(message) {
     var node = document.getElementById('toast'); node.textContent = message; node.classList.add('is-visible');
     window.clearTimeout(toastTimer); toastTimer = window.setTimeout(function () { node.classList.remove('is-visible'); }, 3200);
@@ -100,6 +118,7 @@
       else if(lastShell&&lastShell.contains(node)&&node!==firstResult&&item.top-(resultPane.scrollHeight-resultPane.clientHeight-resultPane.scrollTop+10)*ratio>=view.top)resultPane.scrollTop=resultPane.scrollHeight-resultPane.clientHeight;
     }
     if (catalog && catalog.active) catalog.onFocus(node);
+    if(state.page==='library'&&(!catalog||!catalog.active))scheduleLibraryArtwork();
     if (browsing && state.page === 'library' && state.libraryMode !== 'continue') browsing.reveal(node.getAttribute('data-id'));
     return true;
   }
@@ -316,11 +335,12 @@
     var sourceBadge = source ? '<span class="library-source-badge" aria-hidden="true"><svg viewBox="0 0 24 24">' + sourceIcon + '</svg></span>' : '';
     var sourceNote = source ? '<div class="library-source-summary">' + escape(sourceLabel) + '</div>' : '';
     var episode = presentation.episodeInfo(item);
+    var artKey=state.libraryMode==='continue'?libraryArt.key(item):'';
     var identity = item.subtitleContext || {};
     var meta = [episode ? episode.name : identity.year || (source ? '' : item.meta || 'Torrent 视频'), item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
     var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '">' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '"' + (artKey?' data-episode-art="'+escape(artKey)+'"':'') + '>' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function titleCard(item,latest) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
@@ -379,6 +399,7 @@
     bindLibraryManagement();
     bindBrowsingRetry();
     content.scrollTop = state.libraryScroll[state.libraryMode] || 0;
+    scheduleLibraryArtwork();
   }
   function bindBrowsingRetry() {
     var retry = content.querySelector('[data-action="retry-browsing"]');
@@ -1682,7 +1703,7 @@
   }
   window.addEventListener('resize', fit); window.addEventListener('pageshow', fit);
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) historyJournal.defer(); else historyJournal.drain();
+    if (document.hidden) historyJournal.defer(); else {historyJournal.drain();scheduleLibraryArtwork();}
     transferPoll.tick(transferPollingNeeded());
   });
   window.setInterval(function () { updateTick(); transferPoll.tick(transferPollingNeeded()); if (!document.hidden && updateForeground) historyJournal.tick(); }, 3000);

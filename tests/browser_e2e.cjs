@@ -170,6 +170,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const badge=(id)=>ev('(()=>{const card=document.querySelector('+JSON.stringify('[data-id="'+id+'"]')+'),b=card&&card.querySelector(".library-episode-badge");return b?b.textContent:"";})()');
     assert.equal(await badge('fixture-1'),'第1季 · 第2集');assert.equal(await badge('fixture-2'),'第2季 · 第7集');
     assert.equal(await badge('fixture-3'),'');assert.equal(await badge('fixture-4'),'');
+    await wait('document.querySelector("[data-id=fixture-1] [data-episode-art-loaded=true]")&&document.querySelector("[data-id=fixture-2] [data-episode-art-loaded=true]")');
+    const still=(id)=>ev('document.querySelector('+JSON.stringify('[data-id="'+id+'"] img.poster-image')+').getAttribute("src")');
+    assert.equal(await still('fixture-1'),'/fixture-poster/102.svg');
+    assert.equal(await still('fixture-2'),'/fixture-poster/207.svg');
+    assert.equal(await still('fixture-3'),'/fixture-poster/78.svg');
+    assert.equal(await still('fixture-4'),'/fixture-poster/88.svg');
+    const artCalls=(await metrics()).seasonCalls;assert.equal(artCalls['77:1'],1);assert.equal(artCalls['77:2'],1);assert.ok(!artCalls['88:0']);
+    await snap('library-episode-artwork');
+
     assert.equal(await ev('document.querySelector("[data-id=fixture-1] .card-meta").textContent'),'片刻星光');
     assert.ok(await ev('Math.abs(document.querySelector("[data-id=fixture-1] .progress-track").getBoundingClientRect().top-document.querySelector("[data-id=fixture-2] .progress-track").getBoundingClientRect().top)<1.5'),'episode name must not shift aligned progress bars');
     await key(20);await key(20);
@@ -187,6 +196,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await select('[data-focus="library-all"]');assert.equal(await badge('tmdb-tv-77'),'第2季 · 第7集');
     assert.equal(await badge('tmdb-movie-78'),'');
     await snap('library-all-episode-badge');
+    assert.equal(await ev('document.querySelector("[data-id=tmdb-tv-77] img").getAttribute("src")'),'/fixture-poster/77.svg');
+    await select('[data-focus="library-continue"]');
+    await wait('document.querySelector("[data-id=fixture-1] [data-episode-art-loaded=true]")');
+    const again=(await metrics()).seasonCalls;assert.equal(again['77:1'],1);assert.equal(again['77:2'],1);
+    await select('[data-focus="library-all"]');
+
   }
   async function checkLibraryTypes(){
     const activeType=()=>ev('document.querySelector("[data-library-type][aria-pressed=true]").getAttribute("data-library-type")');

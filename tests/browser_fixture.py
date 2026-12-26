@@ -17,7 +17,7 @@ def wait_control(name, desired=True):
 def update_status():
  return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
 lock=threading.Lock()
-metrics={'backdropSmall':0,'backdropLarge':0,'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
+metrics={'backdropSmall':0,'backdropLarge':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
 prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
@@ -96,7 +96,10 @@ class Handler(SimpleHTTPRequestHandler):
   if re.fullmatch(r'/api/catalog/person/\d+/credits',p):
    return self.send_json({'items':[dict(title('movie'),tmdbId=300+i,title='参演作品 '+str(i+1),posterUrl='/fixture-poster/%d.svg'%(300+i)) for i in range(20)],'page':1,'total':20,'hasMore':False})
   if re.fullmatch(r'/api/catalog/person/\d+',p):return self.send_json({'id':91,'name':'测试演员','movieCount':20,'tvCount':0,'biography':'合成演员资料，仅用于测试。'})
-  if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):return self.send_json({'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01'} for i in range(1,21)]})
+  if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):
+   tid,season=int(p.split('/')[4]),int(p.split('/')[6])
+   with lock: metrics['seasonCalls'][str(tid)+':'+str(season)]=metrics['seasonCalls'].get(str(tid)+':'+str(season),0)+1
+   return self.send_json({'tmdbId':tid,'kind':'tv','season':season,'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01',**({'stillUrl':'/fixture-poster/%d.svg'%(season*100+i)} if tid==77 else {})} for i in range(1,21)]})
   if re.fullmatch(r'/api/catalog/movie/\d+/progress',p):return self.send_json({'latest':{'position':270,'duration':900,'progress':.3,'updatedAt':10}})
   if re.fullmatch(r'/api/catalog/tv/\d+/progress',p):
    entry={'season':2,'episode':7,'position':450,'duration':900,'progress':.5,'updatedAt':10}

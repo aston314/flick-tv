@@ -38,7 +38,6 @@
     this.paintTorrentProviders(state);
     if(this.sourceData&&this.sourceData.providers){
       this.sourceData.providers.forEach(function(p){if(p.name===site.name)p.status='loading';});
-      if(this.sourceLayer)this.paintSourceSearchStatus();
     }
     var request=this.options.request('/api/catalog/sources?provider='+encodeURIComponent(site.id)+((state.forceRefresh||revision>1)?'&refresh=1':''),'POST',state.identity,function(error,result){
       if(!self.torrentSourcesCurrent(state)||revision!==site.revision)return;
@@ -92,7 +91,7 @@
     state.sites.forEach(function(s){if(s.imdb)self.sourceData.imdbId=s.imdb;});
     if(!state.rendered){this.renderSources();state.rendered=true;}
     else this.updateSources();
-    this.paintTorrentProviders(state);this.paintSourceSearchStatus();sources.setAttribute('aria-busy',String(this.sourceData.loading));
+    this.paintTorrentProviders(state);sources.setAttribute('aria-busy',String(this.sourceData.loading));
     // A previous generation's callback cannot move focus. New items retain the
     // selected hash even if higher quality groups have arrived above it.
     if(!this.sourceSuspended){

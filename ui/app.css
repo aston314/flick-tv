@@ -777,7 +777,6 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .torrent-empty-copy { min-width: 0; max-width: 620px; }
 .torrent-empty-copy strong { color: var(--text); font-size: 22px; line-height: 1.4; }
 .torrent-empty-copy p { margin: 8px 0 0; font-size: 16px; line-height: 1.6; overflow-wrap: break-word; }
-.source-search-status { margin: -4px 0 14px; color: var(--muted); font-size: 16px; line-height: 1.5; overflow-wrap: break-word; }
 .source-warning { margin: 0 0 14px; color: var(--gold); font-size: 16px; line-height: 1.6; }
 .source-filterbar { display: flex; flex-wrap: wrap; padding: 6px; margin: -6px -6px 10px; }
 .source-filterbar .catalog-button { max-width: 100%; min-height: 48px; margin: 0 14px 14px 0; padding: 10px 16px; white-space: nowrap; }

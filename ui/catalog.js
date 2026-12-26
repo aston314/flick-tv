@@ -820,31 +820,6 @@
     var torrentButton=this.sourceLayer.querySelector('[data-focus="catalog-source-torrents"]');if(torrentButton)torrentButton.onclick = function () { self.findSources(); };
     this.loadOnlineProviders();
   };
-  Catalog.prototype.sourceSearchStatus = function (data) {
-    function format(value) {
-      var date = new Date(Number(value)), pad = function (n) { return n < 10 ? '0' + n : String(n); };
-      if (!value || !isFinite(date.getTime())) return '';
-      return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' +
-        pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
-    }
-    var statuses = (data.providers || []).map(function (p) {
-      if (p.status === 'loading') return '';
-      var stamp = format(p.searchedAt || data.searchedAt);
-      if (!stamp) return '';
-      var cached = p.cached != null ? p.cached : data.cached;
-      var label = p.status === 'error' ? '查询失败' : p.status === 'partial' ? '部分结果' : cached ? '缓存' : '新查询';
-      return p.name + ' · ' + stamp + '（' + label + '）';
-    }).filter(Boolean);
-    return statuses.join(' · ');
-  };
-  Catalog.prototype.paintSourceSearchStatus = function () {
-    var status = this.sourceLayer.querySelector('.source-search-status');
-    if (status) {
-      var text = this.sourceSearchStatus(this.sourceData || {});
-      status.textContent = text ? '搜索时间：' + text : '';
-      status.hidden = !text;
-    }
-  };
   Catalog.prototype.torrentEmptyCard = function (presentation, action) {
     var tone=presentation.tone, symbol=tone==='loading'?'<span class="loading-spinner" aria-hidden="true"></span>':'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(tone==='empty'?'<circle cx="20" cy="20" r="12"/><path d="m29 29 10 10M15 20h10"/>':'<circle cx="24" cy="24" r="17"/><path d="M24 15v11m0 7h.01"/>')+'</svg>';
     return '<div class="torrent-empty-card" data-empty-state="'+tone+'" role="status"><span class="torrent-empty-symbol">'+symbol+'</span><div class="torrent-empty-copy"><strong>'+this.e(presentation.title)+'</strong><p>'+this.e(presentation.detail)+'</p></div>'+(action||'')+'</div>';
@@ -855,7 +830,6 @@
     var items = data.items || [], tv = t.kind === 'tv', f = this.sourceFilters;
     var fields = tv ? [['season','季'],['episode','集'],['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']] : [['quality','清晰度'],['codec','编码'],['release','版本'],['provider','来源']];
     sources.innerHTML = '<div class="source-heading"><div class="source-providers">' + (data.providers || []).map(function (p) { return '<span class="source-provider ' + (p.status === 'error' ? 'is-error' : '') + '">' + self.e(p.name) + ' · ' + (p.status === 'error' ? '暂不可用' : p.count + ' 个' + (p.status === 'partial' ? ' · 部分结果' : '')) + '</span>'; }).join('') + '</div>' + this.button('source-refresh',sourceFilterMarkup('refresh','重新搜索',self.e.bind(self))) + '</div>' +
-      '<div class="source-search-status" role="status" hidden></div>' +
       '<span class="source-progress-status menu-note" data-source-progress-status role="status"></span>' +
       (data.fixture ? '<p class="menu-note">预览资源 · 用于验证展示与交互</p>' : '') +
       '<div class="source-warnings">' + ((data.providers || []).filter(function (p) { return !!p.message; }).map(function (p) { return '<p class="source-warning">' + self.e(p.name + '：' + p.message) + '</p>'; }).join('')) + '</div>' +
@@ -865,7 +839,6 @@
     var sort = sources.querySelector('[data-focus="source-sort"]'); if (sort) sort.onclick = function () { f.order = f.order === 'asc' ? 'desc' : 'asc'; self.updateSources(); };
     Array.prototype.forEach.call(sources.querySelectorAll('[data-source-filter]'),function (button) { button.onclick = function () { self.sourceFilter(this.getAttribute('data-source-filter')); }; });
     this.updateSources();
-    this.paintSourceSearchStatus();
     if (this.refreshSourceProgress) this.refreshSourceProgress();
   };
   Catalog.prototype.sourceFilter = function (field) {

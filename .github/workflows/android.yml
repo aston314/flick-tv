@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: torrent/engine/go.sum
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Check formatting and tests
         run: |
           test -z "$(gofmt -l product.go core ui)"
@@ -43,6 +43,18 @@ jobs:
           node --test ui/*.test.cjs
           python3 -m unittest discover -s tests -p '*_test.py'
           git diff --check
+      - name: Offline browser regression (TV remote, playback and reliability)
+        timeout-minutes: 10
+        run: |
+          python3 scripts/browser-e2e.py --out "${RUNNER_TEMP}/flick-browser-e2e"
+      - name: Upload browser failure screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flick-browser-e2e-failure
+          path: ${{ runner.temp }}/flick-browser-e2e/
+          if-no-files-found: ignore
+          retention-days: 7
 
   torrserver:
     name: Pinned TorrServer and playback contracts

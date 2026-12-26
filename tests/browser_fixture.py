@@ -1,0 +1,115 @@
+import json, time, re, threading, urllib.parse
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+ROOT=Path(__file__).resolve().parents[1]
+A='a'*40;B='b'*40
+started=False
+history={}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False}
+def wait_control(name, desired=True):
+ # Deterministic asynchronous barriers; a failing test still lets handler exit.
+ deadline=time.monotonic()+20
+ while time.monotonic()<deadline:
+  with lock:
+   if control[name]==desired: return True
+  time.sleep(.025)
+ return False
+def update_status():
+ return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':0,'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
+lock=threading.Lock()
+metrics={'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
+prefs={'sidebarMode':'icons','downloadClient':'aria2','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
+def title(kind):
+ return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
+def items(kind,provider):
+ if kind=='tv':
+  if provider=='eztv':
+   return [{'hash':A,'magnet':'magnet:?xt=urn:btih:'+A,'title':'Synthetic Sample S02 1080p 季合集','filename':'Synthetic Sample S02 1080p','quality':'1080p','codec':'HEVC','release':'WEB-DL','size':'2 GB','provider':'EZTV','season':2,'pack':True,'seeders':16,'peers':3}]
+  return [{'hash':format(i+100,'040x'),'magnet':'magnet:?xt=urn:btih:'+format(i+100,'040x'),'title':'Synthetic Sample S02E%02d 720p'%n,'quality':'720p','codec':'H264','release':'WEB-DL','size':'900 MB','provider':'API Bay','season':2,'episode':n,'seeders':3,'peers':1} for i,n in enumerate(range(1,21))]
+ if provider=='yts':
+  return [{'hash':B,'magnet':'magnet:?xt=urn:btih:'+B,'title':'Synthetic Sample 1080p','quality':'1080p','codec':'HEVC','release':'WEB-DL','size':'2 GB','provider':'YTS','seeders':12,'peers':3}]
+ return [{'hash':B if i==0 else format(i+200,'040x'),'magnet':'magnet:?xt=urn:btih:'+(B if i==0 else format(i+200,'040x')),'title':'Synthetic Sample version %s 720p'%i,'quality':'720p','codec':'H264','release':'WEB-DL','size':'1 GB','provider':'API Bay','seeders':1,'peers':3} for i in range(15)]
+class Handler(SimpleHTTPRequestHandler):
+ def __init__(self,*args,**kw): super().__init__(*args,directory=str(ROOT),**kw)
+ def log_message(self,*args):
+  if self.path.startswith(("/api/","/fixture-control")):super().log_message(*args)
+ def send_json(self,obj,status=200):
+  body=json.dumps(obj,ensure_ascii=False).encode()
+  try:
+   self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+  except (BrokenPipeError,ConnectionResetError): pass
+ def do_GET(self):
+  path=urllib.parse.urlsplit(self.path)
+  p=path.path;q=urllib.parse.parse_qs(path.query)
+  if p=='/': self.path='/ui/index.html';return super().do_GET()
+  if p.startswith('/ui/'): return super().do_GET()
+  if p=='/metrics':
+   with lock: return self.send_json(dict(metrics))
+  if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[],'downloaderProfiles':{'aria2':{}},'fixture':True})
+  if p=='/api/capabilities':return self.send_json({'fixture':True,'torrentSidecar':False})
+  if p=='/api/updates':return self.send_json(update_status())
+  if p=='/api/transfers':
+   with lock:
+    metrics['transferCalls']+=1;metrics['transferConcurrent']+=1;metrics['transferPeak']=max(metrics['transferPeak'],metrics['transferConcurrent'])
+   time.sleep(4.1)
+   with lock: metrics['transferConcurrent']-=1
+   return self.send_json({'items':[]})
+  if p=='/api/library':return self.send_json({'items':[dict({'id':A+':'+str(i),'torrentId':A,'index':i,'title':'Synthetic.Sample.S02E%02d.mp4'%(i+1),'position':900 if i==6 else 0,'duration':1000},**history.get(A+':'+str(i),{})) for i in range(10)] if started else []})
+  if p=='/api/catalog/source-providers':
+   return self.send_json({'providers':[{'id':'eztv','name':'EZTV'},{'id':'apibay','name':'API Bay'}] if q.get('kind')==['tv'] else [{'id':'yts','name':'YTS'},{'id':'apibay','name':'API Bay'}]})
+  if p in ('/api/catalog/tv','/api/catalog/movie'):
+   k=p.split('/')[-1];return self.send_json({'items':[title(k)],'page':1,'total':1,'hasMore':False,'fixture':True})
+  if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):return self.send_json(title(p.split('/')[3]))
+  if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):return self.send_json({'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01'} for i in range(1,21)]})
+  if re.search('/progress$',p):return self.send_json({'items':[], 'episodes':[]})
+  if p=='/api/history':return self.send_json({'items':[],'epoch':0})
+  if p.startswith('/api/'):return self.send_json({'items':[],'platforms':[]})
+  return self.send_error(404)
+ def do_PUT(self):
+  p=urllib.parse.urlsplit(self.path).path; body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
+  if p=='/api/settings':prefs.update(body);return self.send_json({'preferences':prefs})
+  if p=='/fixture-control':
+   with lock:
+    if body.pop('resetTransferMetrics',False):
+     if metrics['transferConcurrent']: return self.send_json({'error':'Transfer request still active'},409)
+     metrics['transferPeak']=0;metrics['transferCalls']=0
+    control.update(body)
+   return self.send_json(control)
+  if p=='/api/history':
+   with lock: metrics['historyCalls']+=1
+   if control['historyFail']: return self.send_json({'error':'Synthetic unavailable'},503)
+   with lock:
+    history[body['id']]=body;metrics['history']=dict(history)
+   return self.send_json(body)
+  return self.send_json(body)
+ def do_POST(self):
+  global started
+  path=urllib.parse.urlsplit(self.path);p=path.path;q=urllib.parse.parse_qs(path.query);body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
+  if p=='/api/updates':
+   if q.get('action')==['seen']:
+    with lock: control['notified']=body['versionCode'];metrics['updateSeen']+=1
+   else:
+    with lock: metrics['updateChecks']+=1
+    if not wait_control('blockUpdate',False):return self.send_json({'error':'Update barrier timeout'},503)
+   return self.send_json(update_status())
+  if p=='/api/catalog/sources':
+   with lock: metrics['sourceCalls']+=1
+   provider=q.get('provider',['yts'])[0];kind=body.get('kind','movie');rows=items(kind,provider)
+   if provider=='apibay' and not wait_control('releaseProviders'):return self.send_json({'error':'Provider barrier timeout'},503)
+   return self.send_json({'items':rows,'providers':[{'name':provider,'status':'ok'}],'imdbId':'tt0000000','fixture':True})
+  if p=='/api/catalog/source-progress':
+   return self.send_json({'items':{A:[{'fileId':A+':6','season':2,'episode':7,'progress':.9,'position':900,'duration':1000,'updatedAt':10}] } if body.get('kind')=='tv' else {}})
+  if p=='/api/downloaders/add':
+   with lock: metrics['downloads']+=1
+   if not wait_control('releaseDownload'):return self.send_json({'error':'Download barrier timeout'},503)
+   return self.send_json({'client':'aria2'})
+  if p=='/api/torrent/resolve':
+   with lock: metrics['resolveCalls']+=1
+   return self.send_json({'infohash':A,'name':'Synthetic Sample Season 2','files':[{'index':i-1,'relative_path':'Synthetic.Sample.S02E%02d.mp4'%i,'length':1000} for i in range(1,11)]})
+  if p=='/api/torrent/start':
+   with lock: metrics['startCalls']+=1;metrics['starts'].append(body['files']);started=True
+   return self.send_json({'infohash':A,'files':[]})
+  return self.send_json({'items':[],'supported':False})
+http=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+print(http.server_port,flush=True)
+http.serve_forever()

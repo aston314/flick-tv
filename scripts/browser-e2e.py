@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Loopback-only headless Chromium test; needs Python 3 and Node >=22."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import select
+import subprocess
+import tempfile
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def chrome_path():
+    choices = [os.environ.get("CHROME_BIN"), shutil.which("google-chrome"),
+               shutil.which("google-chrome-stable"), shutil.which("chromium"),
+               shutil.which("chromium-browser"), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    return next((c for c in choices if c and Path(c).is_file()), None)
+
+
+def terminate(proc):
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def run(chrome, output, size):
+    label = "x".join(map(str, size))
+    with tempfile.TemporaryDirectory(prefix="flick-browser-") as tmp, \
+            (output / (label + "-chrome.log")).open("w") as chrome_log, \
+            (output / (label + "-fixture.log")).open("w") as fixture_log:
+        fixture = browser = None
+        try:
+            fixture = subprocess.Popen(["python3", "-u", str(ROOT / "tests/browser_fixture.py")],
+                                       stdout=subprocess.PIPE, stderr=fixture_log, text=True)
+            if not select.select([fixture.stdout], [], [], 10)[0]:
+                raise RuntimeError("Fixture startup timed out")
+            port = fixture.stdout.readline().strip()
+            if not port.isdigit():
+                raise RuntimeError("Fixture failed to start: " + port)
+            browser = subprocess.Popen([
+                chrome, "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+                "--user-data-dir=" + tmp, "--disable-background-networking", "--disable-component-update",
+                "--disable-sync", "--no-first-run", "--disable-default-apps", "--no-proxy-server",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--disable-dev-shm-usage",
+                "--window-size="+str(size[0])+","+str(size[1]), "about:blank"
+            ], stdout=chrome_log, stderr=subprocess.STDOUT)
+            endpoint = Path(tmp) / "DevToolsActivePort"
+            for _ in range(150):
+                if browser.poll() is not None:
+                    raise RuntimeError("Chrome exited: " + str(browser.returncode))
+                if endpoint.exists():
+                    debug = endpoint.read_text().splitlines()[0]
+                    try:
+                        with urllib.request.urlopen("http://127.0.0.1:"+debug+"/json/list", timeout=.5):
+                            break
+                    except OSError:
+                        pass
+                time.sleep(.1)
+            else:
+                raise RuntimeError("Chrome DevTools did not start")
+            subprocess.run(["node", str(ROOT/"tests/browser_e2e.cjs"), port, debug, str(output), *map(str,size)],
+                           check=True, timeout=180)
+        finally:
+            terminate(browser)
+            terminate(fixture)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default="build/browser-e2e")
+    parser.add_argument("--size", action="append", choices=["960x540","1280x720","1920x1080"])
+    args = parser.parse_args()
+    chrome = chrome_path()
+    if not chrome:
+        parser.error("Chrome/Chromium missing; set CHROME_BIN to its executable")
+    subprocess.run(["node","-e","if(typeof WebSocket!=='function')throw Error('Node 22+ required: missing WebSocket')"], check=True)
+    output=Path(args.out).resolve()
+    output.mkdir(parents=True,exist_ok=True)
+    print("Browser:", chrome, "Logs/screenshots:", output, flush=True)
+    for label in args.size or ["960x540","1280x720","1920x1080"]:
+        run(chrome,output,tuple(map(int,label.split("x"))))
+
+
+if __name__ == "__main__":
+    main()

@@ -407,6 +407,7 @@
     bindLibraryTabs();
     bindLibraryManagement();
     bindBrowsingRetry();
+    if (desktopHost) Array.prototype.forEach.call(content.querySelectorAll('.library-title-poster'),function(poster){ catalog.imageFallbacks(poster); });
     content.scrollTop = state.libraryScroll[state.libraryMode] || 0;
     scheduleLibraryArtwork();
   }

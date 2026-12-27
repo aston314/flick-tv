@@ -60,6 +60,18 @@
 .desktop-host .catalog-grid, .desktop-host .catalog-grid[data-focus-columns="6"], .desktop-host .person-work-grid { grid-template-columns:repeat(var(--desktop-poster-columns),minmax(0,1fr)); gap:12px; padding-bottom:14px; }
 .desktop-host .catalog-poster { border-radius:9px; margin-bottom:6px; }
 .desktop-host .library-grid .poster { border-radius:9px; }
+/* Desktop has a modern WebView. Give each image slot a real layout height
+   instead of relying on a zero-height flex child with percentage padding.
+   Keep the shared ratio-padding fallback for older WebViews. */
+@supports (aspect-ratio: 2 / 3) {
+  .desktop-host .catalog-poster { width:100%; height:auto; padding-bottom:0; aspect-ratio:2 / 3; }
+  .desktop-host .library-grid .poster { width:100%; height:auto; padding-bottom:0; aspect-ratio:16 / 9; }
+}
+.desktop-host .catalog-poster.image-pending img { visibility:hidden; }
+.desktop-host .catalog-poster.image-pending:after {
+  content:'✦'; position:absolute; top:50%; left:0; right:0; text-align:center;
+  font-size:28px; color:rgba(155,140,255,.4); transform:translateY(-50%); pointer-events:none;
+}
 .desktop-host .catalog-card .card-title, .desktop-host .library-grid .media-card .card-title { height:auto; max-height:40px; line-height:20px; font-size:14px; }
 .desktop-host .card-meta, .desktop-host .catalog-card .card-meta, .desktop-host .library-grid .card-meta, .desktop-host .library-entry-note, .desktop-host .person-credit-role { font-size:12px; margin-top:3px; }
 .desktop-host .card-body { padding:9px; }
@@ -118,9 +130,9 @@
 .desktop-host .episode-progress-track { width:96px; bottom:8px; left:8px; }
 .desktop-host .episode-copy strong, .desktop-host .episode-number, .desktop-host .episode-copy small, .desktop-host .episode-watch-status { font-size:13px; }
 .desktop-host .episode-play, .desktop-host .episode-play svg { width:24px; height:24px; flex-basis:24px; }
-.desktop-host .catalog-episode-grid.is-compact { grid-template-columns:repeat(auto-fill,minmax(70px,1fr)); gap:10px; }
-.desktop-host .catalog-episode-grid.is-compact .catalog-button { min-height:40px; }
-.desktop-host .catalog-episode-grid.is-compact .episode-compact-number { font-size:14px; }
+.desktop-host .catalog-episode-grid.is-compact { grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:10px; }
+.desktop-host .catalog-episode-grid.is-compact .catalog-button { min-height:40px; padding:8px 6px; }
+.desktop-host .catalog-episode-grid.is-compact .episode-compact-number { font-size:14px; line-height:20px; text-overflow:clip; }
 .desktop-host .catalog-episode-grid.is-compact .episode-progress-track { width:auto; }
 .desktop-host .dialog-layer { padding:18px; }
 .desktop-host .dialog-card { width:620px; max-width:100%; padding:18px; gap:10px; border-radius:14px; }

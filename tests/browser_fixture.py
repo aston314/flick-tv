@@ -108,7 +108,7 @@ class Handler(SimpleHTTPRequestHandler):
   if re.fullmatch(r'/api/catalog/tv/\d+/season/\d+',p):
    tid,season=int(p.split('/')[4]),int(p.split('/')[6])
    with lock: metrics['seasonCalls'][str(tid)+':'+str(season)]=metrics['seasonCalls'].get(str(tid)+':'+str(season),0)+1
-   return self.send_json({'tmdbId':tid,'kind':'tv','season':season,'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01',**({'stillUrl':'/fixture-poster/%d.svg'%(season*100+i)} if tid==77 else {})} for i in range(1,21)]})
+   return self.send_json({'tmdbId':tid,'kind':'tv','season':season,'episodes':[{'episode_number':i,'name':'第%d集'%i,'air_date':'2024-01-01',**({'stillUrl':'/fixture-poster/%d.svg'%(season*100+i)} if tid==77 else {})} for i in range(1,261 if control.get('longEpisodes') else 21)]})
   if re.fullmatch(r'/api/catalog/movie/\d+/progress',p):return self.send_json({'latest':{'position':270,'duration':900,'progress':.3,'updatedAt':10}})
   if re.fullmatch(r'/api/catalog/tv/\d+/progress',p):
    entry={'season':2,'episode':7,'position':450,'duration':900,'progress':.5,'updatedAt':10}

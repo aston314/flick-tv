@@ -489,7 +489,28 @@
     return '<button type="button" class="media-card catalog-card focusable" data-focus="' + this.e(focus || 'catalog-' + item.kind + '-' + item.tmdbId) + '" data-tmdb-id="' + item.tmdbId + '" ' + (attrs || '') + ' aria-label="' + this.e(item.title + (item.year ? '，' + item.year : '') + (note ? '，' + note : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + this.e(item.posterUrl) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + this.e(item.title) + '</div><div class="card-meta">' + this.e(item.year || '待定') + '</div>' + (note ? '<div class="catalog-card-note">' + this.e(note) + '</div>' : '') + (item.character ? '<div class="person-credit-role">饰演 ' + this.e(item.character) + '</div>' : '') + '</div></button>';
   };
   Catalog.prototype.imageFallbacks = function (root) {
-    Array.prototype.forEach.call(root.querySelectorAll('img'), function (img) { img.onerror = function () { this.hidden = true; this.parentNode.classList.add('image-missing'); }; });
+    Array.prototype.forEach.call(root.querySelectorAll('img'), function (img) {
+      var poster = img.parentNode, desktopPoster = window.FlickDesktop === true && poster && poster.classList.contains('catalog-poster');
+      img.onerror = function () {
+        this.hidden = true;
+        if (this.parentNode) {
+          this.parentNode.classList.add('image-missing');
+          if (desktopPoster) this.parentNode.classList.remove('image-pending');
+        }
+      };
+      if (!desktopPoster) return;
+      // Do not paint the WebKit empty-image frame before lazy images load.
+      // Keeping the slot sized independently also keeps lazy-load geometry stable.
+      img.onload = function () {
+        if (!this.parentNode) return;
+        this.hidden = false;
+        this.parentNode.classList.remove('image-pending');
+        this.parentNode.classList.remove('image-missing');
+      };
+      if (img.complete && img.naturalWidth > 0) img.onload();
+      else if (img.complete && img.currentSrc) img.onerror();
+      else poster.classList.add('image-pending');
+    });
   };
   Catalog.prototype.listFooter = function () {
     var self = this, footer = this.root.querySelector('.catalog-list-footer'); if (!footer) return;

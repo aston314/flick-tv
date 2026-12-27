@@ -47,3 +47,21 @@ test('poster focus shadow follows the real poster radius outside artwork for all
  assert.doesNotMatch(css,/\.catalog-card:focus \.catalog-poster:after/);
  assert.match(css,/\.catalog-poster\.image-missing:after \{ content: '✦'/);
 });
+
+test('desktop poster loading uses a stable visible placeholder, including cached and failed images',()=>{
+ ctx.window.FlickDesktop=true;
+ try {
+  const bind=(initial)=>{
+   const classes=new Set(['catalog-poster']);
+   const parentNode={classList:{contains:n=>classes.has(n),add:n=>classes.add(n),remove:n=>classes.delete(n)}};
+   const img=Object.assign({parentNode,hidden:false,complete:false,naturalWidth:0,currentSrc:''},initial);
+   Catalog.prototype.imageFallbacks({querySelectorAll:()=>[img]});
+   return {classes,img};
+  };
+  const pending=bind({});assert.ok(pending.classes.has('image-pending'));assert.equal(pending.img.hidden,false);
+  pending.img.onload();assert.ok(!pending.classes.has('image-pending'));assert.equal(pending.img.hidden,false);
+  const failed=bind({});failed.img.onerror();assert.ok(failed.classes.has('image-missing'));assert.ok(!failed.classes.has('image-pending'));assert.equal(failed.img.hidden,true);
+  const cached=bind({complete:true,naturalWidth:240,currentSrc:'/fixture.jpg'});assert.ok(!cached.classes.has('image-pending'));assert.equal(cached.img.hidden,false);
+  const cachedFailure=bind({complete:true,currentSrc:'/invalid.jpg'});assert.ok(cachedFailure.classes.has('image-missing'));
+ } finally {ctx.window.FlickDesktop=false;}
+});

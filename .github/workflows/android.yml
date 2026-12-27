@@ -365,7 +365,7 @@ jobs:
         working-directory: desktop
         run: |
           mkdir -p build/darwin
-          cp resources/appicon.png build/appicon.png
+          cp resources/appicon-macos.png build/appicon.png
           cp resources/darwin/Info.plist build/darwin/Info.plist
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
           "$(go env GOPATH)/bin/wails" build -clean -platform darwin/universal -o Flick -nosyncgomod -trimpath

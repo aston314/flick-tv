@@ -78,7 +78,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await focus(selector);
     const focused=await ev('(()=>{const c=document.querySelector('+JSON.stringify(selector)+'),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect();return{radius:getComputedStyle(p).borderRadius,rect:[r.x,r.y,r.width,r.height],ring:getComputedStyle(p).boxShadow,outer:getComputedStyle(c).boxShadow};})()');
     assert.equal(focused.radius,before.radius);assert.deepEqual(focused.rect,before.rect);
-    assert.equal(focused.outer,'none');assert.ok(focused.ring.includes('0px 0px 0px '+(desktop?3:5)+'px')&&!focused.ring.includes('inset'),JSON.stringify(focused));
+    assert.equal(focused.outer,'none');assert.ok(focused.ring.includes('0px 0px 0px 5px')&&focused.ring.includes(desktop?'rgb(168, 241, 255)':'rgb(113, 217, 233)')&&!focused.ring.includes('inset'),JSON.stringify(focused));
     if(name)await snap(name);
   }
   async function checkProviderAlignment(name){
@@ -313,6 +313,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key(22);
     assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none','previous poster ring must clear');
     await posterRing('.catalog-grid .catalog-card:nth-child(2)');
+    if(desktop){
+      const hoverRect=await ev('document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster").getBoundingClientRect().toJSON()');
+      const prior=await active();
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:hoverRect.left+hoverRect.width/2,y:hoverRect.top+hoverRect.height/2});
+      const rings=await ev('Array.from(document.querySelectorAll(".catalog-grid .catalog-card .catalog-poster")).slice(0,2).map(p=>getComputedStyle(p).boxShadow)');
+      assert.equal(await active(),prior,'hover cannot move true keyboard focus');
+      assert.ok(rings[0].includes('rgba(113, 217, 233, 0.88)')&&rings[0].includes('0px 0px 0px 3px'),JSON.stringify(rings));
+      assert.ok(rings[1].includes('rgb(168, 241, 255)')&&rings[1].includes('0px 0px 0px 5px'),JSON.stringify(rings));
+      await snap('desktop-poster-focus-hover');
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+      assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none');
+    }
     assert.ok(await ev('Math.abs(document.querySelector(".catalog-filter-row .catalog-button").getBoundingClientRect().left-document.querySelector(".page-heading h1").getBoundingClientRect().left)<1.5'),'movie filter alignment unchanged');
     await checkSearchRing('movie-search-focus');await focus('.catalog-grid .catalog-card:nth-child(2)');
     if(desktop){

@@ -55,3 +55,22 @@ test('one bounded retry restores after an ignored exit during native transition'
  const host={WindowIsFullscreen:()=>active,WindowFullscreen(){active=true;},WindowUnfullscreen(){if(++exits===2)active=false;}};
  const w=new PlaybackWindow(host,()=>Promise.resolve());await w.enter();await w.exit();assert.equal(exits,2);assert.equal(active,false);
 });
+
+test('desktop posters get one brighter 5px exterior ring and a separate visible 3px hover ring',()=>{
+ const css=require('node:fs').readFileSync(__dirname+'/desktop-layout.css','utf8');
+ const tv=require('node:fs').readFileSync(__dirname+'/app.css','utf8');
+ assert.match(css,/--poster-focus-extent: 5px/);
+ assert.match(css,/--desktop-poster-focus-color: #a8f1ff/);
+ assert.match(css,/--desktop-poster-hover-color: rgba\(113,217,233,\.88\)/);
+ const focus=css.match(/\.desktop-host \.catalog-card:focus \.catalog-poster,[\s\S]*?\{([^}]+)\}/);
+ const hover=css.match(/\.desktop-host \.catalog-card:hover:not\(\.is-focused\):not\(:focus\) \.catalog-poster,[\s\S]*?\{([^}]+)\}/);
+ for(const ring of [focus,hover]){
+  assert.ok(ring);
+  assert.ok(ring[0].includes('.catalog-tv-more-card'));
+  assert.ok(ring[0].includes('.library-grid .media-card'));
+  assert.doesNotMatch(ring[1],/inset|border-radius|border:/);
+ }
+ assert.match(focus[1],/box-shadow:0 0 0 var\(--poster-focus-gap\) var\(--bg\),0 0 0 var\(--poster-focus-extent\) var\(--desktop-poster-focus-color\)/);
+ assert.match(hover[1],/box-shadow:0 0 0 3px var\(--desktop-poster-hover-color\)/);
+ assert.doesNotMatch(tv,/--desktop-poster-(?:focus|hover)-color/);
+});

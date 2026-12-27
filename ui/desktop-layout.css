@@ -12,7 +12,9 @@
   --control-primary-height: 40px;
   --control-primary-icon-size: 20px;
   --poster-focus-gap: 1px;
-  --poster-focus-extent: 3px;
+  --poster-focus-extent: 5px;
+  --desktop-poster-focus-color: #a8f1ff;
+  --desktop-poster-hover-color: rgba(113,217,233,.88);
   --desktop-poster-columns: 6;
   --desktop-landscape-columns: 4;
   font-size: 14px;
@@ -38,6 +40,13 @@
 .desktop-host .catalog-card:focus, .desktop-host .catalog-card.is-focused,
 .desktop-host .library-grid .media-card:focus, .desktop-host .library-grid .media-card.is-focused,
 .desktop-host .catalog-tv-more-card:focus, .desktop-host .catalog-tv-more-card.is-focused { box-shadow:none; }
+/* A strong keyboard/click focus ring follows the image's real corner radius.
+   One pixel of dark separation keeps the cyan edge visible on light artwork. */
+.desktop-host .catalog-card:focus .catalog-poster, .desktop-host .catalog-card.is-focused .catalog-poster,
+.desktop-host .catalog-tv-more-card:focus .catalog-tv-more-poster, .desktop-host .catalog-tv-more-card.is-focused .catalog-tv-more-poster,
+.desktop-host .library-grid .media-card:focus .poster, .desktop-host .library-grid .media-card.is-focused .poster {
+  box-shadow:0 0 0 var(--poster-focus-gap) var(--bg),0 0 0 var(--poster-focus-extent) var(--desktop-poster-focus-color);
+}
 .desktop-host .main-area { padding-top:16px; }
 .desktop-host .topbar { padding-bottom:4px; }
 .desktop-host h1 { font-size:24px; }
@@ -239,7 +248,12 @@
 .desktop-host .episode-season-row .player-button { min-height:33px; min-width:64px; padding:5px 8px; font-size:14px; }
 @media (hover:hover) {
   .desktop-host .nav-item:hover, .desktop-host .catalog-button:hover, .desktop-host .settings-option:hover, .desktop-host .settings-category:hover { color:var(--text); background:var(--panel-3); }
-  .desktop-host .catalog-card:hover:not(.is-focused):not(:focus) .catalog-poster { box-shadow:0 0 0 2px rgba(113,217,233,.55); }
+  /* Hover remains thinner and slightly softer; it cannot override focus. */
+  .desktop-host .catalog-card:hover:not(.is-focused):not(:focus) .catalog-poster,
+  .desktop-host .catalog-tv-more-card:hover:not(.is-focused):not(:focus) .catalog-tv-more-poster,
+  .desktop-host .library-grid .media-card:hover:not(.is-focused):not(:focus) .poster {
+    box-shadow:0 0 0 3px var(--desktop-poster-hover-color);
+  }
 }
 
 .desktop-host .library-episode-badge { left:7px; bottom:7px; max-width:calc(100% - 14px); padding:3px 6px; border-radius:5px; font-size:12px; line-height:17px; }

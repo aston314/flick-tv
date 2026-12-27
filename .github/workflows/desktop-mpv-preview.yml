@@ -101,7 +101,8 @@ jobs:
           go test .
       - name: Build independent desktop preview
         run: |
-          OUTPUT_DIR="$RUNNER_TEMP/sidecars" scripts/build_desktop_sidecars.sh
+          mkdir -p "$RUNNER_TEMP/sidecars/core"
+          go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/sidecars/core/flicktv" ./core/cmd/flicktv
           cd desktop
           mkdir -p build/darwin
           cp resources/appicon-macos.png build/appicon.png
@@ -168,16 +169,16 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/preview/mpv"
-          asset=mpv-dev-x86_64-20261210-git-afd386480c.7z
-          url="https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/$asset"
+          asset=libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip
+          url="https://github.com/mpv-player/mpv/releases/download/v0.42.0/$asset"
           curl -fL --retry 3 "$url" -o "$RUNNER_TEMP/$asset"
-          echo "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5  $asset" | (cd "$RUNNER_TEMP" && sha256sum -c -)
+          echo "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce  $asset" | (cd "$RUNNER_TEMP" && sha256sum -c -)
           mkdir -p "$RUNNER_TEMP/mpv-extract"
-          7z x "$RUNNER_TEMP/$asset" "-o$RUNNER_TEMP/mpv-extract" -y
+          unzip -q "$RUNNER_TEMP/$asset" -d "$RUNNER_TEMP/mpv-extract"
           dll="$(find "$RUNNER_TEMP/mpv-extract" -iname 'libmpv-2.dll' -type f -print -quit)"
           test -n "$dll"
           python scripts/bundle_desktop_mpv.py --platform windows --library "$dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/preview/mpv"
-          printf '%s\nSHA256: %s\nSource commit: afd386480c\n' "$url" '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5' > "$RUNNER_TEMP/preview/mpv/upstream-build.txt"
+          printf '%s\nSHA256: %s\nSource: https://github.com/mpv-player/mpv/releases/tag/v0.42.0 (LGPLv3)\n' "$url" '8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce' > "$RUNNER_TEMP/preview/mpv/upstream-build.txt"
           "$MPV_MSYS_ROOT/usr/bin/pacman.exe" -Q > "$RUNNER_TEMP/preview/mpv/msys2-versions.txt"
       - uses: actions/download-artifact@v4
         with:

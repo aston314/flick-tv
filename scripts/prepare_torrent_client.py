@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 
 
@@ -38,10 +39,17 @@ def main():
     # Outside the product module: fetching a pinned archive must not edit its
     # go.mod/go.sum. Read the archive, never a potentially edited cache folder.
     with tempfile.TemporaryDirectory(prefix="flick-torrent-source-") as work:
-        result = subprocess.run(
-            ["go", "mod", "download", "-json", module + "@" + version],
-            cwd=work, env=env, check=True, capture_output=True, text=True,
-        )
+        for attempt in range(3):
+            result = subprocess.run(
+                ["go", "mod", "download", "-json", module + "@" + version],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            if result.returncode == 0:
+                break
+            if attempt < 2:
+                time.sleep(2 ** (attempt + 1))
+        if result.returncode:
+            raise SystemExit("Pinned torrent client download failed: " + (result.stdout + result.stderr).strip())
     download = json.loads(result.stdout)
     if download.get("Sum") != expected:
         raise SystemExit("Torrent client download differs from pinned checksum")

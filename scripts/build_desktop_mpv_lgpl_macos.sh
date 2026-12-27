@@ -53,7 +53,7 @@ meson setup "$work/placebo-build" "$work/libplacebo" --prefix="$prefix" --libdir
 meson compile -C "$work/placebo-build" -j "$jobs"
 meson install -C "$work/placebo-build"
 fetch 'https://github.com/mpv-player/mpv/archive/refs/tags/v0.41.0.tar.gz' mpv.tar.gz ee21092a5ee427353392360929dc64645c54479aefdb5babc5cfbb5fad626209
-meson setup "$work/mpv-build" "$work/mpv-0.41.0" --prefix="$prefix" --libdir=lib -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dauto_features=disabled -Dgl=enabled -Dgl-cocoa=enabled -Dcocoa=enabled -Dcoreaudio=enabled -Dvideotoolbox-gl=enabled -Dswift-build=disabled -Dmanpage-build=disabled -Dtests=false
+meson setup "$work/mpv-build" "$work/mpv-0.41.0" --prefix="$prefix" --libdir=lib -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dauto_features=disabled -Dgl=enabled -Dgl-cocoa=enabled -Dcocoa=enabled -Dcoreaudio=enabled -Dvideotoolbox-gl=enabled -Dswift-build=enabled "-Dswift-flags=-target $(uname -m)-apple-macosx11.0" -Dmanpage-build=disabled -Dtests=false
 meson compile -C "$work/mpv-build" -j "$jobs"
 meson install -C "$work/mpv-build"
 python3 "$root/scripts/bundle_desktop_mpv.py" --platform macos --library "$prefix/lib/libmpv.2.dylib" --prefix "$prefix" --output "$RUNNER_TEMP/lgpl-mpv"

@@ -69,16 +69,23 @@ flick_mpv *flick_mpv_open(const char *path,int headless,const char *start,char *
     p->handle=flick_api.create();
     if(!p->handle){snprintf(error,n,"mpv_create failed");free(p);return NULL;}
     const char *options[][2]={
-        {"config","no"},{"terminal","no"},{"osc","no"},{"input-default-bindings","no"},
+        {"config","no"},{"terminal","no"},{"input-default-bindings","no"},
         {"input-vo-keyboard","no"},{"input-cursor","no"},{"sub-auto","no"},{"audio-file-auto","no"},
         {"sub-visibility","no"},{"sid","no"},{"secondary-sid","no"},{"osd-level","0"},
         {"cache","no"},{"idle","yes"},{"keep-open","yes"},{"network-timeout","15"},
-        {"start",start},{"hwdec",headless?"no":"auto-safe"},
-        {"load-scripts","no"},{"ytdl","no"}
+        {"start",start},{"hwdec",headless?"no":"auto-safe"}
     };
     for(unsigned i=0;i<sizeof(options)/sizeof(options[0]);i++) {
         int r=flick_api.set_option_string(p->handle,options[i][0],options[i][1]);
         if(r<0){snprintf(error,n,"mpv option %s: %s",options[i][0],flick_api.error_string(r));goto fail;}
+    }
+    // The minimal source build omits Lua/JavaScript and therefore has no
+    // osc, ytdl or load-scripts options. Full builds must still disable them.
+    // Only OPTION_NOT_FOUND is harmless for these three optional features.
+    const char *optional_disabled[]={"osc","load-scripts","ytdl"};
+    for(unsigned i=0;i<sizeof(optional_disabled)/sizeof(optional_disabled[0]);i++) {
+        int r=flick_api.set_option_string(p->handle,optional_disabled[i],"no");
+        if(r<0 && r!=-5){snprintf(error,n,"mpv option %s: %s",optional_disabled[i],flick_api.error_string(r));goto fail;}
     }
     if(headless){
         // The smoke test renders actual frames with the software render API.

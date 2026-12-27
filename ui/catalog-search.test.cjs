@@ -67,3 +67,13 @@ test('movie/TV search and detail return retain independent drafts and expansion 
  c.unmount();c.mount('movie');assert.equal(form.hidden,false);assert.equal(c.view.searchDraft,'星际');
  c.detail={tmdbId:157336};root.scrollTop=80;assert.equal(c.back(),true);assert.equal(form.hidden,false);assert.equal(c.view.query,'星际');assert.equal(prefs.focus,'catalog-movie-157336');
 });
+
+test('desktop catalog search omits phone entry and ignores attempts to open QR input',()=>{
+ window.FlickDesktop=true;
+ try {
+  const h=harness('movie');assert.doesNotMatch(h.root.innerHTML,/扫码搜索|catalog-search-scan/);
+  h.c.options.phoneInput=()=>assert.fail('desktop must never open a phone session');
+  h.c.toggleSearch();h.c.scanSearch();h.input.value='合成查询';h.form.onsubmit({preventDefault(){}});
+  assert.match(h.requests[0].path,/query=/);assert.equal(h.c.view.query,'合成查询');
+ } finally {delete window.FlickDesktop;}
+});

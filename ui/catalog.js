@@ -233,7 +233,7 @@
     var sectionBackMarkup = v.mode === 'section' && !this.androidHost() ? b('catalog-tv-section-back', sourceFilterMarkup('back', '返回首页', this.e.bind(this))) : '';
     var sectionHeader = v.mode === 'section' ? '<div class="catalog-tv-section-heading">' + sectionBackMarkup + '<h2>' + this.e(sectionTitle || '剧集') + '</h2></div>' : '';
     var listClass=v.mode==='section'?' catalog-tv-section-list':v.mode==='filtered'?' catalog-tv-filter-results':'';
-    this.root.innerHTML = '<section class="catalog-browser' + listClass + '">' + sectionHeader + '<form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + b('catalog-search-scan', sourceFilterMarkup('scan', '扫码搜索', this.e.bind(this)), 'aria-label="用手机扫码搜索"') + '</form>' +
+    this.root.innerHTML = '<section class="catalog-browser' + listClass + '">' + sectionHeader + '<form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + (window.FlickDesktop === true ? '' : b('catalog-search-scan', sourceFilterMarkup('scan', '扫码搜索', this.e.bind(this)), 'aria-label="用手机扫码搜索"')) + '</form>' +
       '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
       '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="' + (this.options.columns ? this.options.columns() : 5) + '"></div><div class="catalog-list-footer"></div></section>';
     var form = this.root.querySelector('.catalog-search');
@@ -246,7 +246,8 @@
       if (!this.value && v.query) self.clearSearch(false);
     };
     form.querySelector('[data-focus="catalog-search-clear"]').onclick = function () { self.clearSearch(true); };
-    form.querySelector('[data-focus="catalog-search-scan"]').onclick = function () { self.scanSearch(); };
+    var scan = form.querySelector('[data-focus="catalog-search-scan"]');
+    if (scan) scan.onclick = function () { self.scanSearch(); };
     var sectionBack = this.root.querySelector('[data-focus="catalog-tv-section-back"]');
     if (sectionBack) sectionBack.onclick = function () { self.closeTVHomeSection(); };
     this.syncSearch(); this.updateSearchClear();
@@ -259,12 +260,13 @@
     v.provider='home';
     if(v.searchOpen==null)v.searchOpen=!!v.query;
     if(v.searchDraft==null)v.searchDraft=v.query||'';
-    this.root.innerHTML='<section class="catalog-browser catalog-tv-home"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索电视剧" placeholder="搜索电视剧名称…" value="'+this.e(v.searchDraft)+'"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>'+b('catalog-search','搜索','type="submit"')+b('catalog-search-scan',sourceFilterMarkup('scan','扫码搜索',this.e.bind(this)),'aria-label="用手机扫码搜索"')+'</form><div class="catalog-toolbar"><div class="catalog-filter-panel"></div></div><div class="catalog-tv-home-notice" role="status"></div><div class="catalog-tv-home-rows"></div><div class="catalog-tv-home-footer"></div></section>';
+    this.root.innerHTML='<section class="catalog-browser catalog-tv-home"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索电视剧" placeholder="搜索电视剧名称…" value="'+this.e(v.searchDraft)+'"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>'+b('catalog-search','搜索','type="submit"')+(window.FlickDesktop === true ? '' : b('catalog-search-scan',sourceFilterMarkup('scan','扫码搜索',this.e.bind(this)),'aria-label="用手机扫码搜索"'))+'</form><div class="catalog-toolbar"><div class="catalog-filter-panel"></div></div><div class="catalog-tv-home-notice" role="status"></div><div class="catalog-tv-home-rows"></div><div class="catalog-tv-home-footer"></div></section>';
     var form=this.root.querySelector('.catalog-search');
     form.onsubmit=function(event){event.preventDefault();self.submitSearch(form.querySelector('input').value);};
     form.querySelector('input').oninput=function(){v.searchDraft=this.value;self.updateSearchClear();if(!this.value&&v.query)self.clearSearch(false);};
     form.querySelector('[data-focus="catalog-search-clear"]').onclick=function(){self.clearSearch(true);};
-    form.querySelector('[data-focus="catalog-search-scan"]').onclick=function(){self.scanSearch();};
+    var scan = form.querySelector('[data-focus="catalog-search-scan"]');
+    if (scan) scan.onclick = function () { self.scanSearch(); };
     this.syncSearch();this.updateSearchClear();this.renderFilters();
     this.root.scrollTop=this.tvHome.homeScroll||0;
     var loaded=TV_HOME_SECTIONS.slice(0,this.tvHome.nextIndex);
@@ -378,7 +380,7 @@
     this.renderFilters(); this.load(false, true);
   };
   Catalog.prototype.scanSearch = function () {
-    if (!this.active || this.detail || this.person || !this.view.searchOpen || !this.options.phoneInput) return;
+    if (window.FlickDesktop === true || !this.active || this.detail || this.person || !this.view.searchOpen || !this.options.phoneInput) return;
     var self = this, view = this.view, kind = this.kind, generation = this.generation;
     this.finishSearchEditing();
     this.options.phoneInput(kind, 'catalog-search-scan', function (value) {

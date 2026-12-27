@@ -224,7 +224,7 @@
       toggle.setAttribute('aria-label',expanded ? '收起搜索' : '搜索' + (kind === 'tv' ? '电视剧' : '电影'));
     },
     finishEditing: function () { if (window.FlickTVApp && window.FlickTVApp.finishTextEditing) window.FlickTVApp.finishTextEditing(); },
-    phoneInput: openPhoneInput,
+    phoneInput: desktopHost ? null : openPhoneInput,
     detailChanged: function (enabled) {
       document.getElementById('app').classList.toggle('detail-mode',enabled);
       document.querySelector('.sidebar').hidden = enabled;
@@ -243,7 +243,7 @@
   } });
 
   function openPhoneInput(kind, returnFocus, apply, initial) {
-    if (state.busy) return;
+    if (desktopHost || state.busy) return;
     if (state.phoneInput) closeDialog();
     catalog.finishSearchEditing();
     var isDownloader = kind.indexOf('downloader-') === 0;
@@ -681,11 +681,12 @@
   }
   function renderTransfers() {
     var allSelected = state.transfers.length && state.transfers.every(function (item) { return !!state.transferSelection[item.id]; });
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + button('torrent-scan', '扫码添加', 'scan-torrent') + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">' + (state.transferManage ? '完成' : '管理') + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? '取消全选' : '全选') + '</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"' + (state.transfers.length ? '' : ' disabled') + '>全部删除</button>' : '') + '</div><div class="transfer-list"></div>';
+    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + (desktopHost ? '' : button('torrent-scan', '扫码添加', 'scan-torrent')) + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">' + (state.transferManage ? '完成' : '管理') + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? '取消全选' : '全选') + '</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"' + (state.transfers.length ? '' : ' disabled') + '>全部删除</button>' : '') + '</div><div class="transfer-list"></div>';
     var input = content.querySelector('#torrent-input');
     input.oninput = function () { state.torrentInput = this.value; };
     content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
-    content.querySelector('[data-action="scan-torrent"]').onclick = function () { openPhoneInput('torrent', 'torrent-scan', function (value) { input.value = value; state.torrentInput = value; resolveTorrent(value, 'torrent-scan'); }); };
+    var scan = content.querySelector('[data-action="scan-torrent"]');
+    if (scan) scan.onclick = function () { openPhoneInput('torrent', 'torrent-scan', function (value) { input.value = value; state.torrentInput = value; resolveTorrent(value, 'torrent-scan'); }); };
     bindTransferManagement();
     renderTransferRows();
   }
@@ -697,7 +698,7 @@
     Array.prototype.forEach.call(list.querySelectorAll('.transfer-row'), function (row) { existing[row.getAttribute('data-id')] = row; });
     if (!state.transfers.length) {
       Object.keys(existing).forEach(function (id) { existing[id].remove(); });
-      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state"><h2>还没有添加种子</h2><p>粘贴磁力链接，或扫码添加视频开始观看。</p></div>';
+      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state"><h2>还没有添加种子</h2><p>' + (desktopHost ? '粘贴磁力链接或 HTTPS .torrent 地址开始观看。' : '粘贴磁力链接，或扫码添加视频开始观看。') + '</p></div>';
       if (hadRowFocus) focus('torrent-add', content);
       return;
     }
@@ -1073,7 +1074,7 @@
       endpointMarkup +
       (isQB ? '<label class="downloader-field"><span>账号</span><input type="text" class="focusable downloader-input" data-focus="downloader-username" autocomplete="off" value="' + escape(cfg.username || '') + '"></label><label class="downloader-field"><span>密码</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.passwordConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : isAria ? '<label class="downloader-field"><span>RPC 密钥</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.tokenConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : '') +
       '<label class="downloader-field"><span>下载目录（可选）</span><input type="text" class="focusable downloader-input" data-focus="downloader-directory" autocomplete="off" placeholder="留空使用下载器默认目录" value="' + escape(cfg.directory || '') + '"></label>' +
-      '<div class="downloader-actions">' + button('downloader-scan','扫码配置','scan-downloader') + button('downloader-test','测试连接','test-downloader') + (secretConfigured ? button('downloader-clear-auth','清除认证信息','clear-downloader-auth') : '') + '</div>' +
+      '<div class="downloader-actions">' + (desktopHost ? '' : button('downloader-scan','扫码配置','scan-downloader')) + button('downloader-test','测试连接','test-downloader') + (secretConfigured ? button('downloader-clear-auth','清除认证信息','clear-downloader-auth') : '') + '</div>' +
       '<p class="downloader-status" data-downloader-status role="status" aria-live="polite">' + escape(state.downloaderStatus || (client === 'none' ? '请选择并配置一个下载器。' : '下载器设置会在离开输入框后自动保存。')) + '</p><p class="settings-help">扫码后可在手机一次填写全部配置并回传电视；Aria2 可分别输入 IP 和端口。</p></div></div></section>';
     var onlineProviders = state.onlineProviders || [];
     function providerOptions(group) { return onlineProviders.filter(function (row) { return row.group === group; }).map(function (row) { return [row.id, row.name]; }); }

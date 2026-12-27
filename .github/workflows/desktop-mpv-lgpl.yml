@@ -1,0 +1,60 @@
+name: Desktop LGPL native playback verification
+on:
+  push:
+    branches:
+      - 'flick-desktop-lgpl-release-*'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-mpv-lgpl-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac-lgpl:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            bundle: arm64
+            sha256: ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50
+          - runner: macos-15-intel
+            arch: amd64
+            bundle: x86_64
+            sha256: 2ec8496268a50fec9d83bcc595475af25b3c837525855d1970f243aae92018ea
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.7'
+      - name: Install build tools on CI only
+        run: |
+          python3 -m venv "$RUNNER_TEMP/build-venv"
+          "$RUNNER_TEMP/build-venv/bin/pip" install meson ninja mako jinja2
+          echo "$RUNNER_TEMP/build-venv/bin" >> "$GITHUB_PATH"
+          command -v nasm || brew install nasm
+          command -v pkg-config || brew install pkgconf
+      - name: Fetch pinned subtitle renderer libraries
+        run: |
+          asset=iina-deps-${{ matrix.bundle }}.zip
+          curl -fL --retry 3 "https://github.com/iina/deps-buildscripts/releases/download/iina-1.5.0-release/$asset" -o "$RUNNER_TEMP/$asset"
+          echo "${{ matrix.sha256 }}  $asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          echo "IINA_ARCHIVE=$RUNNER_TEMP/$asset" >> "$GITHUB_ENV"
+      - name: Build LGPL-only native library from pinned source
+        run: scripts/build_desktop_mpv_lgpl_macos.sh
+      - name: Create synthetic silent video with two text tracks
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
+      - name: Verify LGPL native playback, seek and subtitle track behavior
+        working-directory: desktop
+        run: |
+          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/lgpl-mpv/libmpv.2.dylib" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
+          go test .
+      # No native binaries uploaded here until the corresponding-source and notices
+      # package and all runtime license checks are complete.

@@ -42,7 +42,7 @@ fetch 'https://ffmpeg.org/releases/ffmpeg-9.0.1.tar.xz' ffmpeg.tar.xz cf38e0e28c
 (
   cd "$work/ffmpeg-9.0.1"
   ./configure --prefix="$prefix" --disable-gpl --disable-nonfree --disable-version3 --enable-shared --disable-static --disable-autodetect --disable-programs --disable-doc --enable-videotoolbox --enable-audiotoolbox --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS"
-  grep -Fx 'CONFIG_GPL=no' ffbuild/config.mak
+  grep -Eq '^#define CONFIG_GPL[[:space:]]+0$' config.h
   make -j"$jobs"
   make install
 )

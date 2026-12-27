@@ -74,12 +74,32 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const select = async sel => {await focus(sel);await key(23);};
   const active = () => ev('document.activeElement.getAttribute("data-focus")');
   async function posterRing(selector,name){
-    const before=await ev('(()=>{const c=document.querySelector('+JSON.stringify(selector)+'),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect();return{radius:getComputedStyle(p).borderRadius,rect:[r.x,r.y,r.width,r.height]};})()');
-    await focus(selector);
-    const focused=await ev('(()=>{const c=document.querySelector('+JSON.stringify(selector)+'),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect();return{radius:getComputedStyle(p).borderRadius,rect:[r.x,r.y,r.width,r.height],ring:getComputedStyle(p).boxShadow,outer:getComputedStyle(c).boxShadow};})()');
-    assert.equal(focused.radius,before.radius);assert.deepEqual(focused.rect,before.rect);
+    const measure=()=>ev(`(()=>{const c=document.querySelector(${JSON.stringify(selector)}),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect(),cr=c.getBoundingClientRect(),title=c.querySelector(".card-title"),meta=c.querySelector(".card-meta"),s=getComputedStyle(p),stage=document.getElementById("stage"),scale=stage.getBoundingClientRect().width/stage.offsetWidth,m=s.transform==='none'?1:Number(s.transform.replace('matrix(','').split(',')[0]),extent=parseFloat(s.getPropertyValue("--poster-focus-extent"))*m*scale;let clip=[];for(let el=c.parentElement;el&&el!==document.body;el=el.parentElement){const st=getComputedStyle(el),v=el.getBoundingClientRect();if(/auto|hidden|scroll/.test(st.overflowX)&&(r.left-extent<v.left-.9||r.right+extent>v.right+.9))clip.push(el.className+':x');if(/auto|hidden|scroll/.test(st.overflowY)&&(r.top-extent<v.top-.9||r.bottom+extent>v.bottom+.9))clip.push(el.className+':y');}return {radius:s.borderRadius,layout:[c.offsetWidth,c.offsetHeight,p.offsetWidth,p.offsetHeight],label:[title&&title.getBoundingClientRect().top-cr.top,meta&&meta.getBoundingClientRect().top-cr.top],rect:[r.x,r.y,r.width,r.height],expected:Number(s.getPropertyValue('--poster-focus-scale')),scale:m,clip,ring:s.boxShadow,outer:getComputedStyle(c).boxShadow};})()`);
+    const before=await measure();
+    await focus(selector);await sleep(150);
+    const focused=await measure();
+    assert.equal(focused.radius,before.radius);assert.deepEqual(focused.layout,before.layout);
+    assert.ok(focused.label.every((v,i)=>v===null||Math.abs(v-before.label[i])<.1),'focus moved title/year');
+    assert.ok(Math.abs(focused.scale-focused.expected)<.001,JSON.stringify(focused));
+    assert.deepEqual(focused.clip,[],'scaled poster ring clipped: '+JSON.stringify(focused));
     assert.equal(focused.outer,'none');assert.ok(focused.ring.includes('0px 0px 0px 5px')&&focused.ring.includes(desktop?'rgb(168, 241, 255)':'rgb(113, 217, 233)')&&!focused.ring.includes('inset'),JSON.stringify(focused));
     if(name)await snap(name);
+  }
+  async function checkPosterReducedMotion(selector){
+    await focus(selector);await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await sleep(150);
+    const state=await ev(`(()=>{const p=document.querySelector(${JSON.stringify(selector)}).querySelector(".catalog-poster,.poster"),s=getComputedStyle(p);return {transform:s.transform,transition:s.transitionDuration,ring:s.boxShadow};})()`);
+    assert.equal(state.transform,'none');assert.equal(state.transition,'0s');assert.ok(state.ring.includes('0px 0px 0px 5px'),JSON.stringify(state));
+    await send('Emulation.setEmulatedMedia',{features:[]});await sleep(150);
+  }
+  async function checkRestoredActor(name) {
+    assert.equal(await active(),'catalog-cast-0','Back must restore the actor focus, not another card');
+    const result=await ev('(()=>{const c=document.activeElement,p=c.querySelector(".catalog-person-photo"),s=getComputedStyle(p),o=getComputedStyle(c),n=c.querySelector(".catalog-person-name");return {outer:o.boxShadow,outline:o.outlineStyle,round:s.borderRadius,avatar:s.boxShadow,name:getComputedStyle(n).color,count:document.querySelectorAll(".catalog-cast .catalog-person.is-focused").length};})()');
+    assert.equal(result.outer,'none','actor should not have a rectangular focus ring');
+    assert.equal(result.outline,'none');assert.equal(result.round,'50%');assert.equal(result.count,1);
+    assert.ok(result.avatar.includes('0px 0px 0px '+(desktop?5:7)+'px')&&result.avatar.includes(desktop?'rgb(168, 241, 255)':'rgb(113, 217, 233)'),JSON.stringify(result));
+    assert.equal(result.name,'rgb(113, 217, 233)');
+    await snap(name);
   }
   async function checkProviderAlignment(name){
     await focus('[data-focus="catalog-provider-home"]');
@@ -310,6 +330,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await snap('poster-titles');
     await key(22);assert.match(await active(),/^catalog-movie-/);
     await posterRing('.catalog-grid .catalog-card:first-child','poster-rounded-focus');
+    await checkPosterReducedMotion('.catalog-grid .catalog-card:first-child');
+    const gridShape=await ev('(()=>{const g=document.querySelector(".catalog-grid");return {count:g.children.length,cols:Number(g.dataset.focusColumns)};})()');
+    assert.ok(gridShape.count>gridShape.cols,'fixture must have more than one grid row');
+    for(let i=0;i<Math.floor((gridShape.count-1)/gridShape.cols);i++)await key(20);
+    for(let i=0;i<(gridShape.count-1)%gridShape.cols;i++)await key(22);
+    assert.equal(await ev('document.activeElement===document.querySelector(".catalog-grid .catalog-card:last-child")'),true);
+    await posterRing('.catalog-grid .catalog-card:last-child','poster-scaled-grid-last');
+    for(let i=0;i<(gridShape.count-1)%gridShape.cols;i++)await key(21);
+    for(let i=0;i<Math.floor((gridShape.count-1)/gridShape.cols);i++)await key(19);
+    await posterRing('.catalog-grid .catalog-card:first-child');
     await key(22);
     assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none','previous poster ring must clear');
     await posterRing('.catalog-grid .catalog-card:nth-child(2)');
@@ -317,7 +347,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const hoverRect=await ev('document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster").getBoundingClientRect().toJSON()');
       const prior=await active();
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:hoverRect.left+hoverRect.width/2,y:hoverRect.top+hoverRect.height/2});
+      await sleep(150);
       const rings=await ev('Array.from(document.querySelectorAll(".catalog-grid .catalog-card .catalog-poster")).slice(0,2).map(p=>getComputedStyle(p).boxShadow)');
+      const scales=await ev('Array.from(document.querySelectorAll(".catalog-grid .catalog-card .catalog-poster")).slice(0,2).map(p=>Number(getComputedStyle(p).transform.replace("matrix(","").split(",")[0]))');
+      assert.ok(Math.abs(scales[0]-1.01)<.001&&Math.abs(scales[1]-1.02)<.001,JSON.stringify(scales));
       assert.equal(await active(),prior,'hover cannot move true keyboard focus');
       assert.ok(rings[0].includes('rgba(113, 217, 233, 0.88)')&&rings[0].includes('0px 0px 0px 3px'),JSON.stringify(rings));
       assert.ok(rings[1].includes('rgb(168, 241, 255)')&&rings[1].includes('0px 0px 0px 5px'),JSON.stringify(rings));
@@ -369,7 +402,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await focus('.person-work-grid .catalog-card:nth-child(2)');
       await key(20);assert.equal(await ev('Array.from(document.querySelector(".person-work-grid").children).indexOf(document.activeElement)'),actor.cols+1);
       await snap('desktop-actor');
-      await resize(1280,800);await back();assert.ok(await ev('document.querySelector(".catalog-backdrop").classList.contains("is-subdued")'),'restored actor focus must restore dim backdrop');
+      await resize(1280,800);await back();assert.ok(await ev('document.querySelector(".catalog-backdrop").classList.contains("is-subdued")'),'restored actor focus must restore dim backdrop');await checkRestoredActor("desktop-actor-restored-focus");
       await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
       await resize(800,450);await snap('desktop-source-small');
       assert.ok(await ev('(()=>{const p=document.querySelector(".torrent-source-scroll"),b=p.getBoundingClientRect();return b.top>=0&&b.bottom<=450&&b.height>95&&p.scrollHeight>p.clientHeight;})()'));
@@ -468,7 +501,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // Movie: pending state survives later provider redraw; use the real TV key entry.
     await ev('window.FlickTVApp.getPlatform=()=> "android"');
     await checkDelayedBackdrop(); await checkDetailBackdrop('movie-backdrop',false);
-    await select('[data-person-id="91"]');await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');await checkDetailEdge('.person-hero');await snap('android-person-compact');await back();
+    await key(20);assert.equal(await active(),"catalog-cast-0");await key(23);await wait('document.querySelectorAll(".person-work-grid .catalog-card").length===20');await checkDetailEdge('.person-hero');await snap('android-person-compact');await back();await checkRestoredActor("tv-actor-restored-focus");
     await ev('delete window.FlickTVApp.getPlatform');await select('[data-focus="catalog-find"]');
     const hash='b'.repeat(40),download='[data-focus="catalog-download-'+hash+'"]';
     await select(download);
@@ -484,6 +517,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await checkPosterTitles('.tv-home-rail .catalog-card');
     await key(22);assert.match(await active(),/^tv-home-/);
     await posterRing('.tv-home-rail .catalog-card:first-child','tv-poster-rounded-focus');
+    const railCount=await ev('document.querySelector(".tv-home-rail").children.length');
+    assert.ok(await ev('(()=>{const r=document.querySelector(".tv-home-rail");return r.scrollWidth>r.clientWidth;})()'),'fixture must scroll horizontally');
+    for(let i=1;i<railCount;i++)await key(22);
+    const railLast='.catalog-tv-home-section:first-child .tv-home-rail > :last-child';
+    assert.equal(await ev('document.activeElement===document.querySelector('+JSON.stringify(railLast)+')'),true);
+    await posterRing(railLast,'tv-poster-scaled-rail-last');
+    assert.ok(await ev('(()=>{const r=document.querySelector(".tv-home-rail");return Math.abs(r.scrollWidth-r.clientWidth-r.scrollLeft)<=2;})()'),'final rail card must reach right edge');
+    for(let i=1;i<railCount;i++)await key(21);
+    await posterRing('.tv-home-rail .catalog-card:first-child');
     await checkSearchRing('tv-search-focus');await checkProviderAlignment('tv-platform-alignment');
     // The TV platform rail uses real production choices, not simulated labels.
     await focus('[data-focus="catalog-provider-home"]');

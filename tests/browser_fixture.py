@@ -92,7 +92,8 @@ class Handler(SimpleHTTPRequestHandler):
    short=title(k)
    long=dict(short,tmdbId=short['tmdbId']+100,title='一场穿越漫长时光的星海之旅：梦境与未来的奇妙重逢以及遥远星球的故事')
    rows=[short,long]
-   if control['desktop']:
+   # Real overflow and multirow grids in TV tests, not a two-card mock.
+   if control['desktop'] or k=='movie' or q.get('section')==['trending_week']:
     rows+= [dict(short,tmdbId=short['tmdbId']+200+i,title=('星海纪行' if k=='movie' else '时间之旅')+' · 测试作品 '+str(i+1)) for i in range(18)]
     rows=[dict(r,posterUrl='/fixture-poster/%d.svg'%r['tmdbId']) for r in rows]
    return self.send_json({'items':rows,'page':1,'total':len(rows),'hasMore':False,'fixture':True})

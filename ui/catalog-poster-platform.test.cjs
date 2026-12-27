@@ -65,3 +65,11 @@ test('desktop poster loading uses a stable visible placeholder, including cached
   const cachedFailure=bind({complete:true,currentSrc:'/invalid.jpg'});assert.ok(cachedFailure.classes.has('image-missing'));
  } finally {ctx.window.FlickDesktop=false;}
 });
+
+test('only poster artwork scales; focus uses the same rounded shadow and reduced-motion retains ring without transform',()=>{
+ assert.match(css,/--poster-focus-scale: 1\.02/);
+ const ring=css.match(/\.catalog-card:focus \.catalog-poster,[\s\S]*?\{([^}]+)\}/);
+ assert.match(ring[1],/transform: scale\(var\(--poster-focus-scale\)\)/);
+ assert.match(css,/\.catalog-card\.focusable:focus,[^}]*transform: none/);
+ assert.match(css,/@media \(prefers-reduced-motion: reduce\) \{\s*\.catalog-card \.catalog-poster,[\s\S]*?transition: none;[\s\S]*?transform: none;/);
+});

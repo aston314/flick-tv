@@ -74,3 +74,9 @@ test('desktop posters get one brighter 5px exterior ring and a separate visible 
  assert.match(hover[1],/box-shadow:0 0 0 3px var\(--desktop-poster-hover-color\)/);
  assert.doesNotMatch(tv,/--desktop-poster-(?:focus|hover)-color/);
 });
+
+test('desktop actor focus draws the circular avatar ring only, not the generic outer rectangle',()=>{
+ const css=require('node:fs').readFileSync(__dirname+'/desktop-layout.css','utf8');
+ assert.match(css,/\.desktop-host \.catalog-person:focus, \.desktop-host \.catalog-person\.is-focused \{ box-shadow:none; \}/);
+ assert.match(css,/\.desktop-host \.catalog-person:focus \.catalog-person-photo, \.desktop-host \.catalog-person\.is-focused \.catalog-person-photo \{[^}]*box-shadow:0 0 0 var\(--poster-focus-gap\) var\(--bg\),0 0 0 var\(--poster-focus-extent\) var\(--desktop-poster-focus-color\)/);
+});

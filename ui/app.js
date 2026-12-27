@@ -865,7 +865,7 @@
       focus(returnFocus, content) || focus('transfer-manage', content);
       return;
     }
-    if (state.preparing) { preparation.cancel(); state.preparing = null; catalog.resumeSources(); }
+    if (state.preparing) { preparation.cancel(); state.preparing = null; player.endDesktopPlaybackWindow(); catalog.resumeSources(); }
     state.resolveGeneration += 1; state.dialog = false; state.busy = false; dialog.hidden = true; dialog.innerHTML = '';
     var target = (typeof restoreFocus === 'string' && restoreFocus) || state.dialogReturnFocus || 'torrent-input';
     state.dialogReturnFocus = '';

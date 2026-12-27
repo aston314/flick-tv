@@ -1365,10 +1365,14 @@
     this.fullscreen = value; this.root.classList.toggle('is-fullscreen', value);
     document.documentElement.classList.toggle('native-player-fullscreen', !!(value && this.native));
     this.paintButton(this.root.querySelector('[data-player-action="fullscreen"]'), value ? '退出全屏' : '全屏', value ? 'exitFullscreen' : 'fullscreen');
-    if (this.desktop && window.runtime) {
-      try { if (value && window.runtime.WindowFullscreen) window.runtime.WindowFullscreen(); else if (!value && window.runtime.WindowUnfullscreen) window.runtime.WindowUnfullscreen(); } catch (_) {}
+    if (this.desktop && value && window.runtime && window.FlickDesktopLayout) {
+      if (!this.desktopPlaybackWindow) this.desktopPlaybackWindow = new window.FlickDesktopLayout.PlaybackWindow(window.runtime);
+      this.desktopPlaybackWindow.enter();
     }
     this.resize(); this.showControls();
+  };
+  Player.prototype.endDesktopPlaybackWindow = function () {
+    if (this.desktopPlaybackWindow) return this.desktopPlaybackWindow.exit();
   };
   Player.prototype.resize = function () {
     if (!this.item) return;
@@ -1415,7 +1419,7 @@
     this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.torrentSeasons = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;this.desktop=false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
-    if (!switching) { this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
+    if (!switching) { this.endDesktopPlaybackWindow(); this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
   };
   Player.prototype.episodeMenuBody = function () {
     var self = this, b = this.button.bind(this), e = this.options.escape, context = this.item.subtitleContext || {}, body = '';

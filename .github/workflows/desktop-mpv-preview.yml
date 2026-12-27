@@ -174,7 +174,7 @@ jobs:
           curl -fL --retry 3 "$url" -o "$RUNNER_TEMP/$asset"
           echo "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce  $asset" | (cd "$RUNNER_TEMP" && sha256sum -c -)
           mkdir -p "$RUNNER_TEMP/mpv-extract"
-          unzip -q "$RUNNER_TEMP/$asset" -d "$RUNNER_TEMP/mpv-extract"
+          7z x "$RUNNER_TEMP/$asset" "-o$RUNNER_TEMP/mpv-extract" -y
           dll="$(find "$RUNNER_TEMP/mpv-extract" -iname 'libmpv-2.dll' -type f -print -quit)"
           test -n "$dll"
           python scripts/bundle_desktop_mpv.py --platform windows --library "$dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/preview/mpv"

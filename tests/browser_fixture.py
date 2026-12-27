@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False}
+control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -21,6 +21,8 @@ metrics={'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{
 prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
+def prepare_status(request_id):
+ return {'requestId':request_id,'phase':'failed' if control['prepareFailed'] else 'preparing','progress':22,'bufferedBytes':256*1024,'targetBytes':48*1024*1024,'downloadBytesPerSecond':482*1024,'peers':8,'error':'合成错误：资源暂不可用，请尝试重新准备。' if control['prepareFailed'] else ''}
 def badge_library():
  rows=[]
  for n,season,ep,kind,tid,updated in [(1,1,2,'tv',77,20),(2,2,7,'tv',77,30),(3,0,0,'movie',78,10),(4,0,0,'tv',88,15)]:
@@ -68,7 +70,9 @@ class Handler(SimpleHTTPRequestHandler):
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
   if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[{'id':id,'name':name,'group':group} for group,rows in [('regional',[('ffzy','非凡'),('maoyan','佚名'),('yzzy','优质'),('lzi','量子'),('rycj','如意')]),('online',[('vidrock','Vidrock'),('hexa','Hexa'),('cinejoy','Cinejoy')])] for id,name in rows],'downloaderProfiles':{'aria2':{}},'fixture':True})
-  if p=='/api/capabilities':return self.send_json({'fixture':True,'torrentSidecar':False})
+  if p=='/api/capabilities':return self.send_json({'fixture':True,'torrentSidecar':control['prepare']})
+  if re.fullmatch(r'/api/torrent/[a-f0-9]+/prepare',p):
+   return self.send_json(prepare_status(q.get('request_id',[''])[0]))
   if p=='/api/updates':return self.send_json(update_status())
   if p=='/api/transfers':
    with lock:
@@ -151,6 +155,8 @@ class Handler(SimpleHTTPRequestHandler):
    with lock: metrics['downloads']+=1
    if not wait_control('releaseDownload'):return self.send_json({'error':'Download barrier timeout'},503)
    return self.send_json({'client':'aria2'})
+  if re.fullmatch(r'/api/torrent/[a-f0-9]+/prepare',p):
+   return self.send_json(prepare_status(body.get('requestId','')))
   if p=='/api/torrent/resolve':
    with lock: metrics['resolveCalls']+=1
    return self.send_json({'infohash':A,'name':'Synthetic Sample Season 2','files':[{'index':i-1,'relative_path':'Synthetic.Sample.S02E%02d.mp4'%i,'length':1000} for i in range(1,11)]})
@@ -158,6 +164,8 @@ class Handler(SimpleHTTPRequestHandler):
    with lock: metrics['startCalls']+=1;metrics['starts'].append(body['files']);started=True
    return self.send_json({'infohash':A,'files':[]})
   return self.send_json({'items':[],'supported':False})
+ def do_DELETE(self):
+  return self.send_json({'ok':True})
 http=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 print(http.server_port,flush=True)
 http.serve_forever()

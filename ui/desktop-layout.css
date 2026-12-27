@@ -241,3 +241,72 @@
   .desktop-host .catalog-backdrop-main, .desktop-host .catalog-backdrop-preview { left: calc(6% - var(--backdrop-bleed)); }
   .desktop-host .catalog-detail-hero.has-backdrop .catalog-synopsis { max-width: 100%; }
 }
+
+/* The generic desktop dialog is 620px wide; the TV preparation poster is
+   fixed at 310px. Override the compound dialog locally instead of letting
+   those two rules leave only ~194px for all three live statistics. */
+.desktop-host .dialog-card.playback-prepare-card {
+  width:760px; max-width:100%; max-height:100%; min-height:0;
+  padding:0; gap:0; border-radius:18px; overflow:hidden;
+}
+.desktop-host .playback-prepare-card .prepare-art {
+  flex:0 0 30%; width:30%; max-width:230px; min-width:0;
+  padding:18px 18px 12px;
+}
+.desktop-host .playback-prepare-card .prepare-art-mark { font-size:100px; padding-bottom:48px; }
+.desktop-host .playback-prepare-card .prepare-film p { font-size:13px; }
+.desktop-host .playback-prepare-card .prepare-body {
+  flex:1 1 0; min-width:0; min-height:0; padding:22px 24px 20px;
+  overflow-y:auto; overflow-x:hidden;
+}
+.desktop-host .playback-prepare-card .prepare-ring { width:116px; height:116px; margin:0 auto 12px; }
+.desktop-host .playback-prepare-card .prepare-percentage strong { font-size:29px; }
+.desktop-host .playback-prepare-card .prepare-percentage span { font-size:13px; margin-top:3px; letter-spacing:1px; }
+.desktop-host .playback-prepare-card .prepare-heading {
+  display:block; margin:0 0 6px; font-size:20px; line-height:1.3; white-space:normal;
+}
+.desktop-host .playback-prepare-card .prepare-heading-title {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  width:100%; max-width:none; white-space:normal; overflow-wrap:anywhere;
+}
+.desktop-host .playback-prepare-card .prepare-caption { font-size:13px; line-height:1.45; }
+.desktop-host .playback-prepare-card .prepare-stats {
+  display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.8fr);
+  align-items:stretch; margin:18px 0 14px; padding:12px 0;
+}
+.desktop-host .playback-prepare-card .prepare-stats>div { min-width:0; padding:0 8px; }
+.desktop-host .playback-prepare-card .prepare-stats span { margin-bottom:5px; font-size:13px; white-space:normal; }
+.desktop-host .playback-prepare-card .prepare-stats strong {
+  font-size:15px; line-height:1.35; white-space:normal; overflow-wrap:anywhere;
+}
+.desktop-host .playback-prepare-card .prepare-actions {
+  gap:12px; padding:3px; margin-top:6px; flex-wrap:wrap;
+}
+.desktop-host .playback-prepare-card .prepare-actions .player-button {
+  min-width:0; flex:1 1 106px; max-width:180px; min-height:36px;
+  padding:7px 12px; font-size:14px; line-height:20px;
+}
+.desktop-host .playback-prepare-card .prepare-error {
+  margin:0 0 8px; font-size:13px; overflow-wrap:anywhere;
+}
+/* Compact height, not a fixed-size scaled TV layout. Keep the two actions
+   and their focus rings visible at the desktop minimum logical height. */
+@media (max-height: 520px) {
+  .desktop-host .playback-prepare-card .prepare-body { padding:14px 20px 14px; }
+  .desktop-host .playback-prepare-card .prepare-ring { width:88px; height:88px; margin-bottom:8px; }
+  .desktop-host .playback-prepare-card .prepare-percentage strong { font-size:25px; }
+  .desktop-host .playback-prepare-card .prepare-percentage span { font-size:11px; letter-spacing:0; }
+  .desktop-host .playback-prepare-card .prepare-heading { font-size:18px; }
+  .desktop-host .playback-prepare-card .prepare-stats { margin:12px 0 9px; padding:8px 0; }
+}
+@media (max-width: 720px) {
+  .desktop-host .playback-prepare-card .prepare-art { flex-basis:26%; width:26%; padding:14px 12px 10px; }
+  .desktop-host .playback-prepare-card .prepare-body { padding-left:18px; padding-right:18px; }
+  .desktop-host .playback-prepare-card .prepare-stats>div { padding:0 5px; }
+}
+@media (max-width: 500px) {
+  .desktop-host .playback-prepare-card .prepare-art { display:none; }
+  .desktop-host .playback-prepare-card .prepare-stats { display:block; }
+  .desktop-host .playback-prepare-card .prepare-stats>div { display:flex; gap:8px; justify-content:space-between; text-align:left; padding:4px; }
+  .desktop-host .playback-prepare-card .prepare-stats>div+div { border-left:0; }
+}

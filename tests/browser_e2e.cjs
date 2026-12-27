@@ -277,7 +277,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.getElementById("app")&&!document.getElementById("app").hidden');
   }
   try {
-    if(desktop)await control({desktop:true,releaseProviders:true,libraryBadges:true});
+    if(desktop)await control({desktop:true,releaseProviders:true,libraryBadges:true,prepare:true});
     await control({blockMovies:true});
     await preparePage(pages.find(t=>t.type==='page'),true);
     assert.equal(await active(),'nav-movies');await checkGutter();
@@ -383,6 +383,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await sleep(250);assert.equal(await active(),prior,'desktop wheel should not steal focus');
       assert.ok(await ev('document.querySelector(".settings-pane").scrollTop>0'));
       await snap('desktop-expanded-minimum-settings');
+      // Trigger the actual preparation dialog with local synthetic torrent data.
+      await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
+      await select('.catalog-grid .catalog-card:first-child');await wait('!!document.querySelector("[data-focus=catalog-find]")');
+      await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
+      await select('.source-card');await wait('!!document.querySelector(".file-choices")');
+      await select('[data-focus="files-play"]');
+      await wait('document.querySelector("[data-prepare-bytes]")&&document.querySelector("[data-prepare-bytes]").textContent.includes("48.0 MB")');
+      await ev('document.querySelector(".prepare-heading-title").textContent="一场穿越漫长时光的星海之旅：梦境与未来的奇妙重逢"');
+      const prepGeometry=()=>ev('(()=>{const q=s=>document.querySelector(s),r=e=>e.getBoundingClientRect(),box=r(q(".playback-prepare-card")),art=r(q(".prepare-art")),body=q(".prepare-body"),title=q(".prepare-heading-title"),stats=[...document.querySelectorAll(".prepare-stats>div")].map(c=>{const b=r(c);return [...c.querySelectorAll("span,strong")].every(n=>{const range=document.createRange();range.selectNodeContents(n);const a=range.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});}),actions=[...document.querySelectorAll(".prepare-actions button:not([hidden])")].map(n=>r(n));return {box:box.toJSON(),artRatio:art.width/box.width,titleWidth:r(title).width,headingWidth:r(title.parentElement).width,titleHeight:r(title).height,stats,buttons:actions.every(b=>b.left>=box.left+1&&b.right<=box.right-1&&b.top>=box.top&&b.bottom<=box.bottom),bodyScroll:body.scrollHeight-body.clientHeight,focus:document.activeElement.dataset.focus};})()');
+      for(const [w,h,dpr] of [[1280,800,1],[800,450,1],[673,568,2],[1920,1080,1]]){
+        await resize(w,h,dpr);const g=await prepGeometry();await snap('desktop-prepare-'+w);
+        assert.ok(g.stats.every(Boolean),JSON.stringify(g));
+        assert.ok(g.artRatio<=.36&&g.titleWidth>=g.headingWidth*.95&&g.buttons&&g.box.height<=h-34,JSON.stringify(g));
+        assert.equal(g.focus,'prepare-now');
+      }
+      await resize(800,450);await control({prepareFailed:true});
+      await wait('!document.querySelector(".prepare-retry").hidden');
+      const failed=await prepGeometry();await snap('desktop-prepare-failed');
+      assert.ok(failed.stats.every(Boolean)&&failed.buttons,JSON.stringify(failed));assert.equal(failed.focus,'prepare-retry');
+      await back();assert.equal(await ev('!!document.querySelector(".playback-prepare-card")'),false);
+      await control({prepareFailed:false});
       assert.deepEqual(errors,[],'uncaught browser exceptions');console.log('Desktop responsiveness passed',JSON.stringify({wide,narrow,retina,expanded}));return;
     }
     // Desktop stylesheet and window density must never affect Android/TV.

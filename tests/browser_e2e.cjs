@@ -256,7 +256,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await send('Emulation.setDeviceMetricsOverride',{width:Number(width),height:Number(height),deviceScaleFactor:1,mobile:false});
     // Mock the native boundary (no video, tracker, media or external requests).
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`
-      ${desktop?'window.runtime={};window.go={main:{App:{}}};':''}
+      ${desktop?`window.fixtureMPVEvents={};window.fixtureMPVCalls=[];
+      window.runtime={EventsOn:(name,callback)=>{window.fixtureMPVEvents[name]=callback;}};
+      window.go={main:{App:{
+        DesktopMPVOpen:(source,id,at)=>{window.fixtureMPVCalls.push({name:'open',source,id,at});return Promise.resolve();},
+        DesktopMPVCommand:(id,command,value)=>{window.fixtureMPVCalls.push({name:command,id,value});return Promise.resolve();},
+        DesktopMPVClose:(id,hash)=>{window.fixtureMPVCalls.push({name:'close',id,hash});return Promise.resolve();}}}};
+      window.fixtureDesktopEmit=(name,value,session)=>window.fixtureMPVEvents['flick:desktop-mpv']({name,detail:typeof value==='string'?value:JSON.stringify(value),session:session||window.fixtureMPVCalls.find(c=>c.name==='open').id});`:''}
       window.fixturePlayback=[];
       window.fixtureClockOffset=${clockOffset};
       const realNow=Date.now.bind(Date); Date.now=()=>realNow()+window.fixtureClockOffset;
@@ -427,12 +433,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await wait('!document.querySelector(".prepare-retry").hidden');
       const failed=await prepGeometry();await snap('desktop-prepare-failed');
       assert.ok(failed.stats.every(Boolean)&&failed.buttons,JSON.stringify(failed));assert.equal(failed.focus,'prepare-retry');
-      // The desktop renderer uses HTML video, not the Android mock bridge.
+      // Desktop torrents use the Wails-native bridge, not Android or HTML video.
       await control({prepareFailed:false});
       await ev('delete window.FlickTVApp;window.fixtureFullscreen={enter:0,exit:0,active:false};window.runtime.WindowIsFullscreen=()=>Promise.resolve(window.fixtureFullscreen.active);window.runtime.WindowFullscreen=()=>{window.fixtureFullscreen.enter++;window.fixtureFullscreen.active=true;};window.runtime.WindowUnfullscreen=()=>{window.fixtureFullscreen.exit++;window.fixtureFullscreen.active=false;};');
       await select('[data-focus="prepare-retry"]');await wait('!!document.querySelector("[data-focus=prepare-now]:not([hidden]):not([disabled])")');
       await select('[data-focus="prepare-now"]');
-      await wait('!!document.querySelector(".player-panel video.html-video")');
+      await wait('!!document.querySelector(".player-layer.native-player-active")&&window.fixtureMPVCalls.some(c=>c.name==="open")');
+      assert.equal(await ev('!!document.querySelector(".html-video")'),false);
+      assert.match(await ev('window.fixtureMPVCalls.find(c=>c.name==="open").source'),/^\/api\/torrent\/media\/[a-f0-9]{40}\?index=\d+$/);
+      await ev('window.fixtureDesktopEmit("tracks",[{id:2,type:"sub",codec:"subrip",language:"eng",title:"Test A"},{id:3,type:"sub",codec:"subrip",language:"eng",title:"Test B"}]);window.fixtureDesktopEmit("duration","60");window.fixtureDesktopEmit("time","1");window.fixtureDesktopEmit("playing","");window.fixtureDesktopEmit("first-frame","");');
+      await select('[data-focus="player-subtitles"]');await select('[data-focus="embedded-subtitle-2"]');
+      await wait('window.fixtureMPVCalls.some(c=>c.name==="subtitle"&&JSON.parse(c.value).id===2)');
+      await ev('window.fixtureDesktopEmit("subtitle-cue",{trackId:2,token:"",text:"SYNTHETIC ORIGINAL A",start:0,end:8});window.fixtureDesktopEmit("time","2");');
+      await wait('document.querySelector("[data-subtitle-primary]").textContent.includes("SYNTHETIC ORIGINAL A")');
+      await wait('document.querySelector("[data-subtitle-secondary]").textContent.includes("合成译文 A")');
+      await select('[data-focus="player-subtitles"]');await select('[data-focus="embedded-subtitle-3"]');
+      await ev('window.fixtureDesktopEmit("subtitle-cue",{trackId:2,token:"",text:"STALE TRACK",start:0,end:8});window.fixtureDesktopEmit("subtitle-cue",{trackId:3,token:"",text:"SYNTHETIC ORIGINAL B",start:0,end:8});window.fixtureDesktopEmit("time","3");');
+      await wait('document.querySelector("[data-subtitle-primary]").textContent.includes("SYNTHETIC ORIGINAL B")');
+      await wait('document.querySelector("[data-subtitle-secondary]").textContent.includes("合成译文 B")');
+      assert.equal(await ev('document.querySelector(".subtitle-overlay").textContent.includes("STALE TRACK")'),false);
       assert.equal(await ev('document.querySelector(".player-layer").classList.contains("is-fullscreen")'),true);
       assert.equal(await ev('!!document.querySelector("[data-focus=player-fullscreen],[data-focus=player-close]")'),false);
       assert.equal(await ev('!!document.querySelector("[data-focus=player-error-close]")'),true,'error fallback retains return');
@@ -443,6 +462,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
       await wait('!document.querySelector(".player-panel")&&window.fixtureFullscreen.exit===1');
       assert.deepEqual(await ev('window.fixtureFullscreen'),{enter:1,exit:1,active:false},'Esc restores browsing window');
+      await wait('window.fixtureMPVCalls.some(c=>c.name==="close"&&c.hash)');
       assert.equal(await ev('!!document.querySelector(".playback-prepare-card")'),false);
       assert.deepEqual(errors,[],'uncaught browser exceptions');console.log('Desktop responsiveness passed',JSON.stringify({wide,narrow,retina,expanded}));return;
     }

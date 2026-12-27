@@ -48,6 +48,15 @@
     window.FlickTVPlayerEvent = function (event, detail, session) {
       if (self.item && String(session) === String(self.session)) self.event(event, detail);
     };
+    if (desktopHost() && window.FlickDesktopMPV) {
+      var host=window.go && window.go.main && window.go.main.App;
+      this.desktopMPV=new window.FlickDesktopMPV.Coordinator(host,window.FlickTVPlayerEvent,function(hash){
+        options.request('/api/torrent/'+encodeURIComponent(hash)+'/release','POST',{},function(){});
+      });
+      if(window.runtime && window.runtime.EventsOn)window.runtime.EventsOn('flick:desktop-mpv',function(event){
+        if(event)window.FlickTVPlayerEvent(event.name,event.detail,event.session);
+      });
+    }
     window.FlickTVPlayerTime = function (seconds, session) {
       if (self.item && (session == null || String(session) === String(self.session))) self.event('time', seconds);
     };
@@ -64,13 +73,16 @@
     window.addEventListener('pagehide', function () { self.save(); });
     this.timer = window.setInterval(function () { self.tick(); }, 250);
   }
+  Player.prototype.getNativeBridge = function () { return this.nativeBridge || window.FlickTVApp; };
   Player.prototype.call = function (name, value) {
-    if (this.native && window.FlickTVApp && typeof window.FlickTVApp[name] === 'function') {
-      if (value == null) window.FlickTVApp[name](); else window.FlickTVApp[name](value);
+    var bridge=this.getNativeBridge();
+    if (this.native && bridge && typeof bridge[name] === 'function') {
+      if (value == null) bridge[name](); else bridge[name](value);
     }
   };
   Player.prototype.command = function (name, value) {
-    if (this.native && window.FlickTVApp.playerCommand) window.FlickTVApp.playerCommand(name, JSON.stringify(value));
+    var bridge=this.getNativeBridge();
+    if (this.native && bridge && bridge.playerCommand) bridge.playerCommand(name, JSON.stringify(value));
   };
   Player.prototype.prefs = function () { return this.options.preferences(); };
   Player.prototype.restoreSubtitlePreferences = function () {
@@ -108,7 +120,7 @@
   };
   Player.prototype.readNativeDiagnostics = function () {
     try {
-      var bridge = window.FlickTVApp;
+      var bridge = this.getNativeBridge();
       if (!this.native || !bridge || typeof bridge.playbackDiagnostics !== 'function') return null;
       var value = bridge.playbackDiagnostics();
       return typeof value === 'string' ? JSON.parse(value || '{}') : value;
@@ -149,7 +161,7 @@
     var cover = this.root && this.root.querySelector('.player-frame-cover');
     paintProperty(cover,'hidden',!visible);
   };
-  Player.prototype.needsFrameCover = function (item) { return !!(this.native && item && item.player === 'media3' && !item.torrentId); };
+  Player.prototype.needsFrameCover = function (item) { return !!(this.native && item && (this.desktop&&item.torrentId || item.player === 'media3' && !item.torrentId)); };
   Player.prototype.trackLabel = function (track) {
     return window.FlickTrackLabels ? window.FlickTrackLabels.label(track,this.uiLocale()) : track.display_label || track.title || track.language || ('字幕轨道 ' + track.id);
   };
@@ -244,9 +256,10 @@
     this.downloadLanguage = window.FlickSubtitles.language(this.prefs().subtitleLanguages).code;
     this.subtitleQuery = (item.subtitleContext || {}).title || item.query || item.title;
     var mediaTitle = window.FlickMediaPresentation ? window.FlickMediaPresentation.displayTitle(item) : item.title;
-    this.native = !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
     this.desktop = desktopHost();
-    this.android = androidHost();
+    this.native = window.FlickDesktopMPV ? window.FlickDesktopMPV.useNative(this.desktop,item,window.FlickTVApp) : this.desktop ? !!item.torrentId : !!(window.FlickTVApp && window.FlickTVApp.openSourceSession);
+    this.nativeBridge = this.desktop && item.torrentId && this.desktopMPV ? this.desktopMPV.bridge(this.session) : null;
+    this.android = !this.desktop && androidHost();
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
     var b = this.button.bind(this), step = this.prefs().seekStep;
@@ -316,7 +329,8 @@
     this.options.focus('player-toggle');
   };
   Player.prototype.openNative = function (source, title, at) {
-    var bridge = window.FlickTVApp, item = this.item;
+    var bridge = this.getNativeBridge(), item = this.item;
+    if(!bridge || !bridge.openSourceSession || this.desktop&&!this.nativeBridge){this.event('failed','当前安装包缺少桌面 libmpv 播放组件');return false;}
     if (item.player === 'media3' && !item.torrentId) {
       if (!bridge.openSourceSessionWithOptions) { this.event('failed','请更新应用后使用在线视频播放器'); return false; }
       bridge.openSourceSessionWithOptions(source,title,String(this.session),at,JSON.stringify({player:'media3',format:item.format,hdr:!!item.hdr,providerId:item.onlinePlayback&&item.onlinePlayback.providerId||'',headers:item.headers || {}}));
@@ -1326,7 +1340,7 @@
     var self = this, session = this.session;
     this.posterAttemptAt = Date.now(); this.posterAttempts += 1;
     if (this.native) {
-      if (window.FlickTVApp.capturePoster) window.FlickTVApp.capturePoster(this.item.id, String(session));
+      var bridge=this.getNativeBridge();if (bridge&&bridge.capturePoster) bridge.capturePoster(this.item.id, String(session));
       return;
     }
     if (!this.video || this.video.readyState < 2) return;
@@ -1377,9 +1391,10 @@
   Player.prototype.resize = function () {
     if (!this.item) return;
     if (this.overlay) this.overlay.resize();
-    if (this.native && window.FlickTVApp.setVideoBounds) {
+    var bridge=this.getNativeBridge();
+    if (this.native && bridge && bridge.setVideoBounds) {
       var rect = this.root.getBoundingClientRect(), width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
-      window.FlickTVApp.setVideoBounds(rect.left / width, rect.top / height, rect.width / width, rect.height / height);
+      bridge.setVideoBounds(rect.left / width, rect.top / height, rect.width / width, rect.height / height);
     }
   };
   Player.prototype.close = function (switching, nextItem) {
@@ -1407,16 +1422,18 @@
     if (this.translator) { this.translator.close(); this.translator = null; }
     if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); this.video = null; }
     var releaseTorrent = previous && previous.torrentId && (!switching || !nextItem || nextItem.torrentId !== previous.torrentId);
-    if (this.native && releaseTorrent && window.FlickTVApp.closeSourceAndRelease) {
-      window.FlickTVApp.closeSourceAndRelease(String(previous.torrentId));
+    var bridge=this.getNativeBridge();
+    if (this.native && releaseTorrent && bridge && bridge.closeSourceAndRelease) {
+      bridge.closeSourceAndRelease(String(previous.torrentId));
     } else if (this.native) this.call('closeSource');
-    if (!this.native && releaseTorrent) {
+    if (releaseTorrent && (!this.native || this.desktop&&!this.nativeBridge)) {
       this.options.request('/api/torrent/' + encodeURIComponent(previous.torrentId) + '/release', 'POST', {}, function () {});
     }
     if (this.overlay) { this.overlay.clear(); this.overlay = null; }
     this.passiveTracks=[];this.journalTracks=[];this.passiveUnsupported=[];this.rawNativeSubtitles=[];this.nativeSubtitleTracks=[];this.subtitleTracks=[];this.downloadedSubtitles=[];this.audioTracks=[];this.videoTracks=[];this.qualitySelection=-1;this.chapters=[];this.cachedSubtitleTrack=null;this.fallbackNativeId=null;this.fallbackToken='';
     this.nativeTracksSnapshot = null; this.chaptersSnapshot = null;
     this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.torrentSeasons = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;this.desktop=false;
+    this.nativeBridge=null;this.native=false;
     this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
     if (!switching) { this.endDesktopPlaybackWindow(); this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
@@ -1499,7 +1516,7 @@
       var queueAction = this.item.onlinePlayback ? (playContext.kind === 'tv' ? '' : b('menu-current-movie', '当前影片', 'episodes')) : b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue');
       body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + queueAction +
         (this.native && this.item.player === 'media3' ? b('menu-playback-diagnostics', '播放诊断', 'menu-playback-diagnostics') : '') +
-        b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + b('menu-pip', '画中画', 'pip');
+        b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + (this.desktop && this.native ? '' : b('menu-pip', '画中画', 'pip'));
     } else if (name === 'episodes') {
       title = this.item.subtitleContext && this.item.subtitleContext.kind === 'tv' ? '选集' : '当前影片';
       body = this.episodeMenuBody();

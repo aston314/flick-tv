@@ -1,0 +1,183 @@
+name: Desktop libmpv private preview
+on:
+  push:
+    branches:
+      - 'flick-desktop-libmpv-preview-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: desktop-mpv-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shared:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.7'
+      - name: Shared player and native session contracts
+        run: |
+          node --test ui/*.test.cjs
+          cd desktop
+          CGO_ENABLED=0 go test ./mpvbridge
+      - name: Browser UI regressions
+        run: |
+          python3 scripts/browser-e2e.py --desktop --out "$RUNNER_TEMP/mpv-ui"
+          python3 scripts/browser-e2e.py --size 1280x720 --out "$RUNNER_TEMP/mpv-tv-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-mpv-browser-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/mpv-ui
+            ${{ runner.temp }}/mpv-tv-ui
+          retention-days: 7
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    env:
+      GOOS: darwin
+      GOARCH: ${{ matrix.arch }}
+      CGO_ENABLED: 1
+      FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.7'
+      - name: Install preview dependency and record provenance
+        run: |
+          brew install mpv ffmpeg
+          brew list --versions > "$RUNNER_TEMP/brew-versions.txt"
+          brew info --json=v2 mpv ffmpeg > "$RUNNER_TEMP/brew-mpv-info.json"
+          mkdir -p "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}"
+          python3 scripts/bundle_desktop_mpv.py --platform macos --library "$(brew --prefix mpv)/lib/libmpv.2.dylib" --prefix "$(brew --prefix)" --output "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}"
+          cp "$RUNNER_TEMP/brew-versions.txt" "$RUNNER_TEMP/brew-mpv-info.json" "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}/"
+      - name: Real libmpv silent-video and subtitle smoke test
+        run: |
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
+          cd desktop
+          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}/libmpv.2.dylib" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
+          go test .
+      - name: Build independent desktop preview
+        run: |
+          OUTPUT_DIR="$RUNNER_TEMP/sidecars" scripts/build_desktop_sidecars.sh
+          cd desktop
+          mkdir -p build/darwin
+          cp resources/appicon-macos.png build/appicon.png
+          cp resources/darwin/Info.plist build/darwin/Info.plist
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier tv.flick.local.desktop.mpv-preview' build/darwin/Info.plist
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Flick MPV Preview' build/darwin/Info.plist
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+          "$(go env GOPATH)/bin/wails" build -clean -platform darwin/${{ matrix.arch }} -o Flick -nosyncgomod -trimpath -ldflags "-X main.desktopMPVPreview=1"
+          app="build/bin/Flick.app"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier tv.flick.local.desktop.mpv-preview' "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Flick MPV Preview' "$app/Contents/Info.plist"
+          mkdir -p "$app/Contents/MacOS/core" "$app/Contents/Frameworks/mpv"
+          cp "$RUNNER_TEMP/sidecars/core/"* "$app/Contents/MacOS/core/"
+          cp -R "$RUNNER_TEMP/preview/mpv/"* "$app/Contents/Frameworks/mpv/"
+          # Private preview app, isolated from stable preferences and updater.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/Flick-mpv-${{ matrix.arch }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flick-mpv-macos-${{ matrix.arch }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/Flick-mpv-${{ matrix.arch }}.zip
+          retention-days: 7
+  windows:
+    runs-on: windows-2025
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: 1
+      PYTHON: python
+      FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.7'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        id: msys
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-mpv mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Put native compiler and tools on PATH
+        shell: pwsh
+        run: |
+          $root = "${{ steps.msys.outputs.msys2-location }}"
+          $ucrt = Join-Path $root 'ucrt64\bin'
+          if (!(Test-Path "$ucrt\libmpv-2.dll")) { throw "MSYS2 libmpv missing" }
+          $ucrt | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "MPV_MSYS_ROOT=$($root.Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Package dependency closure and record provenance
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/preview/mpv"
+          python scripts/bundle_desktop_mpv.py --platform windows --library "$MPV_MSYS_ROOT/ucrt64/bin/libmpv-2.dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/preview/mpv"
+          "$MPV_MSYS_ROOT/usr/bin/pacman.exe" -Q > "$RUNNER_TEMP/preview/mpv/msys2-versions.txt"
+      - name: Real libmpv silent-video and subtitle smoke test
+        shell: bash
+        run: |
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
+          cd desktop
+          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/preview/mpv/libmpv-2.dll" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
+          go test .
+      - name: Materialize byte-exact pinned TorrServer sources
+        shell: bash
+        run: |
+          git config core.autocrlf false
+          python - <<'PY'
+          import json, pathlib, subprocess
+          root=pathlib.Path('.')
+          for name in json.loads((root/'torrent/upstream-files.json').read_text()):
+              path=root/'torrent/upstream'/name
+              path.parent.mkdir(parents=True,exist_ok=True)
+              path.write_bytes(subprocess.check_output(['git','show',f'HEAD:torrent/upstream/{name}']))
+          for path in (root/'torrent/patches').glob('*.patch'):
+              path.write_bytes(subprocess.check_output(['git','show',f'HEAD:{path.as_posix()}']))
+          PY
+          python scripts/verify_torrserver.py
+      - name: Build independent desktop preview
+        shell: bash
+        run: |
+          OUTPUT_DIR="$RUNNER_TEMP/sidecars" scripts/build_desktop_sidecars.sh
+          cd desktop
+          mkdir -p build
+          cp resources/appicon.png build/appicon.png
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+          wails_exe="$(cygpath -u "$(go env GOPATH)/bin/wails.exe")"
+          "$wails_exe" build -clean -platform windows/amd64 -webview2 error -o FlickMPVPreview.exe -nosyncgomod -trimpath -ldflags "-X main.desktopMPVPreview=1"
+          cp build/bin/FlickMPVPreview.exe "$RUNNER_TEMP/preview/"
+          cp -R "$RUNNER_TEMP/sidecars/core" "$RUNNER_TEMP/preview/"
+      - name: Zip preview package
+        shell: pwsh
+        run: Compress-Archive -Path "$env:RUNNER_TEMP/preview/*" -DestinationPath "$env:RUNNER_TEMP/Flick-mpv-windows.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flick-mpv-windows-amd64-${{ github.run_number }}
+          path: ${{ runner.temp }}/Flick-mpv-windows.zip
+          retention-days: 7

@@ -18,7 +18,7 @@ def update_status():
  return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
 lock=threading.Lock()
 metrics={'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
-prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True}
+prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True,'subtitleDelay':0,'subtitleSize':28,'subtitleLanguages':'en','subtitleTranslationMode':'bilingual','subtitleTranslationTarget':'zh'}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
 def prepare_status(request_id):
@@ -159,6 +159,12 @@ class Handler(SimpleHTTPRequestHandler):
    status=prepare_status(body.get('requestId',''))
    if body.get('action')=='play' and not control['prepareFailed']:status.update(phase='ready',direct=True)
    return self.send_json(status)
+  if p=='/api/subtitles/translate':
+   cues=[{'id':c['id'],'text':'合成译文 A' if 'ORIGINAL A' in c['text'] else '合成译文 B'} for c in body.get('cues',[])]
+   if self.headers.get('Accept')=='application/x-ndjson':
+    payload=''.join(json.dumps(event,ensure_ascii=False)+'\n' for event in [{'type':'start'}]+[{'type':'cue','cue':c} for c in cues]+[{'type':'done'}]).encode()
+    self.send_response(200);self.send_header('Content-Type','application/x-ndjson');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+   return self.send_json({'cues':cues})
   if p=='/api/player/desktop-media':
    return self.send_json({'source':'/ui/assets/fixture.mp4','lease':'fixture-desktop-media'})
   if p=='/api/torrent/resolve':

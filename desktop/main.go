@@ -22,7 +22,10 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	product "tv.flick.local"
+	"tv.flick.local/desktop/mpvbridge"
 )
+
+var desktopMPVPreview = ""
 
 type App struct {
 	mu        sync.Mutex
@@ -32,10 +35,11 @@ type App struct {
 	coreURL   string
 	ready     chan struct{}
 	readyOnce sync.Once
+	mpv       *mpvbridge.Manager
 }
 
 func NewApp() *App                         { return &App{ready: make(chan struct{})} }
-func (a *App) Startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) Startup(ctx context.Context) { a.ctx = ctx; a.newNativeManager() }
 func (a *App) markReady()                  { a.readyOnce.Do(func() { close(a.ready) }) }
 func (a *App) startSidecars() error {
 	exe, err := os.Executable()
@@ -48,7 +52,11 @@ func (a *App) startSidecars() error {
 	if err != nil {
 		return err
 	}
-	stateDir = filepath.Join(stateDir, "Flick")
+	if desktopMPVPreview == "1" {
+		stateDir = filepath.Join(stateDir, "FlickMPVPreview")
+	} else {
+		stateDir = filepath.Join(stateDir, "Flick")
+	}
 	if err = os.MkdirAll(stateDir, 0700); err != nil {
 		return err
 	}
@@ -154,6 +162,9 @@ func (a *App) shutdown() {
 	children := append([]*exec.Cmd(nil), a.children...)
 	a.children = nil
 	a.mu.Unlock()
+	if a.mpv != nil {
+		a.mpv.Shutdown()
+	}
 	for i := len(children) - 1; i >= 0; i-- {
 		if children[i].Process != nil {
 			_ = children[i].Process.Kill()
@@ -198,6 +209,12 @@ func (a *App) proxyHandler() http.Handler {
 		r.Header.Del("X-Forwarded-For")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Experiment builds must not self-update into a stable desktop package.
+		if desktopMPVPreview == "1" && r.URL.Path == "/api/updates" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"supported":false,"currentVersion":"MPV Preview","currentCode":0}`))
+			return
+		}
 		select {
 		case <-a.ready:
 		case <-time.After(45 * time.Second):
@@ -217,6 +234,9 @@ func (a *App) proxyHandler() http.Handler {
 func main() {
 	app := NewApp()
 	productName := product.Load().DisplayName
+	if desktopMPVPreview == "1" {
+		productName += " MPV Preview"
+	}
 	err := wails.Run(&options.App{Title: productName, Width: 1280, Height: 720, MinWidth: 800, MinHeight: 450, BackgroundColour: options.NewRGB(9, 12, 24), AssetServer: &assetserver.Options{Handler: app.proxyHandler()}, OnStartup: func(ctx context.Context) {
 		app.Startup(ctx)
 		if err := app.startSidecars(); err != nil {
@@ -224,7 +244,7 @@ func main() {
 			wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{Type: wailsruntime.ErrorDialog, Title: "Flick 启动失败", Message: err.Error(), Buttons: []string{"退出"}})
 			wailsruntime.Quit(ctx)
 		}
-	}, OnShutdown: func(context.Context) { app.shutdown() }, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, Mac: &mac.Options{Appearance: mac.NSAppearanceNameDarkAqua}, Windows: &windows.Options{Theme: windows.Dark}})
+	}, OnShutdown: func(context.Context) { app.shutdown() }, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, Mac: &mac.Options{Appearance: mac.NSAppearanceNameDarkAqua, WebviewIsTransparent: mpvbridge.Supported()}, Windows: &windows.Options{Theme: windows.Dark, WebviewIsTransparent: mpvbridge.Supported()}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

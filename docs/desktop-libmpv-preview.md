@@ -1,0 +1,30 @@
+# Desktop torrent libmpv experiment
+
+This is a private development branch, not a stable release. The Wails
+desktop host opens only app-owned loopback torrent file URLs in libmpv.
+Online sources retain the existing HTML5/HLS path, and Android retains
+its existing native player bridge. The web page retains the shared controls,
+the original window/fullscreen lease, subtitle translation and history.
+Text subtitles are rendered only by the WebView. Bitmap subtitles remain
+in libmpv and are not sent to text translation.
+
+On macOS, an OpenGL render context draws behind the transparent WKWebView.
+On Windows, libmpv renders into a child HWND below the transparent WebView2.
+The one native session owns the libmpv handle and surface; stale events are
+rejected by session ID, and native close precedes releasing a torrent.
+The CI branch previews use dedicated state and do not self-update or publish.
+
+The private workflow records package-manager versions and SHA-256 digests,
+builds both Mac architectures and Windows x64, exercises real libmpv
+decoding/seek/track selection with a silent synthetic MKV, and runs a
+browser bridge/translation integration test. CI headless decode is not proof
+of native surface compositing. Before merging/releasing, verify an installed
+artifact on each native target, with both text tracks, bilingual overlay,
+track change while translation is pending, backward seek, resume/next and
+Esc restoring the prior desktop window. Verify MKV/HEVC, PGS, audio tracks,
+GPU resource disposal, and compare online MP4/HLS control.
+The macOS preview packages are architecture-specific; a stable Mac
+universal package must stage both dependency closures. Public distribution
+requires locking the native dependency versions and corresponding license
+notices/source materials; do not publish this experimental workflow's
+unverified dependency bundle as a stable release.

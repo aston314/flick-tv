@@ -335,11 +335,87 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/flick-tv-release-keystore"
 
+  desktop-native-media-fixture:
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate silent synthetic video with two subtitle tracks
+        run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-mpv-fixture
+          path: ${{ runner.temp }}/fixture.mkv
+          retention-days: 7
+  desktop-native-macos-release:
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    needs: [desktop-native-media-fixture]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            bundle: arm64
+            sha256: ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50
+          - runner: macos-15-intel
+            arch: amd64
+            bundle: x86_64
+            sha256: 2ec8496268a50fec9d83bcc595475af25b3c837525855d1970f243aae92018ea
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.7'
+      - name: Install build tools on CI only
+        run: |
+          python3 -m venv "$RUNNER_TEMP/build-venv"
+          "$RUNNER_TEMP/build-venv/bin/pip" install meson ninja mako jinja2
+          echo "$RUNNER_TEMP/build-venv/bin" >> "$GITHUB_PATH"
+          command -v nasm || brew install nasm
+          command -v pkg-config || brew install pkgconf
+      - name: Fetch pinned subtitle renderer libraries
+        run: |
+          asset=iina-deps-${{ matrix.bundle }}.zip
+          curl -fL --retry 3 "https://github.com/iina/deps-buildscripts/releases/download/iina-1.5.0-release/$asset" -o "$RUNNER_TEMP/$asset"
+          echo "${{ matrix.sha256 }}  $asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          echo "IINA_ARCHIVE=$RUNNER_TEMP/$asset" >> "$GITHUB_ENV"
+      - name: Build LGPL-only native library from pinned source
+        run: scripts/build_desktop_mpv_lgpl_macos.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-mpv-fixture
+          path: ${{ runner.temp }}
+      - name: Verify native playback and subtitle tracks against release library
+        working-directory: desktop
+        run: |
+          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/lgpl-mpv/libmpv.2.dylib" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
+          go test .
+      - name: Record native source and license notices
+        run: |
+          cp docs/desktop-native-runtime-sources.md "$RUNNER_TEMP/lgpl-mpv/SOURCES.md"
+          cp "$RUNNER_TEMP/lgpl-mpv-source/mpv-0.41.0/Copyright" "$RUNNER_TEMP/lgpl-mpv/mpv-Copyright.txt"
+          cp "$RUNNER_TEMP/lgpl-mpv-source/mpv-0.41.0/LICENSE.LGPL" "$RUNNER_TEMP/lgpl-mpv/mpv-LGPL.txt"
+          cp "$RUNNER_TEMP/lgpl-mpv-source/libplacebo/LICENSE" "$RUNNER_TEMP/lgpl-mpv/libplacebo-LICENSE.txt"
+          cp "$RUNNER_TEMP/lgpl-mpv-source/ffmpeg-9.0.1/COPYING.LGPLv2.1" "$RUNNER_TEMP/lgpl-mpv/FFmpeg-LGPL-2.1.txt"
+          cp "$RUNNER_TEMP/lgpl-mpv-source/libass-0.17.5/COPYING" "$RUNNER_TEMP/lgpl-mpv/libass-COPYING.txt"
+          printf '%s\n' '${{ matrix.sha256 }}' > "$RUNNER_TEMP/lgpl-mpv/iina-archive-sha256.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flick-release-mpv-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/lgpl-mpv/
+          retention-days: 7
+
   desktop-macos-release:
     name: macOS universal app and sidecars
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
     runs-on: macos-15
-    needs: [release-init]
+    needs: [release-init, desktop-native-macos-release]
     permissions:
       contents: write
     env:
@@ -369,12 +445,26 @@ jobs:
           cp resources/darwin/Info.plist build/darwin/Info.plist
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
           "$(go env GOPATH)/bin/wails" build -clean -platform darwin/universal -o Flick -nosyncgomod -trimpath
+      - uses: actions/download-artifact@v4
+        with:
+          name: flick-release-mpv-macos-arm64
+          path: ${{ runner.temp }}/release-mpv/arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: flick-release-mpv-macos-amd64
+          path: ${{ runner.temp }}/release-mpv/amd64
       - name: Stage and verify the universal app
         run: |
           app="desktop/build/bin/Flick.app"
           test -d "$app/Contents/MacOS"
           mkdir -p "$app/Contents/MacOS/core"
           cp desktop/dist/core/* "$app/Contents/MacOS/core/"
+          mkdir -p "$app/Contents/Frameworks/mpv"
+          cp -R "$RUNNER_TEMP/release-mpv/"* "$app/Contents/Frameworks/mpv/"
+          for arch in arm64 amd64; do
+            expected="$arch"; if [ "$arch" = amd64 ]; then expected=x86_64; fi
+            test "$(lipo -archs "$app/Contents/Frameworks/mpv/$arch/libmpv.2.dylib")" = "$expected"
+          done
           for binary in "$app/Contents/MacOS/core/flicktv" "$app/Contents/MacOS/core/flicktorrserver"; do
             lipo -archs "$binary" | grep -Fx 'x86_64 arm64'
             codesign --force --sign - "$binary"
@@ -388,7 +478,7 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, zipfile
           archive=pathlib.Path('build/macos-package') / f"Flick-{os.environ['GITHUB_REF_NAME']}-macos-universal.zip"
-          required={'Flick.app/Contents/MacOS/Flick','Flick.app/Contents/MacOS/core/flicktv','Flick.app/Contents/MacOS/core/flicktorrserver'}
+          required={'Flick.app/Contents/MacOS/Flick','Flick.app/Contents/MacOS/core/flicktv','Flick.app/Contents/MacOS/core/flicktorrserver','Flick.app/Contents/Frameworks/mpv/arm64/libmpv.2.dylib','Flick.app/Contents/Frameworks/mpv/amd64/libmpv.2.dylib'}
           with zipfile.ZipFile(archive) as package:
               names=set(package.namelist())
               assert required <= names, f"macOS archive is missing executables: {names}"
@@ -403,12 +493,12 @@ jobs:
   desktop-windows-release:
     name: Windows x64 app and sidecars
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
-    runs-on: windows-latest
-    needs: [release-init]
+    runs-on: windows-2025
+    needs: [release-init, desktop-native-media-fixture]
     permissions:
       contents: write
     env:
-      CGO_ENABLED: 0
+      CGO_ENABLED: 1
       GOOS: windows
       GOARCH: amd64
       OUTPUT_DIR: desktop/dist/windows
@@ -422,6 +512,47 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: msys2/setup-msys2@v2
+        id: msys
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Put native compiler and tools on PATH
+        shell: pwsh
+        run: |
+          $root = "${{ steps.msys.outputs.msys2-location }}"
+          $ucrt = Join-Path $root 'ucrt64\bin'
+          if (!(Test-Path "$ucrt\gcc.exe")) { throw "MSYS2 compiler missing" }
+          $ucrt | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "MPV_MSYS_ROOT=$($root.Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Package dependency closure and record provenance
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-mpv"
+          asset=libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip
+          url="https://github.com/mpv-player/mpv/releases/download/v0.42.0/$asset"
+          curl -fL --retry 3 "$url" -o "$RUNNER_TEMP/$asset"
+          echo "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce  $asset" | (cd "$RUNNER_TEMP" && sha256sum -c -)
+          mkdir -p "$RUNNER_TEMP/mpv-extract"
+          7z x "$RUNNER_TEMP/$asset" "-o$RUNNER_TEMP/mpv-extract" -y
+          dll="$(find "$RUNNER_TEMP/mpv-extract" -iname 'libmpv-2.dll' -type f -print -quit)"
+          test -n "$dll"
+          python scripts/bundle_desktop_mpv.py --platform windows --library "$dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/release-mpv"
+          printf '%s\nSHA256: %s\nSource: https://github.com/mpv-player/mpv/releases/tag/v0.42.0 (LGPL build)\n' "$url" '8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce' > "$RUNNER_TEMP/release-mpv/upstream-build.txt"
+          "$MPV_MSYS_ROOT/usr/bin/pacman.exe" -Q > "$RUNNER_TEMP/release-mpv/msys2-versions.txt"
+          cp "$RUNNER_TEMP/mpv-extract/LICENSE.LGPL" "$RUNNER_TEMP/release-mpv/"
+          cp docs/desktop-native-runtime-sources.md "$RUNNER_TEMP/release-mpv/SOURCES.md"
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-mpv-fixture
+          path: ${{ runner.temp }}
+      - name: Real libmpv silent-video and subtitle smoke test
+        shell: bash
+        run: |
+          cd desktop
+          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/release-mpv/libmpv-2.dll" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
+          go test .
       - name: Materialize byte-exact pinned TorrServer sources on Windows
         shell: bash
         run: |
@@ -455,6 +586,7 @@ jobs:
         run: |
           $stage = Join-Path $env:RUNNER_TEMP 'Flick-windows'
           New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'core') | Out-Null
+          Copy-Item -Recurse "$env:RUNNER_TEMP/release-mpv" (Join-Path $stage 'mpv')
           Copy-Item desktop/build/bin/Flick.exe $stage
           Copy-Item desktop/dist/windows/core/flicktv.exe, desktop/dist/windows/core/flicktorrserver.exe (Join-Path $stage 'core')
           foreach ($path in @((Join-Path $stage 'Flick.exe'), (Join-Path $stage 'core/flicktv.exe'), (Join-Path $stage 'core/flicktorrserver.exe'))) {
@@ -466,7 +598,7 @@ jobs:
           $archive = "build/Flick-$env:GITHUB_REF_NAME-windows-x64.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $archive -CompressionLevel Optimal
           $env:FLICK_PACKAGE = (Resolve-Path $archive).Path
-          python -c "import os,zipfile,pathlib; z=zipfile.ZipFile(os.environ['FLICK_PACKAGE']); names=set(z.namelist()); required={'Flick.exe','core/flicktv.exe','core/flicktorrserver.exe'}; assert required <= names, f'missing Windows files: {names}'; assert z.testzip() is None, 'Windows archive CRC failed'; assert all('..' not in pathlib.PurePosixPath(n).parts for n in names); assert all(z.read(n)[:2] == b'MZ' for n in required)"
+          python -c "import os,zipfile,pathlib; z=zipfile.ZipFile(os.environ['FLICK_PACKAGE']); names=set(z.namelist()); required={'Flick.exe','core/flicktv.exe','core/flicktorrserver.exe','mpv/libmpv-2.dll'}; assert required <= names, f'missing Windows files: {names}'; assert z.testzip() is None, 'Windows archive CRC failed'; assert all('..' not in pathlib.PurePosixPath(n).parts for n in names); assert all(z.read(n)[:2] == b'MZ' for n in required)"
       - name: Add verified Windows package to draft
         shell: bash
         env:

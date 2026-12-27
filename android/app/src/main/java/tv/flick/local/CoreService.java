@@ -48,6 +48,9 @@ public final class CoreService extends Service {
             command.add("0");
             command.add("-instance-id");
             command.add(instance);
+            // Read immutable assets directly from the installed signed base APK.
+            command.add("-ui-apk");
+            command.add(getApplicationInfo().sourceDir);
             command.add("-host-app-id");
             command.add(BuildConfig.APPLICATION_ID);
             command.add("-host-version-name");

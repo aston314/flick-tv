@@ -16,6 +16,7 @@ import (
 	product "tv.flick.local"
 	"tv.flick.local/core/internal/parentwatch"
 	"tv.flick.local/core/internal/server"
+	"tv.flick.local/ui"
 )
 
 func main() {
@@ -31,7 +32,16 @@ func main() {
 	hostCode := flag.Int("host-version-code", 0, "Android host version code")
 	hostSDK := flag.Int("host-sdk", 0, "Android host SDK")
 	hostABIs := flag.String("host-abis", "", "Android host supported ABIs")
+	uiAPK := flag.String("ui-apk", "", "installed Android base APK containing shared UI assets")
 	flag.Parse()
+
+	assetCloser, err := ui.ConfigureAssets(*uiAPK)
+	if err != nil {
+		log.Fatalf("UI assets unavailable: %v", err)
+	}
+	if assetCloser != nil {
+		defer assetCloser.Close()
+	}
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(*port))
 	if err != nil {

@@ -10,6 +10,11 @@ on:
         required: false
         default: false
         type: boolean
+      full_abi_check:
+        description: Build a non-publishing dual-ARM debug APK for package-size verification
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -17,6 +22,7 @@ permissions:
 env:
   # Build 117 previews separately; the stable release uses the full manifest ABI list.
   FLICK_TV_DEVICE_PREVIEW: ${{ inputs.device_preview || contains(github.ref_name, '-preview') }}
+  FLICK_TV_FULL_ABI_CHECK: ${{ inputs.full_abi_check || false }}
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
@@ -86,6 +92,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Keep full ABI verification separate from 117 preview
+        run: |
+          if [ "$FLICK_TV_DEVICE_PREVIEW" = "true" ] && [ "$FLICK_TV_FULL_ABI_CHECK" = "true" ]; then
+            echo "Select only one debug package mode" >&2
+            exit 1
+          fi
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.7"
@@ -152,7 +164,7 @@ jobs:
       - name: Build ABI binaries
         env:
           FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
-          FLICK_TV_ABIS: arm64-v8a
+          FLICK_TV_ABIS: ${{ inputs.full_abi_check && 'arm64-v8a,armeabi-v7a' || 'arm64-v8a' }}
         run: |
           ./scripts/fetch_mpv_android.sh
           ./scripts/build_android_binaries.sh
@@ -166,7 +178,11 @@ jobs:
           if [ "$FLICK_TV_DEVICE_PREVIEW" = "true" ]; then
             preview_args+=("-PdevicePreview=true")
           fi
-          gradle -p android assembleDebug -PtargetAbi=arm64-v8a "${preview_args[@]}"
+          abi_args=()
+          if [ "$FLICK_TV_FULL_ABI_CHECK" != "true" ]; then
+            abi_args+=("-PtargetAbi=arm64-v8a")
+          fi
+          gradle -p android assembleDebug "${abi_args[@]}" "${preview_args[@]}"
       - name: Inspect APK contents
         if: always()
         run: |
@@ -182,6 +198,11 @@ jobs:
           else
             "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='tv.flick.local.debug'"
           fi
+      - name: Verify single shared UI asset tree and APK size
+        run: |
+          abis=arm64-v8a
+          if [ "$FLICK_TV_FULL_ABI_CHECK" = "true" ]; then abis=arm64-v8a,armeabi-v7a; fi
+          python3 scripts/verify_android_ui_assets.py android/app/build/outputs/apk/debug/app-debug.apk --abis "$abis"
       - name: Upload side-by-side 117 test APK
         if: github.event_name == 'workflow_dispatch' && inputs.device_preview == true
         uses: actions/upload-artifact@v4
@@ -304,6 +325,7 @@ jobs:
           test -f "$apk_path"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk_path" > "$RUNNER_TEMP/apk-signature.txt"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$apk_path" > "$RUNNER_TEMP/apk-badging.txt"
+          python3 scripts/verify_android_ui_assets.py "$apk_path" --abis arm64-v8a,armeabi-v7a
           python3 scripts/package_android_release.py "$apk_path" build/android-release --tag "$GITHUB_REF_NAME" --badging "$RUNNER_TEMP/apk-badging.txt" --signature "$RUNNER_TEMP/apk-signature.txt" --certificate "$RUNNER_TEMP/release.cer"
       - name: Add verified Android release assets to draft
         env:

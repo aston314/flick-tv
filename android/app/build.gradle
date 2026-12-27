@@ -22,6 +22,9 @@ android {
         ndk { abiFilters.addAll(configuredAbis) }
     }
     buildFeatures { buildConfig true }
+    sourceSets {
+        main.assets.srcDir(layout.buildDirectory.dir("generated/flickUiAssets"))
+    }
     signingConfigs {
         release {
             def releaseKey = System.getenv("FLICK_TV_RELEASE_KEYSTORE")
@@ -65,3 +68,14 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-hls:1.9.4"
     testImplementation "junit:junit:4.13.2"
 }
+
+// One shared asset tree for both ARM ABIs. The source remains the canonical
+// WebView UI used by desktop, so subtitle and offline assets cannot diverge.
+def prepareFlickUiAssets = tasks.register("prepareFlickUiAssets", Sync) {
+    from(rootProject.file("../ui")) {
+        include "*.js", "*.css", "assets/**", "vendor/libass/**",
+                "vendor/franc/**", "vendor/hls.min.js", "vendor/HLS-LICENSE.txt"
+    }
+    into(layout.buildDirectory.dir("generated/flickUiAssets/flick-ui"))
+}
+tasks.named("preBuild").configure { dependsOn(prepareFlickUiAssets) }

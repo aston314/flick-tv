@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -71,6 +72,24 @@ func (a *App) newNativeManager() {
 		}
 	})
 }
+func desktopMPVFixture() bool {
+	return desktopMPVPreview == "1" && os.Getenv("FLICK_TV_FIXTURE") == "1"
+}
+func desktopMPVFixtureMedia() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(filepath.Dir(exe), "mpv-preview-fixture.mkv")
+	if runtime.GOOS == "darwin" {
+		path = filepath.Join(filepath.Dir(exe), "..", "Resources", "mpv-preview-fixture.mkv")
+	}
+	path = filepath.Clean(path)
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("当前预览包缺少合成测试视频")
+	}
+	return path, nil
+}
 func (a *App) DesktopMPVOpen(source, session string, at float64) error {
 	if !mpvbridge.Supported() {
 		return errors.New("当前安装包没有桌面 libmpv 播放组件")
@@ -79,8 +98,12 @@ func (a *App) DesktopMPVOpen(source, session string, at float64) error {
 		return errors.New("无效的播放器会话")
 	}
 	hash, path, err := torrentPath(source)
-	if err != nil {
+	fixture := desktopMPVFixture() && source == "/api/torrent/media/fixture-sintel?index=5"
+	if err != nil && !fixture {
 		return err
+	}
+	if fixture {
+		hash = "fixture-sintel"
 	}
 	library, err := desktopMPVLibrary()
 	if err != nil {
@@ -96,7 +119,14 @@ func (a *App) DesktopMPVOpen(source, session string, at float64) error {
 	if at < 0 || at > 14*86400 {
 		return errors.New("无效的观看进度")
 	}
-	a.mpv.Open(session, hash, origin+path, library, at)
+	media := origin + path
+	if fixture {
+		media, err = desktopMPVFixtureMedia()
+		if err != nil {
+			return err
+		}
+	}
+	a.mpv.Open(session, hash, media, library, at)
 	return nil
 }
 func (a *App) DesktopMPVCommand(session, name, value string) error {
@@ -112,4 +142,46 @@ func (a *App) DesktopMPVClose(session, releaseHash string) {
 	if a.mpv != nil {
 		a.mpv.Close(session, strings.ToLower(releaseHash))
 	}
+}
+
+// Only the explicitly launched offline preview intercepts translation.
+// The production translator and Android path remain unchanged.
+func desktopFixtureTranslate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	type cue struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	var req struct {
+		Cues []cue `json:"cues"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || len(req.Cues) > 64 {
+		http.Error(w, "invalid fixture translation", 400)
+		return
+	}
+	for i := range req.Cues {
+		switch {
+		case strings.Contains(req.Cues[i].Text, "TRACK 1"):
+			req.Cues[i].Text = "合成译文：第一轨"
+		case strings.Contains(req.Cues[i].Text, "TRACK 2"):
+			req.Cues[i].Text = "合成译文：第二轨"
+		default:
+			req.Cues[i].Text = "合成测试译文"
+		}
+	}
+	if strings.Contains(r.Header.Get("Accept"), "application/x-ndjson") {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		encoder := json.NewEncoder(w)
+		_ = encoder.Encode(map[string]string{"type": "start"})
+		for _, c := range req.Cues {
+			_ = encoder.Encode(map[string]any{"type": "cue", "cue": c})
+		}
+		_ = encoder.Encode(map[string]string{"type": "done"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"cues": req.Cues})
 }

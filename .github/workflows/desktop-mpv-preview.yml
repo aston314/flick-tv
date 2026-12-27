@@ -12,6 +12,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  media-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate silent synthetic video with two subtitle tracks
+        run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
+          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-mpv-fixture
+          path: ${{ runner.temp }}/fixture.mkv
+          retention-days: 7
   shared:
     runs-on: ubuntu-latest
     steps:
@@ -40,14 +54,19 @@ jobs:
             ${{ runner.temp }}/mpv-tv-ui
           retention-days: 7
   mac:
+    needs: media-fixture
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: macos-15
             arch: arm64
+            bundle: arm64
+            sha256: ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50
           - runner: macos-15-intel
             arch: amd64
+            bundle: x86_64
+            sha256: 2ec8496268a50fec9d83bcc595475af25b3c837525855d1970f243aae92018ea
     runs-on: ${{ matrix.runner }}
     env:
       GOOS: darwin
@@ -59,19 +78,24 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.7'
-      - name: Install preview dependency and record provenance
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-mpv-fixture
+          path: ${{ runner.temp }}
+      - name: Stage pinned upstream libmpv dependency bundle
         run: |
-          brew install mpv ffmpeg
-          brew list --versions > "$RUNNER_TEMP/brew-versions.txt"
-          brew info --json=v2 mpv ffmpeg > "$RUNNER_TEMP/brew-mpv-info.json"
-          mkdir -p "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}"
-          python3 scripts/bundle_desktop_mpv.py --platform macos --library "$(brew --prefix mpv)/lib/libmpv.2.dylib" --prefix "$(brew --prefix)" --output "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}"
-          cp "$RUNNER_TEMP/brew-versions.txt" "$RUNNER_TEMP/brew-mpv-info.json" "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}/"
+          asset=iina-deps-${{ matrix.bundle }}.zip
+          url="https://github.com/iina/deps-buildscripts/releases/download/iina-1.5.0-release/$asset"
+          curl -fL --retry 3 "$url" -o "$RUNNER_TEMP/$asset"
+          echo "${{ matrix.sha256 }}  $asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          mkdir -p "$RUNNER_TEMP/mpv-extract" "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}"
+          unzip -q "$RUNNER_TEMP/$asset" -d "$RUNNER_TEMP/mpv-extract"
+          library="$RUNNER_TEMP/mpv-extract/libmpv.2.dylib"
+          test "$(lipo -archs "$library")" = "${{ matrix.bundle }}"
+          python3 scripts/bundle_desktop_mpv.py --platform macos --library "$library" --prefix "$RUNNER_TEMP/mpv-extract" --output "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}"
+          printf '%s\nSHA256: %s\nBuild scripts: https://github.com/iina/deps-buildscripts/tree/f86d54276547df6d14104583ea604af67433f1e1\n' "$url" "${{ matrix.sha256 }}" > "$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}/upstream-build.txt"
       - name: Real libmpv silent-video and subtitle smoke test
         run: |
-          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
-          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
-          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
           cd desktop
           FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/preview/mpv/${{ matrix.arch }}/libmpv.2.dylib" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
           go test .
@@ -92,7 +116,15 @@ jobs:
           mkdir -p "$app/Contents/MacOS/core" "$app/Contents/Frameworks/mpv"
           cp "$RUNNER_TEMP/sidecars/core/"* "$app/Contents/MacOS/core/"
           cp -R "$RUNNER_TEMP/preview/mpv/"* "$app/Contents/Frameworks/mpv/"
+          mkdir -p "$app/Contents/Resources"
+          cp "$RUNNER_TEMP/fixture.mkv" "$app/Contents/Resources/mpv-preview-fixture.mkv"
           # Private preview app, isolated from stable preferences and updater.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          # Test native library distribution inside CI only. The public repo's
+          # preview artifact ships the app shell and synthetic media, not GPL
+          # third-party binaries. Assemble locally for private testing.
+          rm -rf "$app/Contents/Frameworks/mpv"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/Flick-mpv-${{ matrix.arch }}.zip"
@@ -102,6 +134,7 @@ jobs:
           path: ${{ runner.temp }}/Flick-mpv-${{ matrix.arch }}.zip
           retention-days: 7
   windows:
+    needs: media-fixture
     runs-on: windows-2025
     env:
       GOOS: windows
@@ -122,7 +155,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ffmpeg
+          install: mingw-w64-ucrt-x86_64-gcc
       - name: Put native compiler and tools on PATH
         shell: pwsh
         run: |
@@ -146,12 +179,13 @@ jobs:
           python scripts/bundle_desktop_mpv.py --platform windows --library "$dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/preview/mpv"
           printf '%s\nSHA256: %s\nSource commit: afd386480c\n' "$url" '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5' > "$RUNNER_TEMP/preview/mpv/upstream-build.txt"
           "$MPV_MSYS_ROOT/usr/bin/pacman.exe" -Q > "$RUNNER_TEMP/preview/mpv/msys2-versions.txt"
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-mpv-fixture
+          path: ${{ runner.temp }}
       - name: Real libmpv silent-video and subtitle smoke test
         shell: bash
         run: |
-          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 1\n' > "$RUNNER_TEMP/one.srt"
-          printf '1\n00:00:00,000 --> 00:00:08,000\nSYNTHETIC TRACK 2\n' > "$RUNNER_TEMP/two.srt"
-          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -i "$RUNNER_TEMP/one.srt" -i "$RUNNER_TEMP/two.srt" -map 0:v -map 1 -map 2 -t 8 -c:v libx264 -pix_fmt yuv420p -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=zho "$RUNNER_TEMP/fixture.mkv"
           cd desktop
           FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/preview/mpv/libmpv-2.dll" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
           go test .
@@ -182,6 +216,10 @@ jobs:
           "$wails_exe" build -clean -platform windows/amd64 -webview2 error -o FlickMPVPreview.exe -nosyncgomod -trimpath -ldflags "-X main.desktopMPVPreview=1"
           cp build/bin/FlickMPVPreview.exe "$RUNNER_TEMP/preview/"
           cp -R "$RUNNER_TEMP/sidecars/core" "$RUNNER_TEMP/preview/"
+          cp "$RUNNER_TEMP/fixture.mkv" "$RUNNER_TEMP/preview/mpv-preview-fixture.mkv"
+          # Public CI artifact is the shell only. Keep GPL dependencies
+          # confined to the CI test workspace pending release license review.
+          rm -rf "$RUNNER_TEMP/preview/mpv"
       - name: Zip preview package
         shell: pwsh
         run: Compress-Archive -Path "$env:RUNNER_TEMP/preview/*" -DestinationPath "$env:RUNNER_TEMP/Flick-mpv-windows.zip"

@@ -52,7 +52,9 @@ func (a *App) startSidecars() error {
 	if err != nil {
 		return err
 	}
-	if desktopMPVPreview == "1" {
+	if desktopMPVFixture() {
+		stateDir = filepath.Join(stateDir, "FlickMPVPreviewFixture")
+	} else if desktopMPVPreview == "1" {
 		stateDir = filepath.Join(stateDir, "FlickMPVPreview")
 	} else {
 		stateDir = filepath.Join(stateDir, "Flick")
@@ -70,11 +72,18 @@ func (a *App) startSidecars() error {
 		transferName += ".exe"
 		coreName += ".exe"
 	}
-	transfer, transferURL, err := a.startReady(filepath.Join(coreDir, transferName), "FLICK_TV_TRANSFERD_READY", []string{"--port", "0", "--instance-id", "desktop", "--state-dir", transferState, "--playback-cache-mib", "64", "--parent-pid", fmt.Sprint(os.Getpid())})
-	if err != nil {
-		return fmt.Errorf("start torrent engine: %w", err)
+	var transferURL string
+	// Only a deliberately launched private MPV preview may use the offline
+	// fixture data instead of starting TorrServer. Stable builds cannot enter
+	// this path, even if they receive the same environment variable.
+	if !desktopMPVFixture() {
+		transfer, address, startErr := a.startReady(filepath.Join(coreDir, transferName), "FLICK_TV_TRANSFERD_READY", []string{"--port", "0", "--instance-id", "desktop", "--state-dir", transferState, "--playback-cache-mib", "64", "--parent-pid", fmt.Sprint(os.Getpid())})
+		if startErr != nil {
+			return fmt.Errorf("start torrent engine: %w", startErr)
+		}
+		a.children = append(a.children, transfer)
+		transferURL = address
 	}
-	a.children = append(a.children, transfer)
 	core, coreURL, err := a.startReady(filepath.Join(coreDir, coreName), "FLICK_TV_READY", []string{"-port", "0", "-instance-id", "desktop", "-state-dir", stateDir, "-transfer-url", transferURL, "-parent-pid", fmt.Sprint(os.Getpid()), "-desktop"})
 	if err != nil {
 		return fmt.Errorf("start application service: %w", err)
@@ -209,6 +218,11 @@ func (a *App) proxyHandler() http.Handler {
 		r.Header.Del("X-Forwarded-For")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Offline test text must not reach external translation providers.
+		if desktopMPVFixture() && r.URL.Path == "/api/subtitles/translate" {
+			desktopFixtureTranslate(w, r)
+			return
+		}
 		// Experiment builds must not self-update into a stable desktop package.
 		if desktopMPVPreview == "1" && r.URL.Path == "/api/updates" {
 			w.Header().Set("Content-Type", "application/json")

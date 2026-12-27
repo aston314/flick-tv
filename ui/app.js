@@ -1665,7 +1665,7 @@
   var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true, updateRevision=0;
   function updatePath(action,manual){
     var params=window.location.search||'';
-    var fixturePlatform=params.indexOf('updatePlatform=desktop')>=0?'macos-universal':'android';
+    var fixturePlatform=params.indexOf('updatePlatform=desktop')>=0?'macos-arm64':'android';
     return '/api/updates?action='+action+'&platform='+fixturePlatform+(params.indexOf('updateFixture=1')>=0?'&demo=1':'')+(manual?'&manual=1':'');
   }
   function updateBadge(){

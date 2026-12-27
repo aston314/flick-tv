@@ -65,8 +65,8 @@ type updateStatus struct {
 func (s *Server) updatePlatform(r *http.Request) string {
 	if s.fixture {
 		switch r.URL.Query().Get("platform") {
-		case "macos-universal":
-			return "macos-universal"
+		case "macos-arm64":
+			return "macos-arm64"
 		case "windows-amd64":
 			return "windows-amd64"
 		default:
@@ -82,7 +82,9 @@ func (s *Server) updatePlatform(r *http.Request) string {
 	if s.desktopMedia != nil {
 		switch runtime.GOOS {
 		case "darwin":
-			return "macos-universal"
+			if runtime.GOARCH == "arm64" {
+				return "macos-arm64"
+			}
 		case "windows":
 			return "windows-amd64"
 		}

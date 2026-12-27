@@ -25,12 +25,17 @@ func TestUpdateManifestValidation(t *testing.T) {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
-	desktop := fmt.Sprintf(`{"schema":1,"channel":"stable","product_id":"flick-tv","version_code":3,"version_name":"0.1.6","platforms":[{"platform":"macos-universal","size":10,"sha256":"%s","download_url":"https://github.com/%s/releases/download/v0.1.6/mac.zip"}]}`, hash, repo)
-	if _, err := decodeUpdateManifest([]byte(desktop), repo, "tv.flick.local", "flick-tv", "macos-universal"); err != nil {
+	desktop := fmt.Sprintf(`{"schema":1,"channel":"stable","product_id":"flick-tv","version_code":3,"version_name":"0.1.6","platforms":[{"platform":"macos-arm64","size":10,"sha256":"%s","download_url":"https://github.com/%s/releases/download/v0.1.6/mac.zip"}]}`, hash, repo)
+	if _, err := decodeUpdateManifest([]byte(desktop), repo, "tv.flick.local", "flick-tv", "macos-arm64"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := decodeUpdateManifest([]byte(desktop), repo, "tv.flick.local", "flick-tv", "windows-amd64"); err == nil {
 		t.Fatal("cross-platform ZIP accepted")
+	}
+	for _, unsupported := range []string{"macos-universal", "macos-amd64"} {
+		if _, err := decodeUpdateManifest([]byte(desktop), repo, "tv.flick.local", "flick-tv", unsupported); err == nil {
+			t.Fatalf("ARM64-only ZIP offered to %s", unsupported)
+		}
 	}
 }
 func TestUpdateFixtureCadenceAndPersistence(t *testing.T) {
@@ -81,7 +86,7 @@ func TestUpdateFixtureCadenceAndPersistence(t *testing.T) {
 	if fresh.Attempt == previous.Attempt || fresh.Known != nil {
 		t.Fatal(fresh)
 	}
-	manual := call(reopened, "POST", "action=check&manual=1&platform=macos-universal&demo=1", "{}")
+	manual := call(reopened, "POST", "action=check&manual=1&platform=macos-arm64&demo=1", "{}")
 	if manual.CurrentCode != s.cfg.DesktopVersionCode || manual.Known == nil {
 		t.Fatal(manual)
 	}

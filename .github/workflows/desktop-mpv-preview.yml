@@ -63,10 +63,6 @@ jobs:
             arch: arm64
             bundle: arm64
             sha256: ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50
-          - runner: macos-15-intel
-            arch: amd64
-            bundle: x86_64
-            sha256: 2ec8496268a50fec9d83bcc595475af25b3c837525855d1970f243aae92018ea
     runs-on: ${{ matrix.runner }}
     env:
       GOOS: darwin

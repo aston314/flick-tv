@@ -23,7 +23,7 @@ artifact on each native target, with both text tracks, bilingual overlay,
 track change while translation is pending, backward seek, resume/next and
 Esc restoring the prior desktop window. Verify MKV/HEVC, PGS, audio tracks,
 GPU resource disposal, and compare online MP4/HLS control.
-The macOS preview uses the SHA-256-verified IINA deps-buildscripts iina-1.5.0-release bundles (build scripts f86d54276547df6d14104583ea604af67433f1e1); this avoids unsupported Intel Homebrew bottles. Both libmpv binaries declare macOS 11.0 minimum. The private preview can start offline with FLICK_TV_FIXTURE=1 to open only the bundled synthetic MKV via its known fixture item, with no TorrServer networking. This mode is unavailable in a stable release. The macOS preview packages are architecture-specific; a stable Mac
-universal package must stage both dependency closures. Public distribution
+The macOS preview uses the SHA-256-verified IINA deps-buildscripts iina-1.5.0-release bundles (build scripts f86d54276547df6d14104583ea604af67433f1e1); this avoids unsupported Intel Homebrew bottles. The historical preview libmpv binaries declare macOS 11.0 minimum. The private preview can start offline with FLICK_TV_FIXTURE=1 to open only the bundled synthetic MKV via its known fixture item, with no TorrServer networking. This mode is unavailable in a stable release. The macOS preview packages are architecture-specific; the stable Mac
+package now targets Apple Silicon ARM64 only and stages its dependency closure. Public distribution
 requires a verified LGPL-only libmpv+FFmpeg build (or an explicitly owner-approved application licensing change), corresponding license notices/source materials, and pinned native dependency versions; do not publish this experimental workflow's
 unverified dependency bundle as a stable release.

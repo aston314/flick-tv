@@ -5,7 +5,7 @@ separate from the application executable and can be replaced with a compatible
 libmpv ABI 2 build; on macOS a modified local bundle can be ad hoc signed again.
 No project license is changed by the native playback addition.
 
-## macOS (ARM64 and x86_64)
+## macOS (Apple Silicon ARM64 only)
 
 The release job builds mpv with `-Dgpl=false` and FFmpeg with `--disable-gpl
 --disable-nonfree --disable-version3`, and checks the resulting FFmpeg

@@ -53,7 +53,7 @@ class StableReleaseTest(unittest.TestCase):
             shutil.copytree(output, assets)
             (base / "app.json").write_text(json.dumps(product))
             tag = "v" + product["versionName"]
-            for name in (f"Flick-{tag}-macos-universal.zip", f"Flick-{tag}-windows-x64.zip"):
+            for name in (f"Flick-{tag}-macos-arm64.zip", f"Flick-{tag}-windows-x64.zip"):
                 (assets / name).write_bytes(b"desktop package verified by its build job")
             workflow = (ROOT / ".github/workflows/android.yml").read_text()
             step = workflow.split("- name: Verify assets and write desktop manifest plus SHA256SUMS", 1)[1]
@@ -63,6 +63,7 @@ class StableReleaseTest(unittest.TestCase):
             self.assertEqual(published.returncode, 0, published.stderr)
             desktop = json.loads((assets / "update-desktop.json").read_text())
             self.assertEqual(desktop["version_code"], product["desktopVersionCode"])
+            self.assertEqual([asset["platform"] for asset in desktop["platforms"]], ["macos-arm64", "windows-amd64"])
             self.assertEqual(desktop["source_commit"], "release-test-commit")
             for line in (assets / "SHA256SUMS.txt").read_text().splitlines():
                 digest, name = line.split("  ", 1)

@@ -100,6 +100,7 @@ func TestNativeDecodeFixture(t *testing.T) {
 	wait := func(check func() bool) {
 		t.Helper()
 		for time.Now().Before(deadline) {
+			e.Pump()
 			for range 32 {
 				id, reason, code := e.Event()
 				if id == 0 {
@@ -114,9 +115,12 @@ func TestNativeDecodeFixture(t *testing.T) {
 			}
 			time.Sleep(35 * time.Millisecond)
 		}
-		t.Fatalf("native decode timed out: position=%q tracks=%q subtitle=%q", e.Get("time-pos"), e.Get("track-list/count"), e.Get("sub-text"))
+		t.Fatalf("native decode timed out: position=%q tracks=%q sid=%q visibility=%q sub-start=%q sub-end=%q text=%q pause=%q frame=%v", e.Get("time-pos"), e.Get("track-list/count"), e.Get("sid"), e.Get("sub-visibility"), e.Get("sub-start"), e.Get("sub-end"), e.Get("sub-text"), e.Get("pause"), e.Rendered())
 	}
-	wait(func() bool { p, ok := number(e.Get("time-pos")); return ok && p > 0.05 && integer(e.Get("width")) > 0 })
+	wait(func() bool {
+		p, ok := number(e.Get("time-pos"))
+		return ok && p > 0.05 && integer(e.Get("width")) > 0 && e.Rendered()
+	})
 	tracks, _ := metadata(e)
 	var ids []int
 	for _, track := range tracks {
@@ -127,6 +131,10 @@ func TestNativeDecodeFixture(t *testing.T) {
 	if len(ids) != 2 {
 		t.Fatal(tracks)
 	}
+	if err = e.Set("pause", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool { return yes(e.Get("pause")) })
 	for i, id := range ids {
 		if err = e.Set("sid", fmt.Sprint(id)); err != nil {
 			t.Fatal(err)

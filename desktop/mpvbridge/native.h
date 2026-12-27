@@ -41,6 +41,7 @@ typedef struct flick_mpv {
     atomic_int rendered;
     atomic_int update_pending;
     int headless;
+    void *test_buffer;
 } flick_mpv;
 
 int flick_surface_prepare(flick_mpv*,char*,int);

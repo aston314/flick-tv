@@ -14,9 +14,9 @@ The one native session owns the libmpv handle and surface; stale events are
 rejected by session ID, and native close precedes releasing a torrent.
 The CI branch previews use dedicated state and do not self-update or publish.
 
-The private workflow records package-manager versions and SHA-256 digests,
+The private workflow records package-manager versions and SHA-256 digests. Windows uses a pinned baseline x64 shinchiro/mpv-winbuild-cmake dev library (build 20261210, not x86-64-v3) to avoid the oversized MSYS2 dependency tree,
 builds both Mac architectures and Windows x64, exercises real libmpv
-decoding/seek/track selection with a silent synthetic MKV, and runs a
+software-rendered frames, decode/seek/track selection with a silent synthetic MKV, and runs a
 browser bridge/translation integration test. CI headless decode is not proof
 of native surface compositing. Before merging/releasing, verify an installed
 artifact on each native target, with both text tracks, bilingual overlay,

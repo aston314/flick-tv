@@ -31,7 +31,16 @@ static int load_api(const char *path,char *error,int n) {
 #else
     module=dlopen(path,RTLD_LOCAL|RTLD_NOW);
 #endif
-    if (!module) { snprintf(error,n,"Cannot load packaged libmpv"); return 0; }
+    if (!module) {
+#ifdef _WIN32
+        DWORD code=GetLastError();
+        snprintf(error,n,"Cannot load packaged libmpv (Windows error %lu)",(unsigned long)code);
+#else
+        const char *reason=dlerror();
+        snprintf(error,n,"Cannot load packaged libmpv: %s",reason?reason:"unknown loader error");
+#endif
+        return 0;
+    }
 #define GET(field,name) do { *(void **)(&flick_api.field)=symbol(name); if (!flick_api.field) {snprintf(error,n,"Missing libmpv API: %s",name);goto fail;} } while(0)
     GET(create,"mpv_create"); GET(initialize,"mpv_initialize");
     GET(terminate_destroy,"mpv_terminate_destroy"); GET(set_option_string,"mpv_set_option_string");
@@ -39,11 +48,9 @@ static int load_api(const char *path,char *error,int n) {
     GET(free,"mpv_free"); GET(command_async,"mpv_command_async"); GET(wait_event,"mpv_wait_event");
     GET(error_string,"mpv_error_string"); GET(client_api_version,"mpv_client_api_version");
     if ((flick_api.client_api_version() >> 16) != 2) {snprintf(error,n,"Unsupported libmpv ABI");goto fail;}
-#ifndef _WIN32
     GET(render_create,"mpv_render_context_create"); GET(render_set_update,"mpv_render_context_set_update_callback");
     GET(render_update,"mpv_render_context_update"); GET(render,"mpv_render_context_render");
     GET(render_report_swap,"mpv_render_context_report_swap"); GET(render_free,"mpv_render_context_free");
-#endif
 #undef GET
     return 1;
 fail:
@@ -74,12 +81,20 @@ flick_mpv *flick_mpv_open(const char *path,int headless,const char *start,char *
         if(r<0){snprintf(error,n,"mpv option %s: %s",options[i][0],flick_api.error_string(r));goto fail;}
     }
     if(headless){
-        flick_api.set_option_string(p->handle,"vo","null");
+        // The smoke test renders actual frames with the software render API.
+        // vo=null does not exercise the subtitle renderer/property timing.
+        flick_api.set_option_string(p->handle,"vo","libmpv");
         flick_api.set_option_string(p->handle,"ao","null");
     } else if(!flick_surface_prepare(p,error,n))goto fail;
     int r=flick_api.initialize(p->handle);
     if(r<0){snprintf(error,n,"mpv initialize: %s",flick_api.error_string(r));goto fail;}
-    if(!headless&&!flick_surface_attach(p,error,n))goto fail;
+    if(headless){
+        mpv_render_param params[]={{1,(void*)"sw"},{0,NULL}};
+        r=flick_api.render_create(&p->render,p->handle,params);
+        if(r<0){snprintf(error,n,"CI libmpv software render context: %s",flick_api.error_string(r));goto fail;}
+        p->test_buffer=calloc(1,320*180*4+63);
+        if(!p->test_buffer){snprintf(error,n,"CI render frame allocation failed");goto fail;}
+    } else if(!flick_surface_attach(p,error,n))goto fail;
     return p;
 fail:
     flick_mpv_close(p);return NULL;
@@ -96,10 +111,20 @@ int flick_mpv_event(flick_mpv*p,int*reason,int*error){
     if(e->event_id==7&&e->data){mpv_end_file_prefix *end=e->data;*reason=end->reason;*error=end->error;}
     return e->event_id;
 }
-int flick_mpv_rendered(flick_mpv*p){return p->headless?1:atomic_load(&p->rendered);}
-void flick_mpv_pump(flick_mpv*p){if(!p->headless)flick_surface_pump(p);}
+int flick_mpv_rendered(flick_mpv*p){return atomic_load(&p->rendered);}
+void flick_mpv_pump(flick_mpv*p){
+    if(!p->headless){flick_surface_pump(p);return;}
+    if(!p->render||!p->test_buffer)return;
+    if(!(flick_api.render_update(p->render)&1))return;
+    int size[2]={320,180};size_t stride=320*4;int block=0;
+    void *pixels=(void*)(((uintptr_t)p->test_buffer+63)&~(uintptr_t)63);
+    mpv_render_param params[]={{17,size},{18,(void*)"rgb0"},{19,&stride},{20,pixels},{12,&block},{0,NULL}};
+    if(flick_api.render(p->render,params)>=0){atomic_store(&p->rendered,1);flick_api.render_report_swap(p->render);}
+}
 void flick_mpv_close(flick_mpv*p){
     if(!p)return;
+    if(p->headless&&p->render){flick_api.render_free(p->render);p->render=NULL;}
+    free(p->test_buffer);p->test_buffer=NULL;
     if(!p->headless)flick_surface_before_close(p);
     if(p->handle){flick_api.terminate_destroy(p->handle);p->handle=NULL;}
     if(!p->headless)flick_surface_after_close(p);

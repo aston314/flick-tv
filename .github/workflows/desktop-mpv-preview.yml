@@ -122,20 +122,29 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-mpv mingw-w64-ucrt-x86_64-ffmpeg
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ffmpeg
       - name: Put native compiler and tools on PATH
         shell: pwsh
         run: |
           $root = "${{ steps.msys.outputs.msys2-location }}"
           $ucrt = Join-Path $root 'ucrt64\bin'
-          if (!(Test-Path "$ucrt\libmpv-2.dll")) { throw "MSYS2 libmpv missing" }
+          if (!(Test-Path "$ucrt\gcc.exe")) { throw "MSYS2 compiler missing" }
           $ucrt | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "MPV_MSYS_ROOT=$($root.Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Package dependency closure and record provenance
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/preview/mpv"
-          python scripts/bundle_desktop_mpv.py --platform windows --library "$MPV_MSYS_ROOT/ucrt64/bin/libmpv-2.dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/preview/mpv"
+          asset=mpv-dev-x86_64-20261210-git-afd386480c.7z
+          url="https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/$asset"
+          curl -fL --retry 3 "$url" -o "$RUNNER_TEMP/$asset"
+          echo "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5  $asset" | (cd "$RUNNER_TEMP" && sha256sum -c -)
+          mkdir -p "$RUNNER_TEMP/mpv-extract"
+          7z x "$RUNNER_TEMP/$asset" "-o$RUNNER_TEMP/mpv-extract" -y
+          dll="$(find "$RUNNER_TEMP/mpv-extract" -iname 'libmpv-2.dll' -type f -print -quit)"
+          test -n "$dll"
+          python scripts/bundle_desktop_mpv.py --platform windows --library "$dll" --prefix "$MPV_MSYS_ROOT/ucrt64" --output "$RUNNER_TEMP/preview/mpv"
+          printf '%s\nSHA256: %s\nSource commit: afd386480c\n' "$url" '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5' > "$RUNNER_TEMP/preview/mpv/upstream-build.txt"
           "$MPV_MSYS_ROOT/usr/bin/pacman.exe" -Q > "$RUNNER_TEMP/preview/mpv/msys2-versions.txt"
       - name: Real libmpv silent-video and subtitle smoke test
         shell: bash

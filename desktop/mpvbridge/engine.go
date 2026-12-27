@@ -14,6 +14,8 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"unsafe"
 )
@@ -21,7 +23,14 @@ import (
 type Engine struct{ ptr *C.flick_mpv }
 
 func Open(path string, headless bool, start float64) (*Engine, error) {
-	library := C.CString(path)
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("invalid native library path: %w", err)
+	}
+	if info, statErr := os.Stat(absolute); statErr != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("packaged libmpv file is missing: %v", statErr)
+	}
+	library := C.CString(absolute)
 	defer C.free(unsafe.Pointer(library))
 	at := C.CString(strconv.FormatFloat(start, 'f', 3, 64))
 	defer C.free(unsafe.Pointer(at))

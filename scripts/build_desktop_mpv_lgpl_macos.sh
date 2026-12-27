@@ -6,7 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$RUNNER_TEMP/lgpl-mpv-source"
 prefix="$work/prefix"
-mkdir -p "$work" "$prefix"/{lib,include/libass,lib/pkgconfig}
+mkdir -p "$work" "$prefix"/{lib,include/ass,lib/pkgconfig}
 export MACOSX_DEPLOYMENT_TARGET=11.0
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
@@ -27,7 +27,7 @@ for lib in libass.9.dylib libfreetype.6.dylib libfribidi.0.dylib libharfbuzz.0.d
 done
 ln -s libass.9.dylib "$prefix/lib/libass.dylib"
 fetch 'https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz' libass.tar.xz 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
-cp "$work/libass-0.17.5/libass/"{ass.h,ass_types.h} "$prefix/include/libass/"
+cp "$work/libass-0.17.5/libass/"{ass.h,ass_types.h} "$prefix/include/ass/"
 cat > "$prefix/lib/pkgconfig/libass.pc" <<EOF
 prefix=$prefix
 libdir=\${prefix}/lib

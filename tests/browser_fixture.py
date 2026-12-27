@@ -156,7 +156,11 @@ class Handler(SimpleHTTPRequestHandler):
    if not wait_control('releaseDownload'):return self.send_json({'error':'Download barrier timeout'},503)
    return self.send_json({'client':'aria2'})
   if re.fullmatch(r'/api/torrent/[a-f0-9]+/prepare',p):
-   return self.send_json(prepare_status(body.get('requestId','')))
+   status=prepare_status(body.get('requestId',''))
+   if body.get('action')=='play' and not control['prepareFailed']:status.update(phase='ready',direct=True)
+   return self.send_json(status)
+  if p=='/api/player/desktop-media':
+   return self.send_json({'source':'/ui/assets/fixture.mp4','lease':'fixture-desktop-media'})
   if p=='/api/torrent/resolve':
    with lock: metrics['resolveCalls']+=1
    return self.send_json({'infohash':A,'name':'Synthetic Sample Season 2','files':[{'index':i-1,'relative_path':'Synthetic.Sample.S02E%02d.mp4'%i,'length':1000} for i in range(1,11)]})

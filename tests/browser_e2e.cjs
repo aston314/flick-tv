@@ -427,8 +427,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await wait('!document.querySelector(".prepare-retry").hidden');
       const failed=await prepGeometry();await snap('desktop-prepare-failed');
       assert.ok(failed.stats.every(Boolean)&&failed.buttons,JSON.stringify(failed));assert.equal(failed.focus,'prepare-retry');
-      await back();assert.equal(await ev('!!document.querySelector(".playback-prepare-card")'),false);
+      // The desktop renderer uses HTML video, not the Android mock bridge.
       await control({prepareFailed:false});
+      await ev('delete window.FlickTVApp;window.fixtureFullscreen={enter:0,exit:0};window.runtime.WindowFullscreen=()=>window.fixtureFullscreen.enter++;window.runtime.WindowUnfullscreen=()=>window.fixtureFullscreen.exit++;');
+      await select('[data-focus="prepare-retry"]');await wait('!!document.querySelector("[data-focus=prepare-now]:not([hidden]):not([disabled])")');
+      await select('[data-focus="prepare-now"]');
+      await wait('!!document.querySelector(".player-panel video.html-video")');
+      assert.equal(await ev('document.querySelector(".player-layer").classList.contains("is-fullscreen")'),true);
+      assert.equal(await ev('!!document.querySelector("[data-focus=player-fullscreen],[data-focus=player-close]")'),false);
+      assert.equal(await ev('!!document.querySelector("[data-focus=player-error-close]")'),true,'error fallback retains return');
+      await ev('document.querySelector(".player-surface").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+      assert.deepEqual(await ev('window.fixtureFullscreen'),{enter:1,exit:0},'desktop never toggles fullscreen during playback');
+      await snap('desktop-player-controls');
+      await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
+      await wait('!document.querySelector(".player-panel")');
+      assert.equal(await ev('!!document.querySelector(".playback-prepare-card")'),false);
       assert.deepEqual(errors,[],'uncaught browser exceptions');console.log('Desktop responsiveness passed',JSON.stringify({wide,narrow,retina,expanded}));return;
     }
     // Desktop stylesheet and window density must never affect Android/TV.

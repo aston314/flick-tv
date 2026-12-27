@@ -29,6 +29,7 @@
   --control-primary-icon-size: 26px;
   --poster-focus-gap: 1px;
   --poster-focus-extent: 5px;
+  --poster-focus-scale: 1.02;
 }
 
 * { box-sizing: border-box; }
@@ -496,7 +497,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-tv-home-section { min-height: 340px; margin: 12px 0; }
 .catalog-tv-home-section > header { margin: 0 0 5px; }
 .catalog-tv-home-section h2, .catalog-tv-section-heading h2 { margin: 0; font-size: 24px; line-height: 1.35; }
-.catalog-tv-home-section .tv-home-rail { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 8px 7px 6px; margin: 0 -7px; gap: 17px; scrollbar-width: none; }
+.catalog-tv-home-section .tv-home-rail { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 10px; margin: 0 -10px; gap: 17px; scrollbar-width: none; }
 .catalog-tv-home-section .tv-home-rail::-webkit-scrollbar { display: none; }
 .catalog-tv-home-section .tv-home-rail > .catalog-card { flex: 0 0 166px; width: 166px; }
 .catalog-tv-home-content { min-height: 35px; }
@@ -660,7 +661,7 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .catalog-recommendations, .catalog-collection { margin-top: 38px; }
 .catalog-cast + .catalog-recommendations, .catalog-cast + .catalog-collection, .catalog-collection + .catalog-recommendations { margin-top: 12px; }
 .catalog-recommendations h3, .catalog-collection h3 { margin: 0 0 22px; font-size: 24px; }
-.recommendation-row, .collection-row { display: flex; overflow-x: auto; padding: 8px 8px 16px; margin: -8px -8px 0; }
+.recommendation-row, .collection-row { display: flex; overflow-x: auto; padding: 10px 10px 16px; margin: -10px -10px 0; }
 .collection-row { align-items: flex-start; }
 .recommendation-row .catalog-card, .collection-row .catalog-card { flex: 0 0 180px; width: 180px; margin-right: 18px; }
 .recommendation-row .catalog-card:last-child, .collection-row .catalog-card:last-child { margin-right: 0; }
@@ -978,6 +979,10 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .episode-choice-list > .player-button.focusable:focus, .episode-choice-list > .player-button.focusable.is-focused {
   border-color: transparent;
 }
+/* Only artwork scales, never the button or its title/year. No layout reflow.
+   Transform and ring are painted concentrically on the same rounded surface. */
+.catalog-card .catalog-poster, .catalog-tv-more-card .catalog-tv-more-poster,
+.library-grid .media-card .poster { transition: transform .12s ease-out; transform-origin: center; }
 /* Draw the ring outside the actual rounded poster, not inside a pseudo-element.
    Shadow spread follows its radius concentrically and never eats image corners.
    Keep missing artwork placeholders and selection marks independent. */
@@ -985,8 +990,16 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .catalog-tv-more-card:focus .catalog-tv-more-poster, .catalog-tv-more-card.is-focused .catalog-tv-more-poster,
 .library-grid .media-card:focus .poster, .library-grid .media-card.is-focused .poster {
   box-shadow: 0 0 0 var(--poster-focus-gap) var(--bg), 0 0 0 var(--poster-focus-extent) var(--cyan);
+  transform: scale(var(--poster-focus-scale));
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .catalog-card .catalog-poster, .catalog-tv-more-card .catalog-tv-more-poster,
+  .library-grid .media-card .poster { transition: none; }
+  .catalog-card:focus .catalog-poster, .catalog-card.is-focused .catalog-poster,
+  .catalog-tv-more-card:focus .catalog-tv-more-poster, .catalog-tv-more-card.is-focused .catalog-tv-more-poster,
+  .library-grid .media-card:focus .poster, .library-grid .media-card.is-focused .poster { transform: none; }
+}
 .library-title-card.is-selected:focus .catalog-poster:before,
 .library-title-card.is-selected.is-focused .catalog-poster:before { content: none; }
 .library-grid .media-card.is-selected:focus .poster:before,

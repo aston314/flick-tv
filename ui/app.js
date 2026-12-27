@@ -67,11 +67,14 @@
     return null;
   }
   function reveal(node) {
+    // The artwork scales within a stationary card. Scroll enough for the
+    // outer shadow of that artwork as well as the untransformed button.
+    var posterCard = node.classList && (node.classList.contains('catalog-card') || node.classList.contains('catalog-tv-more-card') || (node.classList.contains('media-card') && ancestor(node,'library-grid',content)));
     for (var container = node.parentNode; container && container !== stage; container = container.parentNode) {
       if (!container.classList || !scrollRegions.some(function (name) { return container.classList.contains(name); })) continue;
       var itemRect = node.getBoundingClientRect(), viewRect = container.getBoundingClientRect();
       var scaleY = viewRect.height / container.offsetHeight || 1, scaleX = viewRect.width / container.offsetWidth || 1;
-      var marginY = 10 * scaleY, marginX = 6 * scaleX;
+      var marginY = (posterCard ? 12 : 10) * scaleY, marginX = (posterCard ? 10 : 6) * scaleX;
       if (container.scrollHeight > container.clientHeight) {
         if (itemRect.top < viewRect.top + marginY) container.scrollTop -= (viewRect.top + marginY - itemRect.top) / scaleY;
         else if (itemRect.bottom > viewRect.bottom - marginY) container.scrollTop += (itemRect.bottom - viewRect.bottom + marginY) / scaleY;

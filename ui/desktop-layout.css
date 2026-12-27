@@ -2,8 +2,9 @@
    Shared Android/TV page markup, theme and fixed 1280×720 canvas stay intact. */
 .desktop-host {
   --sidebar-width: 176px;
-  --content-outer-gutter: 10px;
-  --content-focus-gutter: 6px;
+  /* Same 16px layout gutter, with more space inside the scrolling clip. */
+  --content-outer-gutter: 6px;
+  --content-focus-gutter: 10px;
   --control-font-size: 14px;
   --control-height: 36px;
   --control-icon-size: 18px;
@@ -12,7 +13,10 @@
   --control-primary-height: 40px;
   --control-primary-icon-size: 20px;
   --poster-focus-gap: 1px;
-  --poster-focus-extent: 3px;
+  --poster-focus-extent: 5px;
+  --desktop-poster-focus-color: #a8f1ff;
+  --desktop-poster-hover-color: rgba(113,217,233,.88);
+  --desktop-poster-hover-scale: 1.01;
   --desktop-poster-columns: 6;
   --desktop-landscape-columns: 4;
   font-size: 14px;
@@ -37,7 +41,20 @@
 .desktop-host .focusable:focus, .desktop-host .focusable.is-focused { box-shadow:0 0 0 1px var(--bg),0 0 0 3px var(--cyan); }
 .desktop-host .catalog-card:focus, .desktop-host .catalog-card.is-focused,
 .desktop-host .library-grid .media-card:focus, .desktop-host .library-grid .media-card.is-focused,
-.desktop-host .catalog-tv-more-card:focus, .desktop-host .catalog-tv-more-card.is-focused { box-shadow:none; }
+.desktop-host .catalog-tv-more-card:focus, .desktop-host .catalog-tv-more-card.is-focused,
+.desktop-host .catalog-person:focus, .desktop-host .catalog-person.is-focused { box-shadow:none; }
+/* A strong keyboard/click focus ring follows the image's real corner radius.
+   One pixel of dark separation keeps the cyan edge visible on light artwork. */
+.desktop-host .catalog-card:focus .catalog-poster, .desktop-host .catalog-card.is-focused .catalog-poster,
+.desktop-host .catalog-tv-more-card:focus .catalog-tv-more-poster, .desktop-host .catalog-tv-more-card.is-focused .catalog-tv-more-poster,
+.desktop-host .library-grid .media-card:focus .poster, .desktop-host .library-grid .media-card.is-focused .poster {
+  box-shadow:0 0 0 var(--poster-focus-gap) var(--bg),0 0 0 var(--poster-focus-extent) var(--desktop-poster-focus-color);
+}
+/* Cast tiles already paint the focus on the round portrait. The desktop
+   generic focus shadow must never add another rectangle around the name. */
+.desktop-host .catalog-person:focus .catalog-person-photo, .desktop-host .catalog-person.is-focused .catalog-person-photo {
+  box-shadow:0 0 0 var(--poster-focus-gap) var(--bg),0 0 0 var(--poster-focus-extent) var(--desktop-poster-focus-color);
+}
 .desktop-host .main-area { padding-top:16px; }
 .desktop-host .topbar { padding-bottom:4px; }
 .desktop-host h1 { font-size:24px; }
@@ -58,7 +75,7 @@
 .desktop-host .catalog-count { padding-top:7px; }
 .desktop-host .card-grid { gap:12px; grid-template-columns:repeat(var(--desktop-landscape-columns),minmax(0,1fr)); }
 .desktop-host .catalog-grid, .desktop-host .catalog-grid[data-focus-columns="6"], .desktop-host .person-work-grid { grid-template-columns:repeat(var(--desktop-poster-columns),minmax(0,1fr)); gap:12px; padding-bottom:14px; }
-.desktop-host .catalog-poster { border-radius:9px; margin-bottom:6px; }
+.desktop-host .catalog-poster { border-radius:9px; margin-bottom:9px; }
 .desktop-host .library-grid .poster { border-radius:9px; }
 /* Desktop has a modern WebView. Give each image slot a real layout height
    instead of relying on a zero-height flex child with percentage padding.
@@ -81,7 +98,7 @@
 .desktop-host .section-heading h2, .desktop-host .catalog-tv-home-section h2, .desktop-host .catalog-tv-section-heading h2 { font-size:18px; }
 .desktop-host .section-heading span { font-size:13px; }
 .desktop-host .catalog-tv-home-section { min-height:0; margin:10px 0 18px; }
-.desktop-host .catalog-tv-home-section .tv-home-rail { gap:12px; padding-bottom:6px; }
+.desktop-host .catalog-tv-home-section .tv-home-rail { gap:12px; }
 .desktop-host .catalog-tv-home-section .tv-home-rail>.catalog-card, .desktop-host .catalog-tv-more-card, .desktop-host .recommendation-row .catalog-card, .desktop-host .collection-row .catalog-card { flex:0 0 140px; width:140px; }
 .desktop-host .catalog-tv-more-poster>span { font-size:20px; }
 .desktop-host .recommendation-row .catalog-card, .desktop-host .collection-row .catalog-card { margin-right:12px; }
@@ -239,9 +256,28 @@
 .desktop-host .episode-season-row .player-button { min-height:33px; min-width:64px; padding:5px 8px; font-size:14px; }
 @media (hover:hover) {
   .desktop-host .nav-item:hover, .desktop-host .catalog-button:hover, .desktop-host .settings-option:hover, .desktop-host .settings-category:hover { color:var(--text); background:var(--panel-3); }
-  .desktop-host .catalog-card:hover:not(.is-focused):not(:focus) .catalog-poster { box-shadow:0 0 0 2px rgba(113,217,233,.55); }
+  /* Hover remains thinner and slightly softer; it cannot override focus. */
+  .desktop-host .catalog-card:hover:not(.is-focused):not(:focus) .catalog-poster,
+  .desktop-host .catalog-tv-more-card:hover:not(.is-focused):not(:focus) .catalog-tv-more-poster,
+  .desktop-host .library-grid .media-card:hover:not(.is-focused):not(:focus) .poster {
+    box-shadow:0 0 0 3px var(--desktop-poster-hover-color);
+    transform:scale(var(--desktop-poster-hover-scale));
+  }
 }
 
+/* Capped grid density means posters can grow on ultrawide desktop windows.
+   Reduce only the visual scale there so focus/hover never meet adjacent art. */
+@media (min-width: 2400px) {
+  .desktop-host { --poster-focus-scale: 1.015; --desktop-poster-hover-scale: 1.0075; }
+}
+@media (min-width: 3200px) {
+  .desktop-host { --poster-focus-scale: 1.01; --desktop-poster-hover-scale: 1.005; }
+}
+@media (prefers-reduced-motion: reduce) and (hover:hover) {
+  .desktop-host .catalog-card:hover:not(.is-focused):not(:focus) .catalog-poster,
+  .desktop-host .catalog-tv-more-card:hover:not(.is-focused):not(:focus) .catalog-tv-more-poster,
+  .desktop-host .library-grid .media-card:hover:not(.is-focused):not(:focus) .poster { transform:none; }
+}
 .desktop-host .library-episode-badge { left:7px; bottom:7px; max-width:calc(100% - 14px); padding:3px 6px; border-radius:5px; font-size:12px; line-height:17px; }
 
 .desktop-host .library-toolbar { margin-bottom:10px; }

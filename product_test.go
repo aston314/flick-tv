@@ -25,7 +25,7 @@ func TestLoadUsesReleaseManifest(t *testing.T) {
 	if expected.VersionName == "" || expected.VersionCode <= 0 || cfg.VersionName != expected.VersionName || cfg.VersionCode != expected.VersionCode {
 		t.Fatalf("runtime version differs from release manifest: %#v", cfg)
 	}
-	if cfg.CanvasWidth != 1280 || cfg.CanvasHeight != 720 || cfg.PlayerAdapter != "libmpv-android" || cfg.TorrentAdapter != "flick-upstream-rust" {
+	if cfg.CanvasWidth != 1280 || cfg.CanvasHeight != 720 || cfg.PlayerAdapter != "libmpv-android-desktop" || cfg.TorrentAdapter != "torrserver-go" {
 		t.Fatalf("release manifest did not populate runtime settings: %#v", cfg)
 	}
 }

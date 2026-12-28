@@ -1004,6 +1004,8 @@
     this.sourceOpen = false; this.sourceSuspended = false; this.sourceScroll = 0; this.sourceControlsScroll=0; this.sourceGeneration += 1; this.sourceFilterField = '';
     if (this.sourceRequest && this.sourceRequest.abort) this.sourceRequest.abort();
     this.sourceRequest = null; this.sourceLayer.hidden = true; this.sourceLayer.innerHTML = '';
+    if (this.sourceLayer.classList) this.sourceLayer.classList.remove('is-covered-by-dialog');
+    if (this.sourceLayer.removeAttribute) this.sourceLayer.removeAttribute('aria-hidden');
     if (restoreFocus !== false) {
       if (!this.options.focus(this.sourceReturn)) this.options.focus('catalog-find');
     }

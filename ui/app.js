@@ -859,7 +859,17 @@
       if (done) done(error, applied);
     });
   }
+  // Only the underlying torrent-results card is softened; the active modal stays sharp.
+  function setSourceBackdropCovered(covered) {
+    var layer = catalog && catalog.sourceLayer;
+    if (!layer) return;
+    var enabled = !!(covered && catalog.sourceOpen && !catalog.sourceSuspended && catalog.sourceMode === 'torrent' && !layer.hidden);
+    layer.classList.toggle('is-covered-by-dialog', enabled);
+    if (enabled) layer.setAttribute('aria-hidden', 'true');
+    else layer.removeAttribute('aria-hidden');
+  }
   function closeDialog(restoreFocus) {
+    setSourceBackdropCovered(false);
     if (state.phoneInput) { phoneInput.close(); state.phoneInput = null; }
     if (state.libraryDeletePending) { closeLibraryDelete(); return; }
     if (state.transferDeletePending) {
@@ -896,6 +906,7 @@
     dialog.querySelector('[data-action="retry"]').onclick = function () { preparePlayback(item, queue, ready, returnTarget); };
     dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; Loading.set(this,'正在进入…',true); preparation.playNow(); };
     focus('prepare-now');
+    setSourceBackdropCovered(true);
     preparation.start(item, function (status) {
       if (state.preparing !== item) return;
       var failed = status.phase === 'failed' || status.phase === 'cancelled';
@@ -932,6 +943,7 @@
     state.busy = true; state.dialog = true; var generation = ++state.resolveGeneration;
     dialog.hidden = false; dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在识别视频</h2><div class="loading-spinner"></div><p>正在获取 Torrent 元数据，请稍候…</p>' + button('resolve-cancel', '取消', 'cancel') + '</div>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog; focus('resolve-cancel');
+    setSourceBackdropCovered(true);
     request('/api/torrent/resolve', 'POST', { input: input }, function (error, resolved) {
       if (generation !== state.resolveGeneration) return;
       state.busy = false;

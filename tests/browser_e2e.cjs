@@ -468,8 +468,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await select('.catalog-grid .catalog-card:first-child');await wait('!!document.querySelector("[data-focus=catalog-find]")');
       await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
       await select('.source-card');await wait('!!document.querySelector(".file-choices")');
+      assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-source-dialog")).filter'),'blur(3px)');
+      assert.equal(await ev('getComputedStyle(document.querySelector("#dialog-layer .dialog-card")).filter'),'none');
+      assert.equal(await ev('document.querySelector("#catalog-source-layer").getAttribute("aria-hidden")'),'true');
       await select('[data-focus="files-play"]');
       await wait('document.querySelector("[data-prepare-bytes]")&&document.querySelector("[data-prepare-bytes]").textContent.includes("48.0 MB")');
+      assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-source-dialog")).filter'),'blur(3px)');
+      assert.equal(await ev('getComputedStyle(document.querySelector(".playback-prepare-card")).filter'),'none');
       await ev('document.querySelector(".prepare-heading-title").textContent="一场穿越漫长时光的星海之旅：梦境与未来的奇妙重逢"');
       const prepGeometry=()=>ev('(()=>{const q=s=>document.querySelector(s),r=e=>e.getBoundingClientRect(),box=r(q(".playback-prepare-card")),art=r(q(".prepare-art")),body=q(".prepare-body"),title=q(".prepare-heading-title"),stats=[...document.querySelectorAll(".prepare-stats>div")].map(c=>{const b=r(c);return [...c.querySelectorAll("span,strong")].every(n=>{const range=document.createRange();range.selectNodeContents(n);const a=range.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});}),actions=[...document.querySelectorAll(".prepare-actions button:not([hidden])")].map(n=>r(n));return {box:box.toJSON(),artRatio:art.width/box.width,titleWidth:r(title).width,headingWidth:r(title.parentElement).width,titleHeight:r(title).height,stats,buttons:actions.every(b=>b.left>=box.left+1&&b.right<=box.right-1&&b.top>=box.top&&b.bottom<=box.bottom),bodyScroll:body.scrollHeight-body.clientHeight,focus:document.activeElement.dataset.focus};})()');
       for(const [w,h,dpr] of [[1280,800,1],[800,450,1],[673,568,2],[1920,1080,1]]){
@@ -633,8 +638,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('!!document.querySelector(".file-choices")');
     assert.equal(await active(),'file-6');
     assert.ok(await ev('document.querySelector("[data-focus=file-6]").checked'));
+    assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-source-dialog")).filter'),'blur(3px)');
+    assert.equal(await ev('getComputedStyle(document.querySelector("#dialog-layer .dialog-card")).filter'),'none');
+    assert.equal(await ev('document.querySelector("#catalog-source-layer").getAttribute("aria-hidden")'),'true');
     await snap('chooser');
     await back();
+    assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-source-dialog")).filter'),'none');
+    assert.equal(await ev('document.querySelector("#catalog-source-layer").hasAttribute("aria-hidden")'),false);
     assert.match(await active(),/^catalog-source-resume-/);
     assert.equal((await metrics()).startCalls,0,'cancel started a file');
     await back(); // leave the source modal before starting an automatic check

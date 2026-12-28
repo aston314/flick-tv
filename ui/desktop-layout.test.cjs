@@ -131,3 +131,17 @@ test('mini rolls back when native host refuses the compact window size',async()=
  assert.equal(h.top,false);assert.equal(h.active,true);assert.deepEqual(h.min,{w:800,h:450});
  await w.exit();assert.equal(h.active,false);
 });
+
+test('desktop poster images are explicitly rounded and clipped without clipping the exterior focus ring',()=>{
+ const css=require('node:fs').readFileSync(__dirname+'/desktop-layout.css','utf8');
+ assert.match(css,/--desktop-poster-radius: 9px/);
+ for(const parent of ['catalog-poster','library-grid .poster']){
+  assert.ok(css.includes('.desktop-host .'+parent+' { border-radius:var(--desktop-poster-radius)'));
+ }
+ const rule=css.match(/\.desktop-host \.catalog-poster > img,\s*\.desktop-host \.library-grid \.poster > \.poster-image \{([^}]+)\}/);
+ assert.ok(rule);
+ assert.match(rule[1],/border-radius:inherit/);
+ assert.match(rule[1],/-webkit-clip-path:inset\(0 round var\(--desktop-poster-radius\)\)/);
+ assert.match(rule[1],/\n\s*clip-path:inset\(0 round var\(--desktop-poster-radius\)\)/);
+ assert.doesNotMatch(css,/\.desktop-host \.catalog-poster \{[^}]*clip-path/);
+});

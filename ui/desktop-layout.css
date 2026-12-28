@@ -12,6 +12,7 @@
   --control-primary-font-size: 15px;
   --control-primary-height: 40px;
   --control-primary-icon-size: 20px;
+  --desktop-poster-radius: 9px;
   --poster-focus-gap: 1px;
   --poster-focus-extent: 5px;
   --desktop-poster-focus-color: #a8f1ff;
@@ -75,8 +76,19 @@
 .desktop-host .catalog-count { padding-top:7px; }
 .desktop-host .card-grid { gap:12px; grid-template-columns:repeat(var(--desktop-landscape-columns),minmax(0,1fr)); }
 .desktop-host .catalog-grid, .desktop-host .catalog-grid[data-focus-columns="6"], .desktop-host .person-work-grid { grid-template-columns:repeat(var(--desktop-poster-columns),minmax(0,1fr)); gap:12px; padding-bottom:14px; }
-.desktop-host .catalog-poster { border-radius:9px; margin-bottom:9px; }
-.desktop-host .library-grid .poster { border-radius:9px; }
+.desktop-host .catalog-poster { border-radius:var(--desktop-poster-radius); margin-bottom:9px; }
+.desktop-host .library-grid .poster { border-radius:var(--desktop-poster-radius); }
+/* WKWebView can composite a transformed, overflow-hidden rounded poster
+   above its shadow while the absolutely-positioned image retains square
+   corners. Clip the actual image as well as its parent, using the identical
+   radius. Never clip/mask the parent: that would cut off its exterior ring.
+   The direct selectors also cover replacement episode artwork and fallbacks. */
+.desktop-host .catalog-poster > img,
+.desktop-host .library-grid .poster > .poster-image {
+  border-radius:inherit;
+  -webkit-clip-path:inset(0 round var(--desktop-poster-radius));
+  clip-path:inset(0 round var(--desktop-poster-radius));
+}
 /* Desktop has a modern WebView. Give each image slot a real layout height
    instead of relying on a zero-height flex child with percentage padding.
    Keep the shared ratio-padding fallback for older WebViews. */

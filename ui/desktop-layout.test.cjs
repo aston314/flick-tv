@@ -80,3 +80,17 @@ test('desktop actor focus draws the circular avatar ring only, not the generic o
  assert.match(css,/\.desktop-host \.catalog-person:focus, \.desktop-host \.catalog-person\.is-focused \{ box-shadow:none; \}/);
  assert.match(css,/\.desktop-host \.catalog-person:focus \.catalog-person-photo, \.desktop-host \.catalog-person\.is-focused \.catalog-person-photo \{[^}]*box-shadow:0 0 0 var\(--poster-focus-gap\) var\(--bg\),0 0 0 var\(--poster-focus-extent\) var\(--desktop-poster-focus-color\)/);
 });
+
+test('desktop poster images are explicitly rounded and clipped without clipping the exterior focus ring',()=>{
+ const css=require('node:fs').readFileSync(__dirname+'/desktop-layout.css','utf8');
+ assert.match(css,/--desktop-poster-radius: 9px/);
+ for(const parent of ['catalog-poster','library-grid .poster']){
+  assert.ok(css.includes('.desktop-host .'+parent+' { border-radius:var(--desktop-poster-radius)'));
+ }
+ const rule=css.match(/\.desktop-host \.catalog-poster > img,\s*\.desktop-host \.library-grid \.poster > \.poster-image \{([^}]+)\}/);
+ assert.ok(rule);
+ assert.match(rule[1],/border-radius:inherit/);
+ assert.match(rule[1],/-webkit-clip-path:inset\(0 round var\(--desktop-poster-radius\)\)/);
+ assert.match(rule[1],/\n\s*clip-path:inset\(0 round var\(--desktop-poster-radius\)\)/);
+ assert.doesNotMatch(css,/\.desktop-host \.catalog-poster \{[^}]*clip-path/);
+});

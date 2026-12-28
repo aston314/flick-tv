@@ -480,7 +480,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.ok(failed.stats.every(Boolean)&&failed.buttons,JSON.stringify(failed));assert.equal(failed.focus,'prepare-retry');
       // Desktop torrents use the Wails-native bridge, not Android or HTML video.
       await control({prepareFailed:false});
-      await ev('delete window.FlickTVApp;window.fixtureFullscreen={enter:0,exit:0,active:false};window.runtime.WindowIsFullscreen=()=>Promise.resolve(window.fixtureFullscreen.active);window.runtime.WindowFullscreen=()=>{window.fixtureFullscreen.enter++;window.fixtureFullscreen.active=true;};window.runtime.WindowUnfullscreen=()=>{window.fixtureFullscreen.exit++;window.fixtureFullscreen.active=false;};');
+      await ev('delete window.FlickTVApp;window.fixtureFullscreen={enter:0,exit:0,active:false};window.runtime.WindowIsFullscreen=()=>Promise.resolve(window.fixtureFullscreen.active);window.runtime.WindowFullscreen=()=>{window.fixtureFullscreen.enter++;window.fixtureFullscreen.active=true;};window.runtime.WindowUnfullscreen=()=>{window.fixtureFullscreen.exit++;window.fixtureFullscreen.active=false;};window.fixtureMini={size:{w:800,h:450},pos:{x:80,y:60},min:{w:800,h:450},top:false,max:false};const m=window.fixtureMini,r=window.runtime;r.WindowGetSize=()=>Promise.resolve(m.size);r.WindowGetPosition=()=>Promise.resolve(m.pos);r.WindowSetSize=(w,h)=>{m.size={w,h}};r.WindowSetPosition=(x,y)=>{m.pos={x,y}};r.WindowSetMinSize=(w,h)=>{m.min={w,h}};r.WindowSetAlwaysOnTop=v=>{m.top=v};r.WindowIsMaximised=()=>Promise.resolve(m.max);r.WindowMaximise=()=>{m.max=true};r.WindowUnmaximise=()=>{m.max=false};');
       await select('[data-focus="prepare-retry"]');await wait('!!document.querySelector("[data-focus=prepare-now]:not([hidden]):not([disabled])")');
       await select('[data-focus="prepare-now"]');
       await wait('!!document.querySelector(".player-layer.native-player-active")&&window.fixtureMPVCalls.some(c=>c.name==="open")');
@@ -504,11 +504,42 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await wait('window.fixtureFullscreen.active');
       assert.deepEqual(await ev('window.fixtureFullscreen'),{enter:1,exit:0,active:true},'desktop never toggles fullscreen during playback');
       await snap('desktop-player-controls');
+      const nativeBefore=await ev('window.fixtureMPVCalls.filter(c=>c.name==="open"||c.name==="close").length');
+      await select('[data-focus="player-mini"]');
+      await wait('document.querySelector(".player-layer").classList.contains("desktop-mini-player")&&window.fixtureMini.top');
+      await resize(560,315);
+      await ev('window.fixtureDesktopEmit("time","4");document.querySelector(".player-panel").dispatchEvent(new MouseEvent("mousemove",{bubbles:true}));');
+      const mini=await ev('(()=>{const r=document.querySelector(".player-layer").getBoundingClientRect(),buttons=[...document.querySelectorAll(".player-controls button,.mini-volume")].filter(e=>e.getBoundingClientRect().width);return {visible:buttons.map(e=>e.dataset.focus),inside:buttons.every(e=>{const b=e.getBoundingClientRect();return b.left>=r.left&&b.right<=r.right&&b.bottom<=r.bottom}),subtitle:document.querySelector(".subtitle-overlay").textContent,focus:document.querySelector("[data-focus=player-mini]").getAttribute("aria-label")};})()');
+      assert.equal(mini.inside,true,JSON.stringify(mini));assert.equal(mini.focus,'恢复全屏');
+      assert.ok(mini.visible.includes('player-mini-stop')&&mini.visible.includes('mini-volume')&&!mini.visible.includes('player-subtitles'),JSON.stringify(mini));
+      assert.match(mini.subtitle,/SYNTHETIC ORIGINAL B/);assert.match(mini.subtitle,/合成译文 B/);
+      assert.equal(await ev('window.fixtureMPVCalls.filter(c=>c.name==="open"||c.name==="close").length'),nativeBefore,'mini preserves native session');
+      await snap('desktop-mini-player-native');
+      await select('[data-focus="player-mini"]');await wait('!document.querySelector(".player-layer").classList.contains("desktop-mini-player")&&window.fixtureFullscreen.active&&!window.fixtureMini.top');
+      await resize(800,450);
+      assert.equal(await ev('window.fixtureMPVCalls.filter(c=>c.name==="open"||c.name==="close").length'),nativeBefore,'restore preserves native session');
       await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
-      await wait('!document.querySelector(".player-panel")&&window.fixtureFullscreen.exit===1');
-      assert.deepEqual(await ev('window.fixtureFullscreen'),{enter:1,exit:1,active:false},'Esc restores browsing window');
+      await wait('!document.querySelector(".player-panel")&&window.fixtureFullscreen.exit===2');
+      assert.deepEqual(await ev('window.fixtureFullscreen'),{enter:2,exit:2,active:false},'Esc restores browsing window');
       await wait('window.fixtureMPVCalls.some(c=>c.name==="close"&&c.hash)');
       assert.equal(await ev('!!document.querySelector(".playback-prepare-card")'),false);
+      // Switch to the local synthetic online source via the real catalog path.
+      if(await ev('!!document.querySelector("[data-focus=catalog-source-online]")'))await select('[data-focus="catalog-source-online"]');
+      else {
+        await select('[data-page="movies"]');await wait('!!document.querySelector(".catalog-grid .catalog-card")');
+        await select('.catalog-grid .catalog-card:first-child');await wait('!!document.querySelector("[data-focus=catalog-online]")');await select('[data-focus="catalog-online"]');
+      }
+      await wait('!!document.querySelector("[data-focus=regional-play]")');
+      await select('[data-focus="regional-play"]');await wait('!!document.querySelector(".html-video")&&document.querySelector(".html-video").readyState>=2');
+      await ev('window.fixtureOnlineVideo=document.querySelector(".html-video");window.fixtureOnlineVideo.pause();window.fixtureOnlineTime=window.fixtureOnlineVideo.currentTime;');
+      await select('[data-focus="player-mini"]');await wait('document.querySelector(".player-layer").classList.contains("desktop-mini-player")&&window.fixtureMini.top');
+      await resize(560,315);
+      assert.equal(await ev('window.fixtureOnlineVideo===document.querySelector(".html-video")&&window.fixtureOnlineVideo.currentTime===window.fixtureOnlineTime&&window.fixtureOnlineVideo.paused'),true,'mini must preserve online video and position');
+      assert.equal(await ev('getComputedStyle(window.fixtureOnlineVideo).objectFit'),'contain');
+      await snap('desktop-mini-player-online');
+      await select('[data-focus="player-mini-stop"]');await wait('!document.querySelector(".player-panel")&&!window.fixtureMini.top&&!window.fixtureFullscreen.active');
+      await resize(800,450);
+      assert.deepEqual(await ev('window.fixtureMini.min'),{w:800,h:450});
       assert.deepEqual(errors,[],'uncaught browser exceptions');console.log('Desktop responsiveness passed',JSON.stringify({wide,narrow,retina,expanded}));return;
     }
     // Desktop stylesheet and window density must never affect Android/TV.

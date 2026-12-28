@@ -576,3 +576,12 @@ test('desktop HLS quality selection uses parsed levels and the auto ladder',()=>
  const web=Object.assign(Object.create(Player.prototype),{desktop:false,hls:null});
  assert.equal(Player.prototype.setDesktopQuality.call(web,1),false);
 });
+
+test('Android PiP is capability gated, desktop mini uses independent window state and SVG',()=>{
+ const fs=require('node:fs'),source=fs.readFileSync(__dirname+'/player.js','utf8');
+ const java=fs.readFileSync(__dirname+'/../android/app/src/main/java/tv/flick/local/MainActivity.java','utf8');
+ assert.match(java,/boolean supportsPip\(\)[\s\S]*?SDK_INT >= 26[\s\S]*?android\.software\.picture_in_picture/);
+ assert.match(source,/this\.androidPipAvailable=!!\(this\.android[\s\S]*?supportsPip\(\)/);
+ assert.match(source,/this\.androidPipAvailable \? b\('player-pip'/);
+ assert.match(Player.prototype.button('player-mini','小窗播放','mini'),/<svg/);
+});

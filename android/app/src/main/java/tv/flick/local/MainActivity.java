@@ -356,11 +356,14 @@ public final class MainActivity extends Activity {
                 });
             });
         }
+        @JavascriptInterface public boolean supportsPip() {
+            return Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
+        }
         @JavascriptInterface public void enterPip() {
             main.post(() -> {
-                if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
+                if (supportsPip()) {
                     web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(true)", null);
-                    try { enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build()); }
+                    try { if (!enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build())) web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(false)", null); }
                     catch (RuntimeException error) { web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(false)", null); }
                 }
             });

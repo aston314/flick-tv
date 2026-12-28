@@ -70,6 +70,8 @@ class Handler(SimpleHTTPRequestHandler):
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
   if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[{'id':id,'name':name,'group':group} for group,rows in [('regional',[('ffzy','非凡'),('maoyan','佚名'),('yzzy','优质'),('lzi','量子'),('rycj','如意')]),('online',[('vidrock','Vidrock'),('hexa','Hexa'),('cinejoy','Cinejoy')])] for id,name in rows],'downloaderProfiles':{'aria2':{}},'fixture':True})
+  if p=='/api/player/online/providers':
+   return self.send_json({'providers':[{'id':'vidrock','name':'Fixture','group':'online'}],'selectedProvider':'vidrock','defaultProvider':'vidrock'})
   if p=='/api/capabilities':return self.send_json({'fixture':True,'torrentSidecar':control['prepare']})
   if re.fullmatch(r'/api/torrent/[a-f0-9]+/prepare',p):
    return self.send_json(prepare_status(q.get('request_id',[''])[0]))
@@ -166,6 +168,8 @@ class Handler(SimpleHTTPRequestHandler):
     payload=''.join(json.dumps(event,ensure_ascii=False)+'\n' for event in [{'type':'start'}]+[{'type':'cue','cue':c} for c in cues]+[{'type':'done'}]).encode()
     self.send_response(200);self.send_header('Content-Type','application/x-ndjson');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
    return self.send_json({'cues':cues})
+  if p=='/api/player/online':
+   return self.send_json({'items':[{'name':'合成视频','lineName':'合成线路','lineId':'fixture','source':'/ui/assets/fixture.mp4','format':'mp4','player':'media3'}],'lineId':'fixture'})
   if p=='/api/player/desktop-media':
    return self.send_json({'source':'/ui/assets/fixture.mp4','lease':'fixture-desktop-media'})
   if p=='/api/torrent/resolve':

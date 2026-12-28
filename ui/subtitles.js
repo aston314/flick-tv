@@ -186,7 +186,7 @@
     if (!this.renderer || !this.assReady) return;
     var height = this.element.clientHeight, width = this.element.clientWidth;
     var videoHeight = Math.min(height, width / (this.videoAspect || 16 / 9));
-    var reservePixels = (this.controls ? 195 : 24) + (this.mode === 'bilingual' && this.order === 'original-first' ? this.fontSize * 1.8 : 0);
+    var reservePixels = (this.compact ? (this.controls ? 75 : 12) : (this.controls ? 195 : 24)) + (this.mode === 'bilingual' && this.order === 'original-first' ? this.fontSize * 1.8 : 0);
     var reserve = Math.max(0, reservePixels - (height - videoHeight) / 2) * this.playResY / videoHeight;
     var content = layoutASS(this.assSource, reserve, this.fontSize / 28);
     // setStyle alone leaves libass's current event layout cached. Recreate the

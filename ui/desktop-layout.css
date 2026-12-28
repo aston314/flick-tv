@@ -360,3 +360,56 @@
   .desktop-host .playback-prepare-card .prepare-stats>div { display:flex; gap:8px; justify-content:space-between; text-align:left; padding:4px; }
   .desktop-host .playback-prepare-card .prepare-stats>div+div { border-left:0; }
 }
+
+/* In-app mini player: the same WebView and native surface remain attached. */
+.desktop-host .player-controls [data-player-action="previous"],
+.desktop-host .player-controls [data-player-action="mini-stop"],
+.desktop-host .mini-volume { display:none; }
+.desktop-host.desktop-mini-playing .player-layer { left:0; }
+.desktop-host .desktop-mini-player .player-header { padding:8px 12px 20px; }
+.desktop-host .desktop-mini-player .player-header>div { min-width:0; flex:1; }
+.desktop-host .desktop-mini-player .player-header strong { margin-top:0; max-width:100%; font-size:13px; }
+.desktop-host .desktop-mini-player .player-subheading { font-size:11px; }
+.desktop-host .desktop-mini-player .player-stream-stats,
+.desktop-host .desktop-mini-player .player-status,
+.desktop-host .desktop-mini-player .player-control-space,
+.desktop-host .desktop-mini-player .player-controls .player-button:not([data-player-action="previous"]):not([data-player-action="toggle"]):not([data-player-action="next"]):not([data-player-action="mini"]):not([data-player-action="mini-stop"]) { display:none; }
+.desktop-host .desktop-mini-player .player-actions { padding:16px 10px 8px; gap:2px; }
+.desktop-host .desktop-mini-player .player-timeline { min-height:20px; gap:5px; font-size:10px; }
+.desktop-host .desktop-mini-player .player-timeline span { min-width:36px; }
+.desktop-host .desktop-mini-player .player-seek-wrap { height:22px; }
+.desktop-host .desktop-mini-player .player-seek::-webkit-slider-thumb { width:13px; height:13px; margin-top:-4px; border-width:2px; }
+.desktop-host .desktop-mini-player .player-controls { gap:6px; min-height:30px; flex-wrap:nowrap; justify-content:center; }
+.desktop-host .desktop-mini-player .player-controls [data-player-action="previous"],
+.desktop-host .desktop-mini-player .player-controls [data-player-action="mini-stop"] { display:inline-flex; }
+.desktop-host .desktop-mini-player .player-controls .player-icon-button { width:30px; min-width:30px; height:30px; flex-basis:30px; }
+.desktop-host .desktop-mini-player .mini-volume { display:block; width:64px; min-width:0; max-width:28%; margin-left:4px; accent-color:var(--cyan); }
+.desktop-host .desktop-mini-player .subtitle-text { bottom:76px; line-height:1.28; }
+.desktop-host .desktop-mini-player.controls-hidden .subtitle-text { bottom:12px; }
+.desktop-host .desktop-mini-player .player-error { padding:12px; gap:5px; }
+.desktop-host .desktop-mini-player .player-error strong { font-size:16px; }
+.desktop-host .desktop-mini-player .player-error p { font-size:12px; }
+.desktop-host .desktop-mini-player .player-error-actions { gap:8px; margin-top:4px; }
+.desktop-host .desktop-mini-player .player-error-action { min-width:90px; min-height:30px; font-size:12px; padding:5px; }
+.desktop-host .desktop-mini-player .loading-spinner { width:36px; height:36px; }
+.desktop-host .desktop-mini-player .player-loading { font-size:12px; }
+
+/* The application's normal titlebar remains draggable. In the miniature,
+   the title area also acts as a Wails drag handle. */
+.desktop-host .desktop-mini-player .player-header>div,
+.desktop-host .desktop-mini-player .player-header>div strong,
+.desktop-host .desktop-mini-player .player-header>div span { --wails-draggable:drag; cursor:move; }
+.desktop-host.desktop-mini-playing .dialog-layer { padding:5px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-art { display:none; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-body { padding:7px 10px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-ring { width:56px; height:56px; margin-bottom:3px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-percentage strong { font-size:18px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-percentage span { font-size:9px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-heading { font-size:13px; margin-bottom:3px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-caption { font-size:11px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-stats { display:grid; margin:5px 0; padding:3px 0; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-stats>div { display:block; padding:0 2px; text-align:center; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-stats span,
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-stats strong { font-size:10px; margin-bottom:2px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-actions { margin-top:1px; gap:4px; }
+.desktop-host.desktop-mini-playing .playback-prepare-card .prepare-actions .player-button { min-height:26px; font-size:12px; padding:2px 7px; }

@@ -80,3 +80,54 @@ test('desktop actor focus draws the circular avatar ring only, not the generic o
  assert.match(css,/\.desktop-host \.catalog-person:focus, \.desktop-host \.catalog-person\.is-focused \{ box-shadow:none; \}/);
  assert.match(css,/\.desktop-host \.catalog-person:focus \.catalog-person-photo, \.desktop-host \.catalog-person\.is-focused \.catalog-person-photo \{[^}]*box-shadow:0 0 0 var\(--poster-focus-gap\) var\(--bg\),0 0 0 var\(--poster-focus-extent\) var\(--desktop-poster-focus-color\)/);
 });
+
+const {supportsMini,miniSize}=require('./desktop-layout');
+function miniHarness(initial=false,maximised=false) {
+ const h=hostHarness(initial);let size={w:1280,h:720},pos={x:100,y:80},top=false,min={w:800,h:450},max=maximised;
+ const host={...h.host,WindowGetSize:()=>({...size}),WindowGetPosition:()=>({...pos}),
+  WindowSetSize(w,h){size={w,h};},WindowSetPosition(x,y){pos={x,y};},
+  WindowSetMinSize(w,h){min={w,h};},WindowSetAlwaysOnTop(v){top=v;},
+  WindowIsMaximised:()=>max,WindowMaximise(){max=true;},WindowUnmaximise(){max=false;}};
+ return {host,calls:h.calls,get active(){return h.active;},get size(){return size;},get pos(){return pos;},get top(){return top;},get min(){return min;},get max(){return max;}};
+}
+test('mini only offered on a capable desktop window, sized to video aspect',()=>{
+ assert.equal(supportsMini(hostHarness().host),false);assert.equal(supportsMini(miniHarness().host),true);
+ assert.deepEqual(miniSize(16/9),{w:560,h:315});
+ assert.equal(miniSize(9/16).h,520);assert.ok(miniSize(9/16).w>=300);
+});
+test('full → mini → full → close restores original location, size and minimum',async()=>{
+ const h=miniHarness(),w=new PlaybackWindow(h.host,()=>Promise.resolve());
+ await w.enter();assert.equal(await w.setMini(true,16/9),true);assert.equal(w.miniActive(),true);
+ assert.deepEqual(h.size,{w:560,h:315});assert.deepEqual(h.min,{w:300,h:200});assert.equal(h.top,true);assert.equal(h.active,false);
+ await w.enter();assert.equal(h.active,false,'episode switch must not enter fullscreen');
+ assert.equal(await w.setMini(false),true);assert.equal(w.miniActive(),false);
+ assert.equal(h.top,false);assert.equal(h.active,true);assert.deepEqual(h.size,{w:1280,h:720});assert.deepEqual(h.pos,{x:100,y:80});
+ await w.exit();assert.equal(h.active,false);assert.deepEqual(h.min,{w:800,h:450});
+});
+test('close directly from mini restores original fullscreen/maximized state and removes topmost',async()=>{
+ for(const initial of [true,false]){
+  const h=miniHarness(initial,true),w=new PlaybackWindow(h.host,()=>Promise.resolve());
+  await w.enter();await w.setMini(true);assert.equal(h.max,false);assert.equal(h.top,true);
+  await w.exit();assert.equal(h.active,initial);assert.equal(h.max,true);assert.equal(h.top,false);
+  assert.deepEqual(h.size,{w:1280,h:720});assert.deepEqual(h.min,{w:800,h:450});
+ }
+});
+test('failed geometry read rolls back fullscreen without enabling topmost',async()=>{
+ const h=miniHarness(),w=new PlaybackWindow({...h.host,WindowGetSize:()=>Promise.reject(Error('window gone'))},()=>Promise.resolve());
+ await w.enter();assert.equal(await w.setMini(true),false);assert.equal(h.active,true);assert.equal(h.top,false);
+ await w.exit();assert.equal(h.active,false);
+});
+test('close while mini transition is waiting cannot strand a topmost window',async()=>{
+ let resolve;
+ const h=miniHarness(),w=new PlaybackWindow({...h.host,WindowGetSize:()=>new Promise(r=>{resolve=r;})},()=>Promise.resolve());
+ await w.enter();const mini=w.setMini(true);while(!resolve)await Promise.resolve();
+ const close=w.exit();resolve({w:1280,h:720});await mini;await close;
+ assert.equal(h.active,false);assert.equal(h.top,false);assert.deepEqual(h.size,{w:1280,h:720});
+});
+
+test('mini rolls back when native host refuses the compact window size',async()=>{
+ const h=miniHarness(),w=new PlaybackWindow({...h.host,WindowSetSize(){}},()=>Promise.resolve());
+ await w.enter();assert.equal(await w.setMini(true),false);assert.equal(w.miniActive(),false);
+ assert.equal(h.top,false);assert.equal(h.active,true);assert.deepEqual(h.min,{w:800,h:450});
+ await w.exit();assert.equal(h.active,false);
+});

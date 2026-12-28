@@ -2,6 +2,7 @@ package mpvbridge
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
@@ -462,11 +463,67 @@ func (c *controller) command(cmd command) error {
 		return fmt.Errorf("unsupported desktop playback command")
 	}
 }
+
+// The AppKit WebView can be detached briefly during fullscreen transitions.
+var nativeWindowNotReady = errors.New("Native WebView window not ready")
+var nativeWindowCancelled = errors.New("Native playback cancelled")
+
+// Retry only the typed transient window-attachment failure, not missing
+// libraries, renderer errors, bad media or any other init error. Open cleans
+// up a failed engine. The old session's cancellation interrupts the wait.
+func openWithWindowRetry(open func() (*Engine, error), stop <-chan struct{}, timeout, interval time.Duration) (*Engine, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		select {
+		case <-stop:
+			return nil, nativeWindowCancelled
+		default:
+		}
+		e, err := open()
+		if err == nil {
+			select {
+			case <-stop:
+				e.Close()
+				return nil, nativeWindowCancelled
+			default:
+				return e, nil
+			}
+		}
+		if !errors.Is(err, nativeWindowNotReady) {
+			return nil, err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, err
+		}
+		wait := interval
+		if remaining < wait {
+			wait = remaining
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-stop:
+			timer.Stop()
+			return nil, nativeWindowCancelled
+		case <-timer.C:
+		}
+	}
+}
+
 func (m *Manager) run(s *session) {
 	m.send(s, "preparing", "")
-	e, err := Open(s.library, false, s.start)
+	e, err := openWithWindowRetry(func() (*Engine, error) {
+		return Open(s.library, false, s.start)
+	}, s.stop, 2500*time.Millisecond, 100*time.Millisecond)
 	if err != nil {
-		m.send(s, "failed", "桌面 libmpv 初始化失败："+err.Error())
+		if errors.Is(err, nativeWindowCancelled) {
+			return
+		}
+		if errors.Is(err, nativeWindowNotReady) {
+			m.send(s, "failed", "桌面播放窗口暂未就绪，请重试")
+		} else {
+			m.send(s, "failed", "桌面 libmpv 初始化失败："+err.Error())
+		}
 		return
 	}
 	defer e.Close()

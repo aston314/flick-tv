@@ -4,7 +4,7 @@ package mpvbridge
 
 /*
 #cgo darwin CFLAGS: -fblocks
-#cgo darwin LDFLAGS: -framework Cocoa -framework OpenGL
+#cgo darwin LDFLAGS: -framework Cocoa -framework OpenGL -framework WebKit
 #cgo windows LDFLAGS: -luser32 -lgdi32
 #include <stdlib.h>
 #include "native.h"
@@ -41,7 +41,11 @@ func Open(path string, headless bool, start float64) (*Engine, error) {
 	}
 	p := C.flick_mpv_open(library, head, at, &errbuf[0], C.int(len(errbuf)))
 	if p == nil {
-		return nil, errors.New(C.GoString(&errbuf[0]))
+		message := C.GoString(&errbuf[0])
+		if message == nativeWindowNotReady.Error() {
+			return nil, nativeWindowNotReady
+		}
+		return nil, errors.New(message)
 	}
 	return &Engine{ptr: p}, nil
 }

@@ -3,6 +3,7 @@
 // macOS native video under the transparent Wails WKWebView.
 #import <Cocoa/Cocoa.h>
 #import <OpenGL/OpenGL.h>
+#import <WebKit/WebKit.h>
 #import <OpenGL/gl3.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -46,6 +47,42 @@ static void update(void *opaque){
     // main queue before freeing the render context and native handle.
     dispatch_async(dispatch_get_main_queue(),^{if(view.player)[view setNeedsDisplay:YES];});
 }
+// Wails uses a WailsWebView subclass of WKWebView. Focus can temporarily
+// disappear during a Spaces/fullscreen transition, and a focused window may
+// be an alert. Resolve the actual attached Wails view, never an arbitrary
+// window's content view. All AppKit access occurs on the main queue.
+static NSView *find_wails_view(NSView *root, NSWindow *window, Class wailsClass) {
+    if(!root||!wailsClass)return nil;
+    if([root isKindOfClass:wailsClass] && root.window==window && root.superview &&
+        root.frame.size.width>0 && root.frame.size.height>0)return root;
+    for(NSView *child in root.subviews){
+        NSView *found=find_wails_view(child,window,wailsClass);
+        if(found)return found;
+    }
+    return nil;
+}
+static NSView *flick_webview(void){
+    Class wailsClass=NSClassFromString(@"WailsWebView");
+    if(!wailsClass || ![wailsClass isSubclassOfClass:[WKWebView class]])return nil;
+    // Prefer the application's focused main WebView, but it is not required
+    // to be key/main while AppKit moves that same window between Spaces.
+    NSWindow *preferred=NSApp.mainWindow;
+    NSView *view=find_wails_view(preferred.contentView,preferred,wailsClass);
+    if(view)return view;
+    preferred=NSApp.keyWindow;
+    view=find_wails_view(preferred.contentView,preferred,wailsClass);
+    if(view)return view;
+    NSView *candidate=nil;
+    for(NSWindow *window in NSApp.windows){
+        if(window.isMiniaturized || !window.isVisible)continue;
+        view=find_wails_view(window.contentView,window,wailsClass);
+        if(!view)continue;
+        // No guessing if multiple unfocused Wails windows ever exist.
+        if(candidate && candidate!=view)return nil;
+        candidate=view;
+    }
+    return candidate;
+}
 int flick_surface_prepare(flick_mpv*p,char*error,int n){
     if(flick_api.set_option_string(p->handle,"vo","libmpv")<0){
         snprintf(error,n,"libmpv renderer unavailable");return 0;
@@ -55,19 +92,19 @@ int flick_surface_prepare(flick_mpv*p,char*error,int n){
 int flick_surface_attach(flick_mpv*p,char*error,int n){
     __block int ok=0;
     on_main(^{
-        NSWindow *window=NSApp.mainWindow ?: NSApp.keyWindow;
-        NSView *parent=window.contentView;
+        NSView *webview=flick_webview();
+        NSView *parent=webview.superview;
         if(!parent){snprintf(error,n,"Native WebView window not ready");return;}
         NSOpenGLPixelFormatAttribute attrs[]={NSOpenGLPFAOpenGLProfile,NSOpenGLProfileVersion3_2Core,NSOpenGLPFAAccelerated,NSOpenGLPFADoubleBuffer,NSOpenGLPFAColorSize,24,0};
         NSOpenGLPixelFormat *format=[[NSOpenGLPixelFormat alloc]initWithAttributes:attrs];
         if(!format){snprintf(error,n,"Could not create OpenGL pixel format");return;}
-        FlickMPVView *view=[[FlickMPVView alloc]initWithFrame:parent.bounds pixelFormat:format];
+        FlickMPVView *view=[[FlickMPVView alloc]initWithFrame:webview.frame pixelFormat:format];
         [format release];
         if(!view){snprintf(error,n,"Could not create native video view");return;}
         [view setWantsBestResolutionOpenGLSurface:YES];
         [view setAutoresizingMask:NSViewWidthSizable|NSViewHeightSizable];
         view.player=p;
-        [parent addSubview:view positioned:NSWindowBelow relativeTo:nil];
+        [parent addSubview:view positioned:NSWindowBelow relativeTo:webview];
         p->surface=(__bridge void*)view;
         [[view openGLContext] makeCurrentContext];
         GLint interval=1;

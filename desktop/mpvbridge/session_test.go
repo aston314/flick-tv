@@ -2,6 +2,7 @@ package mpvbridge
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -151,4 +152,56 @@ func TestNativeDecodeFixture(t *testing.T) {
 	wait(func() bool { return yes(e.Get("pause")) })
 	raw, _ := json.Marshal(tracks)
 	t.Logf("native libmpv decoded silent fixture with subtitle tracks: %s", raw)
+}
+
+func TestWindowRetryOnlyRetriesTransientAttachment(t *testing.T) {
+	stop := make(chan struct{})
+	attempts := 0
+	engine := &Engine{}
+	got, err := openWithWindowRetry(func() (*Engine, error) {
+		attempts++
+		if attempts < 3 {
+			return nil, nativeWindowNotReady
+		}
+		return engine, nil
+	}, stop, time.Second, time.Millisecond)
+	if err != nil || got != engine || attempts != 3 {
+		t.Fatalf("retry result %v %v after %d attempts", got, err, attempts)
+	}
+	attempts = 0
+	bad := errors.New("renderer initialization failed")
+	got, err = openWithWindowRetry(func() (*Engine, error) {
+		attempts++
+		return nil, bad
+	}, stop, time.Second, time.Millisecond)
+	if got != nil || !errors.Is(err, bad) || attempts != 1 {
+		t.Fatalf("non-window failure retried: %v %v %d", got, err, attempts)
+	}
+}
+
+func TestWindowRetryStopsOnCancellationAndTimeout(t *testing.T) {
+	stop := make(chan struct{})
+	attempts := 0
+	_, err := openWithWindowRetry(func() (*Engine, error) {
+		attempts++
+		close(stop)
+		return nil, nativeWindowNotReady
+	}, stop, time.Second, time.Second)
+	if !errors.Is(err, nativeWindowCancelled) || attempts != 1 {
+		t.Fatalf("cancel: %v after %d attempts", err, attempts)
+	}
+	_, err = openWithWindowRetry(func() (*Engine, error) {
+		t.Fatal("cancelled session opened mpv")
+		return nil, nil
+	}, stop, time.Second, time.Millisecond)
+	if !errors.Is(err, nativeWindowCancelled) {
+		t.Fatal(err)
+	}
+	stop = make(chan struct{})
+	_, err = openWithWindowRetry(func() (*Engine, error) {
+		return nil, nativeWindowNotReady
+	}, stop, 5*time.Millisecond, time.Millisecond)
+	if !errors.Is(err, nativeWindowNotReady) {
+		t.Fatalf("timeout: %v", err)
+	}
 }

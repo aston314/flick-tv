@@ -463,3 +463,5 @@
 .desktop-host .episode-trim-mark-content { gap: 7px; }
 .desktop-host .episode-trim-mark-content .player-icon { flex-basis: 17px; width: 17px; height: 17px; }
 .desktop-host .episode-trim-footer { font-size: 12px; padding: 7px 12px 9px; }
+
+.desktop-host .player-menu .subtitle-action-note { font-size:12px; }

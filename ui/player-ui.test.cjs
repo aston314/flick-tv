@@ -517,6 +517,28 @@ test('subtitle selection groups only real tracks, distinguishes selection, and o
   assert.equal(focused,'embedded-subtitle-off');
 });
 
+test('cached embedded subtitle remains selected despite external rendering and hidden overlay', () => {
+  const panel={hidden:true,innerHTML:''};let focused='';
+  const player=Object.assign(Object.create(Player.prototype),{
+    menu:'',menuGeneration:0,subtitleTracks:[{id:7,cached:true,selected:true},{id:8,cached:true,selected:false}],downloadedSubtitles:[{id:'ext',name:'External English'}],item:{title:'Fixture',torrentId:'a'.repeat(40)},
+    overlay:{visible:false,delay:0},cachedSubtitleTrack:7,externalSubtitleActive:true,activeDownloadId:null,subtitleName:'内置英语',
+    root:{querySelector:()=>panel},options:{escape:String,focus:id=>{focused=id;return true;},preferences:()=>({subtitleLanguages:'eng',subtitleSize:28})},
+    trackLabel:()=> '内置英语',bindMenu(){},showControls(){}
+  });
+  player.showMenu('subtitles');
+  assert.match(panel.innerHTML,/data-player-action="cached-subtitle-7"[^>]*aria-pressed="true"/);
+  assert.match(panel.innerHTML,/data-player-action="cached-subtitle-8"[^>]*aria-pressed="false"/);
+  assert.match(panel.innerHTML,/data-player-action="downloaded-subtitle-0"[^>]*aria-pressed="false"/);
+  assert.match(panel.innerHTML,/data-player-action="embedded-subtitle-off"[^>]*aria-pressed="false"/);
+  assert.match(panel.innerHTML,/取消当前字幕选择/);assert.match(panel.innerHTML,/恢复显示已选字幕/);
+  assert.equal((panel.innerHTML.match(/class="selection-icon"/g)||[]).length,1);assert.equal(focused,'cached-subtitle-7');
+  assert.equal(player.showMenu('subtitles',true),false,'no identical DOM rebuild on passive refresh');
+  player.cachedSubtitleTrack=8;player.showMenu('subtitles');assert.equal(focused,'cached-subtitle-8');
+  assert.match(panel.innerHTML,/data-player-action="cached-subtitle-8"[^>]*aria-pressed="true"/);
+  player.cachedSubtitleTrack=null;player.externalSubtitleActive=false;player.subtitleName='';player.subtitleTracks=[];player.showMenu('subtitles');
+  assert.match(panel.innerHTML,/data-player-action="embedded-subtitle-off"[^>]*aria-pressed="true"/);assert.equal(focused,'embedded-subtitle-off');
+});
+
 test('identified videos only ask for language and send IMDb episode context without keyword input', () => {
   const results=subtitleResults(),panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
   const requests=[];

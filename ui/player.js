@@ -1543,6 +1543,23 @@
   Player.prototype.returnToSubtitleSettings = function (focus) {
     this.showMenu('subtitle-settings'); this.options.focus(focus);
   };
+  // An embedded track extracted to our WebView cache still is an embedded
+  // subtitle. externalSubtitleActive describes the renderer, not its identity.
+  Player.prototype.isEmbeddedTrackSelected = function (track) {
+    if (this.cachedSubtitleTrack != null) return !!track.cached && Number(track.id) === Number(this.cachedSubtitleTrack);
+    if (this.externalSubtitleActive) return false;
+    return !!track.selected;
+  };
+  Player.prototype.isDownloadedTrackSelected = function (track) {
+    return this.cachedSubtitleTrack == null && this.externalSubtitleActive && this.activeDownloadId != null && this.activeDownloadId === track.id;
+  };
+  Player.prototype.subtitleMenuEntry = function () {
+    var downloaded = -1, rows = this.downloadedSubtitles || [];
+    for (var i = 0; i < rows.length; i += 1) if (this.isDownloadedTrackSelected(rows[i])) { downloaded = i; break; }
+    if (downloaded >= 0) return 'downloaded-subtitle-' + downloaded;
+    var embedded = (this.subtitleTracks || []).filter(this.isEmbeddedTrackSelected.bind(this))[0];
+    return embedded ? (embedded.cached ? 'cached-subtitle-' : 'embedded-subtitle-') + embedded.id : 'embedded-subtitle-off';
+  };
   Player.prototype.showMenu = function (name, refreshing) {
     this.cancelSubtitleDownload();
     var self = this, b = this.button.bind(this), e = this.options.escape, body = '', title = '';
@@ -1605,12 +1622,12 @@
         var label = self.trackLabel(track);
         var action = (track.cached ? 'cached-subtitle-' : 'embedded-subtitle-') + track.id;
         var preview = window.FlickTrackLabels && window.FlickTrackLabels.preview ? window.FlickTrackLabels.preview(track,self.uiLocale()) : '';
-        return choice(action, '<span class="subtitle-track-label">' + e(label) + '</span>' + (preview ? '<span class="subtitle-track-preview" dir="auto">' + e(preview) + '</span>' : ''), action,track.selected && !self.externalSubtitleActive);
+        return choice(action, '<span class="subtitle-track-label">' + e(label) + '</span>' + (preview ? '<span class="subtitle-track-preview" dir="auto">' + e(preview) + '</span>' : ''), action,self.isEmbeddedTrackSelected(track));
       }).join('');
       var downloadedBody = downloaded.map(function (sub,i) {
-        return choice('downloaded-subtitle-' + i,e(sub.track ? self.trackLabel(sub.track) + (sub.release ? ' · ' + sub.release : '') : sub.name),'downloaded-subtitle-' + i,self.externalSubtitleActive && self.activeDownloadId === sub.id);
+        return choice('downloaded-subtitle-' + i,e(sub.track ? self.trackLabel(sub.track) + (sub.release ? ' · ' + sub.release : '') : sub.name),'downloaded-subtitle-' + i,self.isDownloadedTrackSelected(sub));
       }).join('');
-      body = b('embedded-subtitle-off', '关闭字幕', 'embedded-subtitle-off');
+      body = choice('embedded-subtitle-off', '<span class="subtitle-track-label">关闭字幕</span><span class="subtitle-action-note">取消当前字幕选择</span>', 'embedded-subtitle-off', this.subtitleMenuEntry() === 'embedded-subtitle-off' && !this.externalSubtitleActive && !this.subtitleName);
       if (embeddedBody) body += menuGroup('内置字幕', embeddedBody);
       if (downloadedBody) body += menuGroup('已下载字幕', downloadedBody);
       var readingEmbedded = !embedded.length && this.item.torrentId && this.passiveState !== 'unsupported-container' && this.passiveState !== 'ready';
@@ -1618,7 +1635,7 @@
       else if (!embedded.length && !downloaded.length) body += '<p class="menu-note">暂无可选字幕，可从控制栏的下载图标查找。</p>';
       if (this.passiveState === 'unsupported-container') body += '<p class="menu-note">此容器暂不支持缓存字幕抽取，可搜索在线字幕。</p>';
       if ((this.passiveUnsupported || []).length) body += '<p class="menu-note">' + this.passiveUnsupported.map(function (track) { return e((track.title || track.language || track.codec) + '：' + track.reason); }).join('；') + '</p>';
-      body += '<div class="menu-divider"></div>' + b('subtitle-toggle', this.overlay.visible ? '隐藏字幕' : '显示字幕', 'subtitle-toggle');
+      body += '<div class="menu-divider"></div>' + b('subtitle-toggle', '<span class="subtitle-track-label">' + (this.overlay.visible ? '隐藏字幕' : '显示字幕') + '</span><span class="subtitle-action-note">' + (this.overlay.visible ? '暂时不显示，保留已选字幕' : '恢复显示已选字幕') + '</span>', 'subtitle-toggle');
     } else if (name === 'subtitle-settings') {
       title = '字幕设置';
       var translation=this.translator,modeLabel={off:'关闭',bilingual:'双语字幕',translated:'仅显示译文'}[translation.mode] || '关闭';
@@ -1665,16 +1682,13 @@
     if(name==='subtitle-settings' || this.subtitleSettingsParent())body+='<p class="menu-note" role="status" aria-live="polite" data-subtitle-preferences-status></p>'+b('subtitle-preferences-retry','重试保存','subtitle-preferences-retry','hidden data-subtitle-preferences-retry');
     var panel = this.root.querySelector('.player-menu'); panel.hidden = false;
     if (panel.classList) panel.classList.toggle('episode-trim-panel', name === 'episode-trim');
-    panel.innerHTML = this.menuHTML(title, body);
+    var markup = this.menuHTML(title, body);
+    if (name === 'subtitles' && refreshing && this.subtitleMenuMarkup === markup) return false;
+    this.subtitleMenuMarkup = name === 'subtitles' ? markup : '';
+    panel.innerHTML = markup;
     this.bindMenu();
     var entry = 'menu-back';
-    if (name === 'subtitles') {
-      entry = 'embedded-subtitle-off';
-      var activeEmbedded = (this.subtitleTracks || []).filter(function(track){return track.selected;})[0];
-      var activeDownloaded = (this.downloadedSubtitles || []).map(function(sub){return sub.id;}).indexOf(this.activeDownloadId);
-      if (this.externalSubtitleActive && activeDownloaded >= 0) entry = 'downloaded-subtitle-' + activeDownloaded;
-      else if (!this.externalSubtitleActive && activeEmbedded) entry = (activeEmbedded.cached ? 'cached-subtitle-' : 'embedded-subtitle-') + activeEmbedded.id;
-    }
+    if (name === 'subtitles') entry = this.subtitleMenuEntry();
     else if (name === 'subtitle-settings') entry = 'subtitle-setting-language';
     else if (name === 'subtitle-language') entry = 'subtitle-language-' + preferred;
     else if(name==='subtitle-size')entry='subtitle-size';
@@ -1896,7 +1910,7 @@
     var canceledEpisodeResolve = this.menu === 'episodes' && !!this.episodeResolveRequest;
     var resumeAfterCancel = this.menu === 'episodes' ? this.cancelEpisodeResolve() : false;
     this.cancelSubtitleDownload();
-    this.menu = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
+    this.menu = ''; this.subtitleMenuMarkup = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
     this.options.persistPreferences(); this.options.focus(this.menuReturnFocus || 'player-toggle'); this.menuReturnFocus = ''; this.showControls();
     if (resumeAfterCancel && this.model.phase === 'paused') this.toggle();
     else if (canceledEpisodeResolve) this.render();
@@ -2080,14 +2094,15 @@
     if (/^embedded-subtitle-\d+$/.test(focus || '')) {
       var nativeId = Number(focus.slice('embedded-subtitle-'.length));
       var native = (this.nativeSubtitleTracks || []).filter(function (t) { return Number(t.id) === nativeId; })[0];
-      if (native && Number(native.sourceId)) {
-        var cached = (this.passiveTracks || []).filter(function (t) { return Number(t.id) === Number(native.sourceId); })[0];
+      if (native) {
+        var cached = Number(native.sourceId) ? (this.passiveTracks || []).filter(function (t) { return Number(t.id) === Number(native.sourceId); })[0] : null;
+        cached = cached || this.cachedForNativeSubtitle(native);
         if (cached) focus = 'cached-subtitle-' + cached.id;
       }
     }
-    this.showMenu('subtitles',true);
+    if (this.showMenu('subtitles',true) === false) return;
     body = panel && panel.querySelector('.menu-body'); if (body) body.scrollTop = scroll;
-    if (focus) this.options.focus(focus);
+    if (!focus || this.options.focus(focus) === false) this.options.focus(this.subtitleMenuEntry());
   };
   Player.prototype.normalizeNativeTracks = function () {
     if (!this.item || !this.options.request) return;

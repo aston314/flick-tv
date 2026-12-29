@@ -320,6 +320,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .player-diagnostic-row strong { flex: 0 0 106px; color: var(--muted); font-weight: 500; }
 .player-diagnostic-row span { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 .subtitle-track-label { display: block; overflow-wrap: break-word; line-height: 1.45; }
+.subtitle-action-note { display:block; margin-top:3px; color:var(--muted); font-size:14px; line-height:1.4; text-align:left; }
 .subtitle-track-preview { display: block; max-width: 100%; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.5; color: var(--muted); text-align: start; }
 .menu-label { display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 16px; margin-bottom: 8px; }
 .menu-label input:not([type="range"]) { padding: 10px 12px; border: 1px solid rgba(185,199,255,.25); border-radius: 8px; color: var(--text); background: var(--panel-2); font: inherit; }

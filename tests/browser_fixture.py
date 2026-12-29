@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False}
+control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -117,6 +117,9 @@ class Handler(SimpleHTTPRequestHandler):
   if re.fullmatch(r'/api/catalog/tv/\d+/progress',p):
    entry={'season':2,'episode':7,'position':450,'duration':900,'progress':.5,'updatedAt':10}
    return self.send_json({'latest':entry,'episodes':{'7':entry} if q.get('season')==['2'] else {}})
+  if p=='/api/subtitles/embedded' and control['cachedSubtitles']:
+   tracks=[{'id':73,'uid':'fixture73','language':'eng','lang_bcp47':'en','title':'Test B','codec':'S_TEXT/UTF8','supported':True,'sample_line':control['cachedPreview']},{'id':74,'uid':'fixture74','language':'jpn','lang_bcp47':'ja','title':'Fixture Japanese','codec':'S_TEXT/UTF8','supported':True}]
+   return self.send_json({'documentId':'fixture-subtitles','revision':1,'state':'ready','tracks':tracks,'cues':[]})
   if p=='/api/history':return self.send_json({'items':[],'epoch':0})
   if p.startswith('/api/'):return self.send_json({'items':[],'platforms':[]})
   return self.send_error(404)

@@ -551,6 +551,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await select('[data-focus="player-mini"]');await wait('!document.querySelector(".player-layer").classList.contains("desktop-mini-player")&&window.fixtureFullscreen.active&&!window.fixtureMini.top');
       await resize(800,450);
       assert.equal(await ev('window.fixtureMPVCalls.filter(c=>c.name==="open"||c.name==="close").length'),nativeBefore,'restore preserves native session');
+      // Real menu, actual fixture cache handoff: the chosen container subtitle
+      // stays marked even when the renderer uses extracted text instead of MPV.
+      await control({cachedSubtitles:true});
+      await select('[data-focus="player-subtitles"]');
+      await wait('!!document.querySelector("[data-focus=cached-subtitle-73][aria-pressed=true] .selection-icon")');
+      await focus('[data-focus="cached-subtitle-73"]');
+      assert.equal(await ev('document.querySelector("[data-focus=embedded-subtitle-off]").textContent.includes("取消当前字幕选择")'),true);
+      assert.equal(await ev('document.querySelector("[data-focus=subtitle-toggle]").textContent.includes("暂时不显示，保留已选字幕")'),true);
+      await control({cachedPreview:'New preview'});
+      await wait('document.querySelector("[data-focus=cached-subtitle-73]").textContent.includes("New preview")');
+      assert.equal(await active(),'cached-subtitle-73','passive preview refresh keeps focused track');
+      await select('[data-focus="cached-subtitle-74"]');
+      await select('[data-focus="player-subtitles"]');
+      assert.equal(await active(),'cached-subtitle-74');
+      assert.equal(await ev('!!document.querySelector("[data-focus=cached-subtitle-74][aria-pressed=true] .selection-icon")'),true);
+      await select('[data-focus="subtitle-toggle"]');await select('[data-focus="player-subtitles"]');
+      assert.equal(await ev('!!document.querySelector("[data-focus=cached-subtitle-74][aria-pressed=true] .selection-icon")'),true,'hidden retains selection');
+      await select('[data-focus="embedded-subtitle-off"]');await select('[data-focus="player-subtitles"]');
+      assert.equal(await ev('!!document.querySelector("[data-focus=embedded-subtitle-off][aria-pressed=true] .selection-icon")'),true);
+      await snap('desktop-subtitle-selection-off');
+      await back();await control({cachedSubtitles:false});
       await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
       await wait('!document.querySelector(".player-panel")&&window.fixtureFullscreen.exit===2');
       assert.deepEqual(await ev('window.fixtureFullscreen'),{enter:2,exit:2,active:false},'Esc restores browsing window');
@@ -832,6 +853,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector("[data-update-download]").textContent.includes("已取消")');
     assert.equal(await ev('document.querySelector(".update-badge").hidden'),false);
     await checkLibraryBadges();await checkLibraryTypes();
+    // TV viewport uses the production menu, CSS and D-pad router with a
+    // synthetic selected cached track. Never claim physical-device playback.
+    await ev(`(()=>{const root=document.createElement('div');root.className='player-layer is-fullscreen';root.innerHTML='<div class="player-panel"><div class="player-menu"></div></div>';document.getElementById('stage').appendChild(root);const p=Object.assign(Object.create(FlickPlayer.prototype),{root,android:true,menu:'',menuGeneration:0,subtitleTracks:[{id:73,cached:true,selected:true,language:'eng',sample_line:'Synthetic preview'}],cachedSubtitleTrack:73,externalSubtitleActive:true,activeDownloadId:null,subtitleName:'英语',downloadedSubtitles:[],item:{title:'Fixture',torrentId:'a'.repeat(40)},overlay:{visible:true,delay:0},options:{escape:String,focus(id){const n=root.querySelector('[data-focus="'+id+'"]');if(!n)return false;n.focus({preventScroll:true});n.scrollIntoView({block:'nearest'});return true;},preferences:()=>({subtitleSize:28})},showControls(){},updateTranslationStatus(){},updateSubtitlePreferencesStatus(){}});window.subtitleMenuFixture=p;p.showMenu('subtitles');})()`);
+    assert.equal(await active(),'cached-subtitle-73');
+    assert.equal(await ev('!!document.querySelector("[data-focus=cached-subtitle-73][aria-pressed=true] .selection-icon")'),true);
+    await ev('window.subtitleMenuFixture.moveFocus(document.activeElement,"up")');
+    assert.equal(await active(),'embedded-subtitle-off');
+    assert.equal(await ev('!!document.querySelector("[data-focus=cached-subtitle-73][aria-pressed=true] .selection-icon")'),true,'moving focus never clears track selection');
+    assert.equal(await ev('document.querySelector("[data-focus=embedded-subtitle-off]").textContent.includes("取消当前字幕选择")'),true);
+    await ev('window.subtitleMenuFixture.moveFocus(document.activeElement,"down");window.subtitleMenuFixture.moveFocus(document.activeElement,"down")');
+    assert.equal(await active(),'subtitle-toggle');
+    assert.equal(await ev('document.querySelector("[data-focus=subtitle-toggle]").textContent.includes("暂时不显示，保留已选字幕")'),true);
+    await snap('tv-subtitle-selection');await ev('window.subtitleMenuFixture.root.remove();delete window.subtitleMenuFixture');
     assert.deepEqual(errors,[],'uncaught browser exceptions');
     console.log(width+'x'+height+' passed',JSON.stringify(final));
   } catch(error) {

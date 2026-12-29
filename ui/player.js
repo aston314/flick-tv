@@ -178,7 +178,7 @@
       speed: '<path d="M4.9 19a9 9 0 1 1 14.2 0"/><path d="m12 13 4-5M7 17h10"/>',
       subtitles: '<path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M6 11h5m2 0h5M6 15h3m2 0h7"/>',
       subtitleDownload: '<path d="M13 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M6 9h4m3 0h5M6 13h7M19 13v8m-3-3 3 3 3-3"/>',
-      subtitleSettings: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9h12M6 15h12M9 7v4m6 2v4"/>',
+      subtitleSettings: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9H8a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2M18 9h-2a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2"/>',
       back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
       more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
       fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/>',
@@ -1570,8 +1570,7 @@
       } else body += '<p class="menu-note">' + (qualities.length === 1 || this.videoResolution ? '当前线路仅提供这一种画质，可返回资源列表更换线路。' : this.native ? Loading.inline('正在读取可用画质…') : '浏览器预览暂不支持切换画质。') + '</p>';
     } else if (name === 'more') {
       title = '播放选项';
-      var playContext = this.item.subtitleContext || {};
-      var queueAction = this.item.onlinePlayback ? (playContext.kind === 'tv' ? '' : b('menu-current-movie', '当前影片', 'episodes')) : b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue');
+      var queueAction = this.item.onlinePlayback ? '' : b('menu-queue', '播放列表 · ' + this.queue.length + ' 个视频', 'menu-queue');
       body = b('menu-audio', '音轨与音量', 'menu-audio') + b('menu-chapters', '章节', 'menu-chapters') + queueAction +
         (this.native && this.item.player === 'media3' ? b('menu-playback-diagnostics', '播放诊断', 'menu-playback-diagnostics') : '') +
         b('menu-ab', this.loopA == null ? '设置 A 点' : this.loopB == null ? '设置 B 点' : '清除 A–B 循环', 'loop-ab') + b('menu-repeat', '单集循环：' + (this.repeat ? '开' : '关'), 'repeat') + (!this.desktop && !this.android && this.video && this.video.requestPictureInPicture ? b('menu-pip', '画中画', 'pip') : '');

@@ -301,6 +301,26 @@ test('Android menus start on an action and Back closes menu then player; browser
  player.android=false;assert.match(player.menuHTML('速度',''),/data-player-action="menu-close"/);
 });
 
+test('online More menu omits current-film button and retains torrent playlist',()=>{
+ for (const android of [true,false]) {
+  for (const kind of ['movie','tv']) {
+   const first={getAttribute:()=> 'menu-audio'},panel={hidden:true,innerHTML:'',querySelector:()=>first};
+   const player=Object.assign(Object.create(Player.prototype),{android,item:{id:'clip',onlinePlayback:{},subtitleContext:{kind,tmdbId:42,season:1,episode:1},player:'media3'},native:true,queue:[{id:'clip'}],menu:'',menuGeneration:0,model:{},root:{querySelector:()=>panel},options:{focus(){},escape:String},bindMenu(){},showControls(){}});
+   player.showMenu('more');
+   assert.doesNotMatch(panel.innerHTML,/data-focus="menu-current-movie"|data-focus="menu-queue"|当前影片/);
+   assert.match(panel.innerHTML,/data-focus="menu-audio"/);
+   assert.match(panel.innerHTML,/data-focus="menu-chapters"/);
+   assert.match(panel.innerHTML,/data-focus="menu-playback-diagnostics"/);
+   assert.match(panel.innerHTML,/data-focus="menu-repeat"/);
+   assert.equal(player.isEpisodePlayback(),kind==='tv');
+   player.item.onlinePlayback=null;player.item.torrentId='hash';player.queue.push({id:'next'});
+   player.showMenu('more');
+   assert.match(panel.innerHTML,/data-focus="menu-queue"/);
+   assert.match(panel.innerHTML,/播放列表 · 2 个视频/);
+  }
+ }
+});
+
 test('an Android menu without actions has a focused reading region that scrolls with the remote',()=>{
  const attrs={},body={scrollTop:0,clientHeight:200,classList:{add(){}},setAttribute:(k,v)=>attrs[k]=v,getAttribute:k=>attrs[k]};
  const panel={hidden:true,innerHTML:'',querySelector:s=>s==='.menu-body'?body:null};let focused='';
@@ -522,7 +542,7 @@ test('subtitle settings has one direct icon and retains its own return focus', (
     options:{escape:String,focus:id=>focused=id,preferences:()=>({subtitleLanguages:'eng',subtitleSize:31,subtitleOrder:'original-first'})},bindMenu(){},showControls(){},searchSubtitles(){searches++;}
   });
   const icon=player.button('settings','字幕设置','subtitle-settings');
-  assert.match(icon,/data-icon="subtitleSettings"/);assert.match(icon,/aria-label="字幕设置"/);assert.doesNotMatch(icon,/title=|player-control-hint/);
+  assert.match(icon,/data-icon="subtitleSettings"/);assert.match(icon,/<svg viewBox="0 0 24 24"/);assert.match(icon,/M10 9H8.*M18 9h-2/);assert.doesNotMatch(icon,/<text|>CC</);assert.match(icon,/aria-label="字幕设置"/);assert.doesNotMatch(icon,/title=|player-control-hint/);
   player.action('subtitle-settings');
   assert.equal(player.menuReturnFocus,'player-subtitle-settings');
   for(const text of ['字幕语言：英语','字幕大小：31','字幕翻译：双语字幕','翻译为：简体中文','原文在上 · 译文在下'])assert.ok(panel.innerHTML.includes(text),text);

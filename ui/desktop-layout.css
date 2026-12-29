@@ -39,7 +39,7 @@
 .desktop-host.sidebar-icons .nav-glyph { flex-basis:22px; width:22px; height:22px; margin-right:0; }
 .desktop-host .nav-settings { padding-top:12px; }
 .desktop-host .nav-list .nav-item:focus, .desktop-host .nav-list .nav-item.is-focused { box-shadow:0 0 0 2px var(--cyan); }
-.desktop-host .focusable:focus, .desktop-host .focusable.is-focused { box-shadow:0 0 0 1px var(--bg),0 0 0 3px var(--cyan); }
+.desktop-host .focusable:focus, .desktop-host .focusable.is-focused { box-shadow:0 0 0 2px var(--cyan); }
 .desktop-host .catalog-card:focus, .desktop-host .catalog-card.is-focused,
 .desktop-host .library-grid .media-card:focus, .desktop-host .library-grid .media-card.is-focused,
 .desktop-host .catalog-tv-more-card:focus, .desktop-host .catalog-tv-more-card.is-focused,

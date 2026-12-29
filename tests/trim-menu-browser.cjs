@@ -24,6 +24,12 @@ const ui=path.resolve(__dirname,'../ui');
  assert.equal(await page.locator('.episode-trim-value').first().innerText(),'02:15');
  assert.equal(await page.locator('.episode-trim-value').last().innerText(),'20:00');
  assert.equal(await page.locator('.episode-trim-mark-content svg').count(),2);
+ // Real rendered button focus follows the existing corner radius and is flush.
+ const ring=await page.evaluate(()=>{const n=document.activeElement,c=getComputedStyle(n);return {shadow:c.boxShadow,border:c.borderTopColor,radius:c.borderTopLeftRadius};});
+ assert.match(ring.shadow,new RegExp('^rgb\\(113, 217, 233\\) 0px 0px 0px '+(desktop?'2':'4')+'px$'));
+ assert.equal(ring.border,'rgba(0, 0, 0, 0)');
+ assert.notEqual(ring.radius,'0px');
+
  for(const direction of ['right','left']) await page.evaluate(d=>trimPlayer.moveFocus(document.activeElement,d),direction);
  assert.equal(await page.locator('.episode-trim-value').first().innerText(),'02:15');
  await page.evaluate(()=>trimPlayer.moveFocus(document.activeElement,'down'));

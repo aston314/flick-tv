@@ -32,3 +32,14 @@ test('focus rings and border suppression switch immediately without lingering on
  assert.match(css,/\.media-card\s*\{ border-color: var\(--line\); transition: transform \.16s ease; \}/);
  assert.match(css,/\.transfer-row\s*\{ transition: background \.15s ease; \}/);
 });
+
+test('TV and desktop ordinary controls use a flush single-layer cyan ring',()=>{
+ const desktop=require('node:fs').readFileSync(require.resolve('./desktop-layout.css'),'utf8');
+ const tvRings=[...css.matchAll(/\.focusable:focus, \.focusable\.is-focused\s*\{([^}]+)\}/g)];
+ assert.equal(tvRings.length,2);
+ for(const rule of tvRings) assert.match(rule[1],/box-shadow: 0 0 0 4px var\(--cyan\);/);
+ assert.match(desktop,/\.desktop-host \.focusable:focus, \.desktop-host \.focusable\.is-focused\s*\{ box-shadow:0 0 0 2px var\(--cyan\); \}/);
+ assert.match(css,/\.player-button\.focusable:focus, \.player-button\.focusable\.is-focused,/);
+ assert.match(css,/\.downloader-endpoint:focus-within \{[^}]*box-shadow: 0 0 0 4px var\(--cyan\);/);
+ assert.match(css,/\.catalog-person:focus \.catalog-person-photo,[^{}]*\{ box-shadow: 0 0 0 3px var\(--bg\),0 0 0 7px var\(--cyan\);/);
+});

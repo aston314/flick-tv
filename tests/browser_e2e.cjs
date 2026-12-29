@@ -512,6 +512,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.equal(await active(),'subtitle-setting-language');
       assert.equal(await ev('Array.from(document.querySelectorAll(".player-menu-group-heading")).map(x=>x.textContent).join("|")'),'字幕显示|字幕翻译');
       await key(20);assert.equal(await active(),'subtitle-setting-size');
+      assert.equal(await ev('getComputedStyle(document.querySelector("[data-focus=subtitle-setting-size]")).boxShadow'),'rgb(113, 217, 233) 0px 0px 0px 2px');
+      assert.equal(await ev('getComputedStyle(document.querySelector("[data-focus=subtitle-setting-size]")).borderTopColor'),'rgba(0, 0, 0, 0)');
       await key(20);assert.equal(await active(),'subtitle-setting-delay');
       await key(20);assert.equal(await active(),'subtitle-setting-translation');
       await snap('desktop-subtitle-settings');
@@ -754,6 +756,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // Settings choices stay in the page, with selection distinct from focus.
     await select('[data-page="settings"]');await checkGutter();
     assert.equal(await active(),'settings-category-display','TV nav OK enters selected category without a second key');
+    assert.equal(await ev('getComputedStyle(document.querySelector("[data-focus=settings-category-display]")).boxShadow'),'rgb(113, 217, 233) 0px 0px 0px 4px');
+    assert.equal(await ev('getComputedStyle(document.querySelector("[data-focus=settings-category-display]")).borderTopColor'),'rgba(0, 0, 0, 0)');
     await key(21);assert.equal(await active(),'nav-settings');
     await key(22);assert.equal(await active(),'settings-category-display');
     await snap('settings-direct-entry');

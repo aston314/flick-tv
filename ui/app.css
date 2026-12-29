@@ -80,7 +80,7 @@ button { font: inherit; color: inherit; }
 .sidebar-icons .nav-item-content { justify-content: center; }
 .sidebar-icons .nav-glyph { flex: 0 0 36px; width: 36px; height: 36px; margin-right: 0; }
 .sidebar-icons .nav-glyph svg { width: 36px; height: 36px; }
-.focusable:focus, .focusable.is-focused { position: relative; z-index: 3; outline: 0; box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--cyan), 0 8px 24px rgba(113,217,233,.32); }
+.focusable:focus, .focusable.is-focused { position: relative; z-index: 3; outline: 0; box-shadow: 0 0 0 4px var(--cyan); }
 .main-area { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 28px var(--content-outer-gutter) 0; overflow: hidden; }
 .topbar { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 0 var(--content-focus-gutter) 8px; }
 .page-heading { display: flex; align-items: center; }
@@ -157,7 +157,7 @@ h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .downloader-endpoint { display: flex; flex: 1; min-width: 0; height: 44px; align-items: center; gap: 5px; padding: 0 10px; border: 1px solid rgba(185,199,255,.16); border-radius: 8px; background: rgba(8,12,26,.7); color: var(--muted); font-size: 18px; white-space: nowrap; }
 .downloader-field > .downloader-endpoint { flex: 1; }
 .downloader-endpoint input { flex: 1; min-width: 0; height: 40px; padding: 5px 2px; border: 0; outline: 0; background: transparent; color: var(--text); }
-.downloader-endpoint:focus-within { border-color: transparent; outline: 0; box-shadow: 0 0 0 2px var(--bg), 0 0 0 6px var(--cyan), 0 8px 22px rgba(0,0,0,.45); }
+.downloader-endpoint:focus-within { border-color: transparent; outline: 0; box-shadow: 0 0 0 4px var(--cyan); }
 .downloader-endpoint:focus-within input.focusable:focus, .downloader-endpoint:focus-within input.focusable.is-focused { outline: 0; box-shadow: none; }
 .downloader-field > input.downloader-port { max-width: 280px; }
 .downloader-field > input:focus, .downloader-field > input.is-focused { border-color: transparent; outline: 0; }
@@ -419,7 +419,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .poster.has-poster:after { display: none; }
 
 .app-shell { background: radial-gradient(ellipse at 78% 0%, rgba(155,140,255,.06), transparent 38%), linear-gradient(120deg, #0a0e1d, #0c1122 52%, #10182e); }
-.focusable:focus, .focusable.is-focused { outline: 0; box-shadow: 0 0 0 2px var(--bg), 0 0 0 6px var(--cyan), 0 8px 22px rgba(0,0,0,.45); }
+.focusable:focus, .focusable.is-focused { outline: 0; box-shadow: 0 0 0 4px var(--cyan); }
 .status-dot { background: var(--cyan); box-shadow: 0 0 12px rgba(113,217,233,.5); }
 .section-heading { margin-top: 24px; }
 .section-heading h2 { letter-spacing: -.02em; }
@@ -469,7 +469,7 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .menu-body .player-button, .menu-body .subtitle-choice { font-size: 18px; line-height: 1.5; }
 .menu-label input:not([type="range"]) { font-size: 18px; }
 .menu-body > .player-button, .menu-heading .player-button { border-color: var(--line); background: var(--panel-2); }
-.menu-body > .player-button.is-focused, .menu-heading .player-button.is-focused { background: var(--panel-3); }
+.menu-body > .player-button.is-focused, .menu-heading .player-button.is-focused, .player-menu-group > .player-button.is-focused { background: var(--panel-3); }
 .subtitle-choice { border: 1px solid var(--line); border-radius: 10px; background: rgba(16,22,42,.8); }
 .subtitle-choice.is-focused { background: var(--panel-3); }
 .subtitle-text { text-shadow: 0 2px 4px #000, 0 0 16px #000, 0 0 28px #000; }
@@ -991,13 +991,14 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .sidebar-icons .nav-item .update-badge { display:inline-flex; }
 .update-dialog h2 { color:var(--text); }
 
-/* A focus ring is distinct from selection. Selected fills, marks and text remain,
-   but a control using the shared focus ring never draws a second colored border. */
+/* Ordinary controls have one flush ring, with no dark separator or duplicate border.
+   Selection fills, marks and text remain. Poster/artwork and slider focus are independent. */
 .catalog-button.focusable:focus, .catalog-button.focusable.is-focused,
 .catalog-search-toggle.focusable:focus, .catalog-search-toggle.focusable.is-focused,
 .settings-option.focusable:focus, .settings-option.focusable.is-focused,
 .regional-option.focusable:focus, .regional-option.focusable.is-focused,
 .transfer-row.focusable:focus, .transfer-row.focusable.is-focused,
+.player-button.focusable:focus, .player-button.focusable.is-focused,
 .episode-choice-list > .player-button.focusable:focus, .episode-choice-list > .player-button.focusable.is-focused {
   border-color: transparent;
 }

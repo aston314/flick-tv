@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False}
+control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -15,10 +15,11 @@ def wait_control(name, desired=True):
   time.sleep(.025)
  return False
 def update_status():
- return {'supported':True,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release'} if control['update'] else None)}
+ platform='macos-arm64' if control['desktop'] else 'android'; name='Flick-v0.1.99-macos-arm64.zip' if control['desktop'] else 'flick-tv-0.1.99-android-arm64-armv7.apk'
+ return {'supported':True,'platform':platform,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release','asset':{'file_name':name,'sha256':'a'*64,'size':100,'download_url':'https://github.com/aston314/flick-tv/releases/download/v0.1.99/'+name}} if control['update'] else None),'download':{'active':control['updateDownload']=='downloading','state':control['updateDownload'],'versionCode':control['update'],'downloaded':30,'size':100,'name':name}}
 lock=threading.Lock()
-metrics={'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateSeen':0,'history':{},'starts':[]}
-prefs={'sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True,'subtitleDelay':0,'subtitleSize':28,'subtitleLanguages':'en','subtitleTranslationMode':'bilingual','subtitleTranslationTarget':'zh'}
+metrics={'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateDownloads':0,'updateSeen':0,'history':{},'starts':[]}
+prefs={'updateProxy':'https://gh-proxy.com/','sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','resume':True,'subtitleDelay':0,'subtitleSize':28,'subtitleLanguages':'en','subtitleTranslationMode':'bilingual','subtitleTranslationTarget':'zh'}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
 def prepare_status(request_id):
@@ -142,6 +143,10 @@ class Handler(SimpleHTTPRequestHandler):
   if p=='/api/updates':
    if q.get('action')==['seen']:
     with lock: control['notified']=body['versionCode'];metrics['updateSeen']+=1
+   elif q.get('action')==['download']:
+    with lock: control['updateDownload']='downloading';metrics['updateDownloads']+=1
+   elif q.get('action')==['cancel-download']:
+    with lock: control['updateDownload']='canceled'
    else:
     with lock:
      metrics['updateChecks']+=1;control['attempt']=int(time.time())+control['clockOffset']

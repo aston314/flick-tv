@@ -1100,7 +1100,7 @@
     ];
     if (onlineConfigMarkup) categories.push({id:'online',label:'在线视频',markup:onlineConfigMarkup});
     categories.push({id:'download',label:'种子下载',markup:downloadConfigMarkup});
-    categories.push({id:'system',label:'系统与更新',markup:'<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>' + button('settings-check-update','检查更新','check-update') + button('settings-copy-update','复制发行页','copy-update') + '</div><p class="settings-help" data-update-link hidden></p><p class="settings-help">更新检查只读取版本信息，不自动下载或安装。</p></section>'});
+    categories.push({id:'system',label:'系统与更新',markup:'<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>' + button('settings-check-update','检查更新','check-update') + button('settings-download-update','下载更新','download-update') + button('settings-cancel-update','取消下载','cancel-update') + button('settings-install-update','安装更新','install-update') + button('settings-copy-update','复制发行页','copy-update') + '</div><p class="settings-help" data-update-download role="status" hidden></p><p class="settings-help" data-update-link hidden></p><div class="settings-list">' + select('setting-update-proxy','updateProxy','更新连接',updateProxyChoices,p.updateProxy || updateProxyChoices[0][0]) + '</div><p class="settings-help">优先使用选中的代理，失败后依次尝试其余代理，最后直连 GitHub。选择直接连接则只使用 GitHub。更新检查不自动下载或安装。</p><div data-update-asset-links hidden></div></section>'});
     if (!categories.some(function(c){return c.id===state.settingsCategory;})) state.settingsCategory=categories[0].id;
     content.innerHTML = '<div class="settings-workspace"><nav class="settings-rail" aria-label="设置分类">' + categories.map(function(c){return '<button type="button" class="settings-category focusable" data-focus="settings-category-'+c.id+'" data-settings-category="'+c.id+'" aria-pressed="'+(state.settingsCategory===c.id)+'">'+c.label+(c.id==='system'?'<span class="update-badge" aria-hidden="true" hidden>↻</span>':'')+'</button>';}).join('') + '</nav><div class="settings-pane">' + categories.map(function(c){return '<div data-settings-panel="'+c.id+'"'+(state.settingsCategory===c.id?'':' hidden')+'>'+c.markup+'</div>';}).join('') + '<div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div></div></div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){
@@ -1109,12 +1109,16 @@
     content.querySelector('.settings-pane').scrollTop=previousScroll;
     content.querySelector('[data-action="check-update"]').onclick=function(){checkUpdates(true);};
     content.querySelector('[data-action="copy-update"]').onclick=function(){
-      var status=state.updateStatus, address=status&&(status.known?status.known.releaseUrl:status.releasePage);
-      if(!address)return;
-      if(window.FlickTVApp&&window.FlickTVApp.copyUpdateLink){window.FlickTVApp.copyUpdateLink(address);}
-      else if(window.runtime&&window.runtime.ClipboardSetText){window.runtime.ClipboardSetText(address).then(function(){toast('已复制发行页');},function(){toast('请手动复制发行页地址');});}
-      else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(address).then(function(){toast('已复制发行页');},function(){toast('请手动复制发行页地址');});}
-      else toast('请手动复制发行页地址');
+      var status=state.updateStatus;
+      copyUpdateAddress(status&&(status.known?status.known.releaseUrl:status.releasePage));
+    };
+    content.querySelector('[data-action="download-update"]').onclick=function(){changeUpdateDownload('download');};
+    content.querySelector('[data-action="cancel-update"]').onclick=function(){changeUpdateDownload('cancel-download');};
+    content.querySelector('[data-action="install-update"]').onclick=function(){
+      var status=state.updateStatus, download=status&&status.download;
+      if(window.FlickUpdateCanInstall(download&&download.name)&&window.FlickTVApp&&window.FlickTVApp.installUpdate){
+        window.FlickTVApp.installUpdate(download.name);
+      }
     };
     paintUpdateStatus();
     Object.keys(choices).forEach(function (id) {
@@ -1307,6 +1311,7 @@
     });
     content.querySelector('.settings-persistence-error').hidden = !preferenceStore.error;
     content.querySelector('.settings-persistence-error > span').textContent = sidebarFailed ? '菜单显示尚未保存，暂时保留原来的样式。' : '设置已在本次使用中生效，但尚未保存。';
+    paintUpdateStatus();
     status.textContent = preferenceStore.error ? '设置尚未保存，请重试' : preferenceStore.saving ? '正在保存设置' : Object.keys(preferenceStore.touched).length ? '设置已保存' : '';
   }
   function paintSettingChoice(group) {
@@ -1674,6 +1679,52 @@
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page'),true); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }
+  var updateProxyChoices=[['https://gh-proxy.com/','gh-proxy.com'],['https://v4.gh-proxy.org/','v4.gh-proxy.org'],['https://gh-proxy.org/','gh-proxy.org'],['https://ghfast.top/','ghfast.top'],['direct','GitHub 直连']];
+  var updateDownloadInFlight=false, updateDownloadPoll=0;
+  window.FlickUpdateCanInstall=function(name){
+    var status=state.updateStatus, download=status&&status.download, known=status&&status.known;
+    return !!(state.page==='settings'&&state.settingsCategory==='system'&&updateSafe()&&known&&known.asset&&download&&download.state==='ready'&&download.versionCode===known.versionCode&&download.sha256===known.asset.sha256&&name===download.name);
+  };
+  function copyUpdateAddress(address) {
+    if (!address) return;
+    if(window.FlickTVApp&&window.FlickTVApp.copyUpdateLink){window.FlickTVApp.copyUpdateLink(address);}
+    else if(window.runtime&&window.runtime.ClipboardSetText){window.runtime.ClipboardSetText(address).then(function(){toast('已复制下载地址');},function(){toast('请手动复制下载地址');});}
+    else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(address).then(function(){toast('已复制下载地址');},function(){toast('请手动复制下载地址');});}
+    else toast('请手动复制下载地址');
+  }
+  function updateProxyReady(){
+    if(typeof preferenceStore==='undefined'||!preferenceStore)return true;
+    var phase=preferenceStore.status('updateProxy');return phase!=='saving'&&phase!=='error';
+  }
+  function updateFallbackLinks(status){
+    var asset=status&&status.known&&status.known.asset, origin=asset&&asset.download_url;
+    if(!origin||origin.indexOf('https://github.com/aston314/flick-tv/releases/download/')!==0)return [];
+    var selected=state.preferences&&state.preferences.updateProxy||updateProxyChoices[0][0];
+    if(selected==='direct')return [['GitHub 直连',origin]];
+    var routes=updateProxyChoices.filter(function(row){return row[0]!=='direct';});
+    routes=routes.filter(function(row){return row[0]===selected;}).concat(routes.filter(function(row){return row[0]!==selected;}));
+    return routes.map(function(row){return [row[1],row[0]+origin];}).concat([['GitHub 直连',origin]]);
+  }
+  function changeUpdateDownload(action){
+    if(updateDownloadInFlight||action==='download'&&(!updateProxyReady()||!updateSafe()))return;
+    updateDownloadInFlight=true;updateRevision++;paintUpdateStatus();
+    request(updatePath(action,false),'POST',{},function(error,result){
+      updateDownloadInFlight=false;
+      if(!error&&result)state.updateStatus=result;
+      if(error)toast('更新下载操作未完成，请重试');
+      paintUpdateStatus();
+    });
+  }
+  function pollUpdateDownload(){
+    var status=state.updateStatus;
+    if(!status||!status.download||!status.download.active||updateDownloadInFlight||Date.now()-updateDownloadPoll<2000)return;
+    updateDownloadPoll=Date.now();updateDownloadInFlight=true;
+    request(updatePath('status',false),'GET',null,function(error,result){
+      updateDownloadInFlight=false;
+      if(!error&&result)state.updateStatus=result;
+      paintUpdateStatus();
+    });
+  }
   var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true, updateRevision=0;
   function updatePath(action,manual){
     var params=window.location.search||'';
@@ -1694,10 +1745,30 @@
     message.textContent=updateInFlight?'正在检查更新…': !status?'尚未检查':!status.supported?'当前预览环境不提供更新检查':known?'发现新版本 '+known.versionName+(status.failure?'（本次检查失败，保留上次结果）':''):status.failure?'暂时无法检查，稍后重试。':status.attempt?'已是最新版本':'尚未检查';
     notes.hidden=!known||!known.notes;notes.textContent=known&&known.notes||'';
     link.hidden=!status||!status.supported;
-    link.textContent=status&&status.supported?'手动更新：在浏览器打开 '+(known?known.releaseUrl:status.releasePage)+' ，选择本机对应的发行包。':'';
-    check.hidden=!!status&&!status.supported;
+    link.textContent=status&&status.supported?'也可以手动打开官方发行页：'+(known?known.releaseUrl:status.releasePage):'';
+    var download=status&&status.download, active=!!(download&&download.active), available=!!(known&&known.asset&&known.asset.download_url), ready=!!(download&&download.state==='ready'&&known&&download.versionCode===known.versionCode&&available&&download.sha256===known.asset.sha256);
+    var priorUpdateFocus=document.activeElement;
+    var dl=content.querySelector('[data-action="download-update"]'), cancel=content.querySelector('[data-action="cancel-update"]'), install=content.querySelector('[data-action="install-update"]'), detail=content.querySelector('[data-update-download]');
+    check.hidden=!!status&&!status.supported; check.disabled=active||updateInFlight||!updateProxyReady();
+    dl.hidden=!available||active; dl.disabled=updateInFlight||updateDownloadInFlight||!updateProxyReady();
+    dl.textContent=ready?'重新校验下载包':'下载更新';
+    cancel.hidden=!active; cancel.disabled=updateDownloadInFlight;
+    install.hidden=!(ready&&status.platform==='android'&&window.FlickTVApp&&window.FlickTVApp.installUpdate);
     content.querySelector('[data-action="copy-update"]').hidden=!status||!status.supported;
     check.setAttribute('aria-busy',String(updateInFlight));
+    detail.hidden=!download||!download.state;
+    detail.textContent=active?'正在下载 '+Math.min(100,Math.floor(100*(download.downloaded||0)/(download.size||1)))+'%（可以取消）':ready?(status.platform==='android'?'下载和 SHA256 校验完成，选择安装更新将核对 APK 签名并打开系统确认。':'下载已校验并保存至：'+download.path+'。请退出 Flick，手动解压替换程序。'):download&&download.state==='failed'?'下载或校验失败，仍保留更新信息。可重试或复制资产链接。':download&&download.state==='canceled'?'下载已取消。':'';
+    var routes=updateFallbackLinks(status), fallback=content.querySelector('[data-update-asset-links]');
+    fallback.hidden=!routes.length;
+    var routeKey=JSON.stringify(routes);
+    if(fallback.getAttribute('data-route-key')!==routeKey){
+      fallback.setAttribute('data-route-key',routeKey);
+      fallback.innerHTML='<p class="settings-help">手动下载地址（下载后请自行验证 SHA256：'+escape(available?known.asset.sha256:'')+'）</p><div class="downloader-actions">'+routes.map(function(row,i){return button('settings-asset-'+i,'复制 '+escape(row[0]),'copy-asset');}).join('')+'</div>';
+      Array.prototype.forEach.call(fallback.querySelectorAll('[data-action="copy-asset"]'),function(node,i){node.onclick=function(){copyUpdateAddress(routes[i][1]);};});
+    }
+    if((priorUpdateFocus===dl&&dl.hidden)||(priorUpdateFocus===cancel&&cancel.hidden)||(priorUpdateFocus===install&&install.hidden)){
+      if(!install.hidden)focusNode(install);else if(!dl.hidden)focusNode(dl);else if(!cancel.hidden)focusNode(cancel);else focusNode(check);
+    }
   }
   function updateSafe(){
     var active=document.activeElement;
@@ -1706,7 +1777,7 @@
   function maybeUpdateReminder(){
     var status=state.updateStatus, known=status&&status.known;
     var seconds=Math.floor(Date.now()/1000);
-    if(!known||updateInFlight||status.busy||status.failure||!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600||!updateSafe()||known.versionCode<=Math.max(status.notified||0,updateShownCode))return;
+    if(!known||updateInFlight||status.busy||status.download&&status.download.active||status.failure||!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600||!updateSafe()||known.versionCode<=Math.max(status.notified||0,updateShownCode))return;
     updateShownCode=known.versionCode;
     state.dialogReturnFocus=state.focused;state.dialog=true;dialog.hidden=false;
     dialog.innerHTML='<section class="dialog-card update-dialog" role="dialog" aria-modal="true"><h2>发现新版本 '+escape(known.versionName)+'</h2><p class="settings-help">可在设置 · 系统与更新中查看发行信息，手动更新。</p><div class="dialog-actions">'+button('update-later','稍后','update-later')+button('update-settings','查看更新','update-settings')+'</div></section>';
@@ -1722,7 +1793,7 @@
     });
   }
   function checkUpdates(manual){
-    if(updateInFlight||(!manual&&!updateSafe()))return;
+    if(updateInFlight||!updateProxyReady()||state.updateStatus&&state.updateStatus.download&&state.updateStatus.download.active||(!manual&&!updateSafe()))return;
     updateInFlight=true; updateRevision++; paintUpdateStatus();
     request(updatePath('check',manual),'POST',{},function(error,result){
       updateInFlight=false;
@@ -1738,7 +1809,9 @@
     });
   }
   function updateTick(){
-    if(!updateStarted||!updateSafe())return;
+    if(!updateStarted||!updateForeground||document.hidden)return;
+    pollUpdateDownload();
+    if(!updateSafe()||state.updateStatus&&state.updateStatus.download&&state.updateStatus.download.active)return;
     var now=Date.now();
     if(now<updateDueTick||now-updateDueTick>=60000){
       updateDueTick=now;

@@ -5,7 +5,7 @@ const fs=require('node:fs');
 
 function harness() {
   const source=fs.readFileSync(require.resolve('./app.js'),'utf8');
-  const code=source.slice(source.indexOf('  var updateInFlight='),source.indexOf('  function start() {',source.indexOf('  var updateInFlight=')));
+  const code=source.slice(source.indexOf('  var updateProxyChoices='),source.indexOf('  function start() {',source.indexOf('  var updateInFlight=')));
   const requests=[], timers=[];
   const state={page:'movies',busy:false,dialog:false};
   const badge={hidden:true};
@@ -46,4 +46,37 @@ test('failed update check retains old badge but does not interrupt playback or p
   h.player.item=null;h.tick();assert.equal(h.requests.length,1);
   h.requests[0].done(null,h.record(13,0,true));h.runTimers();
   assert.equal(h.badge.hidden,false);assert.equal(h.dialog.hidden,true);
+});
+
+test('download starts only after explicit user action and polls progress without opening an update reminder',()=>{
+  const h=harness();const known=h.record(13);
+  h.state.updateStatus=known;h.context.changeUpdateDownload('download');
+  assert.match(h.requests[0].path,/action=download/);
+  h.requests[0].done(null,{...known,download:{active:true,state:'downloading'}});
+  h.advance(3000);h.player.item={};h.tick();
+  assert.match(h.requests[1].path,/action=status/);
+  h.requests[1].done(null,{...known,download:{active:true,state:'downloading',downloaded:30,size:100}});
+  assert.equal(h.dialog.hidden,true);assert.equal(h.badge.hidden,false);
+  h.player.item=null;h.context.changeUpdateDownload('cancel-download');
+  assert.match(h.requests[2].path,/action=cancel-download/);
+  h.requests[2].done(null,{...known,download:{active:false,state:'canceled'}});
+  assert.equal(h.state.updateStatus.known.versionCode,13);
+});
+test('explicit GitHub direct selection copies no proxy addresses, default tries four proxies first',()=>{
+  const h=harness();
+  h.state.preferences={updateProxy:'direct'};
+  const status={known:{asset:{download_url:'https://github.com/aston314/flick-tv/releases/download/v1.2.3/flick.apk'}}};
+  assert.equal(h.context.updateFallbackLinks(status).length,1);
+  h.state.preferences.updateProxy='https://ghfast.top/';
+  const routes=h.context.updateFallbackLinks(status);
+  assert.equal(routes.length,5);assert.match(routes[0][1],/^https:\/\/ghfast.top\//);assert.match(routes[4][1],/^https:\/\/github.com\//);
+});
+test('installer handoff is allowed only for the exact verified current package while still on system settings',()=>{
+  const h=harness();
+  h.state.page='settings';h.state.settingsCategory='system';
+  h.state.updateStatus={...h.record(13),known:{versionCode:13,asset:{sha256:'verified'}},download:{state:'ready',versionCode:13,sha256:'verified',name:'fixture.apk'}};
+  assert.equal(h.context.window.FlickUpdateCanInstall('fixture.apk'),true);
+  h.state.updateStatus.download.sha256='old';assert.equal(h.context.window.FlickUpdateCanInstall('fixture.apk'),false);
+  h.state.updateStatus.download.sha256='verified';h.player.item={};assert.equal(h.context.window.FlickUpdateCanInstall('fixture.apk'),false);
+  h.player.item=null;h.state.page='movies';assert.equal(h.context.window.FlickUpdateCanInstall('fixture.apk'),false);
 });

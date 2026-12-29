@@ -17,6 +17,7 @@ import (
 )
 
 type Preferences struct {
+	UpdateProxy               string                         `json:"updateProxy"`
 	SidebarMode               string                         `json:"sidebarMode"`
 	DownloadClient            string                         `json:"downloadClient"`
 	SeekStep                  int                            `json:"seekStep"`
@@ -89,7 +90,7 @@ type SubtitleFileChoice struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:            Preferences{SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		Settings:            Preferences{UpdateProxy: updateProxies[0], SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		History:             make(map[string]HistoryEntry),
 		HiddenMedia:         make(map[string]bool),
 		SubtitleFileChoices: make(map[string]SubtitleFileChoice),
@@ -154,6 +155,9 @@ func (s *Server) OpenState(dir string) error {
 				s.state.MediaTitles[id] = *entry.SubtitleContext
 			}
 		}
+	}
+	if !validUpdateProxy(s.state.Settings.UpdateProxy) {
+		s.state.Settings.UpdateProxy = updateProxies[0]
 	}
 	if s.state.Settings.SidebarMode != "icons" && s.state.Settings.SidebarMode != "expanded" {
 		s.state.Settings.SidebarMode = "expanded"
@@ -350,6 +354,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid episode list mode", http.StatusBadRequest)
 			return
 		}
+		if p.UpdateProxy != "" && !validUpdateProxy(p.UpdateProxy) {
+			http.Error(w, "invalid update proxy", http.StatusBadRequest)
+			return
+		}
 		if p.SidebarMode != "" && p.SidebarMode != "icons" && p.SidebarMode != "expanded" {
 			http.Error(w, "invalid sidebar mode", http.StatusBadRequest)
 			return
@@ -380,6 +388,9 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.DefaultRegionalProvider == "" {
 			p.DefaultRegionalProvider = defaultOnlineProvider(s.state, "regional")
+		}
+		if p.UpdateProxy == "" {
+			p.UpdateProxy = s.state.Settings.UpdateProxy
 		}
 		if p.SidebarMode == "" {
 			p.SidebarMode = s.state.Settings.SidebarMode

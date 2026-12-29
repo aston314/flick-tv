@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     private volatile CoreService service;
     private boolean bound;
     private volatile boolean destroyed;
+    private final java.util.concurrent.atomic.AtomicBoolean verifyingUpdate = new java.util.concurrent.atomic.AtomicBoolean();
     private boolean confirming;
     private boolean uiReady;
     private int startupGeneration;
@@ -287,8 +288,40 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        @JavascriptInterface public void installUpdate(String name) {
+            if (destroyed || web != owner || !UpdateInstaller.validName(name) || !verifyingUpdate.compareAndSet(false,true)) return;
+            try {
+                worker.execute(() -> {
+                    java.io.File verified = null;
+                    try { verified = UpdateInstaller.verify(MainActivity.this,name); }
+                    catch (Exception ignored) {}
+                    final java.io.File apk = verified;
+                    main.post(() -> {
+                        if (destroyed || web != owner || !resumed) { verifyingUpdate.set(false); return; }
+                        if (apk == null) {
+                            verifyingUpdate.set(false);
+                            Toast.makeText(MainActivity.this,"更新包校验失败，未安装。请重新下载。",Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        // Verification can outlive the settings page. Never open the
+                        // installer over playback or after the user has navigated away.
+                        owner.evaluateJavascript("!!(window.FlickUpdateCanInstall&&window.FlickUpdateCanInstall("+JSONObject.quote(name)+"))", allowed -> {
+                            verifyingUpdate.set(false);
+                            if (!"true".equals(allowed) || destroyed || web != owner || !resumed) return;
+                            try { UpdateInstaller.handoff(MainActivity.this,apk); }
+                            catch (Exception error) { Toast.makeText(MainActivity.this,"当前设备无法打开系统安装器",Toast.LENGTH_LONG).show(); }
+                        });
+                    });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException closed) { verifyingUpdate.set(false); }
+        }
         @JavascriptInterface public void copyUpdateLink(String value) {
-            if (value == null || value.length() > 2048 || !value.startsWith("https://github.com/")) return;
+            if (value == null || value.length() > 2048) return;
+            String official = "https://github.com/aston314/flick-tv/releases/";
+            String[] routes = {"", "https://gh-proxy.com/", "https://v4.gh-proxy.org/", "https://gh-proxy.org/", "https://ghfast.top/"};
+            boolean allowed = false;
+            for (String route : routes) if (value.startsWith(route + official)) { allowed = true; break; }
+            if (!allowed) return;
             main.post(() -> {
                 ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                 if (clipboard != null) {

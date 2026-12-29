@@ -14,7 +14,7 @@ import (
 func TestUpdateManifestValidation(t *testing.T) {
 	hash := strings.Repeat("a", 64)
 	repo := "aston314/flick-tv"
-	asset := fmt.Sprintf(`"size":1,"sha256":"%s","download_url":"https://github.com/%s/releases/download/v0.1.6/flick.apk"`, hash, repo)
+	asset := fmt.Sprintf(`"size":1,"sha256":"%s","download_url":"https://github.com/%s/releases/download/v0.1.6/flick-tv-0.1.6-android-arm64-armv7.apk"`, hash, repo)
 	raw := []byte(fmt.Sprintf(`{"schema":1,"channel":"stable","package_name":"tv.flick.local","version_code":58,"version_name":"0.1.6","certificate_sha256":"%s","min_sdk":23,"abis":["arm64-v8a"],%s}`, hash, asset))
 	got, err := decodeUpdateManifest(raw, repo, "tv.flick.local", "flick-tv", "android")
 	if err != nil || got.VersionCode != 58 {
@@ -25,7 +25,7 @@ func TestUpdateManifestValidation(t *testing.T) {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
-	desktop := fmt.Sprintf(`{"schema":1,"channel":"stable","product_id":"flick-tv","version_code":3,"version_name":"0.1.6","platforms":[{"platform":"macos-arm64","size":10,"sha256":"%s","download_url":"https://github.com/%s/releases/download/v0.1.6/mac.zip"}]}`, hash, repo)
+	desktop := fmt.Sprintf(`{"schema":1,"channel":"stable","product_id":"flick-tv","version_code":3,"version_name":"0.1.6","platforms":[{"platform":"macos-arm64","size":10,"sha256":"%s","download_url":"https://github.com/%s/releases/download/v0.1.6/Flick-v0.1.6-macos-arm64.zip"}]}`, hash, repo)
 	if _, err := decodeUpdateManifest([]byte(desktop), repo, "tv.flick.local", "flick-tv", "macos-arm64"); err != nil {
 		t.Fatal(err)
 	}

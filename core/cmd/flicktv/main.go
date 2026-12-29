@@ -57,6 +57,7 @@ func main() {
 		core.ConfigureDesktopMediaOrigin("http://" + listener.Addr().String())
 	}
 	defer core.ClosePhoneInput()
+	defer core.CloseUpdates()
 	if err := core.OpenState(*stateDir); err != nil {
 		log.Fatal(err)
 	}

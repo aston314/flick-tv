@@ -1023,3 +1023,12 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .library-type-button.focusable:focus,.library-type-button.focusable.is-focused { border-color:transparent; }
 .library-toolbar .library-management { margin:4px 0 4px auto; }
 .library-toolbar .library-management.is-active { padding:6px 8px; }
+
+/* Semantic subtitle sections with the same scrollport as the existing menu.
+   Group labels never become an extra D-pad stop. */
+.player-menu-group { display:flex; flex-direction:column; flex-shrink:0; min-width:0; }
+.player-menu-group-heading { margin:5px 0 9px; padding:0 4px; font-size:16px; line-height:1.4; font-weight:600; color:var(--muted); }
+.player-menu-group > .player-button { width:100%; flex-shrink:0; text-align:left; }
+.player-menu-group > .player-button + .player-button { margin-top:10px; }
+.player-menu-group + .player-menu-group { border-top:1px solid var(--line); padding-top:8px; }
+.player-menu-group > [data-translation-status]:empty { display:none; }

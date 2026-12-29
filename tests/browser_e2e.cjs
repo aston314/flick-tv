@@ -496,6 +496,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.equal(await ev('!!document.querySelector(".html-video")'),false);
       assert.match(await ev('window.fixtureMPVCalls.find(c=>c.name==="open").source'),/^\/api\/torrent\/media\/[a-f0-9]{40}\?index=\d+$/);
       await ev('window.fixtureDesktopEmit("tracks",[{id:2,type:"sub",codec:"subrip",language:"eng",title:"Test A"},{id:3,type:"sub",codec:"subrip",language:"eng",title:"Test B"}]);window.fixtureDesktopEmit("duration","60");window.fixtureDesktopEmit("time","1");window.fixtureDesktopEmit("playing","");window.fixtureDesktopEmit("first-frame","");');
+      await select('[data-focus="player-subtitles"]');await wait('!!document.querySelector(".player-menu-group[aria-label=内置字幕]")');
+      assert.equal(await ev('!!document.querySelector(".player-menu-group[aria-label=已下载字幕]")'),false,'empty downloaded section is hidden');
+      for (const [w,h,dpr] of [[800,450,1],[1280,800,2],[1920,1080,1]]) {
+        await resize(w,h,dpr);
+        await focus('[data-focus="menu-back"]');
+        const close=await ev('(()=>{const a=document.querySelector(".player-menu"), b=document.querySelector("[data-focus=menu-back]"), r=a.getBoundingClientRect(), c=b.getBoundingClientRect(), s=getComputedStyle(b);return {width:c.width,height:c.height,top:c.top-r.top,right:r.right-c.right,shadow:s.boxShadow};})()');
+        assert.equal(close.width,30,JSON.stringify(close));assert.equal(close.height,30,JSON.stringify(close));
+        assert.ok(close.top>4&&close.right>4&&close.shadow.includes('0px 0px 0px 2px'),JSON.stringify(close));
+        await snap('desktop-subtitle-select-'+w);
+      }
+      await resize(800,450);
+      await back();assert.equal(await active(),'player-subtitles');
+      await select('[data-focus="player-subtitle-settings"]');
+      assert.equal(await active(),'subtitle-setting-language');
+      assert.equal(await ev('Array.from(document.querySelectorAll(".player-menu-group-heading")).map(x=>x.textContent).join("|")'),'字幕显示|字幕翻译');
+      await key(20);assert.equal(await active(),'subtitle-setting-size');
+      await key(20);assert.equal(await active(),'subtitle-setting-delay');
+      await key(20);assert.equal(await active(),'subtitle-setting-translation');
+      await snap('desktop-subtitle-settings');
+      await focus('[data-focus="translation-retry"]');await key(20);
+      assert.ok(await ev('(()=>{const n=document.querySelector("[data-subtitle-preferences-status]"), p=document.querySelector(".menu-body");return n.getBoundingClientRect().bottom<=p.getBoundingClientRect().bottom+1;})()'),'footer hint is visible at bottom');
+      await back();assert.equal(await active(),'player-subtitle-settings');
       await select('[data-focus="player-subtitles"]');await select('[data-focus="embedded-subtitle-2"]');
       await wait('window.fixtureMPVCalls.some(c=>c.name==="subtitle"&&JSON.parse(c.value).id===2)');
       await ev('window.fixtureDesktopEmit("subtitle-cue",{trackId:2,token:"",text:"SYNTHETIC ORIGINAL A",start:0,end:8});window.fixtureDesktopEmit("time","2");');

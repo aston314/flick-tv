@@ -425,3 +425,24 @@
 .desktop-host.desktop-mini-playing .playback-prepare-card .prepare-stats strong { font-size:10px; margin-bottom:2px; }
 .desktop-host.desktop-mini-playing .playback-prepare-card .prepare-actions { margin-top:1px; gap:4px; }
 .desktop-host.desktop-mini-playing .playback-prepare-card .prepare-actions .player-button { min-height:26px; font-size:12px; padding:2px 7px; }
+
+/* Player side menus are desktop controls, not scaled TV buttons. Keep their
+   full single focus outline within both header and independently scrolling body. */
+.desktop-host .player-menu .menu-heading { flex:0 0 auto; min-height:48px; padding:8px 12px; gap:12px; }
+.desktop-host .player-menu .menu-heading strong { font-size:16px; line-height:1.4; min-width:0; }
+.desktop-host .player-menu .menu-heading .player-icon-button { display:inline-flex; align-items:center; justify-content:center; flex:0 0 30px; min-width:30px; width:30px; height:30px; min-height:30px; padding:0; border-radius:8px; }
+.desktop-host .player-menu .menu-heading .player-icon { width:16px; height:16px; flex-basis:16px; margin:0; }
+.desktop-host .player-menu .menu-body { min-height:0; flex:1 1 auto; padding:12px 14px 16px; gap:8px; }
+.desktop-host .player-menu .menu-body > .player-button,.desktop-host .player-menu .player-menu-group > .player-button { min-height:36px; padding:7px 10px; font-size:14px; line-height:1.45; border-radius:var(--control-radius); }
+.desktop-host .player-menu .player-menu-group-heading { margin:3px 0 7px; padding:0 2px; font-size:13px; line-height:1.4; }
+.desktop-host .player-menu .player-menu-group > .player-button + .player-button { margin-top:8px; }
+.desktop-host .player-menu .player-menu-group + .player-menu-group { padding-top:6px; }
+.desktop-host .player-menu .menu-note { margin:5px 1px; font-size:13px; line-height:1.5; }
+.desktop-host .player-menu .menu-divider { margin:4px 0; }
+.desktop-host .player-menu .player-button.focusable:focus,.desktop-host .player-menu .player-button.focusable.is-focused { outline:0; border-color:transparent; box-shadow:0 0 0 2px var(--cyan); background:var(--panel-3); }
+@media (max-height: 560px) {
+  .desktop-host .player-menu { top:12px; bottom:78px; }
+}
+@media (max-width: 450px) {
+  .desktop-host .player-menu { width:calc(100% - 24px); right:12px; }
+}

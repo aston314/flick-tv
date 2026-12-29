@@ -476,6 +476,27 @@ test('subtitle selection has no network request; download uses its own icon and 
   assert.match(download,/aria-label="下载字幕"/);assert.doesNotMatch(download,/player-control-hint| title=/);
 });
 
+test('subtitle selection groups only real tracks, distinguishes selection, and opens on the active subtitle', () => {
+  const panel={hidden:true,innerHTML:''};let focused='';
+  const player=Object.assign(Object.create(Player.prototype),{
+    menu:'',menuGeneration:0,subtitleTracks:[{id:7,cached:true,selected:true}],downloadedSubtitles:[{id:'ext',name:'External English'}],item:{title:'Fixture'},
+    overlay:{visible:true,delay:0},externalSubtitleActive:true,activeDownloadId:'ext',
+    root:{querySelector:()=>panel},options:{escape:String,focus:id=>focused=id,preferences:()=>({subtitleLanguages:'eng',subtitleSize:28})},
+    trackLabel:()=> '内置英语',bindMenu(){},showControls(){}
+  });
+  player.showMenu('subtitles');
+  assert.ok(panel.innerHTML.indexOf('关闭字幕')<panel.innerHTML.indexOf('aria-label="内置字幕"'));
+  assert.ok(panel.innerHTML.indexOf('aria-label="内置字幕"')<panel.innerHTML.indexOf('aria-label="已下载字幕"'));
+  assert.match(panel.innerHTML,/data-player-action="cached-subtitle-7"[^>]*aria-pressed="false"/);
+  assert.match(panel.innerHTML,/data-player-action="downloaded-subtitle-0"[^>]*aria-pressed="true"/);
+  assert.equal(focused,'downloaded-subtitle-0');
+  player.subtitleTracks=[];player.downloadedSubtitles=[];player.externalSubtitleActive=false;
+  player.showMenu('subtitles');
+  assert.doesNotMatch(panel.innerHTML,/aria-label="(?:内置字幕|已下载字幕)"/);
+  assert.match(panel.innerHTML,/暂无可选字幕/);
+  assert.equal(focused,'embedded-subtitle-off');
+});
+
 test('identified videos only ask for language and send IMDb episode context without keyword input', () => {
   const results=subtitleResults(),panel={hidden:true,innerHTML:'',querySelector:s=>s==='.subtitle-results'?results:null};
   const requests=[];
@@ -505,6 +526,10 @@ test('subtitle settings has one direct icon and retains its own return focus', (
   player.action('subtitle-settings');
   assert.equal(player.menuReturnFocus,'player-subtitle-settings');
   for(const text of ['字幕语言：英语','字幕大小：31','字幕翻译：双语字幕','翻译为：简体中文','原文在上 · 译文在下'])assert.ok(panel.innerHTML.includes(text),text);
+  assert.ok(panel.innerHTML.indexOf('aria-label="字幕显示"')<panel.innerHTML.indexOf('data-focus="subtitle-setting-delay"'));
+  assert.ok(panel.innerHTML.indexOf('data-focus="subtitle-setting-delay"')<panel.innerHTML.indexOf('aria-label="字幕翻译"'));
+  assert.ok(panel.innerHTML.indexOf('data-focus="translation-retry"')<panel.innerHTML.indexOf('data-subtitle-preferences-status'));
+  assert.equal(focused,'subtitle-setting-language');
   assert.equal(searches,0);
   player.options.persistPreferences=()=>{};player.closeMenu();assert.equal(focused,'player-subtitle-settings');
 });

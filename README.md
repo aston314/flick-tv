@@ -104,7 +104,7 @@ Official release packages are built from one stable Git tag by GitHub Actions:
 a single Android APK for ARM devices (`arm64-v8a`, `armeabi-v7a`), a macOS
 Apple Silicon (ARM64) app, and a Windows x64 app. Desktop packages
 include the Go service, TorrServer sidecar, and a dynamically loaded native libmpv for Torrent playback. Online playback continues to use the system WebView. They store state under the current
-user's Flick configuration directory. See [release notes](docs/releases/0.1.12-release.md)
+user's Flick configuration directory. See [release notes](docs/releases/0.1.13-release.md)
 for platform playback limits and signing status. macOS Intel is no longer supported
 starting with 0.1.8; existing Apple Silicon users of the old universal build
 should download the new ARM64 ZIP manually once.

@@ -830,7 +830,7 @@
     if (state.transferDeleteBusy || state.libraryDeleteBusy) return false;
     var foreground = !document.hidden && updateForeground;
     return !!((foreground && state.page === 'transfers' && !player.item) ||
-      (player.item && player.item.torrentId && (foreground || window.FlickTVInPip || (window.FlickDesktop && player.model && player.model.phase === 'playing'))));
+      (player.item && player.item.torrentId && (foreground || (window.FlickDesktop && player.model && player.model.phase === 'playing'))));
   }
   var transferPoll = new window.FlickReliability.TransferPoll({
     request: request,

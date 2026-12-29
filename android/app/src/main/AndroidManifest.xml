@@ -17,7 +17,7 @@
         android:name=".MainActivity"
         android:launchMode="singleTask"
         android:screenOrientation="landscape"
-        android:supportsPictureInPicture="true"
+        android:supportsPictureInPicture="false"
         android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize"
         android:exported="true">
       <intent-filter>

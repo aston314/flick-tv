@@ -477,3 +477,16 @@ test('confirmed playback saves a compact source snapshot for the exact resource'
   }
  } finally {delete window.FlickMediaPresentation;}
 });
+
+test('episode trim menu exposes absolute time, grouped actions, SVG mark icons and fixed footer', () => {
+  const p=Object.assign(Object.create(Player.prototype),{menu:'episode-trim',android:true,model:{duration:1304},episodeTrimSettings:()=>({introEndSeconds:135,outroStartSeconds:0,skipIntro:true,skipOutro:false})});
+  const body=p.episodeTrimMenuBody(),html=p.menuHTML('跳过片头片尾',body);
+  assert.match(body,/episode-trim-value">02:15/);
+  assert.match(body,/episode-trim-value">未设置/);
+  assert.ok(body.indexOf('data-focus="episode-trim-outro-toggle"')<body.indexOf('data-focus="episode-trim-mark-intro"'));
+  assert.match(body,/data-trim-field="introEndSeconds"/);assert.match(body,/data-trim-field="outroStartSeconds"/);
+  assert.match(body,/data-focus="episode-trim-mark-intro"[\s\S]*?M4 12h14/);
+  assert.match(body,/data-focus="episode-trim-mark-outro"[\s\S]*?M20 12H6/);
+  assert.match(html,/<div class="menu-body episode-trim-scroll">[\s\S]*?<\/div><p class="episode-trim-footer">有下一集时自动切换，最后一集正常播完。<\/p>$/);
+  p.model.duration=0;assert.match(p.episodeTrimMenuBody(),/data-focus="episode-trim-mark-intro"[^>]*disabled/);
+});

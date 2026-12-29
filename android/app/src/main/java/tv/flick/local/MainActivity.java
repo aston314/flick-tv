@@ -3,7 +3,6 @@ package tv.flick.local;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.PictureInPictureParams;
 import android.content.ComponentName;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -14,8 +13,6 @@ import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Build;
-import android.content.res.Configuration;
-import android.util.Rational;
 import android.util.Log;
 import android.os.Handler;
 import android.os.IBinder;
@@ -389,18 +386,9 @@ public final class MainActivity extends Activity {
                 });
             });
         }
-        @JavascriptInterface public boolean supportsPip() {
-            return Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
-        }
-        @JavascriptInterface public void enterPip() {
-            main.post(() -> {
-                if (supportsPip()) {
-                    web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(true)", null);
-                    try { if (!enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build())) web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(false)", null); }
-                    catch (RuntimeException error) { web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(false)", null); }
-                }
-            });
-        }
+        // Retain inert bridge methods for an older cached WebView client.
+        @JavascriptInterface public boolean supportsPip() { return false; }
+        @JavascriptInterface public void enterPip() { }
         @JavascriptInterface public void closeSource() {
             if (nativePlayer != null) nativePlayer.close();
         }
@@ -462,8 +450,7 @@ public final class MainActivity extends Activity {
             boolean media3Active = nativePlayer != null && nativePlayer.isMedia3Active();
             boolean audioTrackKnown = nativePlayer != null && nativePlayer.isAudioTrackKnown();
             boolean passthrough = nativePlayer != null && nativePlayer.isSystemPassthrough();
-            boolean allowCapture = (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode())
-                    && media3Active && nativePlayer.handlesVolumeKeys();
+            boolean allowCapture = media3Active && nativePlayer.handlesVolumeKeys();
             if (event.getAction() == KeyEvent.ACTION_UP && capturedVolumeKey == key) {
                 capturedVolumeKey = 0;
                 Log.i("FlickVolumeKey", "keyCode="+key+" action=UP media3Active="+media3Active+" audioTrackKnown="+audioTrackKnown
@@ -528,11 +515,6 @@ public final class MainActivity extends Activity {
         exitDialog.show();
     }
 
-    @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
-        super.onPictureInPictureModeChanged(inPip, config);
-        if (web != null) web.evaluateJavascript("window.FlickTVPipMode&&window.FlickTVPipMode(" + inPip + ")", null);
-    }
-
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -557,9 +539,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         capturedVolumeKey = 0;
         if (web != null) web.evaluateJavascript("window.FlickPhoneInputCancel&&window.FlickPhoneInputCancel()", null);
-        if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode()) {
-            if (nativePlayer != null) nativePlayer.pause();
-        }
+        if (nativePlayer != null) nativePlayer.pause();
         super.onStop();
     }
 

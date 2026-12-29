@@ -63,12 +63,8 @@
     window.FlickTVSetSubtitleText = function (text, ext) { return self.setSubtitleDocument(text, ext, 'auto', 'external'); };
     window.FlickTVSetTranslatedSubtitleText = function (text, ext) { if (!self.overlay) return 0; self.overlay.mode = 'bilingual'; return self.overlay.set(text, ext, true); };
     window.FlickTVClearSubtitles = function () { self.externalSubtitleActive = false; if (self.translator) self.translator.reset('',[]); if (self.overlay) self.overlay.clear(); };
-    window.FlickTVPipMode = function (enabled) {
-      window.FlickTVInPip = enabled;
-      if (self.item) { self.setFullscreen(self.native || enabled); self.root.classList.toggle('pip-mode', enabled); }
-    };
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden && !window.FlickTVInPip && !window.FlickDesktop && self.item) { self.clearScrub(); self.paintTimeline(); self.save(); self.pause(); }
+      if (document.hidden && !window.FlickDesktop && self.item) { self.clearScrub(); self.paintTimeline(); self.save(); self.pause(); }
     });
     window.addEventListener('pagehide', function () { self.save(); });
     this.timer = window.setInterval(function () { self.tick(); }, 250);
@@ -188,7 +184,11 @@
       fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/>',
       exitFullscreen: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m13-5h-3a2 2 0 0 0-2 2v3"/>',
       retry: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/>',
-      trim: '<path d="M3 12h5m8 0h5"/><rect x="8" y="6" width="8" height="12" rx="2"/><path d="M12 9v6"/>'
+      trim: '<path d="M3 12h5m8 0h5"/><rect x="8" y="6" width="8" height="12" rx="2"/><path d="M12 9v6"/>',
+      trimEnd: '<path d="M4 12h14m-5-5 5 5-5 5M20 5v14"/>',
+      trimStart: '<path d="M20 12H6m5-5-5 5 5 5M4 5v14"/>',
+      chevronLeft: '<path d="m15 5-7 7 7 7"/>',
+      chevronRight: '<path d="m9 5 7 7-7 7"/>'
     };
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.more) + '</g></svg>';
   }
@@ -263,7 +263,6 @@
     this.nativeBridge = this.desktop && item.torrentId && this.desktopMPV ? this.desktopMPV.bridge(this.session) : null;
     this.android = !this.desktop && androidHost();
     this.miniAvailable=!!(this.desktop && window.FlickDesktopLayout && typeof window.FlickDesktopLayout.supportsMini==='function' && window.FlickDesktopLayout.supportsMini(window.runtime));
-    this.androidPipAvailable=!!(this.android && window.FlickTVApp && typeof window.FlickTVApp.supportsPip==='function' && window.FlickTVApp.supportsPip());
     this.desktopMini=!!(this.miniAvailable && this.desktopPlaybackWindow && this.desktopPlaybackWindow.miniActive());
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
@@ -278,7 +277,7 @@
       '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
       '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-preview" data-seek-preview aria-hidden="true" hidden></div><div class="player-seek-track" aria-hidden="true"><span class="player-trim-intro" data-trim-intro></span><span class="player-trim-outro" data-trim-outro></span><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
       '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + (this.desktop ? b('player-previous','上一集','previous') : '') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
-      b('player-next', '下一集', 'next') + (this.isEpisodePlayback() ? b('player-episodes', '选集', 'episodes') : '') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId && (!this.desktop || item.format === 'hls') ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-settings', '字幕设置', 'subtitle-settings') + (this.trimSeriesId ? b('player-episode-trim', '片头片尾', 'episode-trim') : '') + b('player-more', '更多', 'more') + (this.miniAvailable ? b('player-mini', '小窗播放', 'mini') + b('player-mini-stop','结束播放','mini-stop') : this.androidPipAvailable ? b('player-pip', '画中画', 'pip') : '') + (this.desktop ? '<input class="mini-volume focusable" data-focus="mini-volume" type="range" min="0" max="100" step="1" aria-label="音量" value="'+this.model.volume+'">' : '') + (this.native || this.desktop ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
+      b('player-next', '下一集', 'next') + (this.isEpisodePlayback() ? b('player-episodes', '选集', 'episodes') : '') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId && (!this.desktop || item.format === 'hls') ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-settings', '字幕设置', 'subtitle-settings') + (this.trimSeriesId ? b('player-episode-trim', '片头片尾', 'episode-trim') : '') + b('player-more', '更多', 'more') + (this.miniAvailable ? b('player-mini', '小窗播放', 'mini') + b('player-mini-stop','结束播放','mini-stop') : '') + (this.desktop ? '<input class="mini-volume focusable" data-focus="mini-volume" type="range" min="0" max="100" step="1" aria-label="音量" value="'+this.model.volume+'">' : '') + (this.native || this.desktop ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
       '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
     this.root.hidden = false; this.root.classList.toggle('native-player-active', this.native);
     document.documentElement.classList.toggle('native-playing', this.native);
@@ -418,14 +417,17 @@
     function row(id, title, point, enabled, field, action) {
       var state = enabled ? '开启' : '关闭', value = point > 0 ? formatTime(point) : '未设置';
       var label = title + '，' + value + '，自动' + state + '；左右键调整 5 秒';
-      return b(id, '<span class="episode-trim-row"><span class="episode-trim-copy"><strong>' + title + '</strong><small>' + (point > 0 ? '时间点 ' + value : '尚未设置时间点') + ' · 左右键调整 5 秒</small></span><span class="episode-trim-switch' + (enabled ? ' is-on' : '') + '" aria-hidden="true">' + state + '</span></span>', action, 'aria-label="' + label + '" aria-pressed="' + enabled + '" data-trim-field="' + field + '"');
+      var time = '<span class="episode-trim-time" aria-hidden="true"><span class="episode-trim-arrow">' + iconMarkup('chevronLeft') + '</span><span class="episode-trim-value">' + value + '</span><span class="episode-trim-arrow">' + iconMarkup('chevronRight') + '</span></span>';
+      return b(id, '<span class="episode-trim-row"><span class="episode-trim-copy"><strong>' + title + '</strong><small>左右键调整 5 秒</small></span><span class="episode-trim-controls">' + time + '<span class="episode-trim-switch' + (enabled ? ' is-on' : '') + '" aria-hidden="true">' + state + '</span></span></span>', action, 'aria-label="' + label + '" aria-pressed="' + enabled + '" data-trim-field="' + field + '"');
     }
-    return '<p class="menu-note episode-trim-scope">按 TMDB ID 保存，应用于本剧所有季集。</p>' +
+    function mark(id, label, icon) {
+      return b(id, '<span class="episode-trim-mark-content"><span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span>' + label + '</span></span>', id, known ? '' : 'disabled aria-disabled="true"');
+    }
+    return '<p class="menu-note episode-trim-scope">对本剧所有季集生效。</p>' +
       row('episode-trim-intro-toggle', '自动跳过片头', settings.introEndSeconds, settings.skipIntro, 'introEndSeconds', 'episode-trim-intro-toggle') +
-      b('episode-trim-mark-intro', '把当前位置设为片头结束点', 'episode-trim-mark-intro', known ? '' : 'disabled aria-disabled="true"') +
       row('episode-trim-outro-toggle', '自动跳过片尾', settings.outroStartSeconds, settings.skipOutro, 'outroStartSeconds', 'episode-trim-outro-toggle') +
-      b('episode-trim-mark-outro', '把当前位置设为片尾开始点', 'episode-trim-mark-outro', known ? '' : 'disabled aria-disabled="true"') +
-      '<p class="menu-note">跳过片尾会在有下一集时自动播放下一集；本剧最后一集会正常播完。</p>';
+      mark('episode-trim-mark-intro', '把当前位置设为片头结束点', 'trimEnd') +
+      mark('episode-trim-mark-outro', '把当前位置设为片尾开始点', 'trimStart');
   };
   Player.prototype.checkEpisodeTrim = function (previousPosition) {
     var model = this.model || {};
@@ -1486,7 +1488,7 @@
     this.nativeTracksSnapshot = null; this.chaptersSnapshot = null;
     this.item = null; this.queue = []; this.episodeQueueCache = {}; this.episodeMenuChoices = []; this.episodeMenuQueue = []; this.torrentSeasons = []; this.source = ''; this.subtitleQuery = ''; this.menu = ''; this.fullscreen = false;this.desktop=false;
     this.nativeBridge=null;this.native=false;
-    this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden', 'pip-mode');
+    this.root.hidden = true; this.root.classList.remove('native-player-active', 'is-fullscreen', 'controls-hidden');
     document.documentElement.classList.remove('native-playing', 'native-player-fullscreen'); this.root.innerHTML = '';
     if (!switching) { this.endDesktopPlaybackWindow(); this.options.closed(); this.options.focus(this.returnFocus || 'nav-library'); }
   };
@@ -1531,7 +1533,8 @@
     return '<div class="episode-menu">' + body + '</div>';
   };
   Player.prototype.menuHTML = function (title, body) {
-    return '<div class="menu-heading"><strong>' + title + '</strong>' + (this.android ? '' : this.subtitleSettingsParent() ? this.button('menu-back','返回','subtitle-settings-back') : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body">' + body + '</div>';
+    var trim = this.menu === 'episode-trim';
+    return '<div class="menu-heading' + (trim ? ' episode-trim-heading' : '') + '"><strong>' + title + '</strong>' + (this.android ? '' : this.subtitleSettingsParent() ? this.button('menu-back','返回','subtitle-settings-back') : this.button('menu-back', '关闭', 'menu-close')) + '</div><div class="menu-body' + (trim ? ' episode-trim-scroll' : '') + '">' + body + '</div>' + (trim ? '<p class="episode-trim-footer">有下一集时自动切换，最后一集正常播完。</p>' : '');
   };
   Player.prototype.subtitleSettingsParent = function () {
     if(this.menu==='subtitle-language')return this.subtitleLanguageReturn==='subtitle-settings' ? 'subtitle-setting-language' : '';
@@ -1661,7 +1664,9 @@
         b('subtitle-run-search', '搜索在线字幕', 'subtitle-run-search') + '<div class="subtitle-results" role="status"></div>';
     } else return;
     if(name==='subtitle-settings' || this.subtitleSettingsParent())body+='<p class="menu-note" role="status" aria-live="polite" data-subtitle-preferences-status></p>'+b('subtitle-preferences-retry','重试保存','subtitle-preferences-retry','hidden data-subtitle-preferences-retry');
-    var panel = this.root.querySelector('.player-menu'); panel.hidden = false; panel.innerHTML = this.menuHTML(title, body);
+    var panel = this.root.querySelector('.player-menu'); panel.hidden = false;
+    if (panel.classList) panel.classList.toggle('episode-trim-panel', name === 'episode-trim');
+    panel.innerHTML = this.menuHTML(title, body);
     this.bindMenu();
     var entry = 'menu-back';
     if (name === 'subtitles') {
@@ -2358,10 +2363,12 @@
     if (node) { var text = this.translator.status(); if (node.textContent !== text) node.textContent = text; }
   };
   Player.prototype.pip = function () {
+    // Android TV PiP shrinks the whole app and has no usable D-pad controls.
+    // Desktop has its own independent in-app mini window, not system PiP.
+    if (this.android || this.native || this.desktop) return false;
     var self = this;
     this.closeMenu();
-    if (this.native) this.call('enterPip');
-    else if (this.video && this.video.requestPictureInPicture) {
+    if (this.video && this.video.requestPictureInPicture) {
       this.video.requestPictureInPicture().catch(function () { self.options.toast('当前浏览器暂时无法进入画中画'); });
       if (this.subtitleName) this.options.toast('浏览器画中画仅显示视频，字幕保留在主窗口');
     } else this.options.toast('当前播放器不支持画中画');

@@ -446,3 +446,20 @@
 @media (max-width: 450px) {
   .desktop-host .player-menu { width:calc(100% - 24px); right:12px; }
 }
+
+
+/* The narrow desktop panel retains the same absolute-time controls. */
+.desktop-host .player-menu.episode-trim-panel { bottom: auto; max-height: calc(100% - 58px - 106px); }
+@media (max-height: 540px) { .desktop-host .player-menu.episode-trim-panel { max-height: calc(100% - 12px - 78px); } }
+.desktop-host .player-menu .menu-body.episode-trim-scroll { padding: 9px 12px 12px; gap: 7px; }
+.desktop-host .episode-trim-copy { gap: 3px; }
+.desktop-host .episode-trim-copy > strong { font-size: 14px; }
+.desktop-host .episode-trim-copy > small { font-size: 11px; }
+.desktop-host .episode-trim-controls { gap: 5px; }
+.desktop-host .episode-trim-time { gap: 2px; font-size: 14px; }
+.desktop-host .episode-trim-value { min-width: 43px; }
+.desktop-host .episode-trim-arrow { flex-basis: 11px; width: 11px; height: 11px; }
+.desktop-host .episode-trim-switch { min-width: 42px; padding: 3px 5px; font-size: 12px; }
+.desktop-host .episode-trim-mark-content { gap: 7px; }
+.desktop-host .episode-trim-mark-content .player-icon { flex-basis: 17px; width: 17px; height: 17px; }
+.desktop-host .episode-trim-footer { font-size: 12px; padding: 7px 12px 9px; }

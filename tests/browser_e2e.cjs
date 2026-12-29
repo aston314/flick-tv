@@ -121,7 +121,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const search='[data-focus="catalog-search-toggle"]';
     await focus('.catalog-filter-row:first-child .catalog-button[aria-pressed="true"]');
     const common=await ev('getComputedStyle(document.activeElement).boxShadow');
-    assert.ok(common.includes('0px 0px 0px '+(desktop?3:6)+'px'),common);
+    assert.equal(common,'rgb(113, 217, 233) 0px 0px 0px '+(desktop?2:4)+'px','ordinary focus uses one flush ring');
     await key(19);assert.equal(await active(),'catalog-search-toggle');
     const ring=await ev('(()=>{const b=document.activeElement,s=getComputedStyle(b),r=b.getBoundingClientRect(),stage=document.getElementById("stage").getBoundingClientRect(),scale=stage.width/document.getElementById("stage").offsetWidth;return {shadow:s.boxShadow,border:s.borderColor,radius:s.borderRadius,clearance:Math.min(stage.right-r.right,r.top-stage.top)/scale};})()');
     assert.equal(ring.shadow,common,'search button must not override shared focus thickness');

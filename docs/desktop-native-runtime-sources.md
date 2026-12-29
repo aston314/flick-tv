@@ -37,6 +37,20 @@ the native builds and packaging steps, verified archives, and build flags.
 The IINA build script above is the exact source and build instructions for
 the reused subtitle and font libraries.
 
+The stable macOS release uses one Apple Silicon runner: it builds and tests
+the pinned LGPL native closure against the synthetic video, then stages that
+same tested closure into the ad-hoc-signed app and verifies its ZIP. The Ubuntu
+fixture job is shared with Windows; there is no separate macOS native-library
+artifact handoff or second Mac allocation.
+
+For a non-publishing CI check, use **Actions → Android TV CI → Run workflow**
+on a branch with `macos_release_check` enabled and both Android preview
+options disabled. This exercises the same native tests, signing and package
+verification, without a release draft, a bundled TMDB credential or a GitHub
+Release upload. The verified ZIP is retained only as a workflow artifact for
+inspection. Stable tags still require the shared checks, release draft and
+all three platform release jobs before manifests and checksums are published.
+
 ## Windows x64
 
 The DLL is the unmodified official [mpv 0.42.0 LGPL library archive](https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip)

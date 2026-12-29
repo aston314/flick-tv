@@ -1107,13 +1107,13 @@
       node.onclick=function(){ selectSettingsCategory(node.getAttribute('data-settings-category'));focusNode(node); };
     });
     content.querySelector('.settings-pane').scrollTop=previousScroll;
-    content.querySelector('[data-action="check-update"]').onclick=function(){checkUpdates(true);};
+    content.querySelector('[data-action="check-update"]').onclick=function(){if(this.getAttribute('aria-disabled')!=='true')checkUpdates(true);};
     content.querySelector('[data-action="copy-update"]').onclick=function(){
       var status=state.updateStatus;
       copyUpdateAddress(status&&(status.known?status.known.releaseUrl:status.releasePage));
     };
-    content.querySelector('[data-action="download-update"]').onclick=function(){changeUpdateDownload('download');};
-    content.querySelector('[data-action="cancel-update"]').onclick=function(){changeUpdateDownload('cancel-download');};
+    content.querySelector('[data-action="download-update"]').onclick=function(){if(this.getAttribute('aria-disabled')!=='true')changeUpdateDownload('download');};
+    content.querySelector('[data-action="cancel-update"]').onclick=function(){if(this.getAttribute('aria-disabled')!=='true')changeUpdateDownload('cancel-download');};
     content.querySelector('[data-action="install-update"]').onclick=function(){
       var status=state.updateStatus, download=status&&status.download;
       if(window.FlickUpdateCanInstall(download&&download.name)&&window.FlickTVApp&&window.FlickTVApp.installUpdate){
@@ -1706,7 +1706,7 @@
     return routes.map(function(row){return [row[1],row[0]+origin];}).concat([['GitHub 直连',origin]]);
   }
   function changeUpdateDownload(action){
-    if(updateDownloadInFlight||action==='download'&&(!updateProxyReady()||!updateSafe()))return;
+    if(updateDownloadInFlight||action==='download'&&(updateInFlight||!updateProxyReady()||!updateSafe()))return;
     updateDownloadInFlight=true;updateRevision++;paintUpdateStatus();
     request(updatePath(action,false),'POST',{},function(error,result){
       updateDownloadInFlight=false;
@@ -1749,12 +1749,14 @@
     var download=status&&status.download, active=!!(download&&download.active), available=!!(known&&known.asset&&known.asset.download_url), ready=!!(download&&download.state==='ready'&&known&&download.versionCode===known.versionCode&&available&&download.sha256===known.asset.sha256);
     var priorUpdateFocus=document.activeElement;
     var dl=content.querySelector('[data-action="download-update"]'), cancel=content.querySelector('[data-action="cancel-update"]'), install=content.querySelector('[data-action="install-update"]'), detail=content.querySelector('[data-update-download]');
-    check.hidden=!!status&&!status.supported; check.disabled=active||updateInFlight||!updateProxyReady();
-    dl.hidden=!available||active; dl.disabled=updateInFlight||updateDownloadInFlight||!updateProxyReady();
+    // Native disabled removes DOM focus in WebView. Keep temporarily busy
+    // actions navigable; their click handlers and request gates suppress repeats.
+    check.hidden=!!status&&!status.supported; check.setAttribute('aria-disabled',String(active||updateInFlight||!updateProxyReady()));
+    dl.hidden=!available||active; dl.setAttribute('aria-disabled',String(updateInFlight||updateDownloadInFlight||!updateProxyReady()));
     dl.textContent=ready?'重新校验下载包':'下载更新';
-    cancel.hidden=!active; cancel.disabled=updateDownloadInFlight;
+    cancel.hidden=!active; cancel.setAttribute('aria-disabled',String(updateDownloadInFlight));
     install.hidden=!(ready&&status.platform==='android'&&window.FlickTVApp&&window.FlickTVApp.installUpdate);
-    content.querySelector('[data-action="copy-update"]').hidden=!status||!status.supported;
+    var copy=content.querySelector('[data-action="copy-update"]'); copy.hidden=!status||!status.supported;
     check.setAttribute('aria-busy',String(updateInFlight));
     detail.hidden=!download||!download.state;
     detail.textContent=active?'正在下载 '+Math.min(100,Math.floor(100*(download.downloaded||0)/(download.size||1)))+'%（可以取消）':ready?(status.platform==='android'?'下载和 SHA256 校验完成，选择安装更新将核对 APK 签名并打开系统确认。':'下载已校验并保存至：'+download.path+'。请退出 Flick，手动解压替换程序。'):download&&download.state==='failed'?'下载或校验失败，仍保留更新信息。可重试或复制资产链接。':download&&download.state==='canceled'?'下载已取消。':'';
@@ -1766,8 +1768,8 @@
       fallback.innerHTML='<p class="settings-help">手动下载地址（下载后请自行验证 SHA256：'+escape(available?known.asset.sha256:'')+'）</p><div class="downloader-actions">'+routes.map(function(row,i){return button('settings-asset-'+i,'复制 '+escape(row[0]),'copy-asset');}).join('')+'</div>';
       Array.prototype.forEach.call(fallback.querySelectorAll('[data-action="copy-asset"]'),function(node,i){node.onclick=function(){copyUpdateAddress(routes[i][1]);};});
     }
-    if((priorUpdateFocus===dl&&dl.hidden)||(priorUpdateFocus===cancel&&cancel.hidden)||(priorUpdateFocus===install&&install.hidden)){
-      if(!install.hidden)focusNode(install);else if(!dl.hidden)focusNode(dl);else if(!cancel.hidden)focusNode(cancel);else focusNode(check);
+    if((priorUpdateFocus===dl&&dl.hidden)||(priorUpdateFocus===cancel&&cancel.hidden)||(priorUpdateFocus===install&&install.hidden)||(priorUpdateFocus===check&&check.hidden)||(priorUpdateFocus===copy&&copy.hidden)){
+      if(!install.hidden)focusNode(install);else if(!dl.hidden)focusNode(dl);else if(!cancel.hidden)focusNode(cancel);else if(!check.hidden)focusNode(check);else focus('settings-category-system',content);
     }
   }
   function updateSafe(){

@@ -990,8 +990,14 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .settings-pane [data-update-actions] { margin:16px 0 10px; }
 .settings-pane [data-update-actions] .player-button[aria-disabled="true"] { cursor: progress; }
 .settings-pane [data-update-actions] .player-button[aria-disabled="true"]:not(:focus):not(.is-focused) { opacity:.65; }
-.update-badge { display:inline-flex; align-items:center; justify-content:center; border-radius:50%; width:21px; height:21px; font:700 15px/21px Arial,sans-serif; background:var(--violet-2); color:#fff; position:absolute; right:8px; top:8px; pointer-events:none; }
-.sidebar-icons .nav-item .update-badge { display:inline-flex; }
+/* A status-only refresh symbol, separate from navigation and content focus.
+   Align expanded labels with the center of the badge; use the free corner
+   of the icon-only button so the gear remains legible and unoccluded. */
+.update-badge { position:absolute; display:block; width:16px; height:16px; top:50%; right:12px; margin-top:-8px; border-radius:50%; background:var(--cyan); color:var(--bg); pointer-events:none; line-height:0; }
+.update-badge[hidden] { display:none !important; }
+.update-badge svg { display:block; width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.settings-category .update-badge { right:10px; }
+.sidebar-icons .nav-item .update-badge { width:14px; height:14px; right:2px; top:3px; margin-top:0; }
 .update-dialog h2 { color:var(--text); }
 
 /* Ordinary controls have one flush ring, with no dark separator or duplicate border.

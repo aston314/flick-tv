@@ -73,6 +73,34 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const select = async sel => {await focus(sel);await key(23);};
   const active = () => ev('document.activeElement.getAttribute("data-focus")');
+  async function checkUpdateBadges(known){
+    const measured=await ev(`(()=>{
+      const nav=document.querySelector('[data-page=settings]'),cat=document.querySelector('[data-settings-category=system]'),gear=nav.querySelector('.nav-glyph svg'),gr=gear.getBoundingClientRect(),g=gear.getBBox(),scale=gr.width/24,stroke=parseFloat(getComputedStyle(gear).strokeWidth)/2;
+      const gearPaint={left:gr.left+(g.x-stroke)*scale,right:gr.left+(g.x+g.width+stroke)*scale,top:gr.top+(g.y-stroke)*scale,bottom:gr.top+(g.y+g.height+stroke)*scale};
+      const rect=e=>e.getBoundingClientRect().toJSON(),label=nav.querySelector('.nav-item-content > span:last-child'),range=document.createRange();
+      if(cat)range.selectNodeContents(cat.firstChild);
+      function badge(owner){if(!owner)return null;let b=owner.querySelector('.update-badge'),svg=b.querySelector('svg');return {b:rect(b),owner:rect(owner),hidden:b.hidden,display:getComputedStyle(b).display,pointer:getComputedStyle(b).pointerEvents,aria:b.getAttribute('aria-hidden'),tab:b.tabIndex,svg:svg&&svg.getAttribute('focusable'),text:b.textContent.trim(),radius:parseFloat(getComputedStyle(owner).borderRadius)*(gr.width/gear.clientWidth)};}
+      return {nav:badge(nav),cat:badge(cat),gearPaint,navLabel:rect(label),catLabel:cat&&range.getBoundingClientRect().toJSON(),icons:document.documentElement.classList.contains('sidebar-icons')};
+    })()`);
+    const inside=(a,b)=>a.left>=b.left-.1&&a.right<=b.right+.1&&a.top>=b.top-.1&&a.bottom<=b.bottom+.1;
+    const disjoint=(a,b)=>a.right<=b.left+.1||a.left>=b.right-.1||a.bottom<=b.top+.1||a.top>=b.bottom-.1;
+    for(const item of [measured.nav,measured.cat].filter(Boolean)){
+      assert.equal(item.hidden,!known);
+      if(!known){assert.equal(item.display,'none');assert.equal(item.b.width,0);continue;}
+      assert.ok(inside(item.b,item.owner),JSON.stringify(measured));
+      assert.equal(item.pointer,'none');assert.equal(item.aria,'true');assert.equal(item.tab,-1);assert.equal(item.svg,'false');assert.equal(item.text,'');
+    }
+    if(known){
+      assert.ok(disjoint(measured.nav.b,measured.gearPaint),'update badge must not cover gear ink: '+JSON.stringify(measured));
+      if(measured.cat)assert.ok(disjoint(measured.cat.b,measured.catLabel),'system badge must not cover the label');
+      if(!measured.icons)assert.ok(disjoint(measured.nav.b,measured.navLabel),'expanded badge must not cover the label');
+      else {
+        const {b,owner,radius}=measured.nav,cx=b.left+b.width/2,cy=b.top+b.height/2;
+        const dx=Math.max(0,cx-(owner.right-radius)),dy=Math.max(0,owner.top+radius-cy);
+        assert.ok(Math.sqrt(dx*dx+dy*dy)+b.width/2<radius+.1,'badge must not touch the rounded focus ring: '+JSON.stringify(measured));
+      }
+    }
+  }
   async function posterRing(selector,name){
     const measure=()=>ev(`(()=>{const c=document.querySelector(${JSON.stringify(selector)}),p=c.querySelector(".catalog-poster,.poster"),r=p.getBoundingClientRect(),cr=c.getBoundingClientRect(),title=c.querySelector(".card-title"),meta=c.querySelector(".card-meta"),s=getComputedStyle(p),stage=document.getElementById("stage"),scale=stage.getBoundingClientRect().width/stage.offsetWidth,m=s.transform==='none'?1:Number(s.transform.replace('matrix(','').split(',')[0]),extent=parseFloat(s.getPropertyValue("--poster-focus-extent"))*m*scale;let clip=[];for(let el=c.parentElement;el&&el!==document.body;el=el.parentElement){const st=getComputedStyle(el),v=el.getBoundingClientRect();if(/auto|hidden|scroll/.test(st.overflowX)&&(r.left-extent<v.left-.9||r.right+extent>v.right+.9))clip.push(el.className+':x');if(/auto|hidden|scroll/.test(st.overflowY)&&(r.top-extent<v.top-.9||r.bottom+extent>v.bottom+.9))clip.push(el.className+':y');}const art=p.querySelector('img'),artStyle=art&&getComputedStyle(art);return {radius:s.borderRadius,artRadius:artStyle&&artStyle.borderRadius,artClip:artStyle&&artStyle.clipPath,posterClip:s.clipPath,layout:[c.offsetWidth,c.offsetHeight,p.offsetWidth,p.offsetHeight],label:[title&&title.getBoundingClientRect().top-cr.top,meta&&meta.getBoundingClientRect().top-cr.top],rect:[r.x,r.y,r.width,r.height],expected:Number(s.getPropertyValue('--poster-focus-scale')),scale:m,clip,ring:s.boxShadow,outer:getComputedStyle(c).boxShadow};})()`);
     const before=await measure();
@@ -317,7 +345,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('/^catalog-movie-/.test(document.activeElement.getAttribute("data-focus"))');
     assert.equal(await ev('document.activeElement===document.querySelector(".catalog-grid .catalog-card")'),true);
     await key(22);const rememberedMovie=await active();
-    await select('[data-page="settings"]');assert.equal(await active(),'settings-category-display');
+    await select('[data-page="settings"]');assert.equal(await active(),'settings-category-display');await checkUpdateBadges(false);
     await select('[data-page="movies"]');assert.equal(await active(),rememberedMovie);
     await key(21);await key(19);assert.match(await active(),/^catalog-category-/);
     await control({blockTVHome:true});await select('[data-page="shows"]');assert.equal(await active(),'nav-shows');
@@ -435,6 +463,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await back();await select('[data-page="settings"]');await checkGutter();
       assert.equal(await active(),'settings-category-display','desktop nav activation enters selected category immediately');
       await key(21);assert.equal(await active(),'nav-settings');await key(22);assert.equal(await active(),'settings-category-display');
+      await select('[data-focus="settings-category-system"]');await wait('document.querySelector("[data-update-message]").textContent.includes("已是最新版本")');
+      await control({update:59});await select('[data-action="check-update"]');await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>!x.hidden)');await checkUpdateBadges(true);
+      await focus('[data-page="settings"]');await snap('desktop-update-badge-icons');
       await select('[data-focus="settings-category-online"]');
       await key(22);assert.match(await active(),/^setting-regional-source-/);await snap('desktop-settings-small');
       await select('[data-focus="settings-category-download"]');assert.equal(await ev('!!document.querySelector("[data-action=test-downloader]")&&!document.querySelector("[data-action=scan-downloader]")'),true);await key(22);await key(20);
@@ -446,7 +477,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await checkLibraryBadges();await checkLibraryTypes();
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
       await select('[data-page="settings"]');await checkGutter();assert.equal(await active(),'settings-category-download','desktop re-entry remembers category');await select('[data-focus="settings-category-display"]');await select('#setting-sidebar [data-setting-value="expanded"]');
-      await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
+      await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');await checkUpdateBadges(true);
+      await select('[data-focus="settings-category-system"]');await focus('[data-page="settings"]');await snap('desktop-update-badge-expanded');
+      await control({update:0});await select('[data-action="check-update"]');await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>x.hidden)');await checkUpdateBadges(false);
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
       const expanded=await check(1280,800);assert.ok(expanded.cols<=retina.cols);
       await snap('desktop-expanded');
@@ -761,7 +794,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await nextUpdateCheck({update:58});await sleep(700);
     assert.equal(await ev('!!document.querySelector(".update-dialog")'),false,'same version prompted twice after next check');
     await nextUpdateCheck({update:0});
-    await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>x.hidden)');
+    await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>x.hidden)');await checkUpdateBadges(false);
     await nextUpdateCheck({update:59});
     await wait('!!document.querySelector(".update-dialog")');
     assert.match(await ev('document.querySelector(".update-dialog").textContent'),/fixture-59/);
@@ -776,12 +809,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(final.downloads,1);assert.equal(final.startCalls,1);
     // Settings choices stay in the page, with selection distinct from focus.
     await select('[data-page="settings"]');await checkGutter();
-    assert.equal(await active(),'settings-category-display','TV nav OK enters selected category without a second key');
+    assert.equal(await active(),'settings-category-display','TV nav OK enters selected category without a second key');await checkUpdateBadges(true);
     assert.equal(await ev('getComputedStyle(document.querySelector("[data-focus=settings-category-display]")).boxShadow'),'rgb(113, 217, 233) 0px 0px 0px 4px');
     assert.equal(await ev('getComputedStyle(document.querySelector("[data-focus=settings-category-display]")).borderTopColor'),'rgba(0, 0, 0, 0)');
     await key(21);assert.equal(await active(),'nav-settings');
     await key(22);assert.equal(await active(),'settings-category-display');
-    await snap('settings-direct-entry');
+    await snap('settings-update-badge-icons');await snap('settings-direct-entry');
     await select('[data-focus="settings-category-display"]');
     await key(22); assert.equal(await active(),'setting-sidebar-1');
     await key(21);assert.equal(await active(),'setting-sidebar-0');
@@ -791,7 +824,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector("#setting-sidebar").getAttribute("data-save-state")==="saved"');
     assert.equal(await ev('document.activeElement.getAttribute("aria-pressed")'),'true');
     assert.equal(await ev('document.querySelector("#setting-sidebar [aria-pressed=true]").getAttribute("data-setting-value")'),'expanded');
-    await snap('settings-display');
+    await checkUpdateBadges(true);await snap('settings-update-badge-expanded');await snap('settings-display');
     await key(21);assert.equal(await active(),'settings-category-display');
     await key(20);assert.equal(await active(),'settings-category-online');
     await key(22);assert.equal(await active(),'setting-regional-source-0');

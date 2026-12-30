@@ -38,6 +38,9 @@
 .desktop-host .nav-glyph svg, .desktop-host.sidebar-icons .nav-glyph svg { width:21px; height:21px; }
 .desktop-host.sidebar-icons .nav-glyph { flex-basis:22px; width:22px; height:22px; margin-right:0; }
 .desktop-host .nav-settings { padding-top:12px; }
+.desktop-host .update-badge { width:12px; height:12px; right:8px; margin-top:-6px; }
+.desktop-host .settings-category .update-badge { right:7px; }
+.desktop-host.sidebar-icons .nav-item .update-badge { width:11px; height:11px; right:1.5px; top:2.5px; margin-top:0; }
 .desktop-host .nav-list .nav-item:focus, .desktop-host .nav-list .nav-item.is-focused { box-shadow:0 0 0 2px var(--cyan); }
 .desktop-host .focusable:focus, .desktop-host .focusable.is-focused { box-shadow:0 0 0 2px var(--cyan); }
 .desktop-host .catalog-card:focus, .desktop-host .catalog-card.is-focused,

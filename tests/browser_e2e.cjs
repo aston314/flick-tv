@@ -73,6 +73,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const select = async sel => {await focus(sel);await key(23);};
   const active = () => ev('document.activeElement.getAttribute("data-focus")');
+  async function checkChoiceMarks(){
+    const rows=await ev(`(()=>Array.from(document.querySelectorAll('.settings-option')).filter(n=>n.getBoundingClientRect().width>0).map(n=>{
+      const b=n.getBoundingClientRect(),c=n.querySelector('.selection-copy').getBoundingClientRect(),m=n.querySelector('.selection-check'),r=m.getBoundingClientRect();
+      return {id:n.getAttribute('data-focus'),selected:n.getAttribute('aria-pressed')==='true',mark:r.width,svg:!!m.querySelector('svg'),center:Math.abs((b.left+b.right)-(c.left+c.right))/2};
+    }))()`);
+    assert.ok(rows.length>0);
+    for(const row of rows){
+      assert.equal(row.svg,row.selected,JSON.stringify(row));
+      if(row.selected)assert.ok(row.mark>0,JSON.stringify(row));
+      else {assert.equal(row.mark,0,JSON.stringify(row));assert.ok(row.center<1,JSON.stringify(row));}
+    }
+  }
+  async function checkTMDBSpacing(){
+    await checkChoiceMarks();
+    const gaps=await ev(`(()=>{const b=document.querySelector('.tmdb-test-block'),[a,button,c]=Array.from(b.children).map(n=>n.getBoundingClientRect());return {above:button.top-a.bottom,below:c.top-button.bottom,copy:b.firstElementChild.textContent};})()`);
+    assert.ok(gaps.above>0&&Math.abs(gaps.above-gaps.below)<1,JSON.stringify(gaps));
+    assert.ok(gaps.copy.length<50&&gaps.copy.includes('TMDB 密钥'),JSON.stringify(gaps));
+  }
   async function checkUpdateBadges(known){
     const measured=await ev(`(()=>{
       const nav=document.querySelector('[data-page=settings]'),cat=document.querySelector('[data-settings-category=system]'),gear=nav.querySelector('.nav-glyph svg'),gr=gear.getBoundingClientRect(),g=gear.getBBox(),scale=gr.width/24,stroke=parseFloat(getComputedStyle(gear).strokeWidth)/2;
@@ -463,7 +481,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await back();await select('[data-page="settings"]');await checkGutter();
       assert.equal(await active(),'settings-category-display','desktop nav activation enters selected category immediately');
       await key(21);assert.equal(await active(),'nav-settings');await key(22);assert.equal(await active(),'settings-category-display');
-      await select('[data-focus="settings-category-system"]');await wait('document.querySelector("[data-update-message]").textContent.includes("已是最新版本")');
+      await checkChoiceMarks();
+      await select('[data-focus="settings-category-tmdb"]');await checkTMDBSpacing();await snap('desktop-tmdb-connection');
+      await select('[data-focus="settings-category-system"]');await checkChoiceMarks();await wait('document.querySelector("[data-update-message]").textContent.includes("已是最新版本")');
       await control({update:59});await select('[data-action="check-update"]');await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>!x.hidden)');await checkUpdateBadges(true);
       await focus('[data-page="settings"]');await snap('desktop-update-badge-icons');
       await select('[data-focus="settings-category-online"]');
@@ -834,7 +854,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key(20);assert.match(await active(),/^setting-online-source-/);
     await select('#setting-online-source [data-setting-value="cinejoy"]');
     await wait('document.querySelector("#setting-online-source").getAttribute("data-save-state")==="saved"');
-    await snap('settings-online');
+    await checkChoiceMarks();await snap('settings-online');
     await select('[data-focus="settings-category-download"]');
     assert.equal(await ev('!!document.querySelector("[data-action=scan-downloader]")'),true);
     await key(22);assert.equal(await active(),'setting-download-client-2');
@@ -848,7 +868,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.ok(await ev('!!document.querySelector("[data-focus=downloader-port]")'));
     assert.equal(await ev('document.querySelectorAll(".settings-option[aria-haspopup=dialog]").length'),0);
     assert.equal(await ev('Array.from(document.querySelectorAll("[role=dialog]")).some(x=>x.getBoundingClientRect().width>0)'),false);
-    await snap('settings-download');
+    await checkChoiceMarks();await snap('settings-download');
     await select('[data-page="movies"]');await select('[data-page="settings"]');await checkGutter();
     assert.equal(await active(),'settings-category-download','re-entry focuses remembered category, not stale setting control');
     await key(21);assert.equal(await active(),'nav-settings');await key(23);assert.equal(await active(),'settings-category-download');
@@ -862,14 +882,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector("#setting-update-proxy").getAttribute("data-save-state")==="saved"');
     assert.equal(await ev('document.querySelectorAll("[data-action=copy-asset]").length'),5);
     assert.match(await ev('document.querySelector("[data-action=copy-asset]").textContent'),/ghfast.top/);
-    await select('[data-focus="settings-category-tmdb"]');
+    await select('[data-focus="settings-category-tmdb"]');await checkTMDBSpacing();
     await select('#setting-tmdb-connection [data-setting-value="proxy"]');
     await wait('document.querySelector("#setting-tmdb-connection").getAttribute("data-save-state")==="saved"');
     assert.match(await ev('document.querySelector("#setting-tmdb-connection [data-setting-value=proxy]").textContent'),/代理优先/);
     await select('[data-action="tmdb-test"]');
     await wait('!document.querySelector("[data-action=tmdb-test]").hasAttribute("aria-busy")');
     assert.match(await ev('document.querySelector("[data-tmdb-connection-status]").textContent'),/数据：代理.*图片：官方直连/);
-    assert.equal(await active(),'settings-tmdb-test','connection check does not steal focus');await snap('tmdb-connection');
+    assert.equal(await active(),'settings-tmdb-test','connection check does not steal focus');await checkTMDBSpacing();await snap('tmdb-connection');
     await select('#setting-tmdb-connection [data-setting-value="auto"]');
     await wait('document.querySelector("#setting-tmdb-connection").getAttribute("data-save-state")==="saved"');
     await select('[data-focus="settings-category-system"]');

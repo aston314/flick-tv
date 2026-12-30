@@ -208,6 +208,8 @@
 .desktop-host .settings-inline-options .settings-option { min-height:34px; padding:6px 10px; line-height:20px; font-size:14px; border-radius:var(--control-radius); }
 .desktop-host .settings-inline-options .selection-check { flex-basis:16px; width:16px; height:16px; margin-left:5px; }
 .desktop-host .settings-inline-options .selection-icon { width:16px; height:16px; }
+.desktop-host .tmdb-test-block { margin-top:10px; }
+.desktop-host .tmdb-test-block > .settings-help + .downloader-actions, .desktop-host .tmdb-test-block > .downloader-actions + .settings-help { margin-top:10px; }
 .desktop-host .settings-pane .downloader-field { gap:8px; min-height:46px; padding:7px 10px; }
 .desktop-host .settings-pane .downloader-field>span { flex-basis:120px; font-size:14px; }
 .desktop-host .settings-pane .downloader-field>.downloader-endpoint { flex:1; height:34px; font-size:13px; }

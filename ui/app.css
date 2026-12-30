@@ -149,6 +149,10 @@ h1 { margin: 0; font-size: 30px; line-height: 1.3; letter-spacing: -.03em; }
 .settings-inline-options .selection-check { flex-basis:20px; width:20px; height:20px; margin-left:8px; }
 .settings-inline-options .selection-icon { width:20px; height:20px; }
 .settings-help { margin: 14px 0 4px; color: var(--muted); font-size: 16px; line-height: 1.55; }
+/* Equal vertical spacing around the TMDB test action; margins also work on older WebViews. */
+.tmdb-test-block { margin-top:14px; }
+.tmdb-test-block > .settings-help { margin:0; }
+.tmdb-test-block > .settings-help + .downloader-actions, .tmdb-test-block > .downloader-actions + .settings-help { margin-top:14px; }
 .downloader-config { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
 .downloader-field { display: flex; align-items: center; gap: 20px; min-height: 66px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); }
 .downloader-field > span { flex: 0 0 210px; color: var(--text); font-size: 18px; font-weight: 600; }
@@ -954,11 +958,12 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .regional-play-track { display:block; height:7px; margin-top:7px; overflow:hidden; border-radius:8px; background:rgba(255,255,255,.14); }
 .regional-play-track > span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--cyan),var(--violet)); }
 
-/* Selection marks share one SVG and a stable slot in every choice list. */
+/* Choice marks share one SVG; only a visible mark takes layout space. */
 .selection-icon { display:block; width:24px; height:24px; flex:0 0 auto; }
 .selection-label { display:flex; align-items:center; width:100%; min-width:0; }
 .selection-copy { display:block; flex:1 1 auto; min-width:0; overflow-wrap:break-word; }
 .selection-check { display:block; flex:0 0 24px; width:24px; height:24px; margin-left:12px; color:var(--cyan); line-height:0; }
+.selection-check:empty, .regional-check:empty { display:none; }
 .library-selection-mark, .transfer-selection-mark { line-height:0; }
 .library-selection-mark .selection-icon { width:20px; height:20px; }
 .transfer-selection-mark .selection-icon { width:18px; height:18px; }

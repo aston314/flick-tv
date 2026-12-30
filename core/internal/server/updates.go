@@ -234,7 +234,7 @@ func (s *Server) updateAPI(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("demo") == "1" {
 				delta = 1
 			}
-			found = &updateRelease{VersionCode: current + delta, VersionName: "0.1.17 (预览测试)", Notes: "这是测试更新，不会下载安装包。", ReleaseURL: status.ReleasePage}
+			found = &updateRelease{VersionCode: current + delta, VersionName: "0.1.18 (预览测试)", Notes: "这是测试更新，不会下载安装包。", ReleaseURL: status.ReleasePage}
 		} else {
 			found, err = u.fetch(r.Context(), repo, s.cfg.ApplicationID, s.cfg.ProductID, platform, selected, current, record.Known)
 		}

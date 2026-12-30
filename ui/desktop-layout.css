@@ -250,7 +250,7 @@
   .desktop-host .player-actions { padding-left:12px; padding-right:12px; }
   .desktop-host .player-controls { flex-wrap:wrap; }
 }
-.desktop-host .source-provider { min-height:30px; padding:4px 8px; margin-right:8px; font-size:13px; }
+.desktop-host .source-provider { min-height:30px; padding:4px 0; margin-right:16px; font-size:13px; }
 .desktop-host .source-provider-card { min-height:36px; gap:5px; }
 .desktop-host .source-provider-name, .desktop-host .source-provider-label { font-size:13px; }
 .desktop-host .source-provider-card .source-provider-retry { min-height:27px; padding:3px 6px; font-size:12px; }

@@ -2,6 +2,7 @@
 
 The independent movie/TV source uses the documented public GET
 [`/v2/search`](https://knaben.org/api/v2/) at `https://api.knaben.org`.
+Knaben searches use the configured domestic video metadata proxy first (https://cf.aston.rocks/), with bounded direct fallback only on an invalid or failed response; valid empty responses do not trigger fallback. Both routes share the original request budget. No media or torrent payload is proxied. On 2026-12-30 the authorized open-animation Big Buck Bunny movie query returned identical 17 metadata rows on both routes (~0.8 s).
 The provider discovery endpoint exposes Knaben alongside the existing sources;
 custom provider mode and the older no-provider aggregate endpoint retain their
 original contracts. Search retrieves index metadata only: it never creates a

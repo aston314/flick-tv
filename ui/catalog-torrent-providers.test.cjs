@@ -131,3 +131,11 @@ test('stale Knaben counts are visibly distinct and do not outrank ordinary repor
  assert.equal(M.countLabels(old).seeders,'旧索引做种 999');
  for(const lists of [[[old],[raw]],[[raw],[old]]]){const result=M.merge(lists)[0];assert.equal(result.seeders,3);assert.equal(result.peers,1);}
 });
+
+test('torrent provider status has no control surface while retry remains a real button',()=>{
+ const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'app.css'),'utf8');
+ const label=css.match(/\.source-provider-card\s*\{([^}]+)\}/)[1];
+ assert.match(label,/border:\s*0/);assert.match(label,/border-radius:\s*0/);assert.match(label,/background:\s*transparent/);
+ const retry=css.match(/\.source-provider-card \.source-provider-retry\s*\{([^}]+)\}/)[1];
+ assert.match(retry,/border:\s*1px/);assert.match(retry,/background:\s*var\(--panel-3\)/);
+});

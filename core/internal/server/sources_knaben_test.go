@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -125,6 +126,7 @@ func TestKnabenProviderReusesTrustedTMDBDetailAndIndependentCache(t *testing.T) 
 	s.state.TMDBToken = "fixture-only"
 	s.catalog.base = up.URL + "/tmdb"
 	s.sources.knaben = up.URL + "/knaben"
+	s.sources.knabenProxy = ""
 	s.sources.yts = up.URL + "/yts"
 	if r := send(t, s, "GET", "/api/catalog/movie/41", ""); r.Code != 200 {
 		t.Fatal(r.Body.String())
@@ -179,9 +181,56 @@ func TestKnabenTVPartialSearchAndDuplicateConflict(t *testing.T) {
 	defer up.Close()
 	s := newSourceService()
 	s.knaben = up.URL
+	s.knabenProxy = ""
 	title := knabenTitle{OriginalName: "Open Test", Name: "Alias", FirstAirDate: "2025-01-01"}
 	items, partial, message, err := s.knabenChoices(context.Background(), "tv", title)
 	if err != nil || !partial || message == "" || len(items) != 1 || items[0].Hash != testHashB || !items[0].Pack || items[0].Season != 1 {
 		t.Fatal(items, partial, message, err)
+	}
+}
+
+func TestKnabenProxyFirstAndBoundedDirectFallback(t *testing.T) {
+	if service := newSourceService(); service.knabenProxy != regionalOnlineProxy+knabenEndpoint {
+		t.Fatal("Knaben must use the configured regional proxy")
+	}
+	for _, tc := range []struct {
+		name, proxyBody string
+		proxyStatus     int
+		wantDirect      bool
+	}{
+		{"success", `{"hits":[],"total":{"value":0}}`, 200, false},
+		{"invalid payload", `{"error":"upstream unavailable"}`, 200, true},
+		{"http failure", "blocked", 403, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var proxyCalls, directCalls atomic.Int32
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("q") != "Open Test" || r.URL.Query().Get("c") != "3000000" || r.Header.Get("Authorization") != "" {
+					t.Error("unexpected request")
+				}
+				if r.URL.Path == "/proxy" {
+					proxyCalls.Add(1)
+					w.WriteHeader(tc.proxyStatus)
+					_, _ = w.Write([]byte(tc.proxyBody))
+					return
+				}
+				directCalls.Add(1)
+				_, _ = w.Write([]byte(`{"hits":[],"total":{"value":0}}`))
+			}))
+			defer up.Close()
+			service := newSourceService()
+			service.knaben = up.URL + "/direct"
+			service.knabenProxy = up.URL + "/proxy"
+			result, err := service.knabenSearch(context.Background(), url.Values{"q": {"Open Test"}, "c": {"3000000"}})
+			if err != nil || result.Hits == nil || proxyCalls.Load() == 0 || (directCalls.Load() > 0) != tc.wantDirect {
+				t.Fatalf("routing failed: proxy=%d direct=%d result=%+v err=%v", proxyCalls.Load(), directCalls.Load(), result, err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			oldProxy, oldDirect := proxyCalls.Load(), directCalls.Load()
+			if _, err := service.knabenSearch(ctx, url.Values{"q": {"Open Test"}}); err == nil || proxyCalls.Load() != oldProxy || directCalls.Load() != oldDirect {
+				t.Fatal("cancelled search issued a new request")
+			}
+		})
 	}
 }

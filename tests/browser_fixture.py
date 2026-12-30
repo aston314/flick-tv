@@ -161,6 +161,7 @@ class Handler(SimpleHTTPRequestHandler):
    with lock: metrics['sourceCalls']+=1
    provider=q.get('provider',['yts'])[0];kind=body.get('kind','movie');rows=items(kind,provider)
    if provider=='apibay' and not wait_control('releaseProviders'):return self.send_json({'error':'Provider barrier timeout'},503)
+   if provider==control.get('errorProvider'):return self.send_json({'items':[],'providers':[{'name':provider,'status':'error','message':'Synthetic source error'}],'imdbId':'tt0000000','fixture':True})
    return self.send_json({'items':rows,'providers':[{'name':provider,'status':'ok'}],'imdbId':'tt0000000','fixture':True})
   if p=='/api/catalog/source-progress':
    return self.send_json({'items':{A:[{'fileId':A+':6','season':2,'episode':7,'progress':.9,'position':900,'duration':1000,'updatedAt':10}] } if body.get('kind')=='tv' else {}})

@@ -24,10 +24,10 @@ import (
 // movies, EZTV with four concurrent page reads for television. All I/O stays
 // in the core. Search only reads metadata and never starts a torrent session.
 type sourceService struct {
-	yts, torrentio, apibay, eztv, knaben string
-	client                               *http.Client
-	mu                                   sync.Mutex
-	cache                                map[string]sourceCacheEntry
+	yts, torrentio, apibay, eztv, knaben, knabenProxy string
+	client                                            *http.Client
+	mu                                                sync.Mutex
+	cache                                             map[string]sourceCacheEntry
 }
 type sourceCacheEntry struct {
 	result sourceResult
@@ -54,7 +54,7 @@ type sourceResult struct {
 }
 
 func newSourceService() sourceService {
-	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", knaben: "https://api.knaben.org/v2/search", client: &http.Client{Transport: newUpstreamTransport(), Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
+	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", knaben: knabenEndpoint, knabenProxy: regionalOnlineProxy + knabenEndpoint, client: &http.Client{Transport: newUpstreamTransport(), Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
 }
 func (s *sourceService) get(ctx context.Context, target string, value interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)

@@ -18,6 +18,7 @@ import (
 // Knaben's v2 title index does not provide IMDb identity. First resolve the
 // trusted TMDB item/IMDb pair; never query a user-supplied filename or infer an
 // episode from the requested season. https://knaben.org/api/v2/
+const knabenEndpoint = "https://api.knaben.org/v2/search"
 const knabenPageSize = 150
 const knabenObservedWindow = 24 * time.Hour
 
@@ -310,6 +311,35 @@ func knabenNormalize(hit knabenHit, kind string, aliases []string, year string, 
 	return item, true
 }
 
+// Knaben alone uses the configured regional metadata proxy first. A valid
+// empty result is authoritative, not a reason to duplicate requests. Both
+// routes share the original bounded request budget and cancellation.
+func (s *sourceService) knabenSearch(ctx context.Context, params url.Values) (knabenResponse, error) {
+	budget, cancel := upstreamRequestBudget(ctx, s.client)
+	defer cancel()
+	query := "?" + params.Encode()
+	fetch := func(routeCtx context.Context, endpoint string) (knabenResponse, error) {
+		var result knabenResponse
+		err := s.get(routeCtx, endpoint+query, &result)
+		if err == nil && result.Hits == nil {
+			err = errors.New("Knaben 返回数据异常")
+		}
+		return result, err
+	}
+	if s.knabenProxy != "" {
+		proxyCtx, stopProxy := context.WithTimeout(budget, 6*time.Second)
+		result, err := fetch(proxyCtx, s.knabenProxy)
+		stopProxy()
+		if err == nil {
+			return result, nil
+		}
+		if budget.Err() != nil {
+			return knabenResponse{}, budget.Err()
+		}
+	}
+	return fetch(budget, s.knaben)
+}
+
 func (s *sourceService) knabenChoices(ctx context.Context, kind string, title knabenTitle) ([]magnetChoice, bool, string, error) {
 	aliases, queries, year := title.names(kind)
 	if len(queries) == 0 || (kind == "movie" && year == "") {
@@ -329,13 +359,9 @@ func (s *sourceService) knabenChoices(ctx context.Context, kind string, title kn
 			break
 		}
 		params := url.Values{"q": {name}, "c": {strconv.Itoa(knabenCategory(kind))}, "o": {"seeders"}, "d": {"desc"}, "s": {strconv.Itoa(knabenPageSize)}, "dead": {""}}
-		var payload knabenResponse
-		if err := s.get(ctx, s.knaben+"?"+params.Encode(), &payload); err != nil {
+		payload, err := s.knabenSearch(ctx, params)
+		if err != nil {
 			lastError = err
-			continue
-		}
-		if payload.Hits == nil {
-			lastError = errors.New("Knaben 返回数据异常")
 			continue
 		}
 		succeeded++

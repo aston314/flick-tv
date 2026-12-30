@@ -24,11 +24,16 @@ import (
 var BundledTMDBToken string
 
 type catalogService struct {
-	base   string
-	client *http.Client
-	mu     sync.Mutex
-	cache  map[string]catalogCacheEntry
-	bytes  int
+	base           string
+	proxyBase      string
+	imageBase      string
+	imageProxyBase string
+	imageSlots     chan struct{}
+	routes         tmdbRoutes
+	client         *http.Client
+	mu             sync.Mutex
+	cache          map[string]catalogCacheEntry
+	bytes          int
 }
 type catalogCacheEntry struct {
 	body  []byte
@@ -36,7 +41,7 @@ type catalogCacheEntry struct {
 }
 
 func newCatalogService() catalogService {
-	return catalogService{base: "https://api.themoviedb.org/3", client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]catalogCacheEntry)}
+	return catalogService{base: tmdbOfficialAPI, proxyBase: tmdbProxyAPI, imageBase: tmdbOfficialImages, imageProxyBase: tmdbProxyImages, imageSlots: make(chan struct{}, 4), client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]catalogCacheEntry)}
 }
 
 // A build or private state supplies the credential; it is never returned to UI.
@@ -72,6 +77,7 @@ func (c *catalogService) cachedDetail(token, path string, value interface{}) boo
 	return ok && time.Now().Before(entry.until) && json.Unmarshal(entry.body, value) == nil
 }
 func (c *catalogService) get(ctx context.Context, token, path string, query url.Values, value interface{}) (int, error) {
+	query.Del("api_key")
 	key := catalogCacheKey(token, path, query)
 	c.mu.Lock()
 	cached, ok := c.cache[key]
@@ -79,41 +85,14 @@ func (c *catalogService) get(ctx context.Context, token, path string, query url.
 	if ok && time.Now().Before(cached.until) {
 		return 200, json.Unmarshal(cached.body, value)
 	}
-	target := c.base + path
 	if len(token) == 32 && !strings.Contains(token, ".") {
 		query.Set("api_key", token)
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", target+"?"+query.Encode(), nil)
+	// Keep the cache key and TMDB identity independent of the network route.
+	// Only the Go core handles the credential; redirects never forward it.
+	data, code, err := c.fetchTMDB(ctx, "api", path+"?"+query.Encode(), token, query.Get("api_key") != "", value)
 	if err != nil {
-		return 502, fmt.Errorf("无法创建媒体库请求")
-	}
-	if query.Get("api_key") == "" {
-		req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(token, "Bearer "))
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return 502, fmt.Errorf("无法连接媒体库，请稍后重试")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return 401, fmt.Errorf("TMDB 凭据暂时无法使用")
-	}
-	if resp.StatusCode == 404 {
-		return 404, fmt.Errorf("没有找到该影片或剧集")
-	}
-	if resp.StatusCode == 429 {
-		return 429, fmt.Errorf("片库请求较多，请稍后重试")
-	}
-	if resp.StatusCode != 200 {
-		return 502, fmt.Errorf("片库暂时不可用，请重试")
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
-	if err != nil || len(data) > 2*1024*1024 {
-		return 502, fmt.Errorf("媒体库响应过大或不完整")
-	}
-	if err = json.Unmarshal(data, value); err != nil {
-		return 502, fmt.Errorf("无法读取 TMDB 数据")
+		return code, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

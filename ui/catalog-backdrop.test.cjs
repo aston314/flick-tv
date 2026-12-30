@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 global.window={FlickFocusModel:require('./focus-model'),FlickSourceModel:require('./source-model')};
 require('./catalog');const Catalog=window.FlickCatalog;
 test('capable TV and desktop progressively request the same TMDB image; older devices cap final resolution',()=>{
- const markup=title=>Catalog.prototype.backdropMarkup.call({e:s=>String(s).replace(/"/g,'&quot;')},title);
+ const markup=title=>Catalog.prototype.backdropMarkup.call({e:s=>String(s).replace(/"/g,'&quot;'),imageURL:String},title);
  window.FlickDesktop=false;window.navigator={userAgent:'Android 11',deviceMemory:2};
  const title={backdropUrl:'https://image.tmdb.org/t/p/w1280/abc.jpg',backdropThumbnailUrl:'https://image.tmdb.org/t/p/w780/abc.jpg',posterUrl:'poster.jpg'};
  assert.match(markup(title),/data-src="https:\/\/image\.tmdb\.org\/t\/p\/w1280\/abc.jpg".*catalog-backdrop-preview.*src="https:\/\/image\.tmdb\.org\/t\/p\/w200\/abc.jpg"/);

@@ -60,6 +60,14 @@
     var source = identity.posterUrl || item && item.posterUrl || '';
     return String(source).replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i, '$1w300$2');
   }
+  // Persist canonical TMDB URLs; choose the transport only when rendering.
+  // Only exact public artwork paths are routed through the loopback service.
+  function tmdbImageURL(source, mode) {
+    var url=String(source||'');
+    if(mode!=='auto'&&mode!=='proxy'&&mode!=='direct')return url;
+    var match=/^https:\/\/image\.tmdb\.org\/t\/p\/((?:w(?:92|154|185|200|300|342|500|780|1280)|h632|original)\/[A-Za-z0-9_-]{1,160}\.(?:jpg|jpeg|png|webp))$/.exec(url);
+    return match?'/api/catalog/artwork/'+match[1]:url;
+  }
   function groupKey(item) {
     var identity = context(item);
     if (identity.tmdbId && identity.kind === 'tv') return 'tmdb-tv-' + identity.tmdbId;
@@ -125,6 +133,7 @@
     poster: poster,
     portraitPoster: portraitPoster,
     preparationPoster: preparationPoster,
+    tmdbImageURL: tmdbImageURL,
     groupKey: groupKey,
     groupTitle: groupTitle,
     playbackSource: playbackSource,

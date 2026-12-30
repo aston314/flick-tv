@@ -87,6 +87,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.phoneInputAPI(w, r)
 	case r.URL.Path == "/api/library/remove":
 		s.removeLibraryEntries(w, r)
+	case r.URL.Path == "/api/catalog/connection":
+		s.tmdbConnectionStatus(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/catalog/artwork/"):
+		s.tmdbArtwork(w, r)
 	case r.URL.Path == "/api/catalog/source-providers":
 		s.torrentSourceProviders(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/catalog/"):

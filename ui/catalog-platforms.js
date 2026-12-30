@@ -23,7 +23,7 @@
     panel.hidden = !items.length;
     if (panel.hidden) { panel.innerHTML = ''; return; }
     panel.innerHTML = '<div class="catalog-platform-heading"><h3 id="catalog-platforms-title">流媒体平台</h3></div><div class="catalog-platform-row">' + items.map(function (item,index) {
-      return '<button type="button" class="catalog-button catalog-platform-button focusable' + (item.logoUrl ? ' has-logo' : '') + '" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的剧集"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo is-loading" aria-busy="true">' + window.FlickLoading.ring() + '<img loading="lazy" alt="" src="' + e(item.logoUrl) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
+      return '<button type="button" class="catalog-button catalog-platform-button focusable' + (item.logoUrl ? ' has-logo' : '') + '" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的剧集"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo is-loading" aria-busy="true">' + window.FlickLoading.ring() + '<img loading="lazy" alt="" src="' + e(self.imageURL(item.logoUrl)) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
     }).join('') + '</div>';
     Array.prototype.forEach.call(panel.querySelectorAll('[data-platform-index]'),function (node) {
       node.onclick = function () { self.openPlatform(items[Number(this.getAttribute('data-platform-index'))]); };

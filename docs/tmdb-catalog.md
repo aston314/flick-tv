@@ -1,6 +1,8 @@
 # TMDB catalog and source identity
 
-The catalog uses the native TMDB v3 API at `https://api.themoviedb.org/3`.
+The catalog uses TMDB v3. The Settings → TMDB Connection setting offers 自动 (official first, fallback on connection failure), 官方直连 (official only), and 代理优先 (ByLampa first, official fallback). API and artwork have independent route status and a short five-minute successful-fallback hold. No retry for an authoritative 401 on official TMDB, 404, or 429. A connection test uses configuration metadata and one small public artwork without playback or account data.
+
+The only third-party endpoints are `https://tmdbapi.bylampa.online/3` and `https://tmdbimg.bylampa.online/t/p/`. Proxy-enabled API requests may forward the app TMDB credential; this is disclosed in Settings, and the official-only mode never sends it to ByLampa. No remote script, identity parameter, HTTP downgrade, arbitrary host or redirect is used.
 Every metadata request explicitly sends `language=zh`. Movie and TV catalogs
 are separate from the existing selected Torrent library and playback history.
 Browsing metadata never creates a Torrent task or downloads video pieces.
@@ -32,7 +34,7 @@ GitHub repository secret `FLICK_TMDB_TOKEN` for later Android builds. There is
 no TMDB credential entry screen. Runtime environment or the private state's
 `tmdbToken` overrides the CI-injected default `server.BundledTMDBToken`.
 The core never returns the credential in settings, catalog responses or error
-messages. The WebView only calls loopback APIs and the public image CDN.
+messages. The WebView only calls loopback APIs and canonical public artwork through a narrowly allowlisted, credential-free artwork endpoint; persisted metadata still stores canonical official image URLs.
 The browser does not receive an authenticated TMDB request URL.
 
 The TV browser has two filter levels: platform, then a category scoped to that
@@ -42,7 +44,7 @@ releases use `49|3186`; Prime Video uses `1024`; Apple TV+ uses watch provider
 lists use `popularity.desc`. New releases use `first_air_date.desc` and today's
 `first_air_date.lte`; the supplied Netflix query has no vote-count cutoff, while
 the other new-release queries use `vote_count.gte=5`. These conditions are sent
-by the Go core to the official `api.themoviedb.org` host with the app's existing
+by the Go core to the chosen official or proxy TMDB host with the app's existing
 TMDB credential. The browser only sends the allowlisted platform/category
 identifiers to the loopback API.
 

@@ -862,6 +862,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector("#setting-update-proxy").getAttribute("data-save-state")==="saved"');
     assert.equal(await ev('document.querySelectorAll("[data-action=copy-asset]").length'),5);
     assert.match(await ev('document.querySelector("[data-action=copy-asset]").textContent'),/ghfast.top/);
+    await select('[data-focus="settings-category-tmdb"]');
+    await select('#setting-tmdb-connection [data-setting-value="proxy"]');
+    await wait('document.querySelector("#setting-tmdb-connection").getAttribute("data-save-state")==="saved"');
+    assert.match(await ev('document.querySelector("#setting-tmdb-connection [data-setting-value=proxy]").textContent'),/代理优先/);
+    await select('[data-action="tmdb-test"]');
+    await wait('!document.querySelector("[data-action=tmdb-test]").hasAttribute("aria-busy")');
+    assert.match(await ev('document.querySelector("[data-tmdb-connection-status]").textContent'),/数据：代理.*图片：官方直连/);
+    assert.equal(await active(),'settings-tmdb-test','connection check does not steal focus');await snap('tmdb-connection');
+    await select('#setting-tmdb-connection [data-setting-value="auto"]');
+    await wait('document.querySelector("#setting-tmdb-connection").getAttribute("data-save-state")==="saved"');
+    await select('[data-focus="settings-category-system"]');
+
     // A manual check remains focusable while its HTTP response is held.
     await control({blockUpdate:true});
     const priorChecks=(await metrics()).updateChecks;

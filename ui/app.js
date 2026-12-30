@@ -8,9 +8,41 @@
   var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0, sidebarEntry = null, sidebarCardFocus = {};
   var scrollRegions = ['settings-pane', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function tmdbArtworkURL(source) {
+    return window.FlickMediaPresentation.tmdbImageURL(source,state.preferences.tmdbConnection);
+  }
+  var tmdbStatus=null,tmdbStatusTimer=0,tmdbStatusBusy=false,tmdbTestBusy=false,tmdbStatusLast=0,tmdbFallbackNotice='';
+  function tmdbRouteLabel(route){ return route==='proxy'?'代理':'官方直连'; }
+  function paintTMDBStatus(){
+    var node=content.querySelector('[data-tmdb-connection-status]');
+    if(!node)return;
+    if(tmdbTestBusy){node.textContent='正在测试连接…';return;}
+    function label(st){return !st||st.state==='unknown'?'尚未连接':st.state==='failed'?'连接失败':tmdbRouteLabel(st.active)+(st.fallback?'（已自动切换）':'');}
+    node.textContent=tmdbStatus?'数据：'+label(tmdbStatus.api)+'　图片：'+label(tmdbStatus.image):'等待连接检测';
+  }
+  function refreshTMDBStatus(force){
+    if(document.hidden||tmdbStatusBusy||tmdbTestBusy)return;
+    if(tmdbStatusTimer)window.clearTimeout(tmdbStatusTimer);
+    tmdbStatusTimer=window.setTimeout(function(){
+      tmdbStatusTimer=0;tmdbStatusBusy=true;tmdbStatusLast=Date.now();
+      request('/api/catalog/connection','GET',null,function(error,result){
+        tmdbStatusBusy=false;if(tmdbTestBusy||error||!result||!result.api||!result.image)return;
+        tmdbStatus=result;paintTMDBStatus();
+        var active=[result.api,result.image].filter(function(st){return st.state==='ok'&&st.fallback;}).map(function(st){return st.active;});
+        var failure=result.api.state==='failed'?'数据':result.image.state==='failed'?'图片':'';
+        var signature=active.join(',')+(failure?'|'+failure:'');
+        if(signature&&signature!==tmdbFallbackNotice&&state.page!=='settings'&&!(player&&player.item)){
+          toast(failure?'TMDB '+failure+'连接失败，可在设置中测试连接':'TMDB 连接已自动切换至'+tmdbRouteLabel(active[0]));
+        }
+        tmdbFallbackNotice=signature;
+      });
+    },force?0:Math.max(80,5000-(Date.now()-tmdbStatusLast)));
+  }
+  document.addEventListener('load',function(event){var node=event.target;if(node&&node.tagName==='IMG'&&String(node.getAttribute('src')||'').indexOf('/api/catalog/artwork/')===0)refreshTMDBStatus(false);},true);
+  document.addEventListener('error',function(event){var node=event.target;if(node&&node.tagName==='IMG'&&String(node.getAttribute('src')||'').indexOf('/api/catalog/artwork/')===0)refreshTMDBStatus(false);},true);
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
-    function finish(error, value) { if (finished) return; finished = true; done(error, value); }
+    function finish(error, value) { if (finished) return; finished = true; done(error, value); if(path.indexOf("/api/catalog/")===0&&path!=="/api/catalog/connection"&&path!=="/api/catalog/source-providers")refreshTMDBStatus(false); }
     xhr.open(method || 'GET', path, true); xhr.timeout = path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
     if (payload != null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () {
@@ -32,7 +64,7 @@
   }
   var libraryArtScheduled=false,libraryArt=window.FlickLibraryArtwork;
   var artworkPainter=new libraryArt.Painter({now:Date.now,createImage:function(){return document.createElement('img');},setTimer:function(fn,ms){return window.setTimeout(fn,ms);},clearTimer:function(id){window.clearTimeout(id);},rescan:scheduleLibraryArtwork});
-  var artworkLoader=new libraryArt.Loader({request:function(path,done){var xhr=request(path,'GET',null,done);xhr.timeout=15000;return xhr;},paint:function(row,url){artworkPainter.paint(row,url);},rescan:scheduleLibraryArtwork});
+  var artworkLoader=new libraryArt.Loader({request:function(path,done){var xhr=request(path,'GET',null,done);xhr.timeout=15000;return xhr;},paint:function(row,url){artworkPainter.paint(row,tmdbArtworkURL(url));},rescan:scheduleLibraryArtwork});
   function scheduleLibraryArtwork(){
     if(libraryArtScheduled)return;
     libraryArtScheduled=true;
@@ -349,10 +381,11 @@
     var episode = presentation.episodeInfo(item);
     var artKey=state.libraryMode==='continue'?libraryArt.key(item):'';
     var identity = item.subtitleContext || {};
+    var renderedPoster=tmdbArtworkURL(posterUrl);
     var meta = [episode ? episode.name : identity.year || (source ? '' : item.meta || 'Torrent 视频'), item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
     var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '"' + (artKey?' data-episode-art="'+escape(artKey)+'"':'') + '>' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(posterUrl + (item.posterVersion ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '"' + (artKey?' data-episode-art="'+escape(artKey)+'"':'') + '>' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(renderedPoster + (item.posterVersion && renderedPoster===posterUrl ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function titleCard(item,latest) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
@@ -361,7 +394,7 @@
     var last=item.latest || latest, episode=item.kind==='tv' ? window.FlickMediaPresentation.episodeInfo(last) : null;
     var note = '';
     if (!isBrowse && item.members) note=episode ? episode.name : item.members.length + ' 个播放记录';
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? '，最近记录 '+episode.badge : '') + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(imageUrl) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? '，最近记录 '+episode.badge : '') + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(tmdbArtworkURL(imageUrl)) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
   var libraryTypes=[['all','全部'],['movie','电影'],['tv','电视剧'],['other','其他']];
   function libraryTypeLabel(){return (libraryTypes.filter(function(t){return t[0]===state.libraryType;})[0]||libraryTypes[0])[1];}
@@ -889,7 +922,7 @@
     var resumeAt = state.preferences.resume ? window.FlickPlayerModel.resume(Number(item.position)||0,Number(item.duration)||0,item.completed) : 0;
     var resumeTime = Math.floor(resumeAt/60) + ':' + (Math.floor(resumeAt%60)<10?'0':'') + Math.floor(resumeAt%60);
     state.preparing = item; state.preparingDirect = false; state.dialog = true; state.busy = true; state.dialogReturnFocus = returnTarget || state.focused;
-    var art = window.FlickMediaPresentation.preparationPoster(item);
+    var art = tmdbArtworkURL(window.FlickMediaPresentation.preparationPoster(item));
     var identity = item.subtitleContext || {};
     var prepareTitle = identity.displayTitle || identity.title || item.title || '未知影片';
     var prepareSeason = Number(item.season || identity.season) || 0;
@@ -1101,12 +1134,22 @@
     if (onlineConfigMarkup) categories.push({id:'online',label:'在线视频',markup:onlineConfigMarkup});
     categories.push({id:'download',label:'种子下载',markup:downloadConfigMarkup});
     categories.push({id:'system',label:'系统与更新',markup:'<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>' + button('settings-check-update','检查更新','check-update') + button('settings-download-update','下载更新','download-update') + button('settings-cancel-update','取消下载','cancel-update') + button('settings-install-update','安装更新','install-update') + button('settings-copy-update','复制发行页','copy-update') + '</div><p class="settings-help" data-update-download role="status" hidden></p><p class="settings-help" data-update-link hidden></p><div class="settings-list">' + select('setting-update-proxy','updateProxy','更新连接',updateProxyChoices,p.updateProxy || updateProxyChoices[0][0]) + '</div><p class="settings-help">优先使用选中的代理，失败后依次尝试其余代理，最后直连 GitHub。选择直接连接则只使用 GitHub。更新检查不自动下载或安装。</p><div data-update-asset-links hidden></div></section>'});
+    categories.push({id:'tmdb',label:'TMDB 连接',markup:'<section class="settings-card" aria-labelledby="settings-tmdb-title"><h2 id="settings-tmdb-title">TMDB 连接</h2><div class="settings-list">' + select('setting-tmdb-connection','tmdbConnection','连接方式',[['auto','自动'],['direct','官方直连'],['proxy','代理优先']],p.tmdbConnection||'auto') + '</div><p class="settings-help">自动优先官方直连，连接受限时切换代理；代理优先失败时回退直连。代理由 ByLampa 提供，可能接收应用的 TMDB API 凭据。</p><div class="downloader-actions">' + button('settings-tmdb-test','测试连接','tmdb-test') + '</div><p class="settings-help" data-tmdb-connection-status role="status"></p></section>'});
     if (!categories.some(function(c){return c.id===state.settingsCategory;})) state.settingsCategory=categories[0].id;
     content.innerHTML = '<div class="settings-workspace"><nav class="settings-rail" aria-label="设置分类">' + categories.map(function(c){return '<button type="button" class="settings-category focusable" data-focus="settings-category-'+c.id+'" data-settings-category="'+c.id+'" aria-pressed="'+(state.settingsCategory===c.id)+'">'+c.label+(c.id==='system'?'<span class="update-badge" aria-hidden="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg></span>':'')+'</button>';}).join('') + '</nav><div class="settings-pane">' + categories.map(function(c){return '<div data-settings-panel="'+c.id+'"'+(state.settingsCategory===c.id?'':' hidden')+'>'+c.markup+'</div>';}).join('') + '<div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div></div></div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){
       node.onclick=function(){ selectSettingsCategory(node.getAttribute('data-settings-category'));focusNode(node); };
     });
-    content.querySelector('.settings-pane').scrollTop=previousScroll;
+    content.querySelector('.settings-pane').scrollTop=previousScroll;paintTMDBStatus();refreshTMDBStatus(true);
+    content.querySelector('[data-action="tmdb-test"]').onclick=function(){
+      if(tmdbTestBusy||preferenceStore.status('tmdbConnection')==='saving'||preferenceStore.status('tmdbConnection')==='error')return;
+      tmdbTestBusy=true;this.setAttribute('aria-busy','true');paintTMDBStatus();
+      request('/api/catalog/connection','POST',null,function(error,result){
+        tmdbTestBusy=false;if(!error&&result&&result.api&&result.image)tmdbStatus=result;else if(!error)error=new Error('连接状态无效');
+        var current=content.querySelector('[data-action="tmdb-test"]');if(current)current.removeAttribute('aria-busy');
+        paintTMDBStatus();if(error)toast('TMDB 连接测试失败，请重试');
+      });
+    };
     content.querySelector('[data-action="check-update"]').onclick=function(){if(this.getAttribute('aria-disabled')!=='true')checkUpdates(true);};
     content.querySelector('[data-action="copy-update"]').onclick=function(){
       var status=state.updateStatus;
@@ -1312,6 +1355,7 @@
     content.querySelector('.settings-persistence-error').hidden = !preferenceStore.error;
     content.querySelector('.settings-persistence-error > span').textContent = sidebarFailed ? '菜单显示尚未保存，暂时保留原来的样式。' : '设置已在本次使用中生效，但尚未保存。';
     paintUpdateStatus();
+    if(preferenceStore.status('tmdbConnection')==='saved')refreshTMDBStatus(true);
     status.textContent = preferenceStore.error ? '设置尚未保存，请重试' : preferenceStore.saving ? '正在保存设置' : Object.keys(preferenceStore.touched).length ? '设置已保存' : '';
   }
   function paintSettingChoice(group) {

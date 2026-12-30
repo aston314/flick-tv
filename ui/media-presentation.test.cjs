@@ -139,3 +139,11 @@ test('episode badge uses exact positive integer seasons and episodes, not the fi
  assert.equal(presentation.episodeInfo({series:'Legacy',season:2,episode:8}).badge,'第2季 · 第8集');
  for(const item of [{title:'S01E02'}, {subtitleContext:{kind:'movie',season:1,episode:2}}, {subtitleContext:{kind:'tv',season:1}}, {subtitleContext:{kind:'tv',season:1,episode:1.5}}, {subtitleContext:{kind:'tv',season:0,episode:1}}]) assert.equal(presentation.episodeInfo(item),null);
 });
+
+test('TMDB artwork always uses a fixed loopback path in configured modes, never persists rewritten identities',()=>{
+ const src='https://image.tmdb.org/t/p/w342/Alpha_1.jpg';
+ for(const mode of ['auto','direct','proxy'])assert.equal(presentation.tmdbImageURL(src,mode),'/api/catalog/artwork/w342/Alpha_1.jpg');
+ for(const value of ['https://example.com/t/p/w342/a.jpg','https://image.tmdb.org.evil/t/p/w342/a.jpg','https://image.tmdb.org/t/p/w342/../a.jpg','https://image.tmdb.org/t/p/w342/a.jpg?token=abc','/fixture-poster/8.svg'])assert.equal(presentation.tmdbImageURL(value,'auto'),value);
+ assert.equal(presentation.tmdbImageURL(src,undefined),src);
+ assert.equal(presentation.poster({posterUrl:src}),src);
+});

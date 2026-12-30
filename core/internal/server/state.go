@@ -17,6 +17,7 @@ import (
 )
 
 type Preferences struct {
+	TMDBConnection            string                         `json:"tmdbConnection"`
 	UpdateProxy               string                         `json:"updateProxy"`
 	SidebarMode               string                         `json:"sidebarMode"`
 	DownloadClient            string                         `json:"downloadClient"`
@@ -90,7 +91,7 @@ type SubtitleFileChoice struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:            Preferences{UpdateProxy: updateProxies[0], SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		Settings:            Preferences{TMDBConnection: "auto", UpdateProxy: updateProxies[0], SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		History:             make(map[string]HistoryEntry),
 		HiddenMedia:         make(map[string]bool),
 		SubtitleFileChoices: make(map[string]SubtitleFileChoice),
@@ -156,6 +157,10 @@ func (s *Server) OpenState(dir string) error {
 			}
 		}
 	}
+	if !validTMDBConnection(s.state.Settings.TMDBConnection) {
+		s.state.Settings.TMDBConnection = "auto"
+	}
+	s.catalog.routes.setMode(s.state.Settings.TMDBConnection)
 	if !validUpdateProxy(s.state.Settings.UpdateProxy) {
 		s.state.Settings.UpdateProxy = updateProxies[0]
 	}
@@ -354,6 +359,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid episode list mode", http.StatusBadRequest)
 			return
 		}
+		if p.TMDBConnection != "" && !validTMDBConnection(p.TMDBConnection) {
+			http.Error(w, "invalid TMDB connection", http.StatusBadRequest)
+			return
+		}
 		if p.UpdateProxy != "" && !validUpdateProxy(p.UpdateProxy) {
 			http.Error(w, "invalid update proxy", http.StatusBadRequest)
 			return
@@ -389,6 +398,9 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		if p.DefaultRegionalProvider == "" {
 			p.DefaultRegionalProvider = defaultOnlineProvider(s.state, "regional")
 		}
+		if p.TMDBConnection == "" {
+			p.TMDBConnection = s.state.Settings.TMDBConnection
+		}
 		if p.UpdateProxy == "" {
 			p.UpdateProxy = s.state.Settings.UpdateProxy
 		}
@@ -423,6 +435,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "could not save preferences", 500)
 			return
 		}
+		s.catalog.routes.setMode(p.TMDBConnection)
 		s.mu.Unlock()
 	} else if r.Method != http.MethodGet {
 		http.Error(w, "GET or PUT required", 405)

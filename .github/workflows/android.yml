@@ -15,6 +15,16 @@ on:
         required: false
         default: false
         type: boolean
+      macos_release_check:
+        description: Verify the complete Apple Silicon release package without publishing a release
+        required: false
+        default: false
+        type: boolean
+      macos_force_native:
+        description: With macos_release_check, force fresh Apple Silicon native verification
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -41,6 +51,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Validate non-publishing macOS check input
+        if: github.event_name == 'workflow_dispatch' && (inputs.macos_release_check == true || inputs.macos_force_native == true)
+        env:
+          MACOS_RELEASE_CHECK: ${{ inputs.macos_release_check }}
+          DEVICE_PREVIEW: ${{ inputs.device_preview }}
+          FULL_ABI_CHECK: ${{ inputs.full_abi_check }}
+        run: |
+          test "$GITHUB_REF_TYPE" = branch
+          test "$MACOS_RELEASE_CHECK" = true
+          test "$DEVICE_PREVIEW" != true
+          test "$FULL_ABI_CHECK" != true
       - name: Check formatting and tests
         run: |
           test -z "$(gofmt -l product.go core ui)"
@@ -85,7 +106,7 @@ jobs:
 
   android-debug:
     name: Android debug APK
-    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-preview.')
+    if: (github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-preview.')) && (!inputs.macos_release_check && !inputs.macos_force_native)
     runs-on: ubuntu-latest
     needs: [go-and-ui, torrserver]
     permissions:
@@ -232,7 +253,7 @@ jobs:
 
   release-init:
     name: Start verified stable release draft
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native)
     runs-on: ubuntu-latest
     needs: [go-and-ui, torrserver]
     permissions:
@@ -269,7 +290,7 @@ jobs:
 
   android-release:
     name: Signed ARM Android release
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native)
     runs-on: ubuntu-latest
     needs: [release-init]
     permissions:
@@ -336,7 +357,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/flick-tv-release-keystore"
 
   desktop-native-media-fixture:
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native)) || (github.event_name == 'workflow_dispatch' && inputs.macos_release_check == true && github.ref_type == 'branch' && !inputs.device_preview && !inputs.full_abi_check)
     runs-on: ubuntu-latest
     steps:
       - name: Generate silent synthetic video with two subtitle tracks
@@ -350,25 +371,86 @@ jobs:
           name: synthetic-mpv-fixture
           path: ${{ runner.temp }}/fixture.mkv
           retention-days: 7
-  desktop-native-macos-release:
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
-    needs: [desktop-native-media-fixture]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            bundle: arm64
-            sha256: ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+  macos-runtime-plan:
+    name: Select verified Mac runtime and runner
+    if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && !inputs.macos_release_check && !inputs.macos_force_native) || (github.event_name == 'workflow_dispatch' && inputs.macos_release_check == true && github.ref_type == 'branch' && !inputs.device_preview && !inputs.full_abi_check)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      runner: ${{ steps.plan.outputs.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require pinned native provenance or choose fresh ARM64 verification
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_NATIVE: ${{ inputs.macos_force_native || false }}
+        run: |
+          if [ "$FORCE_NATIVE" = "true" ]; then
+            python3 scripts/macos_release_runtime.py plan --github-output "$GITHUB_OUTPUT" --force-native
+          else
+            python3 scripts/macos_release_runtime.py plan --github-output "$GITHUB_OUTPUT"
+          fi
+
+  desktop-macos-release:
+    name: macOS Apple Silicon native playback, app and sidecars
+    # Verification intentionally permits a skipped release-init only for the
+    # explicit branch-only check; a stable release still requires its draft.
+    if: >-
+      ${{ always() && !cancelled()
+      && needs.go-and-ui.result == 'success'
+      && needs.torrserver.result == 'success'
+      && needs.desktop-native-media-fixture.result == 'success'
+      && needs.macos-runtime-plan.result == 'success'
+      && ((startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native) && needs.release-init.result == 'success')
+      || (github.event_name == 'workflow_dispatch' && inputs.macos_release_check == true && github.ref_type == 'branch' && !inputs.device_preview && !inputs.full_abi_check && needs.release-init.result == 'skipped')) }}
+    runs-on: ${{ needs.macos-runtime-plan.outputs.runner }}
+    needs: [go-and-ui, torrserver, release-init, desktop-native-media-fixture, macos-runtime-plan]
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    env:
+      CGO_ENABLED: 1
+      MACOS_RUNTIME_MODE: ${{ needs.macos-runtime-plan.outputs.mode }}
+      IINA_ARM64_SHA256: ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50
+      FLICK_MACOS_RELEASE_CHECK: ${{ inputs.macos_release_check || false }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25.7'
+          go-version: "1.25.7"
+      - name: Require the planned host and exact checkout
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [ "$MACOS_RUNTIME_MODE" = reuse ]; then
+            test "$(uname -m)" = x86_64
+          else
+            test "$MACOS_RUNTIME_MODE" = native
+            test "$(uname -m)" = arm64
+          fi
+      - name: Restore pinned independently verified ARM64 runtime (Intel host)
+        if: needs.macos-runtime-plan.outputs.mode == 'reuse'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/macos_release_runtime.py restore --download "$RUNNER_TEMP/verified-runtime-release" --runtime "$RUNNER_TEMP/lgpl-mpv"
+      - name: Run current desktop host tests with previously verified ARM64 fixture proof
+        if: needs.macos-runtime-plan.outputs.mode == 'reuse'
+        working-directory: desktop
+        run: |
+          # Intel cannot execute the ARM64 runtime. Native fixture verification
+          # is pinned to the exact unchanged source and runtime in the lock.
+          GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 go test -count=1 -v -skip '^TestNativeDecodeFixture$' ./mpvbridge
+          GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 go test -count=1 .
       - name: Install build tools on CI only
+        if: needs.macos-runtime-plan.outputs.mode == 'native'
         run: |
           python3 -m venv "$RUNNER_TEMP/build-venv"
           "$RUNNER_TEMP/build-venv/bin/pip" install meson ninja mako jinja2
@@ -376,23 +458,30 @@ jobs:
           command -v nasm || brew install nasm
           command -v pkg-config || brew install pkgconf
       - name: Fetch pinned subtitle renderer libraries
+        if: needs.macos-runtime-plan.outputs.mode == 'native'
         run: |
-          asset=iina-deps-${{ matrix.bundle }}.zip
+          asset=iina-deps-arm64.zip
           curl -fL --retry 3 "https://github.com/iina/deps-buildscripts/releases/download/iina-1.5.0-release/$asset" -o "$RUNNER_TEMP/$asset"
-          echo "${{ matrix.sha256 }}  $asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          echo "$IINA_ARM64_SHA256  $asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
           echo "IINA_ARCHIVE=$RUNNER_TEMP/$asset" >> "$GITHUB_ENV"
       - name: Build LGPL-only native library from pinned source
+        if: needs.macos-runtime-plan.outputs.mode == 'native'
         run: scripts/build_desktop_mpv_lgpl_macos.sh
       - uses: actions/download-artifact@v4
+        if: needs.macos-runtime-plan.outputs.mode == 'native'
         with:
           name: synthetic-mpv-fixture
           path: ${{ runner.temp }}
       - name: Verify native playback and subtitle tracks against release library
+        if: needs.macos-runtime-plan.outputs.mode == 'native'
         working-directory: desktop
         run: |
-          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/lgpl-mpv/libmpv.2.dylib" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -v ./mpvbridge
-          go test .
+          test -s "$RUNNER_TEMP/lgpl-mpv/libmpv.2.dylib"
+          test -s "$RUNNER_TEMP/fixture.mkv"
+          FLICK_MPV_TEST_LIBRARY="$RUNNER_TEMP/lgpl-mpv/libmpv.2.dylib" FLICK_MPV_TEST_MEDIA="$RUNNER_TEMP/fixture.mkv" go test -count=1 -v ./mpvbridge
+          go test -count=1 .
       - name: Record native source and license notices
+        if: needs.macos-runtime-plan.outputs.mode == 'native'
         run: |
           cp docs/desktop-native-runtime-sources.md "$RUNNER_TEMP/lgpl-mpv/SOURCES.md"
           cp "$RUNNER_TEMP/lgpl-mpv-source/mpv-0.41.0/Copyright" "$RUNNER_TEMP/lgpl-mpv/mpv-Copyright.txt"
@@ -400,33 +489,12 @@ jobs:
           cp "$RUNNER_TEMP/lgpl-mpv-source/libplacebo/LICENSE" "$RUNNER_TEMP/lgpl-mpv/libplacebo-LICENSE.txt"
           cp "$RUNNER_TEMP/lgpl-mpv-source/ffmpeg-9.0.1/COPYING.LGPLv2.1" "$RUNNER_TEMP/lgpl-mpv/FFmpeg-LGPL-2.1.txt"
           cp "$RUNNER_TEMP/lgpl-mpv-source/libass-0.17.5/COPYING" "$RUNNER_TEMP/lgpl-mpv/libass-COPYING.txt"
-          printf '%s\n' '${{ matrix.sha256 }}' > "$RUNNER_TEMP/lgpl-mpv/iina-archive-sha256.txt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: flick-release-mpv-macos-${{ matrix.arch }}
-          path: ${{ runner.temp }}/lgpl-mpv/
-          retention-days: 7
-
-  desktop-macos-release:
-    name: macOS Apple Silicon app and sidecars
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
-    runs-on: macos-15
-    needs: [release-init, desktop-native-macos-release]
-    permissions:
-      contents: write
-    env:
-      CGO_ENABLED: 1
-      GOOS: darwin
-      GOARCH: arm64
-      FLICK_TMDB_TOKEN: ${{ secrets.FLICK_TMDB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25.7"
+          printf '%s\n' "$IINA_ARM64_SHA256" > "$RUNNER_TEMP/lgpl-mpv/iina-archive-sha256.txt"
       - name: Build ARM64 sidecars
+        env:
+          FLICK_TMDB_TOKEN: ${{ (!inputs.macos_release_check && !inputs.macos_force_native) && secrets.FLICK_TMDB_TOKEN || '' }}
         run: |
-          OUTPUT_DIR="$PWD/desktop/dist" scripts/build_desktop_sidecars.sh
+          GOOS=darwin GOARCH=arm64 OUTPUT_DIR="$PWD/desktop/dist" scripts/build_desktop_sidecars.sh
           for name in flicktv flicktorrserver; do
             test "$(lipo -archs "desktop/dist/core/$name")" = arm64
             chmod 0755 "desktop/dist/core/$name"
@@ -437,20 +505,20 @@ jobs:
           mkdir -p build/darwin
           cp resources/appicon-macos.png build/appicon.png
           cp resources/darwin/Info.plist build/darwin/Info.plist
-          go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
-          "$(go env GOPATH)/bin/wails" build -clean -platform darwin/arm64 -o Flick -nosyncgomod -trimpath
-      - uses: actions/download-artifact@v4
-        with:
-          name: flick-release-mpv-macos-arm64
-          path: ${{ runner.temp }}/release-mpv/arm64
+          # Wails generates bindings on, and must run on, the HOST. Only
+          # its final build target is Apple Silicon, even on macos-15-intel.
+          mkdir -p "$RUNNER_TEMP/host-tools"
+          GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" GOBIN="$RUNNER_TEMP/host-tools" go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+          test "$(lipo -archs "$RUNNER_TEMP/host-tools/wails")" = "$(uname -m)"
+          CGO_CFLAGS="-mmacosx-version-min=11.0" CGO_LDFLAGS="-mmacosx-version-min=11.0" "$RUNNER_TEMP/host-tools/wails" build -clean -platform darwin/arm64 -o Flick -nosyncgomod -trimpath
       - name: Stage and verify the ARM64 app
         run: |
           app="desktop/build/bin/Flick.app"
           test -d "$app/Contents/MacOS"
           mkdir -p "$app/Contents/MacOS/core"
           cp desktop/dist/core/* "$app/Contents/MacOS/core/"
-          mkdir -p "$app/Contents/Frameworks/mpv"
-          cp -R "$RUNNER_TEMP/release-mpv/"* "$app/Contents/Frameworks/mpv/"
+          mkdir -p "$app/Contents/Frameworks/mpv/arm64"
+          cp -R "$RUNNER_TEMP/lgpl-mpv/." "$app/Contents/Frameworks/mpv/arm64/"
           test "$(lipo -archs "$app/Contents/Frameworks/mpv/arm64/libmpv.2.dylib")" = arm64
           test "$(lipo -archs "$app/Contents/MacOS/Flick")" = arm64
           for binary in "$app/Contents/MacOS/core/flicktv" "$app/Contents/MacOS/core/flicktorrserver"; do
@@ -458,30 +526,49 @@ jobs:
             codesign --force --sign - "$binary"
             codesign --verify --strict "$binary"
           done
-          codesign --force --deep --sign - "$app"
+          python3 scripts/macos_release_runtime.py package --app "$app" --mode "$MACOS_RUNTIME_MODE" --pin "$IINA_ARM64_SHA256"
+          # Every nested executable is already individually signed and
+          # verified. Seal the container without rewriting the pinned dylibs.
+          codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
+          python3 scripts/macos_release_runtime.py verify-bundle-runtime --app "$app" --mode "$MACOS_RUNTIME_MODE" --pin "$IINA_ARM64_SHA256"
           rm -rf build/macos-package
           mkdir -p build/macos-package
-          ditto -c -k --sequesterRsrc --keepParent "$app" "build/macos-package/Flick-$GITHUB_REF_NAME-macos-arm64.zip"
+          package_ref="$GITHUB_REF_NAME"
+          if [ "$FLICK_MACOS_RELEASE_CHECK" = "true" ]; then package_ref="check-$GITHUB_RUN_NUMBER"; fi
+          export FLICK_MACOS_PACKAGE="build/macos-package/Flick-$package_ref-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$FLICK_MACOS_PACKAGE"
           python3 - <<'PY'
           import os, pathlib, zipfile
-          archive=pathlib.Path('build/macos-package') / f"Flick-{os.environ['GITHUB_REF_NAME']}-macos-arm64.zip"
-          required={'Flick.app/Contents/MacOS/Flick','Flick.app/Contents/MacOS/core/flicktv','Flick.app/Contents/MacOS/core/flicktorrserver','Flick.app/Contents/Frameworks/mpv/arm64/libmpv.2.dylib'}
+          archive=pathlib.Path(os.environ['FLICK_MACOS_PACKAGE'])
+          runtime='Flick.app/Contents/Frameworks/mpv/arm64/'
+          required={'Flick.app/Contents/MacOS/Flick','Flick.app/Contents/MacOS/core/flicktv','Flick.app/Contents/MacOS/core/flicktorrserver','Flick.app/Contents/Resources/Flick-build.json'}
+          required.update(runtime+name for name in ('libmpv.2.dylib','SOURCES.md','mpv-Copyright.txt','mpv-LGPL.txt','libplacebo-LICENSE.txt','FFmpeg-LGPL-2.1.txt','libass-COPYING.txt','iina-archive-sha256.txt','preview-dependencies.json'))
           with zipfile.ZipFile(archive) as package:
               names=set(package.namelist())
-              assert required <= names, f"macOS archive is missing executables: {names}"
-              assert not any('/mpv/amd64/' in name for name in names), 'unexpected Intel runtime'
+              assert required <= names, f"macOS archive is missing required runtime files: {required-names}"
+              assert not any('/mpv/amd64/' in name or '/mpv/x86_64/' in name for name in names), 'unexpected Intel runtime'
               assert not package.testzip(), 'macOS archive CRC verification failed'
-              assert all('..' not in pathlib.PurePosixPath(name).parts for name in names), 'unsafe macOS archive path'
+              assert all(not pathlib.PurePosixPath(name).is_absolute() and '..' not in pathlib.PurePosixPath(name).parts for name in names), 'unsafe macOS archive path'
           PY
       - name: Add verified macOS package to draft
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native) && needs.release-init.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" "build/macos-package/Flick-$GITHUB_REF_NAME-macos-arm64.zip"
 
+      - name: Upload verified non-publishing macOS check package
+        if: github.event_name == 'workflow_dispatch' && inputs.macos_release_check == true && github.ref_type == 'branch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: flick-macos-arm64-check-${{ github.run_number }}
+          path: build/macos-package/Flick-check-${{ github.run_number }}-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+
   desktop-windows-release:
     name: Windows x64 app and sidecars
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native)
     runs-on: windows-2025
     needs: [release-init, desktop-native-media-fixture]
     permissions:
@@ -596,7 +683,7 @@ jobs:
 
   release-publish:
     name: Publish releases and generate checksums
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native)
     runs-on: ubuntu-latest
     needs: [android-release, desktop-macos-release, desktop-windows-release]
     permissions:

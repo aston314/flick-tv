@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "repository": "aston314/flick-tv",
+  "tag": "v0.1.16",
+  "source_commit": "f1fe415a01b29d5e1cd5b26c62722cc579901339",
+  "desktop_version_code": 13,
+  "release_id": 502535872,
+  "run_id": 52544006157,
+  "archive": "Flick-v0.1.16-macos-arm64.zip",
+  "app_cdhash": "63ed138fd5a69c3804b28b2cae221544cdaa556d",
+  "iina_sha256": "ec7266468a297b907eadbb473c7b3d2992cd274c40d379d8e0e8910caedfae50",
+  "source_fingerprint": "62441073fa359c6aafbac46673ad1e3386d1ce544beacece8b544529a129a774",
+  "anchor_recipe_sha256": "17e44da1c553cccfbf7fd68f32e21d3666902e3ab8d284e4045991ecc864a553",
+  "recipe_sha256": "41648ab15bfff5b9a32d9ece71c97b424c8cc76c16e74a11e95531950e0dd001",
+  "assets": {
+    "Flick-v0.1.16-macos-arm64.zip": {
+      "id": 968152023,
+      "size": 46699635,
+      "sha256": "a233dba19dbfe2a9f5fec1b8f7a5e178594879f06d533ebea312975ab8655780"
+    },
+    "update-desktop.json": {
+      "id": 968153649,
+      "size": 851,
+      "sha256": "6a416ada16bc4c88a8e75b1c4b0dc758ecbdffd91995be7beb2c8847872834ce"
+    },
+    "SHA256SUMS.txt": {
+      "id": 968153647,
+      "size": 462,
+      "sha256": "9a52f2f9d1b85fdb42912816f61e87cf3c22a704e910c60a1e493417c7637993"
+    }
+  },
+  "jobs": [
+    {
+      "id": 162886281512,
+      "name": "desktop-native-macos-release (macos-15, arm64",
+      "steps": [
+        "Fetch pinned subtitle renderer libraries",
+        "Build LGPL-only native library from pinned source",
+        "Verify native playback and subtitle tracks against release library",
+        "Record native source and license notices",
+        "Run actions/upload-artifact@v4"
+      ]
+    },
+    {
+      "id": 162886210486,
+      "name": "macOS Apple Silicon app and sidecars",
+      "steps": [
+        "Build ARM64 sidecars",
+        "Build ARM64 Wails application",
+        "Stage and verify the ARM64 app",
+        "Add verified macOS package to draft"
+      ]
+    },
+    {
+      "id": 162890208575,
+      "name": "Publish releases and generate checksums",
+      "steps": [
+        "Download every verified draft asset",
+        "Verify assets and write desktop manifest plus SHA256SUMS",
+        "Attach manifests/checksums and publish stable release"
+      ]
+    }
+  ]
+}

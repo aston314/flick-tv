@@ -22,6 +22,7 @@ LOCK = ROOT / "scripts/macos-runtime-lock.json"
 REPO = "aston314/flick-tv"
 BUNDLE_ID = "tv.flick.local.desktop"
 RUNTIME_PATH = "Flick.app/Contents/Frameworks/mpv/arm64/"
+NOTICE_PATH = "Flick.app/Contents/Resources/mpv/arm64/"
 NOTICES = (
     "SOURCES.md", "mpv-Copyright.txt", "mpv-LGPL.txt", "libplacebo-LICENSE.txt",
     "FFmpeg-LGPL-2.1.txt", "libass-COPYING.txt", "iina-archive-sha256.txt",
@@ -232,10 +233,16 @@ def prove_arm64(path, run=command):
     require(run("lipo", "-archs", str(path)) == "arm64", f"not ARM64-only: {path.name}")
 
 
-def verify_runtime(runtime, source_commit, pin, run=command):
+def verify_runtime(runtime, source_commit, pin, run=command, notice_dir=None):
     require(runtime.is_dir() and not runtime.is_symlink(), "runtime directory missing")
     files = {p.name: p for p in runtime.iterdir()}
     require(all(p.is_file() and not p.is_symlink() for p in files.values()), "runtime must be a flat regular-file closure")
+    if notice_dir is not None:
+        require(notice_dir.is_dir() and not notice_dir.is_symlink(), "runtime notice directory missing")
+        notices = {p.name: p for p in notice_dir.iterdir()}
+        require(set(notices) == set(NOTICES) and all(p.is_file() and not p.is_symlink() for p in notices.values())
+                and not (set(files) & set(NOTICES)), "runtime notices must be sealed separately from code")
+        files.update(notices)
     require(set(NOTICES) <= set(files) and all(files[name].stat().st_size > 0 for name in NOTICES), "runtime notices missing")
     require(files["SOURCES.md"].read_bytes() == blob(source_commit, "docs/desktop-native-runtime-sources.md"), "runtime source notices differ from source commit")
     require(files["iina-archive-sha256.txt"].read_text().strip() == pin, "runtime IINA provenance mismatch")
@@ -256,6 +263,25 @@ def verify_runtime(runtime, source_commit, pin, run=command):
             require(ref.startswith(("/usr/lib/", "/System/Library/", "/Library/Apple/System/"))
                     or ref.startswith("@loader_path/") and ref[len("@loader_path/"):] in libraries,
                     f"external or missing runtime dependency: {name}")
+
+
+def stage_bundle_notices(app):
+    """Put LGPL text and metadata in Resources; Frameworks is for signed code."""
+    runtime = app / "Contents/Frameworks/mpv/arm64"
+    notice_dir = app / "Contents/Resources/mpv/arm64"
+    hashes = {name: file_sha(runtime / name) for name in NOTICES}
+    notice_dir.mkdir(parents=True, exist_ok=False)
+    for name in NOTICES:
+        (runtime / name).rename(notice_dir / name)
+    return hashes
+
+
+def verify_bundle_runtime(app, source, pin, run=command):
+    notices = app / "Contents/Resources/mpv/arm64"
+    verify_runtime(app / "Contents/Frameworks/mpv/arm64", source, pin, run, notice_dir=notices)
+    provenance = json.loads((app / "Contents/Resources/Flick-build.json").read_text())
+    require(provenance["native_runtime"]["notice_sha256"] == {name: file_sha(notices / name) for name in NOTICES},
+            "runtime notice bytes changed while staging or signing")
 
 
 def verify_anchor_app(lock, app, run=command):
@@ -341,6 +367,7 @@ def package_provenance(args, lock):
     else:
         verify_runtime(runtime, current, args.pin)
         source = {"mode": "built_and_native_tested", "source_commit": current, "native_ci_run": os.environ["GITHUB_RUN_ID"]}
+    source["notice_sha256"] = stage_bundle_notices(app)
     resources = app / "Contents/Resources"
     resources.mkdir(exist_ok=True)
     (resources / "Flick-build.json").write_text(json.dumps({"schema": 1, "product_id": product["productId"],
@@ -385,7 +412,7 @@ def main():
             source, pin = lock["source_commit"], lock["iina_sha256"]
         else:
             source, pin = current, args.pin
-        verify_runtime(args.app / "Contents/Frameworks/mpv/arm64", source, pin)
+        verify_bundle_runtime(args.app, source, pin)
 
 
 if __name__ == "__main__":

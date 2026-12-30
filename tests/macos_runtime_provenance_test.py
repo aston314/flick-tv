@@ -114,6 +114,42 @@ class MacRuntimeProvenanceTest(TestCase):
                 with self.assertRaises(runtime.VerificationError):
                     runtime.verify_runtime(folder, self.lock["source_commit"], self.lock["iina_sha256"], tools)
 
+    def test_bundle_notices_move_without_rewriting_signed_libraries_or_notice_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Flick.app"
+            code = app / "Contents/Frameworks/mpv/arm64"
+            code.mkdir(parents=True)
+            for name in runtime.NOTICES:
+                (code / name).write_bytes(b"fixture")
+            original = b"synthetic non-executable dylib fixture"
+            name = "libmpv.2.dylib"
+            (code / name).write_bytes(original)
+            (code / "iina-archive-sha256.txt").write_text(self.lock["iina_sha256"])
+            (code / "preview-dependencies.json").write_text(json.dumps({name: {"sha256": runtime.sha(original), "bytes": len(original)}}))
+            def tools(*args):
+                if args[0] == "lipo":
+                    return "arm64"
+                if args[0] == "codesign":
+                    return ""
+                return str(code / name) + ":\n\t@loader_path/" + name + " (compatibility version 2.0.0)"
+            with mock.patch.object(runtime, "blob", return_value=b"fixture"):
+                runtime.verify_runtime(code, self.lock["source_commit"], self.lock["iina_sha256"], tools)
+                notice_hashes = runtime.stage_bundle_notices(app)
+                notices = app / "Contents/Resources/mpv/arm64"
+                provenance = app / "Contents/Resources/Flick-build.json"
+                provenance.write_text(json.dumps({"native_runtime": {"notice_sha256": notice_hashes}}))
+                self.assertEqual(list(code.iterdir()), [code / name])
+                self.assertEqual((code / name).read_bytes(), original)
+                self.assertEqual(set(notice_hashes), set(runtime.NOTICES))
+                runtime.verify_bundle_runtime(app, self.lock["source_commit"], self.lock["iina_sha256"], tools)
+                (notices / "mpv-LGPL.txt").write_bytes(b"changed")
+                with self.assertRaisesRegex(runtime.VerificationError, "notice bytes changed"):
+                    runtime.verify_bundle_runtime(app, self.lock["source_commit"], self.lock["iina_sha256"], tools)
+                (notices / "mpv-LGPL.txt").write_bytes(b"fixture")
+                (code / "SOURCES.md").write_bytes(b"fixture")
+                with self.assertRaisesRegex(runtime.VerificationError, "sealed separately"):
+                    runtime.verify_bundle_runtime(app, self.lock["source_commit"], self.lock["iina_sha256"], tools)
+
     def test_anchor_zip_rejects_duplicate_traversal_and_symlink_before_extraction(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "fixture.zip"

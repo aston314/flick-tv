@@ -28,7 +28,10 @@ on Intel, explicitly distinguishing the previously verified ARM64 decoding
 fixture from tests actually executed on the current host. Fresh ARM64
 sidecars and the Wails application are built from the current source;
 Wails itself is installed and run on the host architecture. The new app
-seals individually signed runtime files without rewriting them. Its signed
+seals individually signed runtime files without rewriting them. The LGPL and
+source notices and dependency manifest are kept under
+`Contents/Resources/mpv/arm64/`, rather than the code-only Frameworks directory;
+all notice bytes are also checked against their pre-move SHA256 values. Its signed
 `Contents/Resources/Flick-build.json` records current source and native-runtime
 provenance, and the final ZIP retains the normal Apple Silicon filename.
 

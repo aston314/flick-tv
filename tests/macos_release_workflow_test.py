@@ -161,7 +161,9 @@ class MacReleaseWorkflowTest(unittest.TestCase):
         runtime = "Flick.app/Contents/Frameworks/mpv/arm64/"
         required = {"Flick.app/Contents/MacOS/Flick", "Flick.app/Contents/MacOS/core/flicktv",
                     "Flick.app/Contents/MacOS/core/flicktorrserver", "Flick.app/Contents/Resources/Flick-build.json"}
-        required.update(runtime + name for name in ("libmpv.2.dylib", "SOURCES.md", "mpv-Copyright.txt", "mpv-LGPL.txt",
+        notices = "Flick.app/Contents/Resources/mpv/arm64/"
+        required.add(runtime + "libmpv.2.dylib")
+        required.update(notices + name for name in ("SOURCES.md", "mpv-Copyright.txt", "mpv-LGPL.txt",
                                                      "libplacebo-LICENSE.txt", "FFmpeg-LGPL-2.1.txt", "libass-COPYING.txt",
                                                      "iina-archive-sha256.txt", "preview-dependencies.json"))
         with tempfile.TemporaryDirectory() as temporary:
@@ -180,8 +182,9 @@ class MacReleaseWorkflowTest(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
             check(required)
-            check(required - {runtime + "mpv-LGPL.txt"}, "missing required runtime files")
+            check(required - {notices + "mpv-LGPL.txt"}, "missing required runtime files")
             check(required - {runtime + "libmpv.2.dylib"}, "missing required runtime files")
+            check(required | {runtime + "SOURCES.md"}, "unexpected non-code file in Frameworks")
             check(required | {"Flick.app/Contents/Frameworks/mpv/amd64/libmpv.2.dylib"}, "unexpected Intel runtime")
             check(required | {"../escape"}, "unsafe macOS archive path")
             check(required | {"/absolute"}, "unsafe macOS archive path")

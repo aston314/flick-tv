@@ -527,6 +527,7 @@ jobs:
             codesign --verify --strict "$binary"
           done
           python3 scripts/macos_release_runtime.py package --app "$app" --mode "$MACOS_RUNTIME_MODE" --pin "$IINA_ARM64_SHA256"
+          # LGPL/source notices have moved to Resources; Frameworks contains code only.
           # Every nested executable is already individually signed and
           # verified. Seal the container without rewriting the pinned dylibs.
           codesign --force --sign - "$app"
@@ -543,10 +544,13 @@ jobs:
           archive=pathlib.Path(os.environ['FLICK_MACOS_PACKAGE'])
           runtime='Flick.app/Contents/Frameworks/mpv/arm64/'
           required={'Flick.app/Contents/MacOS/Flick','Flick.app/Contents/MacOS/core/flicktv','Flick.app/Contents/MacOS/core/flicktorrserver','Flick.app/Contents/Resources/Flick-build.json'}
-          required.update(runtime+name for name in ('libmpv.2.dylib','SOURCES.md','mpv-Copyright.txt','mpv-LGPL.txt','libplacebo-LICENSE.txt','FFmpeg-LGPL-2.1.txt','libass-COPYING.txt','iina-archive-sha256.txt','preview-dependencies.json'))
+          notices='Flick.app/Contents/Resources/mpv/arm64/'
+          required.add(runtime+'libmpv.2.dylib')
+          required.update(notices+name for name in ('SOURCES.md','mpv-Copyright.txt','mpv-LGPL.txt','libplacebo-LICENSE.txt','FFmpeg-LGPL-2.1.txt','libass-COPYING.txt','iina-archive-sha256.txt','preview-dependencies.json'))
           with zipfile.ZipFile(archive) as package:
               names=set(package.namelist())
               assert required <= names, f"macOS archive is missing required runtime files: {required-names}"
+              assert all(name.endswith(('/', '.dylib')) for name in names if name.startswith(runtime)), 'unexpected non-code file in Frameworks'
               assert not any('/mpv/amd64/' in name or '/mpv/x86_64/' in name for name in names), 'unexpected Intel runtime'
               assert not package.testzip(), 'macOS archive CRC verification failed'
               assert all(not pathlib.PurePosixPath(name).is_absolute() and '..' not in pathlib.PurePosixPath(name).parts for name in names), 'unsafe macOS archive path'

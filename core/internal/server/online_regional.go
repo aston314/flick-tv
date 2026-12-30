@@ -406,7 +406,7 @@ func (s *Server) resolveRegionalOnline(w http.ResponseWriter, r *http.Request, p
 	var raw tmdbTitle
 	// Reuse the exact metadata cache entry filled by the already-open detail
 	// page instead of issuing a second, redundant TMDB request for the same ID.
-	metadataQuery := url.Values{"append_to_response": {"credits,external_ids"}}
+	metadataQuery := url.Values{"append_to_response": {catalogDetailAppend}}
 	tmdbStarted := time.Now()
 	status, err := s.catalog.get(ctx, token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), metadataQuery, &raw)
 	logOnlineResolvePhase(provider, "tmdb", tmdbStarted, err)

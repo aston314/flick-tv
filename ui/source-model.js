@@ -129,6 +129,30 @@
     groups.forEach(function (row) { row.items.sort(function (a,b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) || (b.seeders || 0) - (a.seeders || 0) : (b.seeders || 0) - (a.seeders || 0) || rank(b.quality) - rank(a.quality); }); });
     return groups;
   }
+  // Knaben publishes two kinds of index counts. Recent observed values,
+  // including zero, outrank raw reports for a duplicate hash; retain pairs.
+  // These are not the TV's current connections or a throughput measurement.
+  function countWins(current,item) {
+    var a=current.counts,b=item.counts;
+    if(!a&&!b)return (Number(item.seeders)||0)>(Number(current.seeders)||0);
+    var af=!!(a&&a.basis==='observed'),bf=!!(b&&b.basis==='observed');
+    if(af!==bf)return bf;
+    var as=!!(a&&a.basis==='stale'),bs=!!(b&&b.basis==='stale');
+    if(as!==bs)return !bs;
+    if(af&&bf&&Number(a.seenAt)!==Number(b.seenAt))return Number(b.seenAt)>Number(a.seenAt);
+    var ak=!a||a.seeders!=null,bk=!b||b.seeders!=null;
+    if(ak!==bk)return bk;
+    var ac=Number(current.seeders)||0,bc=Number(item.seeders)||0;
+    if(ac!==bc)return bc>ac;
+    if(a&&b)return a.peers==null&&b.peers!=null;
+    return !!(b&&b.seeders!=null&&b.peers!=null);
+  }
+  function countLabels(item) {
+    var c=item.counts;
+    if(!c)return {seeders:'做种 '+(item.seeders||0),peers:'连接 '+(item.peers||0),hint:''};
+    var observed=c.basis==='observed',stale=c.basis==='stale',hint=observed?'Knaben 观测统计，非当前连接或测速':stale?'Knaben 旧索引统计，非当前连接或测速':'Knaben 来源报告，非当前连接或测速';
+    return {seeders:(observed?'观测做种 ':stale?'旧索引做种 ':'索引做种 ')+(c.seeders==null?'—':c.seeders),peers:'节点 '+(c.peers==null?'—':c.peers),hint:hint};
+  }
   function merge(lists, kind) {
     var byHash={},result=[];
     lists.forEach(function(items){(items||[]).forEach(function(item){
@@ -142,7 +166,7 @@
         }else if(!a&&b){current.season=item.season;current.episode=item.episode;current.pack=item.pack;current.seriesPack=item.seriesPack;}
       }
       (item.providers||[item.provider]).forEach(function(p){if(p&&current.providers.indexOf(p)<0)current.providers.push(p);});
-      current.seeders=Math.max(Number(current.seeders)||0,Number(item.seeders)||0);
+      if(countWins(current,item)){current.seeders=Number(item.seeders)||0;if(current.counts||item.counts){current.peers=Number(item.peers)||0;current.counts=item.counts;}}
       ['filename','codec','release','size','audio','bitDepth','magnet'].forEach(function(k){if(!current[k]&&item[k])current[k]=item[k];});
     });});
     return result;
@@ -174,5 +198,5 @@
     if((data.items||[]).length) return {tone:'empty',title:'当前筛选没有结果',detail:'可以调整季集或重置筛选，查看其他版本。'};
     return {tone:'empty',title:'没有找到匹配的种子',detail:'来源已完成搜索，可稍后重新搜索。'};
   }
-  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, resumeFile:resumeFile, merge:merge, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
+  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, resumeFile:resumeFile, merge:merge, countLabels:countLabels, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
 }));

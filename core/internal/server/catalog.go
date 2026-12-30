@@ -54,10 +54,25 @@ func (s *Server) tmdbCredential() string {
 	defer s.mu.RUnlock()
 	return s.tmdbCredentialLocked()
 }
-func (c *catalogService) get(ctx context.Context, token, path string, query url.Values, value interface{}) (int, error) {
+
+// Share a single identity-rich detail response between browsing, regional
+// playback and torrent searches. Alternative names stay server-side.
+const catalogDetailAppend = "credits,external_ids,alternative_titles"
+
+func catalogCacheKey(token, path string, query url.Values) string {
 	query.Set("language", "zh")
 	digest := sha256.Sum256([]byte(token))
-	key := hex.EncodeToString(digest[:]) + path + "?" + query.Encode()
+	return hex.EncodeToString(digest[:]) + path + "?" + query.Encode()
+}
+func (c *catalogService) cachedDetail(token, path string, value interface{}) bool {
+	key := catalogCacheKey(token, path, url.Values{"append_to_response": {catalogDetailAppend}})
+	c.mu.Lock()
+	entry, ok := c.cache[key]
+	c.mu.Unlock()
+	return ok && time.Now().Before(entry.until) && json.Unmarshal(entry.body, value) == nil
+}
+func (c *catalogService) get(ctx context.Context, token, path string, query url.Values, value interface{}) (int, error) {
+	key := catalogCacheKey(token, path, query)
 	c.mu.Lock()
 	cached, ok := c.cache[key]
 	c.mu.Unlock()
@@ -639,7 +654,7 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		if season >= 0 {
 			path += "/season/" + strconv.Itoa(season)
 		} else {
-			params.Set("append_to_response", "credits,external_ids")
+			params.Set("append_to_response", catalogDetailAppend)
 		}
 		var title tmdbTitle
 		status, err := s.catalog.get(r.Context(), token, path, params, &title)
@@ -712,26 +727,27 @@ type sourceIdentity struct {
 	Episode *int   `json:"episode,omitempty"`
 }
 type magnetChoice struct {
-	Title      string   `json:"title"`
-	Magnet     string   `json:"magnet"`
-	Quality    string   `json:"quality"`
-	Size       string   `json:"size"`
-	Seeders    int      `json:"seeders"`
-	Hash       string   `json:"hash,omitempty"`
-	Filename   string   `json:"filename,omitempty"`
-	Provider   string   `json:"provider,omitempty"`
-	Providers  []string `json:"providers,omitempty"`
-	Release    string   `json:"release,omitempty"`
-	Codec      string   `json:"codec,omitempty"`
-	BitDepth   string   `json:"bitDepth,omitempty"`
-	Audio      string   `json:"audio,omitempty"`
-	Peers      int      `json:"peers"`
-	SizeBytes  int64    `json:"sizeBytes,omitempty"`
-	Uploaded   int64    `json:"uploaded,omitempty"`
-	Season     int      `json:"season,omitempty"`
-	Episode    int      `json:"episode,omitempty"`
-	Pack       bool     `json:"pack,omitempty"`
-	SeriesPack bool     `json:"seriesPack,omitempty"`
+	Title      string        `json:"title"`
+	Magnet     string        `json:"magnet"`
+	Quality    string        `json:"quality"`
+	Size       string        `json:"size"`
+	Seeders    int           `json:"seeders"`
+	Counts     *sourceCounts `json:"counts,omitempty"`
+	Hash       string        `json:"hash,omitempty"`
+	Filename   string        `json:"filename,omitempty"`
+	Provider   string        `json:"provider,omitempty"`
+	Providers  []string      `json:"providers,omitempty"`
+	Release    string        `json:"release,omitempty"`
+	Codec      string        `json:"codec,omitempty"`
+	BitDepth   string        `json:"bitDepth,omitempty"`
+	Audio      string        `json:"audio,omitempty"`
+	Peers      int           `json:"peers"`
+	SizeBytes  int64         `json:"sizeBytes,omitempty"`
+	Uploaded   int64         `json:"uploaded,omitempty"`
+	Season     int           `json:"season,omitempty"`
+	Episode    int           `json:"episode,omitempty"`
+	Pack       bool          `json:"pack,omitempty"`
+	SeriesPack bool          `json:"seriesPack,omitempty"`
 }
 
 func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {

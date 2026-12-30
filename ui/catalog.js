@@ -1100,7 +1100,8 @@
       return '<section class="source-group"><div class="source-group-heading"><strong>' + self.e(group.label) + '</strong><span>' + group.items.length + ' 个版本</span></div><div class="source-grid" data-focus-columns="2">' + group.items.map(function (item) {
         var i = self.visibleSources.length; self.visibleSources.push(item);
         var downloadPending = downloadEnabled && self.sourceDownloadPending(item,preferences.downloadClient);
-        var meta = [item.size ? self.e(item.size) : '', '<span class="source-card-seeders">' + self.e('做种 ' + (item.seeders || 0)) + '</span>', '<span class="source-card-peers">' + self.e('连接 ' + (item.peers || 0)) + '</span>', item.audio ? self.e(item.audio + ' 声道') : '', item.bitDepth ? self.e(item.bitDepth + ' bit') : ''].filter(function (v) { return !!v; }).join(' · ');
+        var counts=window.FlickSourceModel.countLabels(item),countHint=counts.hint?' title="'+self.e(counts.hint)+'"':'';
+        var meta = [item.size ? self.e(item.size) : '', '<span class="source-card-seeders"'+countHint+'>' + self.e(counts.seeders) + '</span>', '<span class="source-card-peers"'+countHint+'>' + self.e(counts.peers) + '</span>', item.audio ? self.e(item.audio + ' 声道') : '', item.bitDepth ? self.e(item.bitDepth + ' bit') : ''].filter(function (v) { return !!v; }).join(' · ');
         var quality = String(item.quality || '').trim();
         if (/^(unknown|other|n\/?a|未标注|未知|其他|清晰度未知)$/i.test(quality)) quality = '';
         var tags = [item.pack ? '合集' : '',item.codec,item.release].concat(item.providers || [item.provider]).filter(function (v) { return !!v; });

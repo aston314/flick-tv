@@ -24,10 +24,10 @@ import (
 // movies, EZTV with four concurrent page reads for television. All I/O stays
 // in the core. Search only reads metadata and never starts a torrent session.
 type sourceService struct {
-	yts, torrentio, apibay, eztv string
-	client                       *http.Client
-	mu                           sync.Mutex
-	cache                        map[string]sourceCacheEntry
+	yts, torrentio, apibay, eztv, knaben string
+	client                               *http.Client
+	mu                                   sync.Mutex
+	cache                                map[string]sourceCacheEntry
 }
 type sourceCacheEntry struct {
 	result sourceResult
@@ -54,7 +54,7 @@ type sourceResult struct {
 }
 
 func newSourceService() sourceService {
-	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", client: &http.Client{Transport: newUpstreamTransport(), Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
+	return sourceService{yts: "https://proxy.aston.rocks/api/v2/movie_details.json", torrentio: "https://torrentio.strem.fun", apibay: "https://apibay.org/q.php", eztv: "https://eztvx.to/api/get-torrents", knaben: "https://api.knaben.org/v2/search", client: &http.Client{Transport: newUpstreamTransport(), Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]sourceCacheEntry)}
 }
 func (s *sourceService) get(ctx context.Context, target string, value interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
@@ -276,9 +276,7 @@ func mergeChoices(lists ...[]magnetChoice) []magnetChoice {
 			}
 			if at, ok := seen[hash]; ok {
 				old := &out[at]
-				if item.Seeders > old.Seeders {
-					old.Seeders = item.Seeders
-				}
+				applySourceCounts(old, item)
 				found := false
 				for _, p := range old.Providers {
 					if p == item.Provider {
@@ -645,16 +643,24 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 		catalogError(w, 503, "TMDB 连接尚未就绪")
 		return
 	}
-	var ids struct {
-		IMDB string `json:"imdb_id"`
+	path := "/" + identity.Kind + "/" + strconv.Itoa(identity.TMDBID)
+	var detail knabenTitle
+	imdb := ""
+	if s.catalog.cachedDetail(token, path, &detail) && detail.ID == identity.TMDBID {
+		imdb = detail.identityIMDb()
 	}
-	status, err := s.catalog.get(r.Context(), token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID)+"/external_ids", url.Values{}, &ids)
-	if err != nil {
-		log.Printf("torrent_search kind=%s status=error stage=tmdb_ids elapsed_ms=%d", identity.Kind, time.Since(started).Milliseconds())
-		catalogError(w, status, err.Error())
-		return
+	if imdb == "" {
+		var ids struct {
+			IMDB string `json:"imdb_id"`
+		}
+		status, err := s.catalog.get(r.Context(), token, path+"/external_ids", url.Values{}, &ids)
+		if err != nil {
+			log.Printf("torrent_search kind=%s status=error stage=tmdb_ids elapsed_ms=%d", identity.Kind, time.Since(started).Milliseconds())
+			catalogError(w, status, err.Error())
+			return
+		}
+		imdb = normalizeIMDB(ids.IMDB)
 	}
-	imdb := normalizeIMDB(ids.IMDB)
 	if imdb == "" {
 		log.Printf("torrent_search kind=%s status=unavailable stage=tmdb_ids elapsed_ms=%d", identity.Kind, time.Since(started).Milliseconds())
 		catalogError(w, 404, "该影片暂无 IMDb ID，无法匹配种子")
@@ -664,7 +670,9 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 	defer cancel()
 	var result sourceResult
 	refresh := r.URL.Query().Get("refresh") == "1"
-	if provider := r.URL.Query().Get("provider"); provider != "" {
+	if provider := r.URL.Query().Get("provider"); provider == "knaben" {
+		result = s.knabenProvider(ctx, identity, imdb, token, refresh)
+	} else if provider != "" {
 		result = s.sources.torrentProvider(ctx, identity.Kind, provider, imdb, refresh)
 	} else {
 		result = s.sources.search(ctx, identity.Kind, imdb, refresh)

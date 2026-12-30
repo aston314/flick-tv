@@ -23,9 +23,9 @@ func torrentProviderList(kind string, custom bool) []map[string]string {
 		return []map[string]string{{"id": "custom", "name": "种子搜索"}}
 	}
 	if kind == "tv" {
-		return []map[string]string{{"id": "eztv", "name": "EZTV"}, {"id": "apibay", "name": "API Bay"}}
+		return []map[string]string{{"id": "eztv", "name": "EZTV"}, {"id": "apibay", "name": "API Bay"}, {"id": "knaben", "name": "Knaben"}}
 	}
-	return []map[string]string{{"id": "yts", "name": "YTS"}, {"id": "torrentio", "name": "Torrentio"}, {"id": "apibay", "name": "API Bay"}}
+	return []map[string]string{{"id": "yts", "name": "YTS"}, {"id": "torrentio", "name": "Torrentio"}, {"id": "apibay", "name": "API Bay"}, {"id": "knaben", "name": "Knaben"}}
 }
 
 func supportsTorrentProvider(kind, provider string, custom bool) bool {

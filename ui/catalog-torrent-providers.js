@@ -17,7 +17,7 @@
       var request=self.options.request('/api/catalog/source-providers'+(identity.kind==='tv'?'?kind=tv':''),'GET',null,function(error,result){
         if(!self.torrentSourcesCurrent(state))return;
         state.listRequest=null;
-        if(error||!result||!Array.isArray(result.providers)||!result.providers.length||result.providers.length>4||!result.providers.every(function(p){return (identity.kind==='tv'?/^(eztv|apibay|custom)$/:/^(yts|torrentio|apibay|custom)$/).test(p.id);})){self.torrentSourceListFailed(state,error);return;}
+        if(error||!result||!Array.isArray(result.providers)||!result.providers.length||result.providers.length>4||!result.providers.every(function(p){return (identity.kind==='tv'?/^(eztv|apibay|knaben|custom)$/:/^(yts|torrentio|apibay|knaben|custom)$/).test(p.id);})){self.torrentSourceListFailed(state,error);return;}
         state.sites=result.providers.map(function(p){return{id:p.id,name:p.name,loading:true,items:[],error:null,partial:false,message:'',code:'',revision:0};});
         self.refreshTorrentSources(state);
         state.sites.forEach(function(site){self.loadTorrentSource(state,site);});

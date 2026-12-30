@@ -127,7 +127,7 @@ func TestRegionalResolveReusesDetailMetadataAndDoesNotProbeQuality(t *testing.T)
 	tmdbCalls := 0
 	s.catalog.client.Transport = onlineRoundTrip(func(r *http.Request) (*http.Response, error) {
 		tmdbCalls++
-		if r.URL.Path != "/3/movie/603" || r.URL.Query().Get("append_to_response") != "credits,external_ids" {
+		if r.URL.Path != "/3/movie/603" || r.URL.Query().Get("append_to_response") != catalogDetailAppend {
 			t.Fatalf("TMDB detail request does not match the detail page cache key: %s", r.URL.String())
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":603,"title":"测试影片","original_title":"测试影片","release_date":"2000-01-01","original_language":"zh","origin_country":["CN"]}`))}, nil
@@ -143,7 +143,7 @@ func TestRegionalResolveReusesDetailMetadataAndDoesNotProbeQuality(t *testing.T)
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	var cached tmdbTitle
-	params := url.Values{"append_to_response": {"credits,external_ids"}}
+	params := url.Values{"append_to_response": {catalogDetailAppend}}
 	if _, err := s.catalog.get(context.Background(), "cache-token", "/movie/603", params, &cached); err != nil {
 		t.Fatal(err)
 	}

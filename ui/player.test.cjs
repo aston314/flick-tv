@@ -513,3 +513,18 @@ test('smart skip requests only after a first frame; stale episode responses cann
  assert.deepEqual(seeks,[90]);
  assert.equal(p.applySmartSkip(),false);
 });
+
+test('smart automatic uses the existing seek path exactly once without suggestions and respects player state',()=>{
+ const prefs={smartAutoSkip:true},seeks=[];
+ const item={subtitleContext:{kind:'tv',imdbId:'tt0012345',season:1,episode:2}};
+ const identity=require('./smart-skip.js').identity(item.subtitleContext,1800);
+ const player=Object.assign(Object.create(Player.prototype),{item,trimSeriesId:'42',model:{firstFrame:true,phase:'playing',duration:1800,position:12},smartSkipState:{identity,ranges:{intro:{start:10,end:90,verified:true},outro:{start:1650,end:1800,verified:true}},consumed:{}},option:{},options:{preferences:()=>prefs},seek:(target,automatic)=>seeks.push([target,automatic])});
+ assert.equal(player.smartSkipActive(),null,'auto mode hides prompt');
+ player.scrub={};assert.equal(player.checkSmartAutoSkip(),false);player.scrub=null;
+ player.seekPending={};assert.equal(player.checkSmartAutoSkip(),false);player.seekPending=null;
+ player.menu='episode-trim';assert.equal(player.checkSmartAutoSkip(),false);player.menu='';
+ assert.equal(player.checkSmartAutoSkip(),true);assert.deepEqual(seeks,[[90,true]]);
+ assert.equal(player.checkSmartAutoSkip(),false);
+ player.model.position=1651;assert.equal(player.checkSmartAutoSkip(),true);assert.deepEqual(seeks,[[90,true],[1799,true]]);
+ assert.equal(player.checkSmartAutoSkip(),false);
+});

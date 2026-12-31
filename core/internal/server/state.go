@@ -33,6 +33,7 @@ type Preferences struct {
 	SubtitleTranslationTarget string                         `json:"subtitleTranslationTarget"`
 	EpisodePlaybackMode       string                         `json:"episodePlaybackMode"`
 	EpisodeListMode           string                         `json:"episodeListMode"`
+	SmartAutoSkip             bool                           `json:"smartAutoSkip"`
 	EpisodeTrims              map[string]EpisodeTrimSettings `json:"episodeTrims"`
 	DefaultOnlineProvider     string                         `json:"defaultOnlineProvider,omitempty"`
 	DefaultRegionalProvider   string                         `json:"defaultRegionalProvider,omitempty"`
@@ -330,6 +331,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPut {
 		var body struct {
 			Preferences
+			SmartAutoSkip *bool `json:"smartAutoSkip"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&body); err != nil {
 			http.Error(w, "invalid preferences", http.StatusBadRequest)
@@ -427,6 +429,11 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.EpisodeTrims == nil {
 			p.EpisodeTrims = s.state.Settings.EpisodeTrims
+		}
+		if body.SmartAutoSkip == nil {
+			p.SmartAutoSkip = s.state.Settings.SmartAutoSkip
+		} else {
+			p.SmartAutoSkip = *body.SmartAutoSkip
 		}
 		s.state.Settings = p
 		if err := s.saveStateLocked(); err != nil {

@@ -1063,16 +1063,35 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .player-menu-group + .player-menu-group { border-top:1px solid var(--line); padding-top:8px; }
 .player-menu-group > [data-translation-status]:empty { display:none; }
 
-/* Independent, optional action: never overlays the bottom subtitles/timeline. */
+/* The bottom shell follows the real control-bar height (including desktop
+   wrapping). The suggestion floats above the status row, without changing
+   the timeline/control layout, and stays independent when controls hide. */
+.player-bottom {
+  position:absolute; left:0; right:0; bottom:0; z-index:7; pointer-events:none;
+}
+.player-bottom > .player-actions {
+  position:relative; left:auto; right:auto; bottom:auto; pointer-events:auto;
+}
+.controls-hidden .player-bottom > .player-actions { pointer-events:none; }
 .player-smart-skip {
-  position:absolute; top:108px; right:38px; z-index:8;
+  position:absolute; bottom:calc(100% - 36px); left:38px; z-index:8;
   display:inline-flex; align-items:center; gap:10px; min-height:48px;
   padding:10px 18px; border-radius:12px; border:1px solid rgba(255,255,255,.28);
   background:rgba(19,23,36,.91); color:var(--text); font-weight:650; font-size:20px;
+  pointer-events:auto;
 }
+.controls-hidden .player-smart-skip { bottom:26px; }
 .player-smart-skip[hidden] { display:none; }
 .player-smart-skip.focusable:focus, .player-smart-skip.focusable.is-focused { position:absolute; z-index:8; border-color:transparent; background:var(--violet); color:#090c18; }
-.desktop-host .player-smart-skip { top:70px; right:20px; min-height:36px; padding:8px 12px; font-size:15px; gap:7px; }
+/* Preserve subtitle baseline; long centered text wraps within a symmetric
+   safe lane so it cannot collide with the button at the left edge. */
+.has-smart-skip .subtitle-text { left:250px; right:250px; }
+.desktop-host .player-smart-skip { bottom:calc(100% - 12px); left:20px; min-height:36px; padding:8px 12px; font-size:15px; gap:7px; }
+.desktop-host .controls-hidden .player-smart-skip { bottom:18px; }
+.desktop-host .has-smart-skip .subtitle-text { left:176px; right:176px; }
+@media (max-width:1000px) {
+  .desktop-host .player-smart-skip { left:12px; }
+}
 .desktop-mini-player .player-smart-skip { display:none; }
 
 /* A quiet playback-history indicator: only the portrait artwork is decorated. */

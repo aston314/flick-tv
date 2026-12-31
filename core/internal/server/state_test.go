@@ -370,3 +370,40 @@ func TestPosterPersistsAsAnActualImageAndRejectsInvalidUploads(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func TestSmartAutoSkipPreferenceDefaultsOffPersistsAndPreservesLegacy(t *testing.T) {
+	dir := t.TempDir()
+	s := New(product.Load(), "smart-auto-skip", true, "")
+	if err := s.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Settings.SmartAutoSkip {
+		t.Fatal("smart automatic skipping must be opt-in")
+	}
+	base := `"sidebarMode":"expanded","seekStep":10,"autoNext":true,"resume":true,"autohide":true,"subtitleLanguages":"zh,en","subtitleSize":28,"subtitleDelay":0,"subtitleOrder":"original-first"`
+	put := func(extra string) {
+		t.Helper()
+		if w := send(t, s, http.MethodPut, "/api/settings", `{`+base+extra+`}`); w.Code != http.StatusOK {
+			t.Fatalf("save %d %s", w.Code, w.Body.String())
+		}
+	}
+	put(`,"smartAutoSkip":true`)
+	if !s.state.Settings.SmartAutoSkip {
+		t.Fatal("explicit smart auto switch not saved")
+	}
+	put("")
+	if !s.state.Settings.SmartAutoSkip {
+		t.Fatal("legacy request erased smart auto setting")
+	}
+	restarted := New(product.Load(), "smart-auto-restarted", true, "")
+	if err := restarted.OpenState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !restarted.state.Settings.SmartAutoSkip {
+		t.Fatal("smart auto setting lost on restart")
+	}
+	put(`,"smartAutoSkip":false`)
+	if s.state.Settings.SmartAutoSkip {
+		t.Fatal("explicit off did not persist")
+	}
+}

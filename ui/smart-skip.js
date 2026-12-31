@@ -41,15 +41,46 @@
     }
     return null;
   }
+  function automatic(ranges,model,state,preferences,seriesId) {
+    if (!preferences || preferences.smartAutoSkip !== true || !state || state.autoBlockedAll) return null;
+    var candidate=active(ranges,model,state.consumed,preferences,seriesId);
+    if (!candidate || !candidate.verified) return null;
+    var kind=candidate.kind,range=ranges[kind],position=Number(model.position);
+    var blocked=state.autoBlocked||(state.autoBlocked={});
+    if (blocked[kind]) return null;
+    function inside(value){return value!=null && Number(value)>=range.start && Number(value)<range.end;}
+    var resumed=Number(state.resumeAt)>0.1&&inside(state.resumeAt);
+    var enabledInside=inside(state.autoEnableAt);
+    var manuallyEntered=(state.userSeeks||[]).some(function(entry){
+      return inside(entry.to) || entry.from>=range.end && entry.to<range.start;
+    });
+    // A late response is safe only at the very beginning of a segment.
+    // Once the viewer has watched more than four seconds of it, never jump
+    // them away, including after manually rewinding or toggling the option.
+    if (resumed || enabledInside || manuallyEntered || position>range.start+4) {
+      blocked[kind]=true;return null;
+    }
+    // Keep one second of runway before EOF; let the existing ended and
+    // auto-next handlers finish the episode normally.
+    var target=kind==='outro'?Math.min(candidate.end,Number(model.duration)-1):candidate.end;
+    if (target-position<.75) {blocked[kind]=true;return null;}
+    return {kind:kind,target:target};
+  }
+  function recordSeek(state,from,to) {
+    if(!state)return;
+    var seeks=state.userSeeks||(state.userSeeks=[]);
+    if(seeks.length>=32){state.autoBlockedAll=true;return;}
+    seeks.push({from:Number(from),to:Number(to)});
+  }
   function markers(ranges,duration,preferences,seriesId) {
     ranges=ranges||{};
     function marker(kind) {
       var range=ranges[kind];
-      if (manual(preferences,seriesId,kind) || !valid(range,duration,kind)) return null;
+      if (manual(preferences,seriesId,kind) || !valid(range,duration,kind) || preferences && preferences.smartAutoSkip===true && range.verified!==true) return null;
       return {left:range.start/duration*100,width:(range.end-range.start)/duration*100};
     }
     return {intro:marker('intro'),outro:marker('outro')};
   }
   function same(a,b) {return !!(a && b && a.episodeKey === b.episodeKey && Math.abs(a.duration-b.duration)<=2);}
-  return {identity:identity,manual:manual,active:active,same:same,markers:markers};
+  return {identity:identity,manual:manual,active:active,same:same,markers:markers,automatic:automatic,recordSeek:recordSeek};
 }));

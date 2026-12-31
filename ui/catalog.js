@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  var WatchMark=window.FlickPosterWatchMark || (typeof require==='function'?require('./poster-watch-mark.js'):null);
   var TV_PROVIDERS = [
     { id: 'home', label: '首页' },
     { id: 'all', label: '全部平台' },
@@ -492,7 +493,9 @@
     this.imageFallbacks(grid);
   };
   Catalog.prototype.cardMarkup = function (item, focus, attrs, note) {
-    return '<button type="button" class="media-card catalog-card focusable" data-focus="' + this.e(focus || 'catalog-' + item.kind + '-' + item.tmdbId) + '" data-tmdb-id="' + item.tmdbId + '" ' + (attrs || '') + ' aria-label="' + this.e(item.title + (item.year ? '，' + item.year : '') + (note ? '，' + note : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + this.e(this.imageURL(item.posterUrl)) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + this.e(item.title) + '</div><div class="card-meta">' + this.e(item.year || '待定') + '</div>' + (note ? '<div class="catalog-card-note">' + this.e(note) + '</div>' : '') + (item.character ? '<div class="person-credit-role">饰演 ' + this.e(item.character) + '</div>' : '') + '</div></button>';
+    var watchKey=WatchMark&&!movieUpcoming(item)&&!episodeUpcoming(item.date)&&!item.upcoming&&!/尚未(?:上映|播出)/.test(note||'')?WatchMark.key(item):'';
+    var watchMark=watchKey?WatchMark.markup(watchKey,this.options&&this.options.hasWatched&&this.options.hasWatched(watchKey)):'';
+    return '<button type="button" class="media-card catalog-card focusable" data-focus="' + this.e(focus || 'catalog-' + item.kind + '-' + item.tmdbId) + '" data-tmdb-id="' + item.tmdbId + '" ' + (attrs || '') + ' aria-label="' + this.e(item.title + (item.year ? '，' + item.year : '') + (note ? '，' + note : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + this.e(this.imageURL(item.posterUrl)) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + watchMark + '</div><div class="card-body"><div class="card-title">' + this.e(item.title) + '</div><div class="card-meta">' + this.e(item.year || '待定') + '</div>' + (note ? '<div class="catalog-card-note">' + this.e(note) + '</div>' : '') + (item.character ? '<div class="person-credit-role">饰演 ' + this.e(item.character) + '</div>' : '') + '</div></button>';
   };
   Catalog.prototype.imageFallbacks = function (root) {
     Array.prototype.forEach.call(root.querySelectorAll('img'), function (img) {

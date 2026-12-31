@@ -21,7 +21,7 @@
   };
   Controller.prototype.load = function (force) {
     if (this.loading) { if (force) this.reload = true; return; }
-    if (this.loaded && !force) return;
+    if (this.loaded && !force) { this.enrich(); return; }
     var self = this; this.loading = true; this.error = null; this.publish();
     this.push({path:'/api/library/watched',method:'GET',body:null,done:function (error,result) {
       self.loading = false;
@@ -32,7 +32,7 @@
     }});
   };
   Controller.prototype.enrich = function () {
-    if (!this.options.enrich) return;
+    if (!this.options.enrich || typeof this.options.enrich==='function'&&!this.options.enrich()) return;
     var self=this;
     while (this.metadataActive<2) {
       var item=null;

@@ -1074,3 +1074,13 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .player-smart-skip.focusable:focus, .player-smart-skip.focusable.is-focused { position:absolute; z-index:8; border-color:transparent; background:var(--violet); color:#090c18; }
 .desktop-host .player-smart-skip { top:70px; right:20px; min-height:36px; padding:8px 12px; font-size:15px; gap:7px; }
 .desktop-mini-player .player-smart-skip { display:none; }
+
+/* A quiet playback-history indicator: only the portrait artwork is decorated. */
+.poster-watch-mark {
+  position:absolute; z-index:2; top:10px; left:50%; transform:translateX(-50%);
+  width:26px; height:26px; display:flex; align-items:center; justify-content:center;
+  border-radius:50%; background:rgba(9,12,24,.72); color:#fff; pointer-events:none;
+}
+.poster-watch-mark svg { display:block; width:18px; height:18px; }
+.desktop-host .poster-watch-mark { top:8px; width:21px; height:21px; }
+.desktop-host .poster-watch-mark svg { width:15px; height:15px; }

@@ -2,6 +2,7 @@
   'use strict';
   var Selection = window.FlickSelection;
   var Loading = window.FlickLoading;
+  var WatchMark = window.FlickPosterWatchMark, watchedPosterIndex=Object.create(null);
   var state = { page: 'movies', libraryMode: 'continue', libraryType: 'all', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var desktopHost = window.FlickDesktop === true, desktopLayout;
@@ -216,7 +217,17 @@
   }
   function posterColumns() { return desktopHost&&desktopLayout?desktopLayout.poster:document.documentElement.getAttribute('data-sidebar-mode') === 'icons' ? 6 : 5; }
   function landscapeColumns() { return desktopHost&&desktopLayout?desktopLayout.landscape:4; }
-  var browsing = new window.FlickBrowseHistory.Controller({request:request,enrich:true,error:toast,update:function () {
+  function paintWatchedPosters(){
+    if(WatchMark)WatchMark.paint(content,watchedPosterIndex);
+  }
+  function refreshWatchedPosters(){
+    if(!WatchMark)return;
+    var next=WatchMark.index(browsing.items,state.library);
+    if(WatchMark.same(watchedPosterIndex,next))return;
+    watchedPosterIndex=next;paintWatchedPosters();
+  }
+  var browsing = new window.FlickBrowseHistory.Controller({request:request,enrich:function(){return state.page==='library'&&!(player&&player.item)&&!(catalog&&catalog.active);},error:toast,update:function () {
+    refreshWatchedPosters();
     if (state.page !== 'library' || catalog.active || player.item || state.dialog || state.libraryManage || state.libraryMode === 'continue') return;
     var oldFocus = state.focused, scroll = content.scrollTop;
     renderLibrary(); content.scrollTop = scroll;
@@ -235,7 +246,9 @@
     preferenceStatus: function () { return { saving: !!preferenceStore.saving, error: !!preferenceStore.error }; },
     retryPreferences: function () { preferenceStore.retry(); },
     closed: function () {
-      browsing.load(true);
+      // If close just queued a history write, the journal's confirmed idle
+      // callback refreshes the index; avoid racing that write with a duplicate read.
+      if (!historyJournal.pending()) browsing.load(true);
       if (state.page === 'library' && !catalog.active) renderLibrary();
       if (catalog) catalog.resumeSources();
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
@@ -245,6 +258,7 @@
     settings: function () { navigate('settings'); selectSettingsCategory('display'); focusSettingChoice('setting-sidebar'); }
   });
   var catalog = new window.FlickCatalog(content, {
+    hasWatched:function(key){return !!watchedPosterIndex[key];},
     columns: posterColumns, syncDesktopGrids: syncDesktopGrids, personColumns: function(){return desktopHost?posterColumns():6;},
     sourceLayer: document.getElementById('catalog-source-layer'),
     preferences: function () { return state.preferences; },
@@ -265,7 +279,7 @@
       document.querySelector('.sidebar').hidden = enabled;
       document.querySelector('.topbar').hidden = enabled;
       if(desktopHost)updateDesktopDensity();
-      player.resize();
+      player.resize(); paintWatchedPosters();
     },
     playMagnet: function (magnet, returnTarget, subtitleContext, resumeTarget) { resolveTorrent(magnet, returnTarget || state.focused, subtitleContext, resumeTarget); },
     downloadMagnet: function (magnet, done) { request('/api/downloaders/add','POST',{magnet:magnet},done); },
@@ -356,7 +370,7 @@
       if (catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
       if (!player.item && catalog.detail && catalog.refreshDetailResume) catalog.refreshDetailResume();
       browsing.loaded = false;
-      if (!player.item && state.page === 'library') browsing.load(true);
+      if (!player.item) browsing.load(true);
       if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.sourceMode === 'online' && catalog.refreshOnlineProgress) catalog.refreshOnlineProgress();
       if (catalog.sourceOpen && !catalog.sourceSuspended && catalog.refreshSourceProgress) catalog.refreshSourceProgress();
     }
@@ -392,9 +406,10 @@
     var meta = [item.year || '年份待定', item.kind === 'tv' ? '剧集' : '电影'].join(' · ');
     var imageUrl = window.FlickMediaPresentation.portraitPoster(item);
     var last=item.latest || latest, episode=item.kind==='tv' ? window.FlickMediaPresentation.episodeInfo(last) : null;
+    var watchKey=WatchMark&&WatchMark.key(item),watchMark=watchKey?WatchMark.markup(watchKey,!!watchedPosterIndex[watchKey]):'';
     var note = '';
     if (!isBrowse && item.members) note=episode ? episode.name : item.members.length + ' 个播放记录';
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? '，最近记录 '+episode.badge : '') + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(tmdbArtworkURL(imageUrl)) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? '，最近记录 '+episode.badge : '') + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(tmdbArtworkURL(imageUrl)) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + watchMark + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
   var libraryTypes=[['all','全部'],['movie','电影'],['tv','电视剧'],['other','其他']];
   function libraryTypeLabel(){return (libraryTypes.filter(function(t){return t[0]===state.libraryType;})[0]||libraryTypes[0])[1];}
@@ -599,7 +614,7 @@
         if (loadError) {
           if (collection === 'history') {
             state.library.forEach(function (item) {
-              if (ids.indexOf(item.id) >= 0) { item.position = 0; item.duration = 0; item.completed = false; item.progress = 0; }
+              if (ids.indexOf(item.id) >= 0) { item.position = 0; item.duration = 0; item.completed = false; item.progress = 0; item.started = false; }
             });
           } else {
             var removeMap = {};
@@ -888,7 +903,7 @@
     var revision = ++libraryRequestRevision, sequence = historyJournal.sequence;
     request('/api/library', 'GET', null, function (error, data) {
       var applied = !error && (!speculative || (revision === libraryRequestRevision && sequence === historyJournal.sequence && !state.libraryDeleteBusy && !state.transferDeleteBusy));
-      if (applied) { state.library = data.items || []; historyJournal.applyPending(state.library); }
+      if (applied) { state.library = data.items || []; historyJournal.applyPending(state.library); refreshWatchedPosters(); }
       if (done) done(error, applied);
     });
   }
@@ -1884,7 +1899,7 @@
         loadLibrary(function (error) {
           if (error) { window.FlickStartup.fail('媒体库读取失败，请重试'); return; }
           document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers(); historyJournal.drain();
-          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast('种子服务暂未就绪，在线功能可用；可重启应用后重试'); updateStarted=true; updateTick(); });
+          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast('种子服务暂未就绪，在线功能可用；可重启应用后重试'); updateStarted=true; updateTick(); browsing.load(); });
         });
       });
     });

@@ -38,3 +38,14 @@ test('watched title metadata fills a missing backdrop even when its rating is al
  requests[0].done(null,{kind:'movie',tmdbId:12,title:'横幅影片',posterUrl:'poster',backdropThumbnailUrl:'backdrop',score:8.6});
  assert.equal(c.items[0].backdropThumbnailUrl,'backdrop');assert.equal(c.items[0].score,8.6);
 });
+
+test('eager watched index read does not fetch artwork metadata until the library page is opened',()=>{
+ const {c,requests}=harness();let onRecent=false;
+ c.options.enrich=()=>onRecent;
+ c.load();requests[0].done(null,{items:[entry(1),entry(2)]});
+ assert.equal(requests.length,1);
+ onRecent=true;c.load();assert.equal(requests.length,3);
+ assert.equal(requests[1].path,'/api/catalog/movie/1');
+ onRecent=false;requests[1].done(null,{...entry(1),score:8,backdropThumbnailUrl:'fixture'});
+ assert.equal(requests.length,3);
+});

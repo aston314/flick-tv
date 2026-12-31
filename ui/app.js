@@ -45,7 +45,7 @@
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
     function finish(error, value) { if (finished) return; finished = true; done(error, value); if(path.indexOf("/api/catalog/")===0&&path!=="/api/catalog/connection"&&path!=="/api/catalog/source-providers")refreshTMDBStatus(false); }
-    xhr.open(method || 'GET', path, true); xhr.timeout = path === '/api/torrent/media-info' ? 25000 : path === '/api/torrent/resolve' && payload && payload.purpose==='media-info' ? 65000 : path.indexOf('/api/player/smart-skip?') === 0 ? 5000 : path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
+    xhr.open(method || 'GET', path, true); xhr.timeout = path === '/api/torrent/media-info' ? 65000 : path === '/api/torrent/resolve' && payload && payload.purpose==='media-info' ? 65000 : path.indexOf('/api/player/smart-skip?') === 0 ? 5000 : path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
     if (payload != null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () {
       var value; try { value = JSON.parse(xhr.responseText); } catch (_) {}
@@ -1044,7 +1044,7 @@
   }
   function queryMediaInfo(file,retried) {
     cancelSourceActionRequest();var a=state.sourceActions;if(!a)return;a.stage='info';
-    var revision=a.revision;mediaInfoLoading(retried?'正在再次获取媒体信息…':'正在检查媒体信息…',retried?'首次分析尚未返回，已自动重试一次，可随时取消':'首次分析可能需要稍等，可随时取消');
+    var revision=a.revision;mediaInfoLoading(retried?'正在再次获取媒体信息…':'正在检查媒体信息…',retried?'首次分析尚未返回，已自动重试一次，可随时取消':'首次分析可能需要约一分钟，可随时取消');
     a.request=request('/api/torrent/media-info','POST',{hash:a.hash,index:Number(file.index)},function(error,result){
       if(state.sourceActions!==a||a.revision!==revision)return;a.request=null;
       if(error||!result||!Array.isArray(result.tracks)||!result.tracks.length){

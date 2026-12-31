@@ -95,3 +95,28 @@ func TestMediaInfoDecoderRejectsMissingVideoAndKeepsUnknownLanguage(t *testing.T
 		t.Fatalf("unexpected %+v %v", got, err)
 	}
 }
+
+func TestMediaInfoAllowsSlowFirstAnalysisAndProgress(t *testing.T) {
+	t.Parallel()
+	if tracksInspectorTimeout != 60*time.Second {
+		t.Fatalf("unexpected analysis timeout: %v", tracksInspectorTimeout)
+	}
+	remote := httptest.NewServer(websocket.Handler(func(conn *websocket.Conn) {
+		for i := 0; i < 12; i++ {
+			if websocket.Message.Send(conn, `{"status":"probing"}`) != nil {
+				return
+			}
+		}
+		// Real elapsed time beyond the original 22-second budget.
+		time.Sleep(24 * time.Second)
+		_ = websocket.Message.Send(conn, `{"streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080}]}`)
+	}))
+	defer remote.Close()
+	s := torrentMediaInfoService{endpoint: "ws" + strings.TrimPrefix(remote.URL, "http")}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	result, err := s.lookup(ctx, strings.Repeat("d", 40), 0)
+	if err != nil || len(result.Tracks) != 1 || result.Tracks[0].Width != 1920 {
+		t.Fatalf("first slow analysis failed: %+v %v", result, err)
+	}
+}

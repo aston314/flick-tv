@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -16,8 +18,11 @@ import (
 )
 
 const tracksInspectorOrigin = "http://185.204.0.61:8080"
-const tracksInspectorTimeout = 22 * time.Second
-const maxTrackFrames = 8
+
+// The public service can need time for first-time torrent probing.
+const tracksInspectorTimeout = 60 * time.Second
+const maxTrackFrames = 128
+const maxTrackBytes = 4 * 1024 * 1024
 const mediaInfoCacheLimit = 256
 
 var mediaInfoHash = regexp.MustCompile("^[a-f0-9]{40}$")
@@ -164,10 +169,15 @@ func (s *torrentMediaInfoService) lookup(ctx context.Context, hash string, fileI
 		_ = conn.SetDeadline(deadline)
 	}
 	conn.MaxPayloadBytes = 512 * 1024
+	totalBytes := 0
 	for i := 0; i < maxTrackFrames; i++ {
 		var raw string
 		if err = websocket.Message.Receive(conn, &raw); err != nil {
 			return mediaInfoResult{}, err
+		}
+		totalBytes += len(raw)
+		if totalBytes > maxTrackBytes {
+			return mediaInfoResult{}, errors.New("media info response budget exceeded")
 		}
 		result, decodeErr := mediaInfoDecode([]byte(raw))
 		if decodeErr != nil {
@@ -221,14 +231,28 @@ func (s *Server) torrentMediaInfo(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "无效的种子哈希"})
 		return
 	}
+	started := time.Now()
 	result, err := s.mediaInfo.lookup(r.Context(), hash, *payload.Index)
 	if err != nil {
+		if r.Context().Err() != nil {
+			log.Printf("torrent_media_info status=cancelled elapsed_ms=%d", time.Since(started).Milliseconds())
+			return
+		}
 		if errors.Is(err, errMediaInfoBusy) {
+			log.Printf("torrent_media_info status=busy elapsed_ms=%d", time.Since(started).Milliseconds())
 			writeJSON(w, 409, map[string]string{"error": "已有媒体信息查询正在进行，请稍后重试"})
 			return
 		}
+		var networkError net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+			log.Printf("torrent_media_info status=timeout elapsed_ms=%d", time.Since(started).Milliseconds())
+			writeJSON(w, 504, map[string]string{"error": "媒体信息服务分析超时，请重试；不影响正常播放", "code": "timeout"})
+			return
+		}
+		log.Printf("torrent_media_info status=upstream_failure elapsed_ms=%d", time.Since(started).Milliseconds())
 		writeJSON(w, 502, map[string]string{"error": "暂未获取到媒体信息，请重试；不影响正常播放"})
 		return
 	}
+	log.Printf("torrent_media_info status=ok cached=%t elapsed_ms=%d", result.Cached, time.Since(started).Milliseconds())
 	writeJSON(w, 200, result)
 }

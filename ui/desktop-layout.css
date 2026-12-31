@@ -6,6 +6,7 @@
   --content-outer-gutter: 6px;
   --content-focus-gutter: 10px;
   --control-font-size: 14px;
+  --category-font-size: 15px;
   --control-height: 36px;
   --control-icon-size: 18px;
   --control-gap: 7px;
@@ -68,7 +69,7 @@
 .desktop-host .catalog-button, .desktop-host .library-manage-button, .desktop-host .transfer-manage-button { min-height:36px; padding:7px 12px; border-radius:var(--control-radius); font-size:14px; line-height:20px; }
 .desktop-host .catalog-toolbar { margin:10px 0 5px; }
 .desktop-host .catalog-filter-row { margin-bottom:4px; }
-.desktop-host .catalog-filter-choices .catalog-button { min-height:34px; margin:0 8px 8px 0; padding:6px 12px; border-radius:6px; font-size:14px; }
+.desktop-host .catalog-filter-choices .catalog-button { min-height:34px; margin:0 8px 8px 0; padding:6px 12px; border-radius:6px; font-size:var(--category-font-size); }
 .desktop-host .catalog-filter-choices .catalog-button[aria-pressed="true"]::after { left:12px; right:12px; bottom:2px; height:2px; }
 .desktop-host .catalog-provider-row { margin:-6px -5px 5px; }
 .desktop-host .catalog-provider-rail { padding:5px; }
@@ -307,7 +308,7 @@
 .desktop-host .library-episode-badge { left:7px; bottom:7px; max-width:calc(100% - 14px); padding:3px 6px; border-radius:5px; font-size:12px; line-height:17px; }
 
 .desktop-host .library-toolbar { margin-bottom:10px; }
-.desktop-host .library-type-filter .library-type-button { min-height:34px; padding:6px 12px; margin:3px 4px; font-size:14px; line-height:20px; border-radius:6px; }
+.desktop-host .library-type-filter .library-type-button { min-height:34px; padding:6px 12px; margin:3px 4px; font-size:var(--category-font-size); line-height:20px; border-radius:6px; }
 .desktop-host .library-tab[aria-selected="true"]::after,
 .desktop-host .library-type-filter .library-type-button[aria-pressed="true"]::after { left:12px; right:12px; bottom:2px; height:2px; }
 .desktop-host .library-toolbar .library-management { margin:3px 0 3px auto; }

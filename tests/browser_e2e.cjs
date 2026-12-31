@@ -170,7 +170,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
     const read=()=>ev(`(()=>Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(e=>e.getBoundingClientRect().width>0).map(e=>{
       const a=getComputedStyle(e),u=getComputedStyle(e,'::after'),r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
-      return {id:e.getAttribute('data-focus'),selected:e.getAttribute(${JSON.stringify(attr)})==='true',bg:a.backgroundColor,border:a.borderColor,borderWidth:parseFloat(a.borderTopWidth),line:u.content!=='none'&&u.content!=='normal',lineColor:u.backgroundColor,lineHeight:parseFloat(u.height),radius:parseFloat(a.borderRadius),x,y,w:r.width,h:r.height,visible:!!hit&&e.contains(hit)&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight};}))()`);
+      return {id:e.getAttribute('data-focus'),selected:e.getAttribute(${JSON.stringify(attr)})==='true',bg:a.backgroundColor,border:a.borderColor,borderWidth:parseFloat(a.borderTopWidth),line:u.content!=='none'&&u.content!=='normal',lineColor:u.backgroundColor,lineHeight:parseFloat(u.height),radius:parseFloat(a.borderRadius),font:parseFloat(a.fontSize),weight:a.fontWeight,layoutHeight:e.offsetHeight,x,y,w:r.width,h:r.height,visible:!!hit&&e.contains(hit)&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight};}))()`);
     const before=await read();
     assert.equal(before.filter(x=>x.selected).length,1,JSON.stringify(before));
     for(const tab of before){
@@ -178,8 +178,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.equal(tab.bg,'rgba(0, 0, 0, 0)',JSON.stringify(tab));
       assert.ok(tab.borderWidth===0||tab.border==='rgba(0, 0, 0, 0)',JSON.stringify(tab));
       assert.ok(tab.radius<20,JSON.stringify(tab));
+      assert.equal(tab.font,desktop?15:19.25,JSON.stringify(tab));
+      assert.equal(tab.weight,'600',JSON.stringify(tab));
+      assert.equal(tab.layoutHeight,selector==='.library-tab'?(desktop?36:50):selector==='.library-type-button'?(desktop?34:44):(desktop?34:48),JSON.stringify(tab));
       if(tab.selected){assert.equal(tab.lineColor,'rgb(113, 217, 233)');assert.equal(tab.lineHeight,desktop?2:3);}
     }
+    // Compare row height to the v0.1.27 typography in the same live DOM.
+    // The new visual weight must not push the result/card grid downward.
+    const rowHeights=await ev(`(()=>{const tabs=[...document.querySelectorAll(${JSON.stringify(selector)})],row=tabs[0].parentElement,
+      old=tabs.map(e=>e.getAttribute('style')),scrollLeft=row.scrollLeft,scrollTop=row.scrollTop,height=()=>[row.offsetHeight,row.parentElement.offsetHeight],after=height();
+      tabs.forEach(e=>{e.style.fontSize='${desktop?14:18}px';e.style.fontWeight='${selector==='.library-tab'?600:400}';});
+      const before=height();tabs.forEach((e,i)=>old[i]===null?e.removeAttribute('style'):e.setAttribute('style',old[i]));
+      row.scrollLeft=scrollLeft;row.scrollTop=scrollTop;return {before,after};})()`);
+    assert.deepEqual(rowHeights.after,rowHeights.before,'larger category type must not grow the navigation row: '+JSON.stringify(rowHeights));
     if(selector==='.library-tab'){
       const group=await ev('(()=>{const s=getComputedStyle(document.querySelector(".library-switch"));return [s.backgroundColor,s.borderColor];})()');
       assert.deepEqual(group,['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)']);
@@ -519,6 +530,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await wait('!!document.querySelector("[data-filter-row=category] .catalog-button[aria-pressed=true]")');
       await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','desktop-tv-provider-tabs');
       await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','desktop-tv-category-tabs');
+      await select('[data-provider="netflix"]');
+      await wait('document.querySelector("[data-provider=netflix]").getAttribute("aria-pressed")==="true"&&!!document.querySelector("[data-filter-row=category] .catalog-button[aria-pressed=true]")');
+      await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','desktop-netflix-platform');
+      await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','desktop-netflix-category');
       await select('[data-provider="home"]');
       await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
       await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
@@ -764,6 +779,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','tv-category-tabs');
     await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
     assert.equal(await ev('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-provider")'),'home');
+    // Match the reported screen: select Netflix, check both text tiers, then
+    // return to the original TV home entry before proceeding to playback.
+    await focus('[data-provider="home"]');await key(22);await key(22);assert.equal(await active(),'catalog-provider-netflix');await key(23);
+    await wait('document.querySelector("[data-provider=netflix]").getAttribute("aria-pressed")==="true"&&!!document.querySelector(".catalog-grid .catalog-card")');
+    await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','netflix-platform');
+    await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','netflix-category');
+    await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
     await ev('window.FlickTVApp.getPlatform=()=> "android"');
     await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');await checkDetailBackdrop('tv-backdrop',true);
     await ev('delete window.FlickTVApp.getPlatform');await select('[data-focus="catalog-find"]');

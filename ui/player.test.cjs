@@ -490,3 +490,26 @@ test('episode trim menu exposes absolute time, grouped actions, SVG mark icons a
   assert.match(html,/<div class="menu-body episode-trim-scroll">[\s\S]*?<\/div><p class="episode-trim-footer">有下一集时自动切换，最后一集正常播完。<\/p>$/);
   p.model.duration=0;assert.match(p.episodeTrimMenuBody(),/data-focus="episode-trim-mark-intro"[^>]*disabled/);
 });
+
+test('smart skip requests only after a first frame; stale episode responses cannot paint or seek',()=>{
+ const requests=[],seeks=[],p=Object.assign(Object.create(Player.prototype),{
+  item:{subtitleContext:{kind:'tv',imdbId:'tt0012345',season:1,episode:1}},trimSeriesId:'42',
+  session:1,model:{firstFrame:false,duration:1800,position:30,phase:'playing'},
+  smartSkipState:{consumed:{},key:'',ranges:null},paintSmartSkip(){},seek(x){seeks.push(x)},
+  options:{preferences:()=>({}),request(path,method,body,done){const r={path,done,abort(){this.aborted=true}};requests.push(r);return r;}}
+ });
+ p.updateSmartSkip();assert.equal(requests.length,0);
+ p.model.firstFrame=true;p.updateSmartSkip();assert.equal(requests.length,1);
+ p.model.duration=1801;p.updateSmartSkip();assert.equal(requests.length,1);
+ p.cancelSmartSkip();assert.equal(requests[0].aborted,true);
+ p.session=2;p.item.subtitleContext.episode=2;p.smartSkipState={consumed:{},key:'',ranges:null};
+ p.updateSmartSkip();assert.equal(requests.length,2);
+ requests[0].done(null,{intro:{start:10,end:100}});
+ assert.equal(p.smartSkipActive(),null);
+ requests[1].done(null,{intro:{start:10,end:90}});
+ assert.deepEqual(p.smartSkipActive(),{kind:'intro',end:90,verified:false});
+ assert.deepEqual(seeks,[]);
+ assert.equal(p.applySmartSkip(),true);
+ assert.deepEqual(seeks,[90]);
+ assert.equal(p.applySmartSkip(),false);
+});

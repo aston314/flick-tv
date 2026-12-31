@@ -43,7 +43,7 @@
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
     function finish(error, value) { if (finished) return; finished = true; done(error, value); if(path.indexOf("/api/catalog/")===0&&path!=="/api/catalog/connection"&&path!=="/api/catalog/source-providers")refreshTMDBStatus(false); }
-    xhr.open(method || 'GET', path, true); xhr.timeout = path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
+    xhr.open(method || 'GET', path, true); xhr.timeout = path.indexOf('/api/player/smart-skip?') === 0 ? 5000 : path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
     if (payload != null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () {
       var value; try { value = JSON.parse(xhr.responseText); } catch (_) {}

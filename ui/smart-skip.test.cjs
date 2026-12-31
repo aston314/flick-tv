@@ -1,0 +1,35 @@
+const test=require('node:test'), assert=require('node:assert/strict'), M=require('./smart-skip.js');
+const context={kind:'tv',imdbId:'tt0012345',season:1,episode:2};
+test('requires real series episode identity and duration; tolerates small duration refinements',()=>{
+ const a=M.identity(context,1800);
+ assert.match(a.path,/imdbId=tt0012345&season=1&episode=2&duration=1800/);
+ assert.ok(M.same(a,M.identity(context,1801.9)));
+ assert.ok(!M.same(a,M.identity(context,1803)));
+ assert.ok(!M.same(a,M.identity({...context,episode:3},1800)));
+ for(const bad of [{kind:'movie'},{season:null},{episode:0},{imdbId:'https://example.com'}])assert.equal(M.identity({...context,...bad},1800),null);
+ assert.equal(M.identity(context,0),null);
+});
+const ranges={intro:{start:12,end:90,verified:true},outro:{start:1680,end:1780}};
+const model={duration:1800,position:30,firstFrame:true,phase:'playing'};
+test('suggests verified or single-source ranges only inside active playback range',()=>{
+ assert.deepEqual(M.active(ranges,model),{kind:'intro',end:90,verified:true});
+ assert.deepEqual(M.active(ranges,{...model,position:1700}),{kind:'outro',end:1780,verified:false});
+ for(const bad of [{position:11},{position:89.3},{paused:true},{phase:'buffering'},{firstFrame:false}])assert.equal(M.active(ranges,{...model,...bad}),null);
+ assert.equal(M.active(ranges,model,{intro:true}),null);
+ assert.equal(M.active({intro:{start:0,end:900}},model),null);
+ assert.equal(M.active({intro:{start:-1,end:90}},model),null);
+ assert.equal(M.active({outro:{start:1700,end:1801}},{...model,position:1710}),null);
+});
+test('existing manual points including disabled auto-skip override only their corresponding kind',()=>{
+ const prefs={episodeTrims:{'42':{introEndSeconds:90,skipIntro:false}}};
+ assert.equal(M.active(ranges,model,null,prefs,'42'),null);
+ assert.deepEqual(M.active(ranges,{...model,position:1700},null,prefs,'42'),{kind:'outro',end:1780,verified:false});
+ assert.deepEqual(M.active(ranges,model,null,{episodeTrims:{'42':{skipIntro:false,introEndSeconds:0}}},'42'),{kind:'intro',end:90,verified:true});
+});
+
+test('markers reuse exact start/end and honor each manual point independently',()=>{
+ const prefs={episodeTrims:{'42':{introEndSeconds:120,skipIntro:false}}};
+ assert.deepEqual(M.markers(ranges,1800),{intro:{left:12/1800*100,width:78/1800*100},outro:{left:1680/1800*100,width:100/1800*100}});
+ assert.equal(M.markers(ranges,1800,prefs,'42').intro,null);
+ assert.equal(M.markers({intro:{start:0,end:900}},1800).intro,null);
+});

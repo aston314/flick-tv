@@ -1062,3 +1062,15 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .player-menu-group > .player-button + .player-button { margin-top:10px; }
 .player-menu-group + .player-menu-group { border-top:1px solid var(--line); padding-top:8px; }
 .player-menu-group > [data-translation-status]:empty { display:none; }
+
+/* Independent, optional action: never overlays the bottom subtitles/timeline. */
+.player-smart-skip {
+  position:absolute; top:108px; right:38px; z-index:8;
+  display:inline-flex; align-items:center; gap:10px; min-height:48px;
+  padding:10px 18px; border-radius:12px; border:1px solid rgba(255,255,255,.28);
+  background:rgba(19,23,36,.91); color:var(--text); font-weight:650; font-size:20px;
+}
+.player-smart-skip[hidden] { display:none; }
+.player-smart-skip.focusable:focus, .player-smart-skip.focusable.is-focused { position:absolute; z-index:8; border-color:transparent; background:var(--violet); color:#090c18; }
+.desktop-host .player-smart-skip { top:70px; right:20px; min-height:36px; padding:8px 12px; font-size:15px; gap:7px; }
+.desktop-mini-player .player-smart-skip { display:none; }

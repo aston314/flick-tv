@@ -180,6 +180,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.passiveSubtitles(w, r)
 	case r.URL.Path == "/api/subtitles/tracks":
 		s.subtitleTracks(w, r)
+	case r.URL.Path == "/api/player/smart-skip":
+		s.smartSkip(w, r)
 	case r.URL.Path == "/api/player/source":
 		s.playerSource(w, r)
 	case r.URL.Path == "/api/player/online/providers":

@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var Model = window.FlickPlayerModel;
+  var SmartSkip = window.FlickSmartSkip || (typeof require === 'function' ? require('./smart-skip.js') : null);
   var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
   var Loading = window.FlickLoading || (typeof require === 'function' ? require('./loading.js') : null);
   var RequestPolicy = window.FlickOnlineRequestPolicy || (typeof require === 'function' ? require('./online-request-policy.js') : null);
@@ -266,6 +267,7 @@
     this.desktopMini=!!(this.miniAvailable && this.desktopPlaybackWindow && this.desktopPlaybackWindow.miniActive());
     var source = item.torrentId ? '/api/torrent/media/' + encodeURIComponent(item.torrentId) + '?index=' + item.index : item.source;
     this.source = source;
+    this.smartSkipState = { consumed:{}, key:'', ranges:null };
     var b = this.button.bind(this), step = this.prefs().seekStep;
     this.root.innerHTML = '<div class="player-panel" tabindex="-1"><div class="player-surface">' +
       (this.native ? '' : '<video class="html-video" playsinline preload="metadata" crossorigin="anonymous"></video>') + '</div>' +
@@ -274,11 +276,13 @@
       '<div class="player-loading is-visible" role="status"><div class="loading-spinner"></div><span data-loading-text>' + (item.torrentId ? '等待首个已验证片段' : '正在准备播放') + '</span><span class="player-buffer-detail"></span></div>' +
       '<div class="player-error" hidden><strong>播放失败</strong><p data-player-error></p><div class="player-error-actions">' + this.errorActionButton('player-retry', '重新播放', 'retryPlay', 'retry') + this.errorActionButton('player-error-close', '返回', 'back', 'close') + '</div></div>' +
       '<div class="subtitle-overlay"><canvas hidden></canvas><div class="subtitle-text"><div data-subtitle-primary></div><div class="subtitle-secondary" data-subtitle-secondary></div></div></div>' +
-      '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
+      this.smartSkipMarkup() + '<div class="player-actions"><div class="player-status"><span data-player-state>准备中</span><span data-loop-label></span><span data-subtitle-name></span></div>' +
       '<div class="player-timeline"><span data-position>00:00</span><div class="player-seek-wrap"><div class="player-seek-preview" data-seek-preview aria-hidden="true" hidden></div><div class="player-seek-track" aria-hidden="true"><span class="player-trim-intro" data-trim-intro></span><span class="player-trim-outro" data-trim-outro></span><div class="player-seek-fill" data-seek-fill></div></div><input class="player-seek focusable" data-focus="player-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度"></div><span data-duration>00:00</span></div>' +
       '<div class="player-controls">' + b('player-rewind', '↶ ' + step + ' 秒', 'rewind') + (this.desktop ? b('player-previous','上一集','previous') : '') + b('player-toggle', '暂停', 'toggle', 'class-extra="primary"') + b('player-forward', step + ' 秒 ↷', 'forward') +
       b('player-next', '下一集', 'next') + (this.isEpisodePlayback() ? b('player-episodes', '选集', 'episodes') : '') + '<span class="player-control-space"></span>' + (item.player === 'media3' && !item.torrentId && (!this.desktop || item.format === 'hls') ? b('player-quality', '清晰度', 'quality') : '') + b('player-speed', '1×', 'speed') + b('player-subtitles', '选择字幕', 'subtitles') + b('player-subtitle-download', '下载字幕', 'subtitle-download') + b('player-subtitle-settings', '字幕设置', 'subtitle-settings') + (this.trimSeriesId ? b('player-episode-trim', '片头片尾', 'episode-trim') : '') + b('player-more', '更多', 'more') + (this.miniAvailable ? b('player-mini', '小窗播放', 'mini') + b('player-mini-stop','结束播放','mini-stop') : '') + (this.desktop ? '<input class="mini-volume focusable" data-focus="mini-volume" type="range" min="0" max="100" step="1" aria-label="音量" value="'+this.model.volume+'">' : '') + (this.native || this.desktop ? '' : b('player-fullscreen', '全屏', 'fullscreen')) + '</div></div>' +
       '<div class="player-menu" hidden role="dialog" aria-modal="true"></div></div>';
+    this.smartSkipButton=this.root.querySelector('[data-focus="player-smart-skip"]');
+    this.smartSkipLabel=this.smartSkipButton && this.smartSkipButton.querySelector('[data-smart-skip-label]');
     this.root.hidden = false; this.root.classList.toggle('native-player-active', this.native);
     document.documentElement.classList.toggle('native-playing', this.native);
     this.overlay = new window.FlickSubtitles.Overlay(this.root.querySelector('.subtitle-overlay'), this.options.toast);
@@ -397,12 +401,19 @@
     this.trimSettings = value;
     if (this.options.persistPreferences) this.options.persistPreferences();
     this.paintEpisodeTrimMarkers();
+    this.paintSmartSkip();
     return true;
   };
   Player.prototype.paintEpisodeTrimMarkers = function () {
     if (!this.root || !this.root.querySelector) return;
     var duration = Number(this.model && this.model.duration) || 0;
     var markers = Model.episodeTrimMarkers(this.trimSettings || this.episodeTrimSettings(), duration);
+    var state = this.smartSkipState;
+    if (SmartSkip && state && this.item && this.options && this.options.preferences &&
+        SmartSkip.same(state.identity,SmartSkip.identity(this.item.subtitleContext,duration))) {
+      var smartMarkers=SmartSkip.markers(state.ranges,duration,this.prefs(),this.trimSeriesId);
+      markers.intro=markers.intro||smartMarkers.intro;markers.outro=markers.outro||smartMarkers.outro;
+    }
     function paint(node, range) {
       if (!node) return;
       paintStyle(node,'display',range ? 'block' : 'none');
@@ -411,6 +422,81 @@
     }
     paint(this.root.querySelector('[data-trim-intro]'), markers.intro);
     paint(this.root.querySelector('[data-trim-outro]'), markers.outro);
+  };
+  Player.prototype.smartSkipMarkup = function () {
+    return '<button type="button" class="player-button focusable player-smart-skip" data-focus="player-smart-skip" data-player-action="smart-skip" hidden disabled><span class="player-icon" aria-hidden="true">' + iconMarkup('next') + '</span><span data-smart-skip-label></span></button>';
+  };
+  Player.prototype.cancelSmartSkip = function () {
+    var state = this.smartSkipState;
+    this.smartSkipState = null;
+    if (state && state.request && state.request.abort) state.request.abort();
+  };
+  Player.prototype.smartSkipActive = function () {
+    var state = this.smartSkipState;
+    if (!SmartSkip || !state || !this.item || this.menu || this.scrub || this.seekPending ||
+        this.episodeResolvePending || this.desktopMini || this.repeat || this.loopA != null ||
+        !this.options || !this.options.preferences) return null;
+    var identity = SmartSkip.identity(this.item.subtitleContext,this.model.duration);
+    return SmartSkip.same(identity,state.identity) ? SmartSkip.active(state.ranges,this.model,state.consumed,this.prefs(),this.trimSeriesId) : null;
+  };
+  Player.prototype.paintSmartSkip = function () {
+    var button = this.smartSkipButton;
+    if (!button) return;
+    var active = this.smartSkipActive();
+    if (!active && !button.hidden && document.activeElement === button && !this.menu && this.options.focus) this.options.focus('player-toggle');
+    paintProperty(button,'hidden',!active);
+    paintProperty(button,'disabled',!active);
+    if (active) {
+      var label = (active.verified ? '' : '建议') + (active.kind === 'intro' ? '跳过片头' : '跳过片尾');
+      paintProperty(this.smartSkipLabel,'textContent',label);
+      paintAttribute(button,'aria-label',label);
+    }
+  };
+  Player.prototype.updateSmartSkip = function () {
+    var state = this.smartSkipState, self = this, model = this.model;
+    if (!SmartSkip || !state || !this.item || !model || !model.firstFrame || !this.options.request) return;
+    if (SmartSkip.manual(this.prefs(),this.trimSeriesId,'intro') && SmartSkip.manual(this.prefs(),this.trimSeriesId,'outro')) { this.paintSmartSkip(); return; }
+    var identity = SmartSkip.identity(this.item.subtitleContext,model.duration);
+    if (!identity) { this.paintSmartSkip(); return; }
+    if (!SmartSkip.same(state.identity,identity)) {
+      // A native player may refine its duration once after opening. Never poll
+      // providers on every time/duration event.
+      if ((state.attempts || 0)>=2) { this.paintSmartSkip(); return; }
+      state.attempts=(state.attempts||0)+1;
+      var oldRequest=state.request;
+      state.key = identity.key; state.identity=identity;
+      if (oldRequest && oldRequest.abort) oldRequest.abort();
+      state.ranges = null; state.request = null;
+      this.paintEpisodeTrimMarkers();
+      var now = Date.now();
+      // Per-player bounded, non-persistent episode+duration cache.
+      var cache = this.smartSkipCache || (this.smartSkipCache = []);
+      var match = cache.filter(function(entry){return entry.key === identity.key && now-entry.at < 15*60*1000;})[0];
+      if (match) { state.ranges = match.ranges; this.paintEpisodeTrimMarkers(); }
+      else {
+        var session = this.session;
+        state.request = this.options.request(identity.path,'GET',null,function(error,result){
+          if (self.session !== session || self.smartSkipState !== state || state.key !== identity.key) return;
+          state.request = null;
+          if (!error && result && typeof result === 'object') {
+            state.ranges = result;
+            cache.push({key:identity.key,at:Date.now(),ranges:result});
+            if(cache.length>24)cache.shift();
+          }
+          self.paintEpisodeTrimMarkers();
+          self.paintSmartSkip();
+        });
+      }
+    }
+    this.paintSmartSkip();
+  };
+  Player.prototype.applySmartSkip = function () {
+    var active = this.smartSkipActive();
+    if (!active) return false;
+    this.smartSkipState.consumed[active.kind] = true;
+    this.paintSmartSkip();
+    this.seek(active.end);
+    return true;
   };
   Player.prototype.episodeTrimMenuBody = function () {
     var b = this.button.bind(this), settings = this.episodeTrimSettings(), known = this.model.duration > 0;
@@ -1067,6 +1153,7 @@
     paintProperty(this.root.querySelector('[data-loop-label]'),'textContent',this.loopA == null ? (this.repeat ? '单集循环' : '') : this.loopB == null ? 'A 点 ' + formatTime(this.loopA) : 'A–B ' + formatTime(this.loopA) + ' — ' + formatTime(this.loopB));
     paintProperty(this.root.querySelector('[data-subtitle-name]'),'textContent',this.subtitleName);
     this.paintStreamStats();
+    this.updateSmartSkip();
     if (m.phase === 'failed' || m.phase === 'ended' || m.paused) this.showControls();
   };
   Player.prototype.updateVideoResolution = function (width, height) {
@@ -1310,7 +1397,8 @@
   Player.prototype.pause = function () { if (this.video) this.video.pause(); else this.command('pause', true); };
   Player.prototype.action = function (action) {
     this.showControls();
-    if (action === 'toggle') this.toggle();
+    if (action === 'smart-skip') this.applySmartSkip();
+    else if (action === 'toggle') this.toggle();
     else if (action === 'rewind') this.queueRemoteSeek(-1);
     else if (action === 'forward') this.queueRemoteSeek(1);
     else if (action === 'close' || action === 'mini-stop') this.close();
@@ -1332,6 +1420,7 @@
   };
   Player.prototype.hideControls = function () {
     if (this.hiddenControls) return;
+    if (document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-focus') === 'player-smart-skip' && this.smartSkipActive()) return;
     this.hiddenControls = true; this.root.classList.add('controls-hidden');
     if (this.overlay) this.overlay.configure(false, this.miniSubtitleSize());
     var focused = document.activeElement;
@@ -1346,6 +1435,7 @@
     if (!this.item) return;
     var now = Date.now(), m = this.model;
     this.pollStreamStats(now);
+    if (this.smartSkipState) this.updateSmartSkip();
     if (this.trackLocale !== this.uiLocale()) { this.trackLocale = this.uiLocale(); this.passivePollAt = 0; this.normalizeNativeTracks(); this.refreshSubtitleMenu(); }
     if(!this.scrub)this.pollEmbedded();
     if (this.seekFeedback && !this.seekPending && this.seekFeedback.until <= now) { this.seekFeedback = null; this.paintTimeline(); }
@@ -1453,6 +1543,8 @@
   };
   Player.prototype.close = function (switching, nextItem) {
     var previous = this.item;
+    this.cancelSmartSkip();
+    this.smartSkipButton=null;this.smartSkipLabel=null;
     this.resetStreamStats();
     this.cancelSubtitleDownload();
     if (this.episodeResolveRequest && this.episodeResolveRequest.abort) this.episodeResolveRequest.abort(); this.episodeResolveRequest = null;
@@ -1572,7 +1664,7 @@
     }
     if (!this.menu) this.menuReturnFocus = document.activeElement && document.activeElement.getAttribute('data-focus') || ({ subtitles: 'player-subtitles', 'subtitle-download': 'player-subtitle-download', 'subtitle-language': 'player-subtitle-download', 'subtitle-settings': 'player-subtitle-settings', quality: 'player-quality', episodes: 'player-episodes' }[name] || 'player-more');
     if (name === 'episodes' && !refreshing) this.episodeMenuFocusCurrent = true;
-    this.menu = name; this.menuGeneration += 1;
+    this.menu = name; this.menuGeneration += 1; this.paintSmartSkip();
     if (name === 'speed') {
       title = '播放速度';
       body = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) { return choice('speed-' + rate, rate + '×', 'rate-' + rate, self.model.speed === rate); }).join('');
@@ -1911,7 +2003,7 @@
     var resumeAfterCancel = this.menu === 'episodes' ? this.cancelEpisodeResolve() : false;
     this.cancelSubtitleDownload();
     this.menu = ''; this.subtitleMenuMarkup = ''; this.menuGeneration += 1; this.root.querySelector('.player-menu').hidden = true;
-    this.options.persistPreferences(); this.options.focus(this.menuReturnFocus || 'player-toggle'); this.menuReturnFocus = ''; this.showControls();
+    this.options.persistPreferences(); this.options.focus(this.menuReturnFocus || 'player-toggle'); this.menuReturnFocus = ''; this.showControls(); this.paintSmartSkip();
     if (resumeAfterCancel && this.model.phase === 'paused') this.toggle();
     else if (canceledEpisodeResolve) this.render();
   };
@@ -2395,7 +2487,7 @@
     }
     if ([85, 126, 127, 32].indexOf(code) >= 0) { if (code === 127) this.pause(); else this.toggle(); return true; }
     if (code === 89 || code === 90) { this.queueRemoteSeek(code === 89 ? -1 : 1); return true; }
-    if (this.hiddenControls && [19, 20, 21, 22, 23, 66].indexOf(code) >= 0) { this.showControls(); this.options.focus('player-toggle'); return true; }
+    if (this.hiddenControls && [19, 20, 21, 22, 23, 66].indexOf(code) >= 0) { this.showControls(); this.options.focus(code === 19 && this.smartSkipActive() ? 'player-smart-skip' : 'player-toggle'); return true; }
     this.showControls();
     var active = document.activeElement;
     if (active === this.root.querySelector('.player-seek')) {
@@ -2510,9 +2602,11 @@
       return true;
     }
     var seek = this.root.querySelector('.player-seek'), controls = this.root.querySelector('.player-controls');
+    var smartSkip = this.root.querySelector('[data-focus="player-smart-skip"]');
+    if (current === smartSkip) { if (direction === 'down') moveTo(seek) || moveId('player-toggle'); else if (direction === 'up') moveTo(this.root.querySelector('[data-focus="player-close"]')); return true; }
     if (current === seek) {
       if (direction === 'down') moveId('player-toggle');
-      else if (direction === 'up') moveTo(this.root.querySelector('[data-focus="player-close"]'));
+      else if (direction === 'up') { if (!smartSkip || smartSkip.hidden || !moveTo(smartSkip)) moveTo(this.root.querySelector('[data-focus="player-close"]')); }
       return true;
     }
     if (controls && controls.contains(current)) {

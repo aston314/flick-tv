@@ -31,6 +31,7 @@ type knabenTitle struct {
 	Title             string `json:"title"`
 	Name              string `json:"name"`
 	OriginalTitle     string `json:"original_title"`
+	OriginalLanguage  string `json:"original_language"`
 	OriginalName      string `json:"original_name"`
 	ReleaseDate       string `json:"release_date"`
 	FirstAirDate      string `json:"first_air_date"`
@@ -167,10 +168,10 @@ func (t knabenTitle) identityIMDb() string {
 	}
 	return a
 }
-func (t knabenTitle) names(kind string) ([]string, []string, string) {
-	original, local, date := t.OriginalTitle, t.Title, t.ReleaseDate
+func (t knabenTitle) knownNames(kind string) []string {
+	original, local := t.OriginalTitle, t.Title
 	if kind == "tv" {
-		original, local, date = t.OriginalName, t.Name, t.FirstAirDate
+		original, local = t.OriginalName, t.Name
 	}
 	aliases := []string{}
 	seen := map[string]bool{}
@@ -184,8 +185,7 @@ func (t knabenTitle) names(kind string) ([]string, []string, string) {
 	}
 	add(original)
 	alternatives := append(append([]knabenAlias{}, t.AlternativeTitles.Titles...), t.AlternativeTitles.Results...)
-	// Prefer English TMDB aliases for the second request when original is
-	// non-English; only official title alternatives, never index-derived names.
+	// Official alternatives are used only for existing capture-label matching.
 	for _, a := range alternatives {
 		if a.Country == "US" || a.Country == "GB" {
 			add(a.Title)
@@ -195,13 +195,7 @@ func (t knabenTitle) names(kind string) ([]string, []string, string) {
 	for _, a := range alternatives {
 		add(a.Title)
 	}
-	year := ""
-	if len(date) >= 4 && knabenYear.MatchString(date[:4]) {
-		year = date[:4]
-	}
-	queries := append([]string{}, aliases[:min(2, len(aliases))]...)
-	// Never send dozens of aliases or full catalog-wide searches.
-	return aliases, queries, year
+	return aliases
 }
 func knabenReleaseTail(title string, aliases []string) (string, bool) {
 	for _, alias := range aliases {
@@ -340,65 +334,78 @@ func (s *sourceService) knabenSearch(ctx context.Context, params url.Values) (kn
 	return fetch(budget, s.knaben)
 }
 
-func (s *sourceService) knabenChoices(ctx context.Context, kind string, title knabenTitle) ([]magnetChoice, bool, string, error) {
-	aliases, queries, year := title.names(kind)
-	if len(queries) == 0 || (kind == "movie" && year == "") {
-		return nil, false, "", errors.New("缺少可确认的原始片名或年份")
+// Accept the official en-US title (including numbers and Latin diacritics).
+// TMDB can fall back to the original untranslated title when English is absent.
+func validKnabenEnglishTitle(name string) bool {
+	if !validKnabenTitle(name) {
+		return false
 	}
-	sort.SliceStable(aliases, func(i, j int) bool { return len(knabenTitleKey(aliases[i])) > len(knabenTitleKey(aliases[j])) })
+	return strings.IndexFunc(name, func(r rune) bool {
+		return unicode.IsLetter(r) && !unicode.In(r, unicode.Latin)
+	}) < 0
+}
+
+func (t knabenTitle) englishName(kind string) string {
+	name := t.Title
+	if kind == "tv" {
+		name = t.Name
+	}
+	name = strings.TrimSpace(name)
+	if !validKnabenEnglishTitle(name) {
+		return ""
+	}
+	return name
+}
+
+func (s *sourceService) knabenChoices(ctx context.Context, kind string, title knabenTitle, name string) ([]magnetChoice, string, error) {
+	name = strings.TrimSpace(name)
+	if !validKnabenEnglishTitle(name) {
+		return nil, "暂无英文片名", nil
+	}
+	date := title.ReleaseDate
+	if kind == "tv" {
+		date = title.FirstAirDate
+	}
+	year := ""
+	if len(date) >= 4 && knabenYear.MatchString(date[:4]) {
+		year = date[:4]
+	}
+	if kind == "movie" && year == "" {
+		return nil, "暂无可确认的上映年份", nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	query := name
+	if kind == "movie" {
+		query += " " + year
+	}
+	params := url.Values{"q": {query}, "c": {strconv.Itoa(knabenCategory(kind))}, "o": {"seeders"}, "d": {"desc"}, "s": {strconv.Itoa(knabenPageSize)}, "dead": {""}}
+	payload, err := s.knabenSearch(ctx, params)
+	if err != nil {
+		return nil, "", err
+	}
 	byHash := map[string]magnetChoice{}
 	conflicts := map[string]bool{}
-	var lastError error
-	succeeded, filtered, truncated := 0, 0, false
+	filtered := 0
 	now := time.Now()
-	// Maximum two sequential searches, one bounded page each. Include
-	// zero-count records because a stale index is not proof of a dead torrent.
-	for _, name := range queries {
-		if ctx.Err() != nil {
-			lastError = ctx.Err()
-			break
-		}
-		// Movie results already require the confirmed TMDB release year immediately
-		// after an official title. Include it in Knaben's actual search term too,
-		// so similarly named remakes do not consume the bounded result page.
-		query := name
-		if kind == "movie" {
-			query += " " + year
-		}
-		params := url.Values{"q": {query}, "c": {strconv.Itoa(knabenCategory(kind))}, "o": {"seeders"}, "d": {"desc"}, "s": {strconv.Itoa(knabenPageSize)}, "dead": {""}}
-		payload, err := s.knabenSearch(ctx, params)
-		if err != nil {
-			lastError = err
+	for _, hit := range (*payload.Hits)[:min(len(*payload.Hits), knabenPageSize)] {
+		item, ok := knabenNormalize(hit, kind, []string{name}, year, now)
+		if !ok {
+			filtered++
 			continue
 		}
-		succeeded++
-		if payload.Total.Value > knabenPageSize || len(*payload.Hits) > knabenPageSize {
-			truncated = true
-		}
-		for _, hit := range (*payload.Hits)[:min(len(*payload.Hits), knabenPageSize)] {
-			item, ok := knabenNormalize(hit, kind, aliases, year, now)
-			if !ok {
-				filtered++
+		if previous, exists := byHash[item.Hash]; exists {
+			if kind == "tv" && (previous.Season != item.Season || previous.Episode != item.Episode || previous.Pack != item.Pack || previous.SeriesPack != item.SeriesPack) {
+				conflicts[item.Hash] = true
 				continue
 			}
-			if previous, exists := byHash[item.Hash]; exists {
-				if kind == "tv" && (previous.Season != item.Season || previous.Episode != item.Episode || previous.Pack != item.Pack || previous.SeriesPack != item.SeriesPack) {
-					conflicts[item.Hash] = true
-					continue
-				}
-				applySourceCounts(&previous, item)
-				mergeCaptureHint(&previous, item)
-				byHash[item.Hash] = previous
-			} else {
-				byHash[item.Hash] = item
-			}
+			applySourceCounts(&previous, item)
+			mergeCaptureHint(&previous, item)
+			byHash[item.Hash] = previous
+		} else {
+			byHash[item.Hash] = item
 		}
-	}
-	if succeeded == 0 {
-		if lastError == nil {
-			lastError = errors.New("Knaben 搜索未完成")
-		}
-		return nil, false, "", lastError
 	}
 	items := make([]magnetChoice, 0, len(byHash))
 	for hash, item := range byHash {
@@ -408,21 +415,16 @@ func (s *sourceService) knabenChoices(ctx context.Context, kind string, title kn
 			filtered++
 		}
 	}
-	// Stable ties across map iterations, then existing quality/season ordering.
 	sort.Slice(items, func(i, j int) bool { return items[i].Hash < items[j].Hash })
 	items = mergeChoices(items)
 	notes := []string{}
 	if filtered > 0 {
 		notes = append(notes, "已过滤无法确认身份或季集的结果")
 	}
-	if truncated {
-		notes = append(notes, "每个片名最多搜索150条")
+	if payload.Total.Value > knabenPageSize || len(*payload.Hits) > knabenPageSize {
+		notes = append(notes, "最多搜索150条")
 	}
-	partial := lastError != nil
-	if partial {
-		notes = append(notes, "部分片名未完成，可重试")
-	}
-	return items, partial, strings.Join(notes, " · "), nil
+	return items, strings.Join(notes, " · "), nil
 }
 
 func (s *Server) knabenProvider(ctx context.Context, identity sourceIdentity, imdb, token string, refresh bool) sourceResult {
@@ -443,22 +445,40 @@ func (s *Server) knabenProvider(ctx context.Context, identity sourceIdentity, im
 	path := "/" + identity.Kind + "/" + strconv.Itoa(identity.TMDBID)
 	_, err := s.catalog.get(ctx, token, path, url.Values{"append_to_response": {catalogDetailAppend}}, &title)
 	var items []magnetChoice
-	var partial bool
 	var message string
 	if err == nil && (title.ID != identity.TMDBID || (title.identityIMDb() != "" && title.identityIMDb() != imdb)) {
 		err = fmt.Errorf("TMDB 影片标识不匹配")
 	}
 	if err == nil {
-		items, partial, message, err = service.knabenChoices(ctx, identity.Kind, title)
+		// The existing Chinese detail cache already contains the original English
+		// title for English-language works. Otherwise resolve the official en-US
+		// title once through the same TMDB cache and network policy.
+		name := ""
+		if title.OriginalLanguage == "en" {
+			name = title.OriginalTitle
+			if identity.Kind == "tv" {
+				name = title.OriginalName
+			}
+		}
+		if !validKnabenEnglishTitle(name) {
+			var english knabenTitle
+			_, err = s.catalog.get(ctx, token, path, url.Values{"append_to_response": {catalogDetailAppend}, "language": {"en-US"}}, &english)
+			if err == nil && (english.ID != identity.TMDBID || (english.identityIMDb() != "" && english.identityIMDb() != imdb)) {
+				err = fmt.Errorf("TMDB 影片标识不匹配")
+			}
+			if err == nil {
+				name = english.englishName(identity.Kind)
+			}
+		}
+		if err == nil {
+			items, message, err = service.knabenChoices(ctx, identity.Kind, title, name)
+		}
 	}
 	if items != nil {
 		result.Items = items
 	}
 	status.Count = len(result.Items)
 	status.Message = message
-	if partial {
-		status.Status = "partial"
-	}
 	if err != nil {
 		status.Status = "error"
 		status.Message = err.Error()
@@ -479,7 +499,7 @@ func (s *Server) knabenProvider(ctx context.Context, identity sourceIdentity, im
 	status.ElapsedMS = time.Since(started).Milliseconds()
 	result.Total = len(result.Items)
 	result.Providers = []providerStatus{status}
-	result.Partial = partial || err != nil
+	result.Partial = err != nil
 	result.SearchedAt = time.Now().UnixMilli()
 	if ctx.Err() == nil {
 		service.cacheResult(key, result)

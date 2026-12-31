@@ -7,5 +7,5 @@
   "frontend:install": "",
   "frontend:build": "",
   "author": {"name": "Flick"},
-  "info": {"companyName": "Flick", "productName": "Flick", "productVersion": "0.1.24", "copyright": "Flick contributors", "comments": "TMDB media library and video player"}
+  "info": {"companyName": "Flick", "productName": "Flick", "productVersion": "0.1.25", "copyright": "Flick contributors", "comments": "TMDB media library and video player"}
 }

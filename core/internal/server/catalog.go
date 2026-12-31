@@ -64,7 +64,9 @@ func (s *Server) tmdbCredential() string {
 const catalogDetailAppend = "credits,external_ids,alternative_titles"
 
 func catalogCacheKey(token, path string, query url.Values) string {
-	query.Set("language", "zh")
+	if query.Get("language") != "en-US" {
+		query.Set("language", "zh")
+	}
 	digest := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(digest[:]) + path + "?" + query.Encode()
 }

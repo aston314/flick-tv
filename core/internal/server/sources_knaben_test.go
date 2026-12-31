@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -98,14 +99,14 @@ func TestKnabenProviderReusesTrustedTMDBDetailAndIndependentCache(t *testing.T) 
 			if r.URL.Query().Get("append_to_response") != catalogDetailAppend {
 				t.Error("detail cache key differs")
 			}
-			writeJSON(w, 200, map[string]interface{}{"id": 41, "title": "测试影片", "original_title": "Open Test", "release_date": "2025-01-01", "external_ids": map[string]string{"imdb_id": "tt1234567"}, "alternative_titles": map[string]interface{}{"titles": []map[string]string{{"title": "Open Test Extended", "iso_3166_1": "US"}}}})
+			writeJSON(w, 200, map[string]interface{}{"id": 41, "title": "测试影片", "original_title": "Open Test", "original_language": "en", "release_date": "2025-01-01", "external_ids": map[string]string{"imdb_id": "tt1234567"}, "alternative_titles": map[string]interface{}{"titles": []map[string]string{{"title": "Open Test Extended", "iso_3166_1": "US"}}}})
 		case "/tmdb/movie/41/external_ids":
 			ids.Add(1)
 			writeJSON(w, 200, map[string]string{"imdb_id": "tt1234567"})
 		case "/knaben":
 			knaben.Add(1)
 			q := r.URL.Query()
-			if (q.Get("q") != "Open Test 2025" && q.Get("q") != "Open Test Extended 2025") || q.Get("c") != "3000000" || q.Get("s") != "150" || q.Get("o") != "seeders" || !q.Has("dead") {
+			if q.Get("q") != "Open Test 2025" || q.Get("c") != "3000000" || q.Get("s") != "150" || q.Get("o") != "seeders" || !q.Has("dead") {
 				t.Error("unsafe query", r.URL.RawQuery)
 			}
 			writeJSON(w, 200, map[string]interface{}{"total": map[string]interface{}{"value": 3, "relation": "eq"}, "hits": []map[string]interface{}{
@@ -142,19 +143,19 @@ func TestKnabenProviderReusesTrustedTMDBDetailAndIndependentCache(t *testing.T) 
 		return result
 	}
 	first := query("knaben")
-	if first.Partial || len(first.Items) != 2 || first.Providers[0].Name != "Knaben" || knaben.Load() != 2 || details.Load() != 1 || ids.Load() != 0 || yts.Load() != 0 {
+	if first.Partial || len(first.Items) != 1 || first.Providers[0].Name != "Knaben" || knaben.Load() != 1 || details.Load() != 1 || ids.Load() != 0 || yts.Load() != 0 {
 		t.Fatalf("unexpected requests/result %+v", first)
 	}
 	cached := query("knaben")
-	if !cached.Cached || knaben.Load() != 2 || details.Load() != 1 || ids.Load() != 0 {
+	if !cached.Cached || knaben.Load() != 1 || details.Load() != 1 || ids.Load() != 0 {
 		t.Fatal("did not reuse cache")
 	}
 	other := query("yts")
-	if len(other.Items) != 1 || yts.Load() != 1 || knaben.Load() != 2 || ids.Load() != 0 {
+	if len(other.Items) != 1 || yts.Load() != 1 || knaben.Load() != 1 || ids.Load() != 0 {
 		t.Fatal("provider coupling", other)
 	}
 	refreshed := query("knaben&refresh=1")
-	if refreshed.Cached || knaben.Load() != 4 || details.Load() != 1 || ids.Load() != 0 || yts.Load() != 1 {
+	if refreshed.Cached || knaben.Load() != 2 || details.Load() != 1 || ids.Load() != 0 || yts.Load() != 1 {
 		t.Fatal("refresh did not stay isolated")
 	}
 	for _, kind := range []string{"movie", "tv"} {
@@ -165,15 +166,11 @@ func TestKnabenProviderReusesTrustedTMDBDetailAndIndependentCache(t *testing.T) 
 	}
 }
 
-func TestKnabenTVPartialSearchAndDuplicateConflict(t *testing.T) {
+func TestKnabenTVSingleSearchAndDuplicateConflict(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
-		if q != "Open Test" && q != "Alias" {
-			t.Errorf("TV keywords must remain unchanged, got %q", q)
-		}
-		if q == "Alias" {
-			http.Error(w, "synthetic failure", http.StatusBadRequest)
-			return
+		if q != "Open Test" {
+			t.Errorf("TV must use only the English title, got %q", q)
 		}
 		writeJSON(w, 200, map[string]interface{}{"total": map[string]interface{}{"value": 4, "relation": "eq"}, "hits": []map[string]interface{}{
 			{"hash": testHashA, "title": "Open Test S01E02", "categoryId": []int{2000000}},
@@ -187,8 +184,8 @@ func TestKnabenTVPartialSearchAndDuplicateConflict(t *testing.T) {
 	s.knaben = up.URL
 	s.knabenProxy = ""
 	title := knabenTitle{OriginalName: "Open Test", Name: "Alias", FirstAirDate: "2025-01-01"}
-	items, partial, message, err := s.knabenChoices(context.Background(), "tv", title)
-	if err != nil || !partial || message == "" || len(items) != 1 || items[0].Hash != testHashB || !items[0].Pack || items[0].Season != 1 {
+	items, message, err := s.knabenChoices(context.Background(), "tv", title, "Open Test")
+	if err != nil || message == "" || len(items) != 1 || items[0].Hash != testHashB || !items[0].Pack || items[0].Season != 1 {
 		t.Fatal(items, partial, message, err)
 	}
 }
@@ -239,7 +236,7 @@ func TestKnabenProxyFirstAndBoundedDirectFallback(t *testing.T) {
 	}
 }
 
-func TestKnabenMovieQueryIncludesTMDBYearWithoutChangingOfficialAlias(t *testing.T) {
+func TestKnabenMovieQueryIncludesTMDBYearOnlyOnce(t *testing.T) {
 	queries := make(chan string, 8)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		queries <- r.URL.Query().Get("q")
@@ -250,18 +247,101 @@ func TestKnabenMovieQueryIncludesTMDBYearWithoutChangingOfficialAlias(t *testing
 	service.knaben = up.URL
 	service.knabenProxy = ""
 	movie := knabenTitle{OriginalTitle: "1917", Title: "一九一七", ReleaseDate: "2019-12-25"}
-	result, _, _, err := service.knabenChoices(context.Background(), "movie", movie)
+	result, _, err := service.knabenChoices(context.Background(), "movie", movie, "1917")
 	if err != nil || len(result) != 1 {
 		t.Fatalf("strict title matching no longer works: %v %v", result, err)
 	}
-	if len(queries) != 2 {
-		t.Fatalf("expected two queries, got %d", len(queries))
+	if len(queries) != 1 {
+		t.Fatalf("expected one query, got %d", len(queries))
 	}
-	if first, second := <-queries, <-queries; first != "1917 2019" || second != "一九一七 2019" {
-		t.Fatalf("movie query or aliases changed: %q, %q", first, second)
+	if first := <-queries; first != "1917 2019" {
+		t.Fatalf("movie query changed: %q", first)
 	}
 	movie.ReleaseDate = ""
-	if _, _, _, err = service.knabenChoices(context.Background(), "movie", movie); err == nil || len(queries) != 0 {
+	if items, _, err := service.knabenChoices(context.Background(), "movie", movie, "1917"); err != nil || len(items) != 0 || len(queries) != 0 {
 		t.Fatal("missing TMDB year must not issue an unbounded film search")
+	}
+}
+
+func TestKnabenNonEnglishWorkUsesEnglishTMDBDetailOnly(t *testing.T) {
+	for _, tc := range []struct {
+		kind, english, wantQuery string
+		fail                     bool
+	}{
+		{"movie", "English Film", "English Film 2025", false},
+		{"tv", "English Series", "English Series", false},
+		{"movie", "中文原名", "", false},
+		{"tv", "", "", false},
+		{"movie", "English Film", "English Film 2025", true},
+	} {
+		t.Run(tc.kind+tc.english+fmt.Sprint(tc.fail), func(t *testing.T) {
+			var zh, en, searches atomic.Int32
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/tmdb/" + tc.kind + "/41":
+					name := "中文原名"
+					switch r.URL.Query().Get("language") {
+					case "zh":
+						zh.Add(1)
+					case "en-US":
+						en.Add(1)
+						name = tc.english
+					default:
+						t.Error("unexpected TMDB language", r.URL.RawQuery)
+					}
+					writeJSON(w, 200, map[string]interface{}{"id": 41, "title": name, "name": name, "original_title": "中文原名", "original_name": "中文原名", "original_language": "zh", "release_date": "2025-01-01", "first_air_date": "2025-01-01", "external_ids": map[string]string{"imdb_id": "tt1234567"}})
+				case "/knaben":
+					searches.Add(1)
+					if r.URL.Query().Get("q") != tc.wantQuery {
+						t.Errorf("unexpected query %q", r.URL.Query().Get("q"))
+					}
+					if tc.fail {
+						http.Error(w, "fixture failure", http.StatusBadRequest)
+						return
+					}
+					writeJSON(w, 200, map[string]interface{}{"total": map[string]interface{}{"value": 0}, "hits": []knabenHit{}})
+				default:
+					t.Error("unexpected request", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer up.Close()
+			s := New(product.Load(), "test", false, "")
+			s.state.TMDBToken = "fixture-only"
+			s.catalog.base = up.URL + "/tmdb"
+			s.sources.knaben = up.URL + "/knaben"
+			s.sources.knabenProxy = ""
+			if r := send(t, s, "GET", "/api/catalog/"+tc.kind+"/41", ""); r.Code != 200 {
+				t.Fatal(r.Body.String())
+			}
+			query := func() sourceResult {
+				var result sourceResult
+				r := send(t, s, "POST", "/api/catalog/sources?provider=knaben", `{"kind":"`+tc.kind+`","tmdbId":41}`)
+				if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil {
+					t.Fatal(r.Code, r.Body.String())
+				}
+				return result
+			}
+			result := query()
+			wantSearch := int32(0)
+			if tc.wantQuery != "" {
+				wantSearch = 1
+			}
+			if len(result.Items) != 0 || zh.Load() != 1 || en.Load() != 1 || (!tc.fail && searches.Load() != wantSearch) || (tc.fail && searches.Load() == 0) {
+				t.Fatalf("result=%+v counts=%d/%d/%d", result, zh.Load(), en.Load(), searches.Load())
+			}
+			if tc.fail {
+				if !result.Partial || result.Providers[0].Status != "error" || strings.Contains(result.Providers[0].Message, "部分片名") {
+					t.Fatalf("failure misrepresented: %+v", result)
+				}
+				return
+			}
+			if result.Partial || result.Providers[0].Status != "ok" {
+				t.Fatalf("empty search must not be a failure: %+v", result)
+			}
+			if !query().Cached || searches.Load() != wantSearch || en.Load() != 1 {
+				t.Fatal("successful empty result was queried again")
+			}
+		})
 	}
 }

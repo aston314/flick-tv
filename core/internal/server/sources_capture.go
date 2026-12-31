@@ -167,7 +167,7 @@ func captureHints(items []magnetChoice, kind string, detail knabenTitle, confirm
 	}
 	var aliases []string
 	if confirmed {
-		aliases, _, _ = detail.names(kind)
+		aliases = detail.knownNames(kind)
 		sort.SliceStable(aliases, func(i, j int) bool { return len(knabenTitleKey(aliases[i])) > len(knabenTitleKey(aliases[j])) })
 	}
 	out := append([]magnetChoice(nil), items...)

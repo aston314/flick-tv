@@ -277,6 +277,7 @@ func mergeChoices(lists ...[]magnetChoice) []magnetChoice {
 			if at, ok := seen[hash]; ok {
 				old := &out[at]
 				applySourceCounts(old, item)
+				mergeCaptureHint(old, item)
 				found := false
 				for _, p := range old.Providers {
 					if p == item.Provider {
@@ -353,7 +354,7 @@ func (s *sourceService) movieYTS(ctx context.Context, imdb string) ([]magnetChoi
 		if hash == "" {
 			continue
 		}
-		items = append(items, magnetChoice{Title: name, Filename: name, Magnet: magnet, Hash: hash, Quality: t.Quality, Provider: "YTS", Release: releaseType(t.Type), Codec: releaseCodec(t.Codec), BitDepth: t.BitDepth, Audio: t.Audio, Seeders: int(t.Seeds), Peers: int(t.Peers), Size: t.Size, SizeBytes: int64(t.Bytes), Uploaded: int64(t.Date)})
+		items = append(items, magnetChoice{Title: name, Filename: name, Magnet: magnet, Hash: hash, Quality: t.Quality, Provider: "YTS", Release: releaseType(t.Type), SourceCapture: captureType(t.Type), Codec: releaseCodec(t.Codec), BitDepth: t.BitDepth, Audio: t.Audio, Seeders: int(t.Seeds), Peers: int(t.Peers), Size: t.Size, SizeBytes: int64(t.Bytes), Uploaded: int64(t.Date)})
 	}
 	return items, nil
 }
@@ -682,7 +683,8 @@ func (s *Server) nativeSources(w http.ResponseWriter, r *http.Request, identity 
 		searchStatus = "partial"
 	}
 	log.Printf("torrent_search kind=%s status=%s provider_count=%d item_count=%d partial=%t cached=%t elapsed_ms=%d", identity.Kind, searchStatus, len(result.Providers), len(result.Items), result.Partial, result.Cached, time.Since(started).Milliseconds())
-	writeJSON(w, 200, map[string]interface{}{"identity": identity, "imdbId": imdb, "configured": true, "fixture": false, "items": result.Items, "providers": result.Providers, "partial": result.Partial, "total": result.Total, "searchedAt": result.SearchedAt, "cached": result.Cached})
+	items := captureHints(result.Items, identity.Kind, detail, detail.ID == identity.TMDBID && detail.identityIMDb() == imdb)
+	writeJSON(w, 200, map[string]interface{}{"identity": identity, "imdbId": imdb, "configured": true, "fixture": false, "items": items, "providers": result.Providers, "partial": result.Partial, "total": result.Total, "searchedAt": result.SearchedAt, "cached": result.Cached})
 }
 
 func sourceErrorAttempts(err error) int {

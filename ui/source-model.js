@@ -147,6 +147,17 @@
     if(a&&b)return a.peers==null&&b.peers!=null;
     return !!(b&&b.seeders!=null&&b.peers!=null);
   }
+  function ordinaryRelease(value) {
+    return /^(?:WEB(?:[-. ]?DL|RIP)?|Blu[-. ]?Ray|REMUX|BDRip|BRRip|HDRip|DVDRip|HDTV)$/i.test(String(value||'').trim());
+  }
+  function captureLabel(item) {
+    var value=String(item.sourceCapture||'');
+    if(item.captureConflict||ordinaryRelease(item.release))return null;
+    if (['CAM','HDCAM','HDTS','TELESYNC'].indexOf(value)>=0) return {label:'枪版',title:'来源标记：'+value,tone:'cam'};
+    if (value==='TC'||value==='HDTC') return {label:value+'转制',title:'来源标记：'+value,tone:'special'};
+    if (value==='SCR'||value==='DVDSCR') return {label:value+'审片版',title:'来源标记：'+value,tone:'special'};
+    return null;
+  }
   function countLabels(item) {
     var c=item.counts;
     if(!c)return {seeders:'做种 '+(item.seeders||0),peers:'连接 '+(item.peers||0),hint:''};
@@ -165,6 +176,15 @@
           current.season=0;current.episode=0;current.pack=false;current.seriesPack=false;current.episodeConflict=true;
         }else if(!a&&b){current.season=item.season;current.episode=item.episode;current.pack=item.pack;current.seriesPack=item.seriesPack;}
       }
+      // Same-hash contradictory version claims are not evidence of a cam.
+      // Preserve the independently selected seed/live count fields below.
+      var currentCapture=captureLabel(current),incomingCapture=captureLabel(item);
+      if (current.captureConflict || item.captureConflict ||
+          currentCapture&&ordinaryRelease(item.release) || incomingCapture&&ordinaryRelease(current.release) ||
+          currentCapture&&incomingCapture&&currentCapture.tone!==incomingCapture.tone ||
+          currentCapture&&incomingCapture&&currentCapture.tone==='special'&&currentCapture.label.replace(/^HD|^DVD/,'')!==incomingCapture.label.replace(/^HD|^DVD/,'')) {
+        current.captureConflict=true;delete current.sourceCapture;
+      } else if(!currentCapture&&incomingCapture)current.sourceCapture=item.sourceCapture;
       (item.providers||[item.provider]).forEach(function(p){if(p&&current.providers.indexOf(p)<0)current.providers.push(p);});
       if(countWins(current,item)){current.seeders=Number(item.seeders)||0;if(current.counts||item.counts){current.peers=Number(item.peers)||0;current.counts=item.counts;}}
       ['filename','codec','release','size','audio','bitDepth','magnet'].forEach(function(k){if(!current[k]&&item[k])current[k]=item[k];});
@@ -198,5 +218,5 @@
     if((data.items||[]).length) return {tone:'empty',title:'当前筛选没有结果',detail:'可以调整季集或重置筛选，查看其他版本。'};
     return {tone:'empty',title:'没有找到匹配的种子',detail:'来源已完成搜索，可稍后重新搜索。'};
   }
-  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, resumeFile:resumeFile, merge:merge, countLabels:countLabels, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
+  return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, resumeFile:resumeFile, merge:merge, countLabels:countLabels, captureLabel:captureLabel, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
 }));

@@ -98,3 +98,34 @@ test('empty torrent panel distinguishes loading, complete outage, partial outage
  assert.equal(m.emptySearchPresentation({providers:[{status:'ok'}],items:[{}]}).title,'当前筛选没有结果');
  assert.equal(m.emptySearchPresentation({providers:[{status:'ok'}],items:[]}).title,'没有找到匹配的种子');
 });
+
+test('camera release warnings are independent of original resolution and ordinary quality filters',()=>{
+ const M=require('./source-model');
+ const originals=[
+  {hash:'a'.repeat(40),quality:'1080p',sourceCapture:'HDCAM',seeders:3,provider:'Knaben'},
+  {hash:'b'.repeat(40),quality:'1080p',sourceCapture:'',release:'WEB-DL',seeders:25,provider:'YTS'},
+  {hash:'c'.repeat(40),quality:'480p',sourceCapture:'',seeders:1,provider:'API Bay'},
+  {hash:'d'.repeat(40),quality:'1080p',sourceCapture:'TC',seeders:4,provider:'Torrentio'},
+  {hash:'e'.repeat(40),quality:'720p',sourceCapture:'DVDSCR',seeders:2,provider:'API Bay'}
+ ];
+ assert.equal(M.captureLabel(originals[0]).label,'枪版');
+ assert.equal(M.captureLabel(originals[1]),null);
+ assert.equal(M.captureLabel(originals[2]),null,'480p already has its existing resolution label');
+ assert.equal(M.captureLabel(originals[3]).label,'TC转制');
+ assert.equal(M.captureLabel(originals[4]).label,'DVDSCR审片版');
+ assert.equal(M.captureLabel({quality:'其他',sourceCapture:'unknown'}),null);
+ assert.equal(M.captureLabel({quality:'1080p',sourceCapture:'TS'}),null,'bare TS is ambiguous');
+ assert.equal(M.captureLabel({quality:'1080p',sourceCapture:'TELESYNC'}).label,'枪版');
+ const rows=M.group(originals,'movie',{});
+ assert.equal(rows[0].quality,'1080p');
+ assert.deepEqual(rows[0].items.map(row=>row.hash),[originals[1].hash,originals[3].hash,originals[0].hash]);
+ assert.deepEqual(M.options(originals,'release'),M.options(originals.map(x=>({...x,sourceCapture:''})),'release'));
+});
+test('same-hash capture conflicts are suppressed without rewriting observed counts',()=>{
+ const M=require('./source-model'),hash='f'.repeat(40);
+ const cam={hash,sourceCapture:'HDCAM',quality:'1080p',provider:'Knaben',seeders:5,counts:{basis:'observed',seeders:5,peers:2},peers:2};
+ const digital={hash,release:'WEB-DL',quality:'1080p',provider:'Other',seeders:90};
+ const merged=M.merge([[cam],[digital]],'movie')[0];
+ assert.equal(M.captureLabel(merged),null);assert.equal(merged.seeders,5);assert.equal(merged.peers,2);
+ assert.equal(merged.counts,cam.counts);
+});

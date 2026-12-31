@@ -293,7 +293,7 @@ func knabenNormalize(hit knabenHit, kind string, aliases []string, year string, 
 		return magnetChoice{}, false
 	}
 	c := knabenCounts(hit, now)
-	item := magnetChoice{Title: title, Filename: title, Hash: hash, Magnet: magnet, Provider: "Knaben", Quality: releaseQuality(title), Codec: releaseCodec(title), Release: releaseType(title), Counts: c, Seeders: countOrZero(c.Seeders), Peers: countOrZero(c.Peers)}
+	item := magnetChoice{Title: title, Filename: title, Hash: hash, Magnet: magnet, Provider: "Knaben", Quality: releaseQuality(title), Codec: releaseCodec(title), Release: releaseType(title), SourceCapture: captureFromTail(cleanCaptureName(tail), kind, true), Counts: c, Seeders: countOrZero(c.Seeders), Peers: countOrZero(c.Peers)}
 	if hit.Bytes > 0 {
 		item.SizeBytes = int64(hit.Bytes)
 		item.Size = formatSourceBytes(item.SizeBytes)
@@ -387,6 +387,7 @@ func (s *sourceService) knabenChoices(ctx context.Context, kind string, title kn
 					continue
 				}
 				applySourceCounts(&previous, item)
+				mergeCaptureHint(&previous, item)
 				byHash[item.Hash] = previous
 			} else {
 				byHash[item.Hash] = item

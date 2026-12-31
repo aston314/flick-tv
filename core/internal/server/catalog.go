@@ -705,27 +705,29 @@ type sourceIdentity struct {
 	Episode *int   `json:"episode,omitempty"`
 }
 type magnetChoice struct {
-	Title      string        `json:"title"`
-	Magnet     string        `json:"magnet"`
-	Quality    string        `json:"quality"`
-	Size       string        `json:"size"`
-	Seeders    int           `json:"seeders"`
-	Counts     *sourceCounts `json:"counts,omitempty"`
-	Hash       string        `json:"hash,omitempty"`
-	Filename   string        `json:"filename,omitempty"`
-	Provider   string        `json:"provider,omitempty"`
-	Providers  []string      `json:"providers,omitempty"`
-	Release    string        `json:"release,omitempty"`
-	Codec      string        `json:"codec,omitempty"`
-	BitDepth   string        `json:"bitDepth,omitempty"`
-	Audio      string        `json:"audio,omitempty"`
-	Peers      int           `json:"peers"`
-	SizeBytes  int64         `json:"sizeBytes,omitempty"`
-	Uploaded   int64         `json:"uploaded,omitempty"`
-	Season     int           `json:"season,omitempty"`
-	Episode    int           `json:"episode,omitempty"`
-	Pack       bool          `json:"pack,omitempty"`
-	SeriesPack bool          `json:"seriesPack,omitempty"`
+	Title                 string        `json:"title"`
+	Magnet                string        `json:"magnet"`
+	Quality               string        `json:"quality"`
+	Size                  string        `json:"size"`
+	Seeders               int           `json:"seeders"`
+	Counts                *sourceCounts `json:"counts,omitempty"`
+	Hash                  string        `json:"hash,omitempty"`
+	Filename              string        `json:"filename,omitempty"`
+	Provider              string        `json:"provider,omitempty"`
+	Providers             []string      `json:"providers,omitempty"`
+	Release               string        `json:"release,omitempty"`
+	SourceCapture         string        `json:"sourceCapture,omitempty"`
+	sourceCaptureConflict bool
+	Codec                 string `json:"codec,omitempty"`
+	BitDepth              string `json:"bitDepth,omitempty"`
+	Audio                 string `json:"audio,omitempty"`
+	Peers                 int    `json:"peers"`
+	SizeBytes             int64  `json:"sizeBytes,omitempty"`
+	Uploaded              int64  `json:"uploaded,omitempty"`
+	Season                int    `json:"season,omitempty"`
+	Episode               int    `json:"episode,omitempty"`
+	Pack                  bool   `json:"pack,omitempty"`
+	SeriesPack            bool   `json:"seriesPack,omitempty"`
 }
 
 func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
@@ -802,5 +804,9 @@ func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	var detail knabenTitle
+	token := s.tmdbCredential()
+	confirmed := token != "" && s.catalog.cachedDetail(token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), &detail) && detail.ID == identity.TMDBID
+	items = captureHints(items, identity.Kind, detail, confirmed)
 	writeJSON(w, 200, map[string]interface{}{"identity": identity, "configured": true, "items": items, "searchedAt": time.Now().UnixMilli(), "cached": false, "providers": []providerStatus{{Name: "种子搜索", Status: "ok", Count: len(items)}}})
 }

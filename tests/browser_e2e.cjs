@@ -220,18 +220,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
   async function checkDelayedBackdrop(){
     // A real blocked landscape request must never hide the detail or trap focus.
-    await control({blockBackdrop:true});const before=await metrics();
-    await select('[data-tmdb-id="41"]');
-    await wait('document.querySelector(".catalog-backdrop.is-preview-ready .catalog-backdrop-preview")&&document.querySelector(".catalog-backdrop-main").getAttribute("src")');
+    await control({blockBackdrop:true,blockDetail:true});
+    await focus('[data-tmdb-id="41"]');await sleep(380);
+    const before=await metrics();
+    await key(23);
+    await wait('document.querySelector(".detail-loading-page .catalog-backdrop.is-preview-ready .catalog-backdrop-preview")');
+    await wait('parseFloat(getComputedStyle(document.querySelector(".catalog-backdrop-preview")).opacity)>.95');
+    await ev('window.fixturePreview=document.querySelector(".catalog-backdrop-preview")');
+    await snap('detail-loading-bright-preview');
+    await control({blockDetail:false});
+    await wait('document.querySelector(".catalog-backdrop.is-preview-ready .catalog-backdrop-preview")&&document.querySelector(".catalog-backdrop-main")&&document.querySelector(".catalog-backdrop-main").getAttribute("src")');
     const state=await ev('(()=>{const b=document.querySelector(".catalog-backdrop"),i=b.querySelector(".catalog-backdrop-main"),p=b.querySelector(".catalog-backdrop-preview");return{ready:b.classList.contains("is-ready"),pending:!i.complete,source:i.getAttribute("src"),preview:p.getAttribute("src"),opacity:parseFloat(getComputedStyle(p).opacity),previewFilter:getComputedStyle(p).filter,mainFilter:getComputedStyle(i).filter,bleed:-p.offsetTop,sameBounds:JSON.stringify([p.offsetLeft,p.offsetTop,p.offsetWidth,p.offsetHeight])===JSON.stringify([i.offsetLeft,i.offsetTop,i.offsetWidth,i.offsetHeight]),focus:document.activeElement.getAttribute("data-focus")};})()');
     assert.ok(!state.ready&&state.pending&&state.preview==='/fixture-backdrop-preview.svg'&&state.sameBounds&&state.focus==='catalog-online',JSON.stringify(state));
+    assert.equal(await ev('window.fixturePreview===document.querySelector(".catalog-backdrop-preview")'),true,'same decoded image survives metadata response');
     assert.equal(state.source,'/fixture-backdrop.svg');assert.equal(state.previewFilter,'blur(5px)');assert.equal(state.mainFilter,'none');assert.equal(state.bleed,16);await wait('parseFloat(getComputedStyle(document.querySelector(".catalog-backdrop-preview")).opacity)>.8');await snap('progressive-small-preview');
     await key(20);assert.match(await active(),/^catalog-cast-/);
     assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-backdrop-preview")).filter'),'blur(5px)');
     await key(19);assert.equal(await active(),'catalog-online');
     await control({blockBackdrop:false});await wait('!!document.querySelector(".catalog-backdrop.is-ready")');
     const after=await metrics();
-    assert.equal(after.backdropPreview-before.backdropPreview,1);
+    assert.equal(after.backdropPreview-before.backdropPreview,0);
     assert.equal(after.backdropSmall-before.backdropSmall,0);
     assert.equal(after.backdropLarge-before.backdropLarge,1);
   }

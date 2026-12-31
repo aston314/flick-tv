@@ -139,6 +139,7 @@
     if(!home.calendar)home.calendar=calendar;
   };
   Catalog.prototype.cancel = function () {
+    this.cancelBackdropPrefetch(); this.detailPreview = null;
     if (this.cancelPersonRequests) this.cancelPersonRequests();
     if (this.platformBrowser) { this.platformBrowser.loading = false; this.platformBrowser.pendingDown = null; }
     this.cancelOnline();
@@ -296,7 +297,7 @@
     var cards=(row.items||[]).slice(0,TV_HOME_ROW_LIMIT).map(function(item){return self.cardMarkup(item,'tv-home-'+id+'-'+item.tmdbId);}).join('');
     if((row.items||[]).length>TV_HOME_MORE_THRESHOLD)cards+=moreCard;
     content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+cards+'</div>';
-    Array.prototype.forEach.call(content.querySelectorAll('[data-tmdb-id]'),function(button){button.onclick=function(){self.open(Number(this.getAttribute('data-tmdb-id')));};});
+    Array.prototype.forEach.call(content.querySelectorAll('[data-tmdb-id]'),function(button){button.onclick=function(){self.open(Number(this.getAttribute('data-tmdb-id')), '', this);};});
     var more=content.querySelector('[data-tv-home-more]');if(more)more.onclick=function(){self.openTVHomeSection(id);};
     this.imageFallbacks(content);
   };
@@ -489,13 +490,14 @@
       return self.cardMarkup(item);
     }).join('');
     if (append) grid.insertAdjacentHTML('beforeend', html); else grid.innerHTML = html;
-    Array.prototype.forEach.call(grid.querySelectorAll('[data-tmdb-id]'), function (button) { button.onclick = function () { self.open(Number(this.getAttribute('data-tmdb-id'))); }; });
+    Array.prototype.forEach.call(grid.querySelectorAll('[data-tmdb-id]'), function (button) { button.onclick = function () { self.open(Number(this.getAttribute('data-tmdb-id')), '', this); }; });
     this.imageFallbacks(grid);
   };
   Catalog.prototype.cardMarkup = function (item, focus, attrs, note) {
+    var preview=smallBackdrop(item);
     var watchKey=WatchMark&&!movieUpcoming(item)&&!episodeUpcoming(item.date)&&!item.upcoming&&!/尚未(?:上映|播出)/.test(note||'')?WatchMark.key(item):'';
     var watchMark=watchKey?WatchMark.markup(watchKey,this.options&&this.options.hasWatched&&this.options.hasWatched(watchKey)):'';
-    return '<button type="button" class="media-card catalog-card focusable" data-focus="' + this.e(focus || 'catalog-' + item.kind + '-' + item.tmdbId) + '" data-tmdb-id="' + item.tmdbId + '" ' + (attrs || '') + ' aria-label="' + this.e(item.title + (item.year ? '，' + item.year : '') + (note ? '，' + note : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + this.e(this.imageURL(item.posterUrl)) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + watchMark + '</div><div class="card-body"><div class="card-title">' + this.e(item.title) + '</div><div class="card-meta">' + this.e(item.year || '待定') + '</div>' + (note ? '<div class="catalog-card-note">' + this.e(note) + '</div>' : '') + (item.character ? '<div class="person-credit-role">饰演 ' + this.e(item.character) + '</div>' : '') + '</div></button>';
+    return '<button type="button" class="media-card catalog-card focusable" data-focus="' + this.e(focus || 'catalog-' + item.kind + '-' + item.tmdbId) + '" data-tmdb-id="' + item.tmdbId + '" ' + (preview?'data-backdrop-preview="'+this.e(this.imageURL(preview))+'" ':'') + (attrs || '') + ' aria-label="' + this.e(item.title + (item.year ? '，' + item.year : '') + (note ? '，' + note : '')) + '"><div class="catalog-poster">' + (item.posterUrl ? '<img loading="lazy" alt="" src="' + this.e(this.imageURL(item.posterUrl)) + '">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + watchMark + '</div><div class="card-body"><div class="card-title">' + this.e(item.title) + '</div><div class="card-meta">' + this.e(item.year || '待定') + '</div>' + (note ? '<div class="catalog-card-note">' + this.e(note) + '</div>' : '') + (item.character ? '<div class="person-credit-role">饰演 ' + this.e(item.character) + '</div>' : '') + '</div></button>';
   };
   Catalog.prototype.imageFallbacks = function (root) {
     Array.prototype.forEach.call(root.querySelectorAll('img'), function (img) {
@@ -541,6 +543,7 @@
     });
   };
   Catalog.prototype.onFocus = function (node) {
+    if (this.active && !this.detail && !this.person && !this.platformBrowser) this.prefetchBackdrop(node);
     var rail = node.getAttribute('data-provider') && node.parentNode;
     if (this.active && this.view && rail && rail.classList && rail.classList.contains('catalog-provider-rail')) {
       // Focus reveal already ran, including keyboard and programmatic restoration.
@@ -577,14 +580,60 @@
     var subdued = !!lower || scroll > Math.max(48,hero.offsetHeight * .30);
     if (backdrop.classList.contains('is-subdued') !== subdued) backdrop.classList.toggle('is-subdued',subdued);
   };
-  Catalog.prototype.backdropMarkup = function (title) {
-    var nav = window.navigator || {}, android = /Android\s+(\d+)/i.exec(nav.userAgent || '');
-    var capable = (!android || Number(android[1]) >= 10) && !(nav.deviceMemory && nav.deviceMemory < 2);
+  // The list already carries the small landscape URL. Never fetch metadata or
+  // the high-resolution background while merely moving the remote focus.
+  function smallBackdrop(title) {
+    var source=title.backdropUrl||title.backdropThumbnailUrl||'', tmdb=/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i;
+    return title.backdropPreviewUrl||(tmdb.test(source)?source.replace(tmdb,'$1w200$2'):'');
+  }
+  function canSoftenBackdrop() {
+    var nav=window.navigator||{},android=/Android\s+(\d+)/i.exec(nav.userAgent||'');
+    return (!android||Number(android[1])>=10)&&!(nav.deviceMemory&&nav.deviceMemory<2);
+  }
+  Catalog.prototype.cancelBackdropPrefetch = function (keep) {
+    if(this.backdropPrefetchTimer!=null){window.clearTimeout(this.backdropPrefetchTimer);this.backdropPrefetchTimer=null;}
+    var img=this.backdropPrefetchImage;
+    if(img&&img!==keep&&!img.complete)img.removeAttribute('src');
+    this.backdropPrefetchImage=null;this.backdropPrefetchURL='';this.backdropPrefetchNode=null;
+  };
+  Catalog.prototype.prefetchBackdrop = function (node) {
+    var url=node&&node.classList&&node.classList.contains('catalog-card')&&node.getAttribute('data-backdrop-preview');
+    if(!url||!this.root.contains||!this.root.contains(node)||typeof window.Image!=='function'){this.cancelBackdropPrefetch();return;}
+    if(this.backdropPrefetchNode===node&&this.backdropPrefetchURL===url)return;
+    this.cancelBackdropPrefetch();this.backdropPrefetchNode=node;this.backdropPrefetchURL=url;
+    var self=this;
+    this.backdropPrefetchTimer=window.setTimeout(function(){
+      self.backdropPrefetchTimer=null;
+      if(!self.active||self.detail||!self.root.contains(node)||self.backdropPrefetchNode!==node||!node.classList.contains('is-focused'))return;
+      var img=new window.Image();img.decoding='async';img.setAttribute('fetchpriority','low');img.src=url;self.backdropPrefetchImage=img;
+    },160);
+  };
+  Catalog.prototype.takeBackdropPreview = function (card,id) {
+    if(!card||Number(card.getAttribute('data-tmdb-id'))!==Number(id))return null;
+    var url=card.getAttribute('data-backdrop-preview');if(!url||typeof window.Image!=='function')return null;
+    var image=this.backdropPrefetchURL===url&&this.backdropPrefetchNode===card?this.backdropPrefetchImage:null;
+    if(image&&image.complete&&!image.naturalWidth)image=null;
+    this.cancelBackdropPrefetch(image);
+    if(!image){image=new window.Image();image.decoding='async';image.src=url;}
+    image.className='catalog-backdrop-preview';image.alt='';image.setAttribute('fetchpriority','high');
+    return {url:url,image:image};
+  };
+  Catalog.prototype.showLoadingBackdrop = function () {
+    var preview=this.detailPreview, body=this.root.querySelector('.catalog-detail-body');
+    if(!preview||!body||!body.insertAdjacentHTML)return;
+    body.insertAdjacentHTML('afterbegin','<div class="catalog-backdrop'+(canSoftenBackdrop()?' can-soften':'')+'" aria-hidden="true"></div>');
+    var backdrop=body.querySelector('.catalog-backdrop'),img=preview.image;
+    backdrop.appendChild(img);
+    function ready(){if(img.naturalWidth>0)backdrop.classList.add('is-preview-ready');}
+    img.onload=ready;img.onerror=null;if(img.complete)ready();
+  };
+  Catalog.prototype.backdropMarkup = function (title,reusePreviewURL) {
+    var capable = canSoftenBackdrop();
     var tmdb = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:w\d+|original)(\/)/i;
     var source=title.backdropUrl||title.backdropThumbnailUrl||'', known=tmdb.test(source);
     var full=title.backdropUrl||(known?source.replace(tmdb,'$1w1280$2'):source);
     var medium=title.backdropThumbnailUrl||(known?source.replace(tmdb,'$1w780$2'):'');
-    var small=title.backdropPreviewUrl||(known?source.replace(tmdb,'$1w200$2'):'');
+    var small=smallBackdrop(title);
     var url=capable?full||medium:medium||full;
     var alternate=capable?medium:'';
     var preview=!!(url&&small&&small!==url),e=this.e.bind(this);
@@ -593,7 +642,7 @@
     // Old/low-memory hardware caps the final decode at w780 when available.
     return '<div class="catalog-backdrop'+(capable?' can-soften':'')+'" aria-hidden="true">'+
       (url?'<img class="catalog-backdrop-main" decoding="async" fetchpriority="high" alt="" '+(preview?'data-src':'src')+'="'+e(this.imageURL(url))+'"'+(alternate&&alternate!==url?' data-fallback="'+e(this.imageURL(alternate))+'"':'')+'>':'')+
-      (preview?'<img class="catalog-backdrop-preview" decoding="async" fetchpriority="high" alt="" src="'+e(this.imageURL(small))+'">':'')+'</div>';
+      (preview?'<img class="catalog-backdrop-preview" decoding="async" fetchpriority="high" alt=""'+(reusePreviewURL===this.imageURL(small)?'':' src="'+e(this.imageURL(small))+'"')+'>':'')+'</div>';
   };
   Catalog.prototype.bindDetailBackdrop = function () {
     var self=this,backdrop=this.root.querySelector('.catalog-backdrop');
@@ -729,8 +778,9 @@
       self.scheduleMore();
     }));
   };
-  Catalog.prototype.open = function (id, initialPlaybackMode) {
-    this.remember(); this.cancel(); this.person = null; this.platformBrowser = null; this.platformFocus = ''; this.detail = { id: id };
+  Catalog.prototype.open = function (id, initialPlaybackMode, card) {
+    var preview=this.takeBackdropPreview(card,id);
+    this.remember(); this.cancel(); this.detailPreview=preview; this.person = null; this.platformBrowser = null; this.platformFocus = ''; this.detail = { id: id };
     this.initialEpisodePlaybackMode = initialPlaybackMode === 'online' || initialPlaybackMode === 'torrent' ? initialPlaybackMode : '';
     this.episodePlaybackMode = ''; this.castFocus = ''; this.lastEpisodeFocus = ''; this.recommendations = null; this.recommendationFocus = ''; this.collection = null; this.collectionFocus = ''; this.detailMode(true); this.loadDetail(id);
   };
@@ -745,10 +795,11 @@
     this.root.scrollTop = 0;
     this.root.innerHTML = '<section class="catalog-detail detail-loading-page' + (this.androidHost() ? ' android-detail' : '') + '"><div class="catalog-detail-toolbar"' + (this.androidHost() ? ' hidden' : '') + '>' + this.button('catalog-back',sourceFilterMarkup('back',backLabel,this.e.bind(this))) + '</div><div class="catalog-detail-body">' + this.detailLoadingMarkup('正在加载影片详情…') + '</div></section>';
     this.root.querySelector('[data-focus="catalog-back"]').onclick = function () { self.back(); }; this.focusDetailLoading('catalog-back');
+    this.showLoadingBackdrop();
     this.pending.push(this.options.request('/api/catalog/' + this.kind + '/' + id, 'GET', null, function (error, result) {
       if (!self.active || generation !== self.generation || !self.detail) return;
       self.finishDetailLoading();
-      if (error) { self.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>详情暂时无法加载</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-detail-retry','重试') + '</div></div>'; self.root.querySelector('[data-focus="catalog-detail-retry"]').onclick = function () { self.loadDetail(id); }; self.options.focus('catalog-detail-retry'); return; }
+      if (error) { self.detailPreview=null; self.root.querySelector('.catalog-detail-body').innerHTML = '<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>详情暂时无法加载</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-detail-retry','重试') + '</div></div>'; self.root.querySelector('[data-focus="catalog-detail-retry"]').onclick = function () { self.loadDetail(id); }; self.options.focus('catalog-detail-retry'); return; }
       self.detail = result; self.renderDetail();
     }));
   };
@@ -772,7 +823,9 @@
       var tag = Number(person.id) > 0 ? 'button' : 'div';
       return '<' + tag + ' class="catalog-person focusable" ' + (tag === 'button' ? 'type="button" data-person-id="' + Number(person.id) + '"' : 'tabindex="0" role="group"') + ' data-focus="catalog-cast-' + index + '" aria-label="' + e((tag === 'button' ? '查看演员：' : '') + person.name + (person.character ? '，饰演 ' + person.character : '')) + '"><span class="catalog-person-photo"><span class="catalog-person-placeholder" aria-hidden="true"><svg viewBox="0 2.5 48 48"><circle cx="24" cy="17" r="8"/><path d="M9 44v-4a15 15 0 0 1 30 0v4"/></svg></span>' + (person.profileUrl ? '<img loading="lazy" alt="" src="' + e(self.imageURL(person.profileUrl)) + '">' : '') + '</span><span class="catalog-person-name">' + e(person.name) + '</span>' + (person.character ? '<span class="catalog-person-role">' + e(person.character) + '</span>' : '') + '</' + tag + '>';
     }).join('') + '</div></section>' : '';
-    this.root.querySelector('.catalog-detail-body').innerHTML = this.backdropMarkup(t) + '<div class="catalog-detail-hero'+(t.backdropUrl||t.backdropThumbnailUrl?' has-backdrop':'')+'"><div class="catalog-detail-identity"><div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(this.imageURL(t.posterUrl)) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><div class="catalog-synopsis"><p id="catalog-overview" class="catalog-overview is-collapsed">' + e(overview) + '</p>' + b('catalog-overview-toggle','展开简介','aria-expanded="false" aria-controls="catalog-overview" hidden') + '</div><div class="catalog-detail-actions">' + actions + '</div><div class="catalog-detail-progress" data-detail-progress hidden role="status"><span data-detail-progress-label></span><span class="progress-track" data-detail-progress-track hidden><span class="progress-value" data-detail-progress-fill></span></span><span data-detail-progress-percent hidden></span></div></div></div></div><div class="catalog-detail-sections">' +
+    var preview=this.detailPreview;this.detailPreview=null;
+    var reusePreview=preview&&smallBackdrop(t)&&this.imageURL(smallBackdrop(t))===preview.url?preview:null;
+    this.root.querySelector('.catalog-detail-body').innerHTML = this.backdropMarkup(t,reusePreview&&reusePreview.url) + '<div class="catalog-detail-hero'+(t.backdropUrl||t.backdropThumbnailUrl?' has-backdrop':'')+'"><div class="catalog-detail-identity"><div class="catalog-detail-poster">' + (t.posterUrl ? '<img alt="" src="' + e(this.imageURL(t.posterUrl)) + '">' : '<span aria-hidden="true">✦</span>') + '</div><div class="catalog-detail-copy"><h2>' + e(t.title) + '</h2>' + (t.originalTitle && t.originalTitle !== t.title ? '<p class="catalog-original-title">' + e(t.originalTitle) + '</p>' : '') + '<p class="catalog-detail-meta">' + e(meta) + '</p><div class="catalog-synopsis"><p id="catalog-overview" class="catalog-overview is-collapsed">' + e(overview) + '</p>' + b('catalog-overview-toggle','展开简介','aria-expanded="false" aria-controls="catalog-overview" hidden') + '</div><div class="catalog-detail-actions">' + actions + '</div><div class="catalog-detail-progress" data-detail-progress hidden role="status"><span data-detail-progress-label></span><span class="progress-track" data-detail-progress-track hidden><span class="progress-value" data-detail-progress-fill></span></span><span data-detail-progress-percent hidden></span></div></div></div></div><div class="catalog-detail-sections">' +
       (tv ? '<section class="catalog-episodes">' + episodeHeadingMarkup + '<div class="catalog-seasons" aria-label="选择季">' + (t.seasons || []).map(function (season) { return b('catalog-season-' + season.season_number,e(season.name || '第 ' + season.season_number + ' 季'),'data-season="' + season.season_number + '" aria-pressed="false"'); }).join('') + '</div><div class="catalog-episode-content" aria-live="polite" data-episode-list-mode="' + this.episodeListMode + '"></div></section>' : '') + (tv ? '<section class="catalog-platforms" aria-labelledby="catalog-platforms-title" hidden></section>' : '') + cast + (!tv && t.collection && t.collection.id>0 ? '<section class="catalog-collection" aria-labelledby="catalog-collection-title"><h3 id="catalog-collection-title">'+e(t.collection.name||'同系列电影')+'</h3><div class="collection-row"></div><div class="collection-status" role="status"></div></section>' : '') + '<section class="catalog-recommendations" aria-labelledby="catalog-recommendations-title"><h3 id="catalog-recommendations-title">猜你喜欢</h3><div class="recommendation-row"></div><div class="recommendation-status" role="status"></div></section></div>';
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-episode-playback-mode]'),function(button){button.onclick=function(){self.setEpisodePlaybackMode(this.getAttribute('data-episode-playback-mode'));};});
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-episode-view-mode]'),function(button){button.onclick=function(){self.setEpisodeListMode(this.getAttribute('data-episode-view-mode'));};});
@@ -783,6 +836,7 @@
     var online = this.root.querySelector('[data-focus="catalog-online"]'); if (online) online.onclick = function () { self.playOnline({kind:t.kind,tmdbId:t.tmdbId},this); };
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-person-id]'), function (button) { button.onclick = function () { if (self.openPerson) self.openPerson(Number(this.getAttribute('data-person-id'))); }; });
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-season]'), function (button) { button.onclick = function () { self.loadSeason(Number(this.getAttribute('data-season'))); }; });
+    if(reusePreview){var slot=this.root.querySelector('.catalog-backdrop-preview');if(slot){slot.parentNode.replaceChild(reusePreview.image,slot);}}
     this.imageFallbacks(this.root);
     this.bindDetailBackdrop();
     this.syncDetailOverview();

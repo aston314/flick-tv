@@ -65,3 +65,18 @@ test('measured wrapping shows expand only when needed, preserves focused or expa
  focused=false;c.syncDetailOverview();assert.equal(button.hidden,true);
  expanded=true;c.syncDetailOverview();assert.equal(button.hidden,false);
 });
+
+test('stable focus prefetches only the small image; rapid focus cancels and opening reuses the exact node',()=>{
+ const timers=new Map(),loaded=[];let serial=0;
+ window.setTimeout=fn=>{timers.set(++serial,fn);return serial;};window.clearTimeout=id=>timers.delete(id);
+ window.Image=function(){this.complete=false;this.naturalWidth=0;this.setAttribute=()=>{};this.removeAttribute=()=>{this.cancelled=true;};Object.defineProperty(this,'src',{set:v=>loaded.push(v)});};
+ const card=(id,url)=>({classList:{contains:()=>true},getAttribute:k=>k==='data-tmdb-id'?String(id):url});
+ const a=card(1,'a-w200'),b=card(2,'b-w200');
+ const c=Object.assign(Object.create(Catalog.prototype),{active:true,root:{contains:()=>true}});
+ c.prefetchBackdrop(a);c.prefetchBackdrop(b);assert.equal(timers.size,1);[...timers.values()][0]();timers.clear();
+ assert.deepEqual(loaded,['b-w200']);const image=c.backdropPrefetchImage;
+ assert.equal(c.takeBackdropPreview(b,1),null);assert.equal(c.takeBackdropPreview(b,2).image,image);assert.equal(image.cancelled,undefined);
+ assert.equal(c.backdropPrefetchImage,null);
+ c.prefetchBackdrop(a);c.cancelBackdropPrefetch();assert.equal(timers.size,0);
+ c.prefetchBackdrop(a);[...timers.values()][0]();timers.clear();const abandoned=c.backdropPrefetchImage;c.prefetchBackdrop(b);assert.equal(abandoned.cancelled,true);c.cancelBackdropPrefetch();delete window.Image;
+});

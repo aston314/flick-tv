@@ -612,10 +612,12 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-backdrop .catalog-backdrop-main, .catalog-backdrop .catalog-backdrop-preview { left: calc(10% - var(--backdrop-bleed)); opacity: 0; }
 .catalog-backdrop-main { z-index: 1; }
 .catalog-backdrop-preview { z-index: 0; }
-.catalog-backdrop.is-preview-ready .catalog-backdrop-preview, .catalog-backdrop.is-ready .catalog-backdrop-main { opacity: .90; }
-.catalog-backdrop.is-ready .catalog-backdrop-preview { opacity: 0; }
-.catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: linear-gradient(90deg,#090c18 0%,#090c18 10%,rgba(9,12,24,.86) 24%,rgba(9,12,24,.66) 43%,rgba(9,12,24,.28) 100%), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
-.catalog-backdrop.is-ready.is-subdued .catalog-backdrop-main, .catalog-backdrop.is-preview-ready.is-subdued:not(.is-ready) .catalog-backdrop-preview { opacity: .34; }
+.catalog-backdrop.is-preview-ready .catalog-backdrop-preview, .catalog-backdrop.is-ready .catalog-backdrop-main { opacity: 1; }
+/* Keep the preview under the main image until the fade completes, avoiding a dark flash. */
+.catalog-backdrop:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: linear-gradient(90deg,#090c18 0%,#090c18 10%,rgba(9,12,24,.86) 24%,rgba(9,12,24,.66) 43%,rgba(9,12,24,.48) 62%,rgba(9,12,24,.10) 100%), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
+.catalog-detail-loading { position: relative; z-index: 1; }
+.catalog-backdrop.is-ready.is-subdued .catalog-backdrop-main, .catalog-backdrop.is-preview-ready.is-subdued .catalog-backdrop-preview { opacity: .34; }
+.catalog-backdrop.is-subdued:after { background: linear-gradient(90deg,#090c18 0%,#090c18 10%,rgba(9,12,24,.86) 24%,rgba(9,12,24,.66) 43%,rgba(9,12,24,.28) 100%), linear-gradient(0deg,rgba(9,12,24,.72),rgba(9,12,24,.06) 70%); }
 /* Keep the w200 placeholder soft even when focus is already below the hero.
    The shared bleed covers the blur kernel at the viewport edges. */
 .catalog-backdrop.can-soften .catalog-backdrop-preview { filter: blur(5px); }

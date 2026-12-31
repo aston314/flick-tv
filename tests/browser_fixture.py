@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
+control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockDetail':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -100,8 +100,10 @@ class Handler(SimpleHTTPRequestHandler):
    if control['desktop'] or k=='movie' or q.get('section')==['trending_week']:
     rows+= [dict(short,tmdbId=short['tmdbId']+200+i,title=('星海纪行' if k=='movie' else '时间之旅')+' · 测试作品 '+str(i+1)) for i in range(18)]
     rows=[dict(r,posterUrl='/fixture-poster/%d.svg'%r['tmdbId']) for r in rows]
+   if k=='movie':rows[0]=dict(rows[0],backdropPreviewUrl='/fixture-backdrop-preview.svg')
    return self.send_json({'items':rows,'page':1,'total':len(rows),'hasMore':False,'fixture':True})
   if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):
+   if not wait_control('blockDetail',False):return self.send_json({'error':'Detail barrier timeout'},503)
    row=title(p.split('/')[3])
    row.update(backdropUrl='/fixture-backdrop.svg',backdropThumbnailUrl='/fixture-backdrop-small.svg',backdropPreviewUrl='/fixture-backdrop-preview.svg',posterUrl='/fixture-poster/%d.svg'%row['tmdbId'])
    if row['kind']=='movie':row['overview']='这是一份合成内容，用于验证长简介在较窄文字栏中的换行、展开和收起。'*7

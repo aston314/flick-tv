@@ -68,7 +68,8 @@
 .desktop-host .catalog-button, .desktop-host .library-manage-button, .desktop-host .transfer-manage-button { min-height:36px; padding:7px 12px; border-radius:var(--control-radius); font-size:14px; line-height:20px; }
 .desktop-host .catalog-toolbar { margin:10px 0 5px; }
 .desktop-host .catalog-filter-row { margin-bottom:4px; }
-.desktop-host .catalog-filter-choices .catalog-button { min-height:34px; margin:0 8px 8px 0; padding:6px 12px; border-radius:99px; font-size:14px; }
+.desktop-host .catalog-filter-choices .catalog-button { min-height:34px; margin:0 8px 8px 0; padding:6px 12px; border-radius:6px; font-size:14px; }
+.desktop-host .catalog-filter-choices .catalog-button[aria-pressed="true"]::after { left:12px; right:12px; bottom:2px; height:2px; }
 .desktop-host .catalog-provider-row { margin:-6px -5px 5px; }
 .desktop-host .catalog-provider-rail { padding:5px; }
 .desktop-host .catalog-provider-rail .catalog-button { margin:0 8px 0 0; }
@@ -118,7 +119,7 @@
 .desktop-host .catalog-tv-more-poster>span { font-size:20px; }
 .desktop-host .recommendation-row .catalog-card, .desktop-host .collection-row .catalog-card { margin-right:12px; }
 .desktop-host .library-switch { margin-bottom:12px; padding:4px; gap:6px; }
-.desktop-host .library-tab { min-width:98px; padding:0 10px; gap:6px; border-radius:7px; }
+.desktop-host .library-tab { min-width:98px; padding:0 10px; gap:6px; border-radius:6px; }
 .desktop-host .library-management, .desktop-host .transfer-management { gap:8px; margin-bottom:10px; }
 .desktop-host .library-selection-count, .desktop-host .transfer-selection-count { font-size:13px; }
 .desktop-host .transfer-row, .desktop-host .empty-state { padding:12px; border-radius:10px; }
@@ -274,6 +275,12 @@
 @media (hover:hover) {
   .desktop-host .nav-item:hover, .desktop-host .catalog-button:hover, .desktop-host .settings-option:hover, .desktop-host .settings-category:hover { color:var(--text); background:var(--panel-3); }
 }
+/* Pointer hover is independent of selection. Keep the selected underline
+   when hovering another tab, and let keyboard focus retain its one ring. */
+.desktop-host .catalog-filter-choices .catalog-button:hover,
+.desktop-host .library-tab:hover,
+.desktop-host .library-type-filter .library-type-button:hover { color:var(--text); background:var(--panel-3); }
+
 /* Wails desktop is pointer-capable even when WebView/remote CI reports an
    unknown primary hover device. The actual :hover state is authoritative;
    keyboard focus still takes precedence. Never apply this to TV. */
@@ -300,7 +307,9 @@
 .desktop-host .library-episode-badge { left:7px; bottom:7px; max-width:calc(100% - 14px); padding:3px 6px; border-radius:5px; font-size:12px; line-height:17px; }
 
 .desktop-host .library-toolbar { margin-bottom:10px; }
-.desktop-host .library-type-filter .library-type-button { min-height:34px; padding:6px 12px; margin:3px 4px; font-size:14px; line-height:20px; border-radius:99px; }
+.desktop-host .library-type-filter .library-type-button { min-height:34px; padding:6px 12px; margin:3px 4px; font-size:14px; line-height:20px; border-radius:6px; }
+.desktop-host .library-tab[aria-selected="true"]::after,
+.desktop-host .library-type-filter .library-type-button[aria-pressed="true"]::after { left:12px; right:12px; bottom:2px; height:2px; }
 .desktop-host .library-toolbar .library-management { margin:3px 0 3px auto; }
 
 /* A narrow desktop window is for reading first; preserve the available text column. */

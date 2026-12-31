@@ -163,8 +163,45 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const returned=await state();assert.ok(Math.abs(returned.delta)<1.1&&returned.left<=1&&!returned.before,JSON.stringify(returned));
     }
   }
+  async function checkUnderlineTabs(selector, attr, name) {
+    const activeBefore=await active();
+    await ev('document.querySelector('+JSON.stringify(selector+'['+attr+'=true]')+').scrollIntoView({block:"nearest",inline:"nearest"})');
+    await sleep(100);
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+    const read=()=>ev(`(()=>Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(e=>e.getBoundingClientRect().width>0).map(e=>{
+      const a=getComputedStyle(e),u=getComputedStyle(e,'::after'),r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
+      return {id:e.getAttribute('data-focus'),selected:e.getAttribute(${JSON.stringify(attr)})==='true',bg:a.backgroundColor,border:a.borderColor,borderWidth:parseFloat(a.borderTopWidth),line:u.content!=='none'&&u.content!=='normal',lineColor:u.backgroundColor,lineHeight:parseFloat(u.height),radius:parseFloat(a.borderRadius),x,y,w:r.width,h:r.height,visible:!!hit&&e.contains(hit)&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight};}))()`);
+    const before=await read();
+    assert.equal(before.filter(x=>x.selected).length,1,JSON.stringify(before));
+    for(const tab of before){
+      assert.equal(tab.line,tab.selected,JSON.stringify(tab));
+      assert.equal(tab.bg,'rgba(0, 0, 0, 0)',JSON.stringify(tab));
+      assert.ok(tab.borderWidth===0||tab.border==='rgba(0, 0, 0, 0)',JSON.stringify(tab));
+      assert.ok(tab.radius<20,JSON.stringify(tab));
+      if(tab.selected){assert.equal(tab.lineColor,'rgb(113, 217, 233)');assert.equal(tab.lineHeight,desktop?2:3);}
+    }
+    if(selector==='.library-tab'){
+      const group=await ev('(()=>{const s=getComputedStyle(document.querySelector(".library-switch"));return [s.backgroundColor,s.borderColor];})()');
+      assert.deepEqual(group,['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)']);
+    }
+    await snap(name);
+    if(desktop){
+      const target=before.find(x=>!x.selected&&x.visible);
+      assert.ok(target,'visible hover target missing: '+JSON.stringify(before));
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:target.x,y:target.y});
+      const hovered=await read(), tab=hovered.find(x=>x.id===target.id);
+      assert.equal(tab.bg,'rgb(27, 39, 69)',JSON.stringify(tab));
+      assert.equal(tab.line,false);
+      assert.deepEqual(hovered.map(x=>[x.id,x.selected,x.line,x.x,x.y,x.w,x.h]),before.map(x=>[x.id,x.selected,x.line,x.x,x.y,x.w,x.h]),'hover must not change selection or reflow tabs');
+      await snap(name+'-hover');
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+      assert.equal((await read()).find(x=>x.id===target.id).bg,'rgba(0, 0, 0, 0)');
+    }
+    if(activeBefore&&await active()!==activeBefore)await focus('[data-focus='+JSON.stringify(activeBefore)+']');
+  }
   async function checkSearchRing(name){
     const search='[data-focus="catalog-search-toggle"]';
+    await checkUnderlineTabs('.catalog-filter-row:first-child .catalog-button','aria-pressed',name+'-tabs');
     await focus('.catalog-filter-row:first-child .catalog-button[aria-pressed="true"]');
     const common=await ev('getComputedStyle(document.activeElement).boxShadow');
     assert.equal(common,'rgb(113, 217, 233) 0px 0px 0px '+(desktop?2:4)+'px','ordinary focus uses one flush ring');
@@ -294,6 +331,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.ok((await ids()).includes('fixture-1')&&(await ids()).includes('fixture-2')&&(await ids()).includes('fixture-4'));
     assert.ok(!(await ids()).includes('fixture-3')&&!(await ids()).includes('fixture-local'));
     await key(20);assert.match(await active(),/^card-/);await key(19);assert.equal(await active(),'library-type-tv');
+    await checkUnderlineTabs('.library-tab','aria-selected','library-primary-tabs');
+    await checkUnderlineTabs('.library-type-button','aria-pressed','library-type-tabs');
     await snap('library-type-tv');
     await key(22);await key(23);assert.equal(await activeType(),'other');
     assert.ok((await ids()).includes('fixture-local')&&!(await ids()).includes('fixture-3'));
@@ -468,6 +507,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await select('[data-page="shows"]');await checkGutter();await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
       await checkDesktopSearch();await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
       await checkSearchRing('desktop-tv-search-focus');await checkProviderAlignment('desktop-platform-alignment');
+      await select('[data-provider="all"]');
+      await wait('!!document.querySelector("[data-filter-row=category] .catalog-button[aria-pressed=true]")');
+      await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','desktop-tv-provider-tabs');
+      await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','desktop-tv-category-tabs');
+      await select('[data-provider="home"]');
+      await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
       await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
       await control({longEpisodes:true});
       await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length===260');await resize(800,450);await checkDetailBackdrop('desktop-tv-backdrop',true);
@@ -707,6 +752,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await snap('platform-end');
     await key(23);
     await wait('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-focus")==='+JSON.stringify(tail.last));
+    await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','tv-provider-tabs');
+    await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','tv-category-tabs');
     await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
     assert.equal(await ev('document.querySelector(".catalog-provider-rail [aria-pressed=true]").getAttribute("data-provider")'),'home');
     await ev('window.FlickTVApp.getPlatform=()=> "android"');

@@ -806,7 +806,7 @@ func (s *Server) catalogSources(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	var detail knabenTitle
+	var detail sourceTitleMetadata
 	token := s.tmdbCredential()
 	confirmed := token != "" && s.catalog.cachedDetail(token, "/"+identity.Kind+"/"+strconv.Itoa(identity.TMDBID), &detail) && detail.ID == identity.TMDBID
 	items = captureHints(items, identity.Kind, detail, confirmed)

@@ -46,7 +46,7 @@ func cleanCaptureName(name string) string {
 	name = captureContainer.ReplaceAllString(name, "")
 	if suffix := captureGroup.FindStringIndex(name); suffix != nil {
 		prefix := name[:suffix[0]]
-		words := knabenWords.FindAllString(strings.ToUpper(prefix), -1)
+		words := sourceTitleWords.FindAllString(strings.ToUpper(prefix), -1)
 		if len(words) > 0 {
 			last := words[len(words)-1]
 			ending := strings.ToUpper(name[suffix[0]+1:])
@@ -63,7 +63,7 @@ func cleanCaptureName(name string) string {
 }
 
 func captureFromTail(tail, kind string, titleConfirmed bool) string {
-	tokens := knabenWords.FindAllString(strings.ToUpper(tail), -1)
+	tokens := sourceTitleWords.FindAllString(strings.ToUpper(tail), -1)
 	if len(tokens) == 0 {
 		return ""
 	}
@@ -86,7 +86,7 @@ func captureFromTail(tail, kind string, titleConfirmed bool) string {
 			qualitySeen = true
 			continue
 		}
-		if knabenYear.MatchString(word) {
+		if sourceTitleYear.MatchString(word) {
 			yearSeen = true
 			continue
 		}
@@ -137,7 +137,7 @@ func captureFromTail(tail, kind string, titleConfirmed bool) string {
 func captureByName(name, kind string, aliases []string) string {
 	name = cleanCaptureName(name)
 	if len(aliases) > 0 {
-		if tail, ok := knabenReleaseTail(name, aliases); ok {
+		if tail, ok := sourceReleaseTail(name, aliases); ok {
 			return captureFromTail(tail, kind, true)
 		}
 		// A trusted title was available but the filename cannot be matched; don't
@@ -161,14 +161,14 @@ func captureByName(name, kind string, aliases []string) string {
 
 // Reuse already-cached TMDB aliases when available. No additional lookups,
 // and never mutate shared provider cache slices.
-func captureHints(items []magnetChoice, kind string, detail knabenTitle, confirmed bool) []magnetChoice {
+func captureHints(items []magnetChoice, kind string, detail sourceTitleMetadata, confirmed bool) []magnetChoice {
 	if len(items) == 0 {
 		return items
 	}
 	var aliases []string
 	if confirmed {
 		aliases = detail.knownNames(kind)
-		sort.SliceStable(aliases, func(i, j int) bool { return len(knabenTitleKey(aliases[i])) > len(knabenTitleKey(aliases[j])) })
+		sort.SliceStable(aliases, func(i, j int) bool { return len(sourceTitleKey(aliases[i])) > len(sourceTitleKey(aliases[j])) })
 	}
 	out := append([]magnetChoice(nil), items...)
 	for i := range out {

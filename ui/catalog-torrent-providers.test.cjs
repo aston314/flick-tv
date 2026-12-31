@@ -97,37 +97,44 @@ test('torrent provider name and result share a single horizontal status line',()
  assert.match(css,/\.source-provider-label:before\s*\{[^}]*content:\s*"·"/);
 });
 
-test('Knaben fourth movie / third television source starts independently and retry stays isolated',()=>{
+test('retired source never starts on movie or TV, including stale descriptors and filters',()=>{
  for(const identity of [{kind:'movie',tmdbId:1},{kind:'tv',tmdbId:2,season:1,episode:2}]){
   const {c,calls}=setup(identity);c.cancelTorrentSources();
+  c.sourceFilters.provider='Knaben';
   const start=calls.length;c.startTorrentSources(identity);
-  const names=identity.kind==='tv'?['eztv','apibay','knaben']:['yts','torrentio','apibay','knaben'];
-  calls[start].done(null,{providers:names.map(id=>({id,name:id==='knaben'?'Knaben':id}))});
+  const names=identity.kind==='tv'?['eztv','apibay']:['yts','torrentio','apibay'];
+  assert.equal(c.sourceFilters.provider,'all');
+  calls[start].done(null,{providers:names.concat('knaben').map(id=>({id,name:id==='knaben'?'Knaben':id}))});
   const pending=calls.slice(start+1);
   assert.deepEqual(pending.map(x=>x.path),names.map(id=>'/api/catalog/sources?provider='+id));
   assert.ok(pending.every(x=>JSON.stringify(x.body)===JSON.stringify(identity)));
   pending[0].done(null,response(hashA,names[0]));
   assert.equal(c.sourceData.items.length,1);
-  const k=pending.at(-1);k.done(null,{items:[],providers:[{name:'Knaben',status:'error',code:'timeout',message:'搜索超时'}]});
+  const last=pending.at(-1);last.done(null,{items:[],providers:[{name:'API Bay',status:'error',code:'timeout',message:'搜索超时'}]});
   assert.equal(c.sourceData.items[0].hash,hashA);
   c.loadTorrentSource(c.torrentSources,c.torrentSources.sites.at(-1));
-  assert.equal(calls.at(-1).path,'/api/catalog/sources?provider=knaben&refresh=1');
-  calls.at(-1).done(null,response(hashB,'Knaben'));assert.equal(c.sourceData.items.length,2);
+  assert.equal(calls.at(-1).path,'/api/catalog/sources?provider=apibay&refresh=1');
+  calls.at(-1).done(null,response(hashB,'API Bay'));assert.equal(c.sourceData.items.length,2);
+  assert.ok(c.torrentSources.sites.every(p=>p.name!=='Knaben'));
+  c.cancelTorrentSources();
+  const legacy=calls.length;c.startTorrentSources(identity);
+  calls[legacy].done(null,{providers:[{id:'knaben',name:'Knaben'}]});
+  assert.deepEqual(calls.slice(legacy+1).map(x=>x.path),names.map(id=>'/api/catalog/sources?provider='+id));
   c.cancelTorrentSources();
  }
 });
-test('Knaben observed zero beats a raw reported maximum and preserves unknown peers',()=>{
- const M=window.FlickSourceModel,a={hash:hashA,provider:'YTS',seeders:102,peers:42},b={hash:hashA,provider:'Knaben',seeders:0,peers:0,counts:{basis:'observed',seenAt:200,seeders:0,peers:null}};
+test('Rich index observed zero beats a raw reported maximum and preserves unknown peers',()=>{
+ const M=window.FlickSourceModel,a={hash:hashA,provider:'YTS',seeders:102,peers:42},b={hash:hashA,provider:'Custom',seeders:0,peers:0,counts:{basis:'observed',seenAt:200,seeders:0,peers:null}};
  for (const lists of [[[a],[b]],[[b],[a]]]){const m=M.merge(lists)[0];assert.equal(m.seeders,0);assert.equal(m.counts.seeders,0);assert.equal(m.counts.peers,null);assert.equal(m.peers,0);assert.equal(m.providers.length,2);assert.match(M.countLabels(m).seeders,/观测做种 0/);assert.equal(M.countLabels(m).peers,'节点 —');assert.match(M.countLabels(m).hint,/非当前连接或测速/);}
- const stale={hash:hashA,provider:'Knaben',seeders:2,peers:4,counts:{basis:'reported',seeders:2,peers:4}};
+ const stale={hash:hashA,provider:'Custom',seeders:2,peers:4,counts:{basis:'reported',seeders:2,peers:4}};
  assert.equal(M.merge([[stale],[a]])[0].seeders,102);assert.equal(M.merge([[stale],[a]])[0].peers,42);
  assert.equal(M.countLabels(stale).seeders,'索引做种 2');
  const newer={...b,seeders:3,peers:1,counts:{basis:'observed',seenAt:201,seeders:3,peers:1}};
  assert.equal(M.merge([[newer],[b]])[0].seeders,3);
  assert.equal(M.merge([[b],[newer]])[0].peers,1);
 });
-test('stale Knaben counts are visibly distinct and do not outrank ordinary reports',()=>{
- const M=window.FlickSourceModel,old={hash:hashA,provider:'Knaben',seeders:999,peers:100,counts:{basis:'stale',seeders:999,peers:100,seenAt:1}},raw={hash:hashA,provider:'YTS',seeders:3,peers:1};
+test('stale index counts are visibly distinct and do not outrank ordinary reports',()=>{
+ const M=window.FlickSourceModel,old={hash:hashA,provider:'Custom',seeders:999,peers:100,counts:{basis:'stale',seeders:999,peers:100,seenAt:1}},raw={hash:hashA,provider:'YTS',seeders:3,peers:1};
  assert.equal(M.countLabels(old).seeders,'旧索引做种 999');
  for(const lists of [[[old],[raw]],[[raw],[old]]]){const result=M.merge(lists)[0];assert.equal(result.seeders,3);assert.equal(result.peers,1);}
 });

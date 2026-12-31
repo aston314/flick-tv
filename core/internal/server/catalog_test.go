@@ -444,3 +444,40 @@ func TestCatalogNormalizesSmallLandscapeBackdropForLibraryCards(t *testing.T) {
 		t.Fatalf("TMDB image variants = poster %q, backdrop %q, thumbnail %q", title.Poster, title.Backdrop, title.BackdropThumbnail)
 	}
 }
+
+// Discovery and the public source endpoint must never expose or contact a retired provider.
+func TestRetiredTorrentProviderNotDiscoverableOrCallable(t *testing.T) {
+	t.Setenv("FLICK_MAGNET_SEARCH_URL", "")
+	s := New(product.Load(), "test", false, "")
+	for _, tc := range []struct {
+		kind string
+		want []string
+	}{
+		{"movie", []string{"yts", "torrentio", "apibay"}},
+		{"tv", []string{"eztv", "apibay"}},
+	} {
+		w := send(t, s, "GET", "/api/catalog/source-providers?kind="+tc.kind, "")
+		var response struct {
+			Providers []map[string]string `json:"providers"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Providers) != len(tc.want) {
+			t.Fatalf("wrong %s providers: %d %s", tc.kind, w.Code, w.Body.String())
+		}
+		for i, id := range tc.want {
+			if response.Providers[i]["id"] != id {
+				t.Fatal(response.Providers)
+			}
+		}
+		for _, endpoint := range []string{"", "https://example.invalid/unused"} {
+			t.Setenv("FLICK_MAGNET_SEARCH_URL", endpoint)
+			if supportsTorrentProvider(tc.kind, "knaben", endpoint != "") {
+				t.Fatal("retired provider accepted")
+			}
+			w = send(t, s, "POST", "/api/catalog/sources?provider=knaben&refresh=1", `{"kind":"`+tc.kind+`","tmdbId":1}`)
+			if w.Code != 400 {
+				t.Fatal(w.Code, w.Body.String())
+			}
+		}
+		t.Setenv("FLICK_MAGNET_SEARCH_URL", "")
+	}
+}

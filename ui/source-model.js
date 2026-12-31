@@ -129,7 +129,7 @@
     groups.forEach(function (row) { row.items.sort(function (a,b) { return kind === 'movie' ? rank(b.quality) - rank(a.quality) || (b.seeders || 0) - (a.seeders || 0) : (b.seeders || 0) - (a.seeders || 0) || rank(b.quality) - rank(a.quality); }); });
     return groups;
   }
-  // Knaben publishes two kinds of index counts. Recent observed values,
+  // Sources may report richer index counts. Recent observed values,
   // including zero, outrank raw reports for a duplicate hash; retain pairs.
   // These are not the TV's current connections or a throughput measurement.
   function countWins(current,item) {
@@ -161,7 +161,7 @@
   function countLabels(item) {
     var c=item.counts;
     if(!c)return {seeders:'做种 '+(item.seeders||0),peers:'连接 '+(item.peers||0),hint:''};
-    var observed=c.basis==='observed',stale=c.basis==='stale',hint=observed?'Knaben 观测统计，非当前连接或测速':stale?'Knaben 旧索引统计，非当前连接或测速':'Knaben 来源报告，非当前连接或测速';
+    var observed=c.basis==='observed',stale=c.basis==='stale',hint=observed?'来源观测统计，非当前连接或测速':stale?'来源旧索引统计，非当前连接或测速':'来源报告，非当前连接或测速';
     return {seeders:(observed?'观测做种 ':stale?'旧索引做种 ':'索引做种 ')+(c.seeders==null?'—':c.seeders),peers:'节点 '+(c.peers==null?'—':c.peers),hint:hint};
   }
   function merge(lists, kind) {

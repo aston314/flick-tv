@@ -58,7 +58,7 @@ func TestCaptureTypeStructuredAndIndependentMetadata(t *testing.T) {
 		{Title: "Open Test", Filename: "Open.Test.2025.1080p.HDCAM.mkv", Quality: "1080p", Provider: "API Bay", Seeders: 5, Peers: 2, Counts: &sourceCounts{Basis: "observed"}, Hash: testHashA},
 		{Title: "Open Test", Filename: "Open.Test.2025.480p.WEB-DL.mkv", Quality: "480p", Release: "WEB-DL", Provider: "Torrentio", Seeders: 25, Hash: testHashB},
 	}
-	result := captureHints(input, "movie", knabenTitle{OriginalTitle: "Open Test", ReleaseDate: "2025-01-01"}, true)
+	result := captureHints(input, "movie", sourceTitleMetadata{OriginalTitle: "Open Test", ReleaseDate: "2025-01-01"}, true)
 	if len(result) != 2 || result[0].SourceCapture != "HDCAM" || result[1].SourceCapture != "" || input[0].SourceCapture != "" {
 		t.Fatalf("hints wrong or provider cache mutated: %+v", result)
 	}

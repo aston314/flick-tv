@@ -102,7 +102,7 @@ test('empty torrent panel distinguishes loading, complete outage, partial outage
 test('camera release warnings are independent of original resolution and ordinary quality filters',()=>{
  const M=require('./source-model');
  const originals=[
-  {hash:'a'.repeat(40),quality:'1080p',sourceCapture:'HDCAM',seeders:3,provider:'Knaben'},
+  {hash:'a'.repeat(40),quality:'1080p',sourceCapture:'HDCAM',seeders:3,provider:'Custom'},
   {hash:'b'.repeat(40),quality:'1080p',sourceCapture:'',release:'WEB-DL',seeders:25,provider:'YTS'},
   {hash:'c'.repeat(40),quality:'480p',sourceCapture:'',seeders:1,provider:'API Bay'},
   {hash:'d'.repeat(40),quality:'1080p',sourceCapture:'TC',seeders:4,provider:'Torrentio'},
@@ -123,7 +123,7 @@ test('camera release warnings are independent of original resolution and ordinar
 });
 test('same-hash capture conflicts are suppressed without rewriting observed counts',()=>{
  const M=require('./source-model'),hash='f'.repeat(40);
- const cam={hash,sourceCapture:'HDCAM',quality:'1080p',provider:'Knaben',seeders:5,counts:{basis:'observed',seeders:5,peers:2},peers:2};
+ const cam={hash,sourceCapture:'HDCAM',quality:'1080p',provider:'Custom',seeders:5,counts:{basis:'observed',seeders:5,peers:2},peers:2};
  const digital={hash,release:'WEB-DL',quality:'1080p',provider:'Other',seeders:90};
  const merged=M.merge([[cam],[digital]],'movie')[0];
  assert.equal(M.captureLabel(merged),null);assert.equal(merged.seeders,5);assert.equal(merged.peers,2);

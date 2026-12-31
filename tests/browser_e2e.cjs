@@ -97,6 +97,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await snap(name+'-loading');
     await wait('!!document.querySelector("[data-focus=source-info-retry]")');
     assert.equal(await active(),'source-info-retry');
+    await key(21);assert.equal(await active(),'source-action-back','left must reach Return');
+    await key(22);assert.equal(await active(),'source-info-retry','right must reach Retry');
+    assert.equal((await metrics()).mediaInfoCalls,before.mediaInfoCalls+2,'persistent transient failures trigger only one automatic retry');
     await control({mediaInfoFail:false});
     await key(23);
     await wait('document.querySelectorAll(".source-info-track").length===4');
@@ -109,9 +112,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     }
 
     await back();assert.equal(await active(),'source-info-file-0');
+    await control({mediaInfoFailOnce:1});await key(23);
+    await wait('document.querySelector(".source-info-loading")?.textContent.includes("已自动重试一次")');
+    await wait('document.querySelectorAll(".source-info-track").length===4');
+    assert.equal(await active(),'source-action-back');
+    await back();assert.equal(await active(),'source-info-file-0');
     await back();assert.equal(await active(),'source-media-info');
     await back();assert.equal(await active(),sourceFocus);
-    const after=await metrics();assert.equal(after.startCalls,before.startCalls);assert.equal(after.mediaInfoCalls,before.mediaInfoCalls+2);
+    const after=await metrics();assert.equal(after.startCalls,before.startCalls);assert.equal(after.mediaInfoCalls,before.mediaInfoCalls+5);
   }
   async function checkChoiceMarks(){
     const rows=await ev(`(()=>Array.from(document.querySelectorAll('.settings-option')).filter(n=>n.getBoundingClientRect().width>0).map(n=>{

@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockDetail':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'mediaInfoFail':False,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
+control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockDetail':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'mediaInfoFail':False,'mediaInfoFailOnce':0,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -191,7 +191,10 @@ class Handler(SimpleHTTPRequestHandler):
   if p=='/api/torrent/media-info':
    with lock: metrics['mediaInfoCalls']+=1
    time.sleep(.5)
-   if control['mediaInfoFail']:return self.send_json({'error':'Synthetic media info failure'},502)
+   with lock:
+    fail=control['mediaInfoFail'] or control['mediaInfoFailOnce']>0
+    if control['mediaInfoFailOnce']>0:control['mediaInfoFailOnce']-=1
+   if fail:return self.send_json({'error':'Synthetic media info failure'},502)
    if body.get('hash') not in (A,B) or body.get('index')!=0:return self.send_json({'error':'Unexpected media hash/index'},400)
    return self.send_json({'tracks':[{'type':'video','codec':'h264','width':1920,'height':1080,'bitRate':8000000},{'type':'audio','codec':'aac','language':'eng','channels':2},{'type':'audio','codec':'ac3','language':'zho','channels':6},{'type':'subtitle','codec':'subrip','language':'zho'}]})
   if p=='/api/torrent/start':

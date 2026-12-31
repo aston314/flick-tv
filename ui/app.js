@@ -6,8 +6,9 @@
   var state = { page: 'movies', libraryMode: 'continue', libraryType: 'all', libraryManage: false, librarySelection: {}, transferManage: false, transferSelection: {}, library: [], transfers: [], focused: 'nav-movies', pageScroll: {}, libraryScroll: {}, torrentInput: '', dialogReturnFocus: '', capabilities: {}, preferences: {}, downloaders: {}, downloaderSaving: false, downloaderQueue: [], downloaderStatus: '', dialog: false, busy: false, resolveGeneration: 0 };
   var stage = document.getElementById('stage'), content = document.getElementById('page-content'), dialog = document.getElementById('dialog-layer');
   var desktopHost = window.FlickDesktop === true, desktopLayout;
+  var sourceHold = null;
   var toastTimer, wheelTimer, libraryRequestRevision = 0, focusedNode = null, contentFocus = {}, interactionRevision = 0, sidebarEntry = null, sidebarCardFocus = {};
-  var scrollRegions = ['settings-pane', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
+  var scrollRegions = ['settings-pane', 'source-filter-options', 'source-resume-row', 'torrent-source-controls', 'torrent-source-scroll', 'nav-list', 'catalog-sources', 'catalog-platform-row', 'catalog-platform-tabs', 'catalog-cast-row', 'catalog-seasons', 'recommendation-row', 'collection-row', 'file-choices', 'source-action-scroll', 'menu-body', 'tv-home-rail', 'catalog-provider-rail', 'page-content'];
   function escape(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function tmdbArtworkURL(source) {
     return window.FlickMediaPresentation.tmdbImageURL(source,state.preferences.tmdbConnection);
@@ -44,7 +45,7 @@
   function request(path, method, payload, done) {
     var xhr = new XMLHttpRequest(), finished = false;
     function finish(error, value) { if (finished) return; finished = true; done(error, value); if(path.indexOf("/api/catalog/")===0&&path!=="/api/catalog/connection"&&path!=="/api/catalog/source-providers")refreshTMDBStatus(false); }
-    xhr.open(method || 'GET', path, true); xhr.timeout = path.indexOf('/api/player/smart-skip?') === 0 ? 5000 : path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
+    xhr.open(method || 'GET', path, true); xhr.timeout = path === '/api/torrent/media-info' ? 25000 : path === '/api/torrent/resolve' && payload && payload.purpose==='media-info' ? 18000 : path.indexOf('/api/player/smart-skip?') === 0 ? 5000 : path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
     if (payload != null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () {
       var value; try { value = JSON.parse(xhr.responseText); } catch (_) {}
@@ -920,6 +921,7 @@
     else layer.removeAttribute('aria-hidden');
   }
   function closeDialog(restoreFocus) {
+    if (state.sourceActions) { cancelSourceActionRequest(); state.sourceActions = null; dialog.classList.remove('source-action-layer'); }
     setSourceBackdropCovered(false);
     if (state.phoneInput) { phoneInput.close(); state.phoneInput = null; }
     if (state.libraryDeletePending) { closeLibraryDelete(); return; }
@@ -935,6 +937,141 @@
     state.dialogReturnFocus = '';
     if (!focus(target, modalScope() || content) && !focus('catalog-source-close', modalScope() || content) && !focus('torrent-input', content)) focusNav(state.page);
   }
+  // The card's normal click is unchanged. Long press or desktop context menu
+  // opens an optional action drawer; never starts a torrent playback reader.
+  function sourceActionCandidate(node) {
+    if (state.dialog || player.item || !catalog.sourceOpen || catalog.sourceSuspended || catalog.sourceMode !== 'torrent' || !node || !catalog.sourceLayer.contains(node)) return null;
+    while (node && node !== catalog.sourceLayer && !(node.hasAttribute && (node.hasAttribute('data-source') || node.hasAttribute('data-source-resume-index')))) node=node.parentNode;
+    if (!node || node===catalog.sourceLayer) return null;
+    var item;
+    if (node.hasAttribute('data-source')) item=catalog.visibleSources[Number(node.getAttribute('data-source'))];
+    else { var entry=(catalog.sourceResumeItems||[])[Number(node.getAttribute('data-source-resume-index'))]; item=entry&&entry.item; }
+    if (!item || !item.magnet) return null;
+    return {item:item, focus:node.getAttribute('data-focus'), node:node};
+  }
+  function cancelSourceActionRequest() {
+    var a=state.sourceActions;
+    if (!a) return;
+    a.revision += 1;
+    if(a.request&&a.request.abort)a.request.abort();
+    a.request=null;
+  }
+  function sourceDrawer(title,markup,actions,focusId) {
+    var a=state.sourceActions;
+    if(!a)return;
+    dialog.classList.add('source-action-layer');
+    dialog.hidden=false;
+    dialog.innerHTML='<section class="dialog-card source-action-drawer" role="dialog" aria-modal="true" aria-labelledby="source-action-title"><header class="source-action-header"><h2 id="source-action-title">'+escape(title)+'</h2><p class="source-action-name">'+escape(a.item.title||a.item.filename||'种子资源')+'</p></header><div class="source-action-scroll">'+markup+'</div><div class="dialog-actions">'+actions+'</div></section>';
+    var backButton=dialog.querySelector('[data-action="source-action-back"]');
+    if(backButton)backButton.onclick=sourceActionBack;
+    var close=dialog.querySelector('[data-action="source-action-close"]');
+    if(close)close.onclick=closeDialog;
+    focus(focusId,dialog);
+  }
+  function sourceActionBack() {
+    var a=state.sourceActions;
+    if(!a)return;
+    if(a.stage==='menu')closeDialog();
+    else if(a.stage==='info'&&a.files&&a.files.length>1)renderMediaFiles();
+    else renderSourceActions();
+  }
+  function renderSourceActions() {
+    cancelSourceActionRequest();
+    var a=state.sourceActions;
+    if(!a)return;a.stage='menu';
+    sourceDrawer('种子操作',
+      '<button class="player-button source-action-option focusable" data-focus="source-media-info" data-action="source-media-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>媒体信息<small>查看视频、音轨与内嵌字幕</small></span></button><p class="source-action-note">按需查询第三方媒体信息服务，仅发送种子哈希和文件编号。</p>',
+      button('source-action-close','关闭','source-action-close'),'source-media-info');
+    dialog.querySelector('[data-action="source-media-info"]').onclick=resolveMediaInfo;
+  }
+  function openSourceActions(candidate) {
+    if(!candidate||state.dialog||state.busy)return false;
+    state.dialogReturnFocus=candidate.focus; state.dialog=true;
+    state.sourceActions={item:candidate.item,focus:candidate.focus,revision:0,request:null,stage:'menu',files:null,hash:''};
+    setSourceBackdropCovered(true); renderSourceActions(); return true;
+  }
+  function mediaInfoLoading(message) {
+    sourceDrawer('媒体信息','<div class="source-info-loading" role="status" aria-live="polite"><div class="loading-spinner" aria-hidden="true"></div><strong>'+escape(message)+'</strong><p>可随时取消，不影响正常播放</p></div>',button('source-action-back','取消','source-action-back'),'source-action-back');
+  }
+  function mediaInfoError(message,retry) {
+    sourceDrawer('媒体信息','<div class="source-info-status" role="status"><strong>暂未获取到媒体信息</strong><p>'+escape(message||'请重试，不影响正常播放。')+'</p></div>',button('source-action-back','返回','source-action-back')+(retry?button('source-info-retry','重试','source-info-retry'):''),retry?'source-info-retry':'source-action-back');
+    var node=dialog.querySelector('[data-action="source-info-retry"]');if(node)node.onclick=retry;
+  }
+  function resolveMediaInfo() {
+    cancelSourceActionRequest();var a=state.sourceActions;if(!a)return;a.stage='resolve';a.files=null;
+    var revision=a.revision;mediaInfoLoading('正在识别种子文件…');
+    a.request=request('/api/torrent/resolve','POST',{input:a.item.magnet,purpose:'media-info'},function(error,resolved){
+      if(state.sourceActions!==a||a.revision!==revision)return;a.request=null;
+      if(error||!resolved||!resolved.infohash){mediaInfoError(error&&error.message,resolveMediaInfo);return;}
+      var expected=window.FlickSourceModel.hash(a.item);
+      if(expected&&/^[a-f0-9]{40}$/i.test(expected)&&String(resolved.infohash).toLowerCase()!==expected.toLowerCase()&&!state.capabilities.fixture){mediaInfoError('种子哈希与所选资源不一致。',resolveMediaInfo);return;}
+      a.hash=String(resolved.infohash);
+      a.files=(resolved.files||[]).filter(function(file){return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path||file.path||'')&&Number(file.index)>=0&&Math.floor(Number(file.index))===Number(file.index);});
+      if(!a.files.length){mediaInfoError('此种子没有可检查的视频文件。',null);return;}
+      if(a.files.length===1){queryMediaInfo(a.files[0]);return;}renderMediaFiles();
+    });
+  }
+  function renderMediaFiles() {
+    cancelSourceActionRequest();var a=state.sourceActions;if(!a||!a.files)return;a.stage='files';
+    sourceDrawer('选择检查的视频','<p class="source-action-note">合集中的文件可能具有不同的音轨和字幕。</p><div class="source-action-files">'+a.files.map(function(f,i){
+      return '<button class="player-button focusable source-action-file" data-focus="source-info-file-'+i+'" data-info-file="'+i+'"><span>'+escape(f.title||f.relative_path||f.path)+'</span><small>'+escape(bytes(f.length))+'</small></button>';
+    }).join('')+'</div>',button('source-action-back','返回','source-action-back'),'source-info-file-0');
+    Array.prototype.forEach.call(dialog.querySelectorAll('[data-info-file]'),function(n){n.onclick=function(){queryMediaInfo(a.files[Number(n.getAttribute('data-info-file'))]);};});
+  }
+  function mediaInfoLanguage(code) {
+    code=String(code||'').trim().toLowerCase();
+    var names={eng:'英语',en:'英语',chi:'中文',zho:'中文',cmn:'普通话',yue:'粤语',zh:'中文','zh-hans':'简体中文','zh-hant':'繁体中文',jpn:'日语',ja:'日语',kor:'韩语',ko:'韩语',fre:'法语',fra:'法语',fr:'法语',ger:'德语',deu:'德语',de:'德语',spa:'西班牙语',es:'西班牙语',rus:'俄语',ru:'俄语',hin:'印地语',tha:'泰语',por:'葡萄牙语',ita:'意大利语',ara:'阿拉伯语'};
+    if(!code||code==='und'||code==='zxx')return '未标注语言';
+    return names[code]||code.toUpperCase();
+  }
+  function mediaInfoRate(n) { n=Number(n)||0;return n>0?(n>=1000000?(n/1000000).toFixed(2)+' Mbps':Math.round(n/1000)+' kbps'):''; }
+  function mediaInfoCodec(v) { var code=String(v||'').toLowerCase();return ({h264:'H.264',hevc:'HEVC',av1:'AV1',vp8:'VP8',vp9:'VP9',ac3:'AC-3',eac3:'E-AC-3',truehd:'TrueHD',subrip:'SRT',ass:'ASS',hdmv_pgs_subtitle:'PGS',dvd_subtitle:'VobSub'})[code]||String(v||'未知格式').toUpperCase(); }
+  function renderMediaInfo(file,result) {
+    var a=state.sourceActions;if(!a)return;a.stage='info';var all=result.tracks||[];
+    var sections=[['video','视频'],['audio','音轨'],['subtitle','内嵌字幕']];
+    var name=file.title||file.relative_path||file.path||'视频文件';
+    var markup='<p class="source-info-file-name">'+escape(name)+'</p><p class="source-info-provenance">'+(result.cached?'已缓存 · ':'')+'第三方媒体信息 · 仅用于选源参考</p>'+sections.map(function(def){
+      var tracks=all.filter(function(t){return t.type===def[0];});
+      return '<section class="source-info-group"><h3>'+def[1]+'<span>'+tracks.length+'</span></h3>'+(!tracks.length?'<p class="source-info-empty">未检测到'+def[1]+'</p>':tracks.map(function(t,i){
+        var caption=t.type==='video'?mediaInfoCodec(t.codec):mediaInfoLanguage(t.language);
+        var parts=t.type==='video'?[t.width&&t.height?t.width+' × '+t.height:'',t.profile,t.transfer==='smpte2084'?'PQ':t.transfer==='arib-std-b67'?'HLG':'',mediaInfoRate(t.bitRate)]:[mediaInfoCodec(t.codec),t.channels?(t.channelLayout||t.channels+' 声道'):'',mediaInfoRate(t.bitRate),t.title];
+        return '<div class="source-info-track"><span class="source-info-index">'+(i+1)+'</span><span><strong>'+escape(caption)+'</strong><small>'+parts.filter(Boolean).map(escape).join(' · ')+'</small></span></div>';
+      }).join(''))+'</section>';
+    }).join('');
+    sourceDrawer('媒体信息',markup,button('source-action-back','返回','source-action-back'),'source-action-back');
+    var region=dialog.querySelector('.source-action-scroll');
+    if(region&&region.scrollHeight>region.clientHeight){region.setAttribute('role','region');region.setAttribute('aria-label','媒体信息详情');var footer=dialog.querySelector('.dialog-actions'),hint=document.createElement('span');hint.className='source-info-scroll-hint';hint.textContent=desktopHost?'滚动查看详情':'上下键滚动查看';footer.insertBefore(hint,footer.firstChild);}
+  }
+  function queryMediaInfo(file) {
+    cancelSourceActionRequest();var a=state.sourceActions;if(!a)return;a.stage='info';
+    var revision=a.revision;mediaInfoLoading('正在检查媒体信息…');
+    a.request=request('/api/torrent/media-info','POST',{hash:a.hash,index:Number(file.index)},function(error,result){
+      if(state.sourceActions!==a||a.revision!==revision)return;a.request=null;
+      if(error||!result||!Array.isArray(result.tracks)||!result.tracks.length){mediaInfoError(error&&error.message,function(){queryMediaInfo(file);});return;}
+      renderMediaInfo(file,result);
+    });
+  }
+  function cancelSourceHold() { if(sourceHold){window.clearTimeout(sourceHold.timer);sourceHold.cancelled=true;} }
+  function selectKey(down,repeat) {
+    if(!down){if(!sourceHold)return true;var hold=sourceHold;sourceHold=null;window.clearTimeout(hold.timer);
+      var selected=sourceActionCandidate(document.activeElement);
+      if(!hold.opened&&!hold.cancelled&&selected&&selected.focus===hold.focus)key(23);
+      return true;}
+    if(sourceHold)return true;
+    var candidate=sourceActionCandidate(document.activeElement);
+    if(!candidate){if(!repeat)key(23);return true;}
+    if(repeat)return true;
+    var h={focus:candidate.focus,opened:false,cancelled:false,timer:0};sourceHold=h;
+    h.timer=window.setTimeout(function(){
+      if(sourceHold!==h||h.cancelled)return;var selected=sourceActionCandidate(document.activeElement);
+      if(selected&&selected.focus===h.focus)h.opened=openSourceActions(selected);
+    },600);
+    return true;
+  }
+  window.FlickTVSelectKey=selectKey;
+  window.FlickTVSelectCancel=function(){cancelSourceHold();sourceHold=null;};
+  document.addEventListener('contextmenu',function(event){var selected=sourceActionCandidate(event.target);if(selected){cancelSourceHold();event.preventDefault();openSourceActions(selected);}});
+  document.addEventListener('visibilitychange',function(){if(document.hidden){window.FlickTVSelectCancel();if(state.sourceActions)closeDialog();}});
   function preparePlayback(item, queue, ready, returnTarget) {
     if (state.capabilities.fixture && !state.capabilities.torrentSidecar) { ready(); return; }
     var resumeAt = state.preferences.resume ? window.FlickPlayerModel.resume(Number(item.position)||0,Number(item.duration)||0,item.completed) : 0;
@@ -1599,6 +1736,16 @@
     return true;
   }
   function moveDialog(current, direction) {
+    if(state.sourceActions){
+      var region=dialog.querySelector('.source-action-scroll');
+      if(region && region.querySelector('.source-info-group') && (direction==='up'||direction==='down')){
+        var step=Math.max(50,region.clientHeight*0.65);
+        region.scrollTop+=direction==='down'?step:-step;return true;
+      }
+      var available=focusables(dialog);
+      if(direction==='up'||direction==='down')return focusAdjacent(available,current,direction)||true;
+      return true;
+    }
     if (moveFileChoices(current, direction)) return true;
     var actions = dialog.querySelector('.dialog-actions');
     if (!actions) return true;
@@ -1631,6 +1778,7 @@
     return moved || true;
   }
   function key(code) {
+    if(code!==23&&code!==66)cancelSourceHold();
     if (code === 23 || code === 66 || code === 32) interactionRevision += 1;
     if (player.item && player.key(code)) return true;
     var node = document.activeElement;
@@ -1645,6 +1793,7 @@
   }
   function back() {
     sidebarEntry=null;interactionRevision += 1;
+    if (state.sourceActions) { cancelSourceHold(); sourceActionBack(); return true; }
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
     if (catalog.back()) return true;
@@ -1673,7 +1822,12 @@
   document.addEventListener('focusout', function () { window.setTimeout(syncTextEditing, 0); });
   window.FlickTVKey = key; window.FlickTVBack = back;
   window.MingmingTVKey = key; window.MingmingTVBack = back;
+  document.addEventListener('keyup',function(event){
+    if((event.key==='Enter'||event.keyCode===13)&&sourceHold){event.preventDefault();selectKey(false,false);}
+  });
   document.addEventListener('keydown', function (event) {
+    if((event.key==='Enter'||event.keyCode===13)&&(sourceHold||sourceActionCandidate(document.activeElement))){event.preventDefault();selectKey(true,!!event.repeat);return;}
+    if((event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))&&sourceActionCandidate(document.activeElement)){event.preventDefault();openSourceActions(sourceActionCandidate(document.activeElement));return;}
     var scope = modalScope();
     if (scope && event.key === 'Tab') {
       var choices = focusables(scope), index = choices.indexOf(document.activeElement);

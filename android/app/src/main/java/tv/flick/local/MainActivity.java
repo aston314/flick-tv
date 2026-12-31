@@ -81,6 +81,7 @@ public final class MainActivity extends Activity {
     private volatile boolean textEditing;
     private volatile boolean selectFocused;
     private int capturedVolumeKey;
+    private boolean capturedSelectKey;
 
     private final Runnable warmWebView = () -> {
         if (destroyed || !resumed || !waitingForCore || web != null || preparedWeb != null) return;
@@ -511,6 +512,20 @@ public final class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (startup != null && startup.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(event);
         int key = event.getKeyCode();
+        // Seed cards distinguish a short OK press from a held press in the
+        // shared page router. Do not emit a normal click on the first down.
+        if (web != null && key == KeyEvent.KEYCODE_DPAD_CENTER) {
+            if (event.getAction() == KeyEvent.ACTION_UP && capturedSelectKey) {
+                capturedSelectKey = false;
+                web.evaluateJavascript("window.FlickTVSelectKey&&window.FlickTVSelectKey(false,false)", null);
+                return true;
+            }
+            if (event.getAction() == KeyEvent.ACTION_DOWN && (capturedSelectKey || (!textEditing && !selectFocused))) {
+                capturedSelectKey = true;
+                web.evaluateJavascript("window.FlickTVSelectKey&&window.FlickTVSelectKey(true," + (event.getRepeatCount() > 0) + ")", null);
+                return true;
+            }
+        }
         if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
             boolean media3Active = nativePlayer != null && nativePlayer.isMedia3Active();
             boolean audioTrackKnown = nativePlayer != null && nativePlayer.isAudioTrackKnown();
@@ -603,6 +618,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         capturedVolumeKey = 0;
+        capturedSelectKey = false;
+        if (web != null) web.evaluateJavascript("window.FlickTVSelectCancel&&window.FlickTVSelectCancel()", null);
         if (web != null) web.evaluateJavascript("window.FlickPhoneInputCancel&&window.FlickPhoneInputCancel()", null);
         if (nativePlayer != null) nativePlayer.pause();
         super.onStop();

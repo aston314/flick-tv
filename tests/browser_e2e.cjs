@@ -73,6 +73,46 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const select = async sel => {await focus(sel);await key(23);};
   const active = () => ev('document.activeElement.getAttribute("data-focus")');
+  async function checkSourceMediaDrawer(name){
+    const selector='[data-focus="catalog-source-'+(desktop?'b':'a').repeat(40)+'"]';
+    await wait('!!document.querySelector('+JSON.stringify(selector)+')');
+    const before=await metrics();
+    await focus(selector);
+    const sourceFocus=await active();
+    if(desktop)await ev('document.activeElement.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2}))');
+    else {await ev('window.FlickTVSelectKey(true,false)');await sleep(700);await ev('window.FlickTVSelectKey(false,false)');}
+    await wait('!!document.querySelector(".source-action-drawer")');
+    assert.equal(await active(),'source-media-info');
+    assert.equal((await metrics()).resolveCalls,before.resolveCalls,'menu itself must not resolve');
+    assert.equal((await metrics()).startCalls,before.startCalls,'held OK must not start playback');
+    const drawer=await ev('(()=>{const r=document.querySelector(".source-action-drawer").getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};})()');
+    assert.ok(drawer.left>0&&drawer.right<=await ev('window.innerWidth')+1&&drawer.top>=0&&drawer.bottom<=await ev('window.innerHeight')+1,JSON.stringify(drawer));
+    await snap(name+'-menu');
+    await select('[data-focus="source-media-info"]');
+    await wait('!!document.querySelector("[data-info-file]")');
+    assert.equal(await active(),'source-info-file-0');
+    await control({mediaInfoFail:true});
+    await key(23);
+    await wait('!!document.querySelector(".source-info-loading .loading-spinner")');
+    await snap(name+'-loading');
+    await wait('!!document.querySelector("[data-focus=source-info-retry]")');
+    assert.equal(await active(),'source-info-retry');
+    await control({mediaInfoFail:false});
+    await key(23);
+    await wait('document.querySelectorAll(".source-info-track").length===4');
+    assert.ok(await ev('document.querySelector(".source-action-drawer").textContent.includes("1920 × 1080")&&document.querySelector(".source-action-drawer").textContent.includes("英语")&&document.querySelector(".source-action-drawer").textContent.includes("中文")'));
+    await snap(name+'-result');
+    assert.equal(await active(),'source-action-back','read-only info must not have a giant focus ring');
+    if(await ev('(()=>{const p=document.querySelector(".source-action-scroll");return p.scrollHeight>p.clientHeight;})()')){
+      await key(20);assert.ok(await ev('document.querySelector(".source-action-scroll").scrollTop>0'));await key(19);
+      assert.equal(await active(),'source-action-back');
+    }
+
+    await back();assert.equal(await active(),'source-info-file-0');
+    await back();assert.equal(await active(),'source-media-info');
+    await back();assert.equal(await active(),sourceFocus);
+    const after=await metrics();assert.equal(after.startCalls,before.startCalls);assert.equal(after.mediaInfoCalls,before.mediaInfoCalls+2);
+  }
   async function checkChoiceMarks(){
     const rows=await ev(`(()=>Array.from(document.querySelectorAll('.settings-option')).filter(n=>n.getBoundingClientRect().width>0).map(n=>{
       const b=n.getBoundingClientRect(),c=n.querySelector('.selection-copy').getBoundingClientRect(),m=n.querySelector('.selection-check'),r=m.getBoundingClientRect();
@@ -608,6 +648,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await select('[data-page="movies"]');await wait('document.querySelectorAll(".catalog-grid .catalog-card").length===20');
       await select('.catalog-grid .catalog-card:first-child');await wait('!!document.querySelector("[data-focus=catalog-find]")');
       await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
+      await checkSourceMediaDrawer('desktop-media-info');
       await select('.source-card');await wait('!!document.querySelector(".file-choices")');
       assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-source-dialog")).filter'),'blur(3px)');
       assert.equal(await ev('getComputedStyle(document.querySelector("#dialog-layer .dialog-card")).filter'),'none');
@@ -829,6 +870,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await ev('document.querySelector("[data-source-filter=quality]").getAttribute("aria-pressed")'),'true');
     await select('[data-focus="source-reset"]');
     await wait('document.querySelectorAll(".source-card").length>15');
+    await checkSourceMediaDrawer('tv-media-info');
     assert.match(await ev('document.querySelector(".source-resume-episode").textContent'),/第2季.*第7集/);
     await focus('.source-resume-item'); await key(20);
     assert.match(await active(),/^catalog-source-/);

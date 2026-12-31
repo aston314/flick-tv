@@ -38,6 +38,7 @@ type Server struct {
 	phoneInput              phoneInputService
 	desktopMedia            *desktopMedia
 	updates                 updateService
+	mediaInfo               torrentMediaInfoService
 }
 
 func New(cfg product.Config, instance string, fixture bool, transferURL string) *Server {
@@ -115,6 +116,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.removeTorrents(w, r)
 	case r.URL.Path == "/api/capabilities":
 		s.capabilities(w)
+	case r.URL.Path == "/api/torrent/media-info":
+		s.torrentMediaInfo(w, r)
 	case r.URL.Path == "/api/torrent/resolve":
 		if s.fixture && s.transfer == "" {
 			s.fixtureTorrent(w, r, false)

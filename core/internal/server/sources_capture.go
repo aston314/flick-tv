@@ -49,7 +49,11 @@ func cleanCaptureName(name string) string {
 		words := knabenWords.FindAllString(strings.ToUpper(prefix), -1)
 		if len(words) > 0 {
 			last := words[len(words)-1]
-			if (last == "HD" || last == "DVD" || last == "TELE") && captureType(last+name[suffix[0]+1:]) != "" {
+			ending := strings.ToUpper(name[suffix[0]+1:])
+			// Keep known hyphenated release tags intact, including digital
+			// conflicts: Blu-Ray and DVD-Rip must not be mistaken for groups.
+			if (last == "HD" || last == "DVD" || last == "TELE") && captureType(last+ending) != "" ||
+				last == "BLU" && ending == "RAY" || last == "DVD" && ending == "RIP" || last == "WEB" && (ending == "DL" || ending == "RIP") {
 				return name
 			}
 		}

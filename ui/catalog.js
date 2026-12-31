@@ -429,7 +429,7 @@
       var provider = name === 'provider';
       var before = '<span class="catalog-provider-edge catalog-provider-before" aria-hidden="true"><svg viewBox="0 0 18 24"><path d="m11 6-6 6 6 6"/></svg></span>';
       var after = '<span class="catalog-provider-edge catalog-provider-after" aria-hidden="true"><svg viewBox="0 0 18 24"><path d="m7 6 6 6-6 6"/></svg></span>';
-      return '<div class="catalog-filter-row' + (provider ? ' catalog-provider-row' : '') + '" data-filter-row="' + name + '" role="group" aria-label="' + label + '">' + (provider ? before : '') + '<div class="catalog-filter-choices' + (provider ? ' catalog-provider-rail' : '') + '">' + choices.map(function (choice) {
+      return '<div class="catalog-filter-row' + (provider ? ' catalog-provider-row' : choices.length >= 8 ? ' catalog-dense-category-row' : '') + '" data-filter-row="' + name + '" role="group" aria-label="' + label + '">' + (provider ? before : '') + '<div class="catalog-filter-choices' + (provider ? ' catalog-provider-rail' : '') + '">' + choices.map(function (choice) {
         var value = choice.id || choice[0], text = choice.label || choice[1], key = attribute === 'provider' ? 'provider' : 'category';
         return self.button('catalog-' + key + '-' + value, text, 'data-' + key + '="' + value + '" aria-pressed="' + (!v.query && selected === value) + '"');
       }).join('') + '</div>' + (provider ? after : '') + '</div>';

@@ -21,7 +21,7 @@
   --detail-gutter: var(--content-gutter);
   --control-radius: 1rem;
   --control-font-size: 18px;
-  --category-font-size: 19.25px;
+  --category-font-size: 22px;
   --control-height: 50px;
   --control-icon-size: 24px;
   --control-gap: 10px;
@@ -508,6 +508,10 @@ html.native-playing, html.native-playing body, .native-playing .app-shell { back
 .catalog-filter-choices .catalog-button { position: relative; min-height: 48px; margin: 0 12px 12px 0; padding: 9px 16px; border-color: transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--category-font-size); font-weight: 600; }
 .catalog-filter-choices .catalog-button[aria-pressed="true"] { color: var(--text); border-color: transparent; background: transparent; }
 .catalog-filter-choices .catalog-button[aria-pressed="true"]::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--cyan); pointer-events: none; }
+/* Dense second-tier provider genres have eight or more labels. Give the
+   larger text horizontal room without creating an extra TV toolbar row. */
+.catalog-dense-category-row .catalog-filter-choices .catalog-button { padding-left:10px; padding-right:10px; }
+.catalog-dense-category-row .catalog-filter-choices .catalog-button[aria-pressed="true"]::after { left:10px; right:10px; }
 .catalog-filter-choices .catalog-button.focusable:focus,
 .catalog-filter-choices .catalog-button.focusable.is-focused { color: var(--text); }
 /* Platform buttons align with the heading at scroll start. The leading

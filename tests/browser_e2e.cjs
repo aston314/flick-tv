@@ -178,19 +178,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.equal(tab.bg,'rgba(0, 0, 0, 0)',JSON.stringify(tab));
       assert.ok(tab.borderWidth===0||tab.border==='rgba(0, 0, 0, 0)',JSON.stringify(tab));
       assert.ok(tab.radius<20,JSON.stringify(tab));
-      assert.equal(tab.font,desktop?15:19.25,JSON.stringify(tab));
+      assert.equal(tab.font,desktop?16:22,JSON.stringify(tab));
       assert.equal(tab.weight,'600',JSON.stringify(tab));
       assert.equal(tab.layoutHeight,selector==='.library-tab'?(desktop?36:50):selector==='.library-type-button'?(desktop?34:44):(desktop?34:48),JSON.stringify(tab));
       if(tab.selected){assert.equal(tab.lineColor,'rgb(113, 217, 233)');assert.equal(tab.lineHeight,desktop?2:3);}
     }
-    // Compare row height to the v0.1.27 typography in the same live DOM.
+    // Compare row height to the v0.1.28 typography in the same live DOM.
     // The new visual weight must not push the result/card grid downward.
     const rowHeights=await ev(`(()=>{const tabs=[...document.querySelectorAll(${JSON.stringify(selector)})],row=tabs[0].parentElement,
       old=tabs.map(e=>e.getAttribute('style')),scrollLeft=row.scrollLeft,scrollTop=row.scrollTop,height=()=>[row.offsetHeight,row.parentElement.offsetHeight],after=height();
-      tabs.forEach(e=>{e.style.fontSize='${desktop?14:18}px';e.style.fontWeight='${selector==='.library-tab'?600:400}';});
+      tabs.forEach(e=>{e.style.fontSize='${desktop?15:19.25}px';if(row.parentElement.classList.contains('catalog-dense-category-row')||(${desktop}&&row.parentElement.getAttribute('data-filter-row')==='category')){e.style.paddingLeft='${desktop?12:16}px';e.style.paddingRight='${desktop?12:16}px';}});
       const before=height();tabs.forEach((e,i)=>old[i]===null?e.removeAttribute('style'):e.setAttribute('style',old[i]));
       row.scrollLeft=scrollLeft;row.scrollTop=scrollTop;return {before,after};})()`);
-    assert.deepEqual(rowHeights.after,rowHeights.before,'larger category type must not grow the navigation row: '+JSON.stringify(rowHeights));
+    assert.deepEqual(rowHeights.after,rowHeights.before,'larger category type must preserve navigation row height: '+JSON.stringify(rowHeights));
     if(selector==='.library-tab'){
       const group=await ev('(()=>{const s=getComputedStyle(document.querySelector(".library-switch"));return [s.backgroundColor,s.borderColor];})()');
       assert.deepEqual(group,['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)']);
@@ -473,7 +473,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.equal(await ev('getComputedStyle(document.querySelector(".catalog-grid .catalog-card:first-child .catalog-poster")).boxShadow'),'none');
     }
     assert.ok(await ev('Math.abs(document.querySelector(".catalog-filter-row .catalog-button").getBoundingClientRect().left-document.querySelector(".page-heading h1").getBoundingClientRect().left)<1.5'),'movie filter alignment unchanged');
-    await checkSearchRing('movie-search-focus');await focus('.catalog-grid .catalog-card:nth-child(2)');
+    await checkSearchRing('movie-search-focus');
+    // Reproduce the reported screen: 高分 remains selected while 今日热门
+    // has the remote/keyboard focus. Selection and focus must not conflate.
+    await focus('[data-focus="catalog-category-trending"]');
+    await key(22);await key(22);await key(22);
+    assert.equal(await active(),'catalog-category-top_rated');await key(23);
+    await wait('document.querySelector("[data-focus=catalog-category-top_rated]").getAttribute("aria-pressed")==="true"&&!!document.querySelector(".catalog-grid .catalog-card")');
+    await key(21);await key(21);await key(21);
+    assert.equal(await active(),'catalog-category-trending');
+    await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','movie-top-rated-trending-focus');
+    assert.equal(await active(),'catalog-category-trending');
+    await key(23);
+    await wait('document.querySelector("[data-focus=catalog-category-trending]").getAttribute("aria-pressed")==="true"&&!!document.querySelector(".catalog-grid .catalog-card")');
+    await focus('.catalog-grid .catalog-card:nth-child(2)');
     if(desktop){
       assert.equal(await ev('window.FlickDesktop&&document.documentElement.classList.contains("desktop-host")'),true);
       const checkDesktopSearch=async()=>{
@@ -534,6 +547,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await wait('document.querySelector("[data-provider=netflix]").getAttribute("aria-pressed")==="true"&&!!document.querySelector("[data-filter-row=category] .catalog-button[aria-pressed=true]")');
       await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','desktop-netflix-platform');
       await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','desktop-netflix-category');
+      await resize(600,500);
+      for(const provider of ['tencent','iqiyi','youku','mango','bilibili']){
+        await select('[data-provider="'+provider+'"]');
+        await wait('document.querySelector("[data-provider='+provider+']").getAttribute("aria-pressed")==="true"');
+        await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','desktop-dense-'+provider);
+      }
+      await resize(800,450);
       await select('[data-provider="home"]');
       await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
       await snap('desktop-tv-small');await resize(1920,1080);await snap('desktop-tv-wide');
@@ -785,6 +805,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector("[data-provider=netflix]").getAttribute("aria-pressed")==="true"&&!!document.querySelector(".catalog-grid .catalog-card")');
     await checkUnderlineTabs('[data-filter-row=provider] .catalog-button','aria-pressed','netflix-platform');
     await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','netflix-category');
+    for(const provider of ['tencent','iqiyi','youku','mango','bilibili']){
+      await select('[data-provider="'+provider+'"]');
+      await wait('document.querySelector("[data-provider='+provider+']").getAttribute("aria-pressed")==="true"');
+      await checkUnderlineTabs('[data-filter-row=category] .catalog-button','aria-pressed','dense-'+provider);
+    }
     await back();await wait('!!document.querySelector(".tv-home-rail .catalog-card")');
     await ev('window.FlickTVApp.getPlatform=()=> "android"');
     await select('.tv-home-rail [data-tmdb-id="42"]');await wait('document.querySelectorAll(".catalog-episode-grid [data-episode]").length>5');await checkDetailBackdrop('tv-backdrop',true);

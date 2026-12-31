@@ -105,7 +105,7 @@ func TestKnabenProviderReusesTrustedTMDBDetailAndIndependentCache(t *testing.T) 
 		case "/knaben":
 			knaben.Add(1)
 			q := r.URL.Query()
-			if (q.Get("q") != "Open Test" && q.Get("q") != "Open Test Extended") || q.Get("c") != "3000000" || q.Get("s") != "150" || q.Get("o") != "seeders" || !q.Has("dead") {
+			if (q.Get("q") != "Open Test 2025" && q.Get("q") != "Open Test Extended 2025") || q.Get("c") != "3000000" || q.Get("s") != "150" || q.Get("o") != "seeders" || !q.Has("dead") {
 				t.Error("unsafe query", r.URL.RawQuery)
 			}
 			writeJSON(w, 200, map[string]interface{}{"total": map[string]interface{}{"value": 3, "relation": "eq"}, "hits": []map[string]interface{}{
@@ -167,7 +167,11 @@ func TestKnabenProviderReusesTrustedTMDBDetailAndIndependentCache(t *testing.T) 
 
 func TestKnabenTVPartialSearchAndDuplicateConflict(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("q") == "Alias" {
+		q := r.URL.Query().Get("q")
+		if q != "Open Test" && q != "Alias" {
+			t.Errorf("TV keywords must remain unchanged, got %q", q)
+		}
+		if q == "Alias" {
 			http.Error(w, "synthetic failure", http.StatusBadRequest)
 			return
 		}
@@ -232,5 +236,32 @@ func TestKnabenProxyFirstAndBoundedDirectFallback(t *testing.T) {
 				t.Fatal("cancelled search issued a new request")
 			}
 		})
+	}
+}
+
+func TestKnabenMovieQueryIncludesTMDBYearWithoutChangingOfficialAlias(t *testing.T) {
+	queries := make(chan string, 8)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries <- r.URL.Query().Get("q")
+		writeJSON(w, 200, map[string]interface{}{"total": map[string]interface{}{"value": 1, "relation": "eq"}, "hits": []map[string]interface{}{{"hash": testHashA, "title": "1917 2019 1080p", "categoryId": []int{3000000}}}})
+	}))
+	defer up.Close()
+	service := newSourceService()
+	service.knaben = up.URL
+	service.knabenProxy = ""
+	movie := knabenTitle{OriginalTitle: "1917", Title: "一九一七", ReleaseDate: "2019-12-25"}
+	result, _, _, err := service.knabenChoices(context.Background(), "movie", movie)
+	if err != nil || len(result) != 1 {
+		t.Fatalf("strict title matching no longer works: %v %v", result, err)
+	}
+	if len(queries) != 2 {
+		t.Fatalf("expected two queries, got %d", len(queries))
+	}
+	if first, second := <-queries, <-queries; first != "1917 2019" || second != "一九一七 2019" {
+		t.Fatalf("movie query or aliases changed: %q, %q", first, second)
+	}
+	movie.ReleaseDate = ""
+	if _, _, _, err = service.knabenChoices(context.Background(), "movie", movie); err == nil || len(queries) != 0 {
+		t.Fatal("missing TMDB year must not issue an unbounded film search")
 	}
 }

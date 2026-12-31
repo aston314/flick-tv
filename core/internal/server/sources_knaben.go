@@ -358,7 +358,14 @@ func (s *sourceService) knabenChoices(ctx context.Context, kind string, title kn
 			lastError = ctx.Err()
 			break
 		}
-		params := url.Values{"q": {name}, "c": {strconv.Itoa(knabenCategory(kind))}, "o": {"seeders"}, "d": {"desc"}, "s": {strconv.Itoa(knabenPageSize)}, "dead": {""}}
+		// Movie results already require the confirmed TMDB release year immediately
+		// after an official title. Include it in Knaben's actual search term too,
+		// so similarly named remakes do not consume the bounded result page.
+		query := name
+		if kind == "movie" {
+			query += " " + year
+		}
+		params := url.Values{"q": {query}, "c": {strconv.Itoa(knabenCategory(kind))}, "o": {"seeders"}, "d": {"desc"}, "s": {strconv.Itoa(knabenPageSize)}, "dead": {""}}
 		payload, err := s.knabenSearch(ctx, params)
 		if err != nil {
 			lastError = err

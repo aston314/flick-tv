@@ -186,7 +186,7 @@ func TestKnabenTVSingleSearchAndDuplicateConflict(t *testing.T) {
 	title := knabenTitle{OriginalName: "Open Test", Name: "Alias", FirstAirDate: "2025-01-01"}
 	items, message, err := s.knabenChoices(context.Background(), "tv", title, "Open Test")
 	if err != nil || message == "" || len(items) != 1 || items[0].Hash != testHashB || !items[0].Pack || items[0].Season != 1 {
-		t.Fatal(items, partial, message, err)
+		t.Fatal(items, message, err)
 	}
 }
 

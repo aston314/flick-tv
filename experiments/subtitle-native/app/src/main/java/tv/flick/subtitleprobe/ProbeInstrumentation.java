@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicReference;
     private interface Position {double get();}
     private static double waitPosition(Position p,double min,long timeoutMs){long end=SystemClock.elapsedRealtime()+timeoutMs;double last=-1;while(SystemClock.elapsedRealtime()<end){last=p.get();if(last>=min)return last;SystemClock.sleep(50);}throw new IllegalStateException("playback position timeout target="+min+", got="+last);}
     private void measured(Position p,double endSec,JSONObject j) throws Exception {
-        double start=waitPosition(p,.35,30000); long wall0=SystemClock.elapsedRealtime(), cpu0=cpu();int initial=Debug.getPss(), peak=initial;
+        double start=waitPosition(p,.35,30000); long wall0=SystemClock.elapsedRealtime(), cpu0=cpu();long initial=Debug.getPss(), peak=initial;
         double prev=start; int stalled=0;long next=0;JSONArray observations=new JSONArray();
         while(true){
             double at=p.get(); long elapsed=SystemClock.elapsedRealtime()-wall0;
@@ -71,7 +71,7 @@ import java.util.concurrent.atomic.AtomicReference;
             if(at>=endSec)break;
             if(at-prev<.02&&elapsed>1000)stalled++;
             prev=at;
-            if(elapsed>=next){int pss=Debug.getPss();peak=Math.max(peak,pss);JSONObject one=new JSONObject();one.put("wallMs",elapsed);one.put("position",at);one.put("pssKiB",pss);observations.put(one);next=elapsed+5000;}
+            if(elapsed>=next){long pss=Debug.getPss();peak=Math.max(peak,pss);JSONObject one=new JSONObject();one.put("wallMs",elapsed);one.put("position",at);one.put("pssKiB",pss);observations.put(one);next=elapsed+5000;}
             SystemClock.sleep(200);
         }
         j.put("startMediaSec",start);j.put("endMediaSec",p.get());j.put("wallMs",SystemClock.elapsedRealtime()-wall0);j.put("cpuMs",cpu()-cpu0);j.put("pssStartKiB",initial);j.put("pssPeakKiB",peak);j.put("pssEndKiB",Debug.getPss());j.put("stallSamples200ms",stalled);j.put("observations",observations);

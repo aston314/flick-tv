@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import plistlib
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +16,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class StableReleaseTest(unittest.TestCase):
+    def test_release_version_metadata_matches_product_manifest(self):
+        product = json.loads((ROOT / "app.json").read_text())
+        version = product["versionName"]
+        plist = plistlib.loads((ROOT / "desktop/resources/darwin/Info.plist").read_bytes())
+        self.assertEqual(plist["CFBundleIdentifier"], product["applicationId"] + ".desktop")
+        self.assertEqual(plist["CFBundleShortVersionString"], version)
+        self.assertEqual(str(plist["CFBundleVersion"]), str(product["desktopVersionCode"]))
+        wails = json.loads((ROOT / "desktop/wails.json").read_text())
+        self.assertEqual(wails["info"]["productVersion"], version)
+        android = ET.parse(ROOT / "android/app/src/main/res/values/strings.xml")
+        self.assertEqual(android.find("string[@name='app_version']").text, version)
+        self.assertIn(f'class="startup-version">版本 {version}<', (ROOT / "ui/index.html").read_text())
+        self.assertIn(f'VersionName: "{version} (预览测试)"', (ROOT / "core/internal/server/updates.go").read_text())
+        self.assertIn(f"docs/releases/{version}-release.md", (ROOT / "README.md").read_text())
+        for suffix in ("preview", "release"):
+            self.assertTrue((ROOT / "docs/releases" / f"{version}-{suffix}.md").read_text().strip())
+
     def test_packages_only_the_verified_signed_arm_apk(self):
         product = json.loads((ROOT / "app.json").read_text())
         self.assertEqual(product["abis"], ["arm64-v8a", "armeabi-v7a"])

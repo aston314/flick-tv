@@ -1,0 +1,5 @@
+.gradle/
+**/build/
+app/src/main/assets/*.m4a
+app/src/main/java/is/xyz/mpv/
+cues.json

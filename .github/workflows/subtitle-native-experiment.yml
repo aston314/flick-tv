@@ -1,0 +1,63 @@
+name: Isolated native subtitle audio probe (not a release)
+on:
+  push:
+    branches: ['experiment/subtitle-native-20270101']
+permissions:
+  contents: read
+concurrency:
+  group: flick-subtitle-probe-only
+  cancel-in-progress: true
+jobs:
+  native-experiment:
+    if: github.ref == 'refs/heads/experiment/subtitle-native-20270101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.10.2'
+      - name: Install SDK and generate original audio fixture
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python3 experiments/subtitle-native/generate_fixture.py
+      - name: Fetch the same pinned Android MPV JNI and build isolated probe
+        run: |
+          FLICK_TV_ABIS=x86_64 ./scripts/fetch_mpv_android.sh
+          mkdir -p experiments/subtitle-native/app/src/main/java/is/xyz/mpv
+          cp android/app/src/main/java/is/xyz/mpv/MPVLib.java experiments/subtitle-native/app/src/main/java/is/xyz/mpv/
+          gradle -p experiments/subtitle-native assembleDebug
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging experiments/subtitle-native/app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='tv.flick.subtitleprobe'"
+          unzip -Z1 experiments/subtitle-native/app/build/outputs/apk/debug/app-debug.apk | grep 'lib/x86_64/libmpv.so'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 6 actual PCM decode, media PTS, lifecycle, CPU and PSS
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 23
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio
+          script: bash experiments/subtitle-native/run_emulator.sh
+      - name: Preserve validation text only (no APK or release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-subtitle-probe-report
+          path: experiments/subtitle-native/reports/
+          if-no-files-found: ignore
+          retention-days: 3

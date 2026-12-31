@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'tv.flick.subtitleprobe'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'tv.flick.subtitleprobe'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName 'experiment-only'
+        ndk { abiFilters 'x86_64' }
+    }
+    packaging { jniLibs { useLegacyPackaging=true } }
+    // Copy the same pinned JNI bridge and libraries from the parent repository in CI.
+    sourceSets.main.jniLibs.srcDir '../../../android/app/src/main/jniLibs'
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.9.4'
+}

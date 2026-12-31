@@ -10,7 +10,7 @@ concurrency:
 jobs:
   native-experiment:
     if: github.ref == 'refs/heads/experiment/subtitle-native-20270101'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -27,8 +27,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y espeak-ng ffmpeg
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          sdkmanager_path="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager_path" ]; then sdkmanager_path="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"; fi
+          test -x "$sdkmanager_path"
+          echo "$(dirname "$sdkmanager_path")" >> "$GITHUB_PATH"
+          yes | "$sdkmanager_path" --licenses >/dev/null || true
+          "$sdkmanager_path" 'platforms;android-35' 'build-tools;35.0.0'
           python3 experiments/subtitle-native/generate_fixture.py
       - name: Fetch the same pinned Android MPV JNI and build isolated probe
         run: |

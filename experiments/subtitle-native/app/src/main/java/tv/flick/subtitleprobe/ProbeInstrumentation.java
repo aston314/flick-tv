@@ -139,10 +139,10 @@ import java.util.concurrent.atomic.AtomicReference;
             if(probe)setOption("af",filter(probeFile));MPVLib.init();mpvInitialized=true;MPVLib.addObserver(observer);MPVLib.command(new String[]{"loadfile",a.getAbsolutePath(),"replace"});
         });
         if("lifecycle".equals(mode)){
-            waitPosition(this::mpvPosition,5,30000);long oldBytes=probeFile.length();
-            MPVLib.setPropertyString("af","");File seekFile=new File(reportDir,"seek.txt");
+            waitPosition(this::mpvPosition,5,30000);
+            MPVLib.setPropertyString("af","");SystemClock.sleep(200);long oldBytes=probeFile.length();File seekFile=new File(reportDir,"seek.txt");
             MPVLib.command(new String[]{"seek","35","absolute+exact"});waitPosition(this::mpvPosition,35,15000);MPVLib.setPropertyString("af",filter(seekFile));waitPosition(this::mpvPosition,39,25000);
-            long seekBytes=seekFile.length();MPVLib.setPropertyString("af","");File nextFile=new File(reportDir,"next.txt");mpvLoaded=false;
+            MPVLib.setPropertyString("af","");SystemClock.sleep(200);long seekBytes=seekFile.length();File nextFile=new File(reportDir,"next.txt");mpvLoaded=false;
             MPVLib.command(new String[]{"loadfile",b.getAbsolutePath(),"replace"});long until=SystemClock.elapsedRealtime()+20000;while((!mpvLoaded||mpvPosition()>2)&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(50);
             MPVLib.setPropertyString("af",filter(nextFile));waitPosition(this::mpvPosition,4,25000);
             j.put("oldBytes",oldBytes).put("oldBytesAfter",probeFile.length()).put("seekBytes",seekBytes).put("seekBytesAfter",seekFile.length()).put("nextBytes",nextFile.length()).put("nextPosition",mpvPosition());

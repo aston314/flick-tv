@@ -66,7 +66,10 @@ public final class CoreService extends Service {
             command.add("-state-dir");
             command.add(new File(getFilesDir(), "core-state").getAbsolutePath());
             transferBinding = null;
+            long transferStart = android.os.SystemClock.elapsedRealtime();
             TransferProcessSupervisor.ReadyEndpoint transferEndpoint = transfer != null && transfer.ensureRunning() ? transfer.readyEndpoint() : null;
+            Log.i("FlickTV", "Startup transfer wait ms: " + (android.os.SystemClock.elapsedRealtime() - transferStart)
+                    + " ready=" + (transferEndpoint != null));
             if (transferEndpoint != null) {
                 transferBinding = new TransferBinding(transferEndpoint, instance);
                 // Death between reading endpoint and publishing binding must

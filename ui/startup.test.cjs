@@ -43,3 +43,38 @@ test('TV native and WebView logo, ring and three-line stack share the compact di
  const stack=n('RING_SIZE')+n('STATUS_GAP')+n('STATUS_HEIGHT')+n('VERSION_GAP')+n('VERSION_HEIGHT');
  assert.equal(stack,230);assert.ok(rule('startup-retry').includes('50% + '+(stack/2+n('RETRY_GAP'))+'px'));
 });
+
+test('initial local reads start together and settle once regardless of response order',()=>{
+  const h=harness(false), calls=[], completed=[];
+  h.api.readInitial((path,method,body,done)=>calls.push({path,method,body,done}),(...args)=>completed.push(args));
+  assert.deepEqual(calls.map(c=>c.path),['/api/settings','/api/capabilities','/api/library']);
+  assert.ok(calls.every(c=>c.method==='GET'&&c.body===null));
+  calls[2].done(null,{items:['fixture']}); calls[1].done(null,{torrentSidecar:true});
+  assert.equal(completed.length,0); assert.equal(h.startup.hidden,false);
+  calls[0].done(null,{preferences:{sidebarMode:'icons'}});
+  assert.equal(completed.length,1); assert.equal(completed[0][0],null);
+  const snapshot=completed[0][1];assert.equal(snapshot.settings.preferences.sidebarMode,'icons');assert.equal(snapshot.capabilities.torrentSidecar,true);assert.equal(snapshot.library.items[0],'fixture');
+  calls[0].done(null,{preferences:{sidebarMode:'expanded'}});assert.equal(completed.length,1);
+});
+test('parallel initialization fails once and never publishes partial or late success',()=>{
+  for (const [index, errorMessage] of [[0,'设置读取失败，请重试'],[1,'服务尚未就绪，请重试'],[2,'媒体库读取失败，请重试']]) {
+    const h=harness(true), callbacks=[], result=[];
+    h.api.readInitial((path,method,body,done)=>callbacks.push(done),(...args)=>result.push(args));
+    callbacks[index](new Error('fixture failure'));
+    callbacks.forEach(cb=>cb(null,{}));
+    assert.deepEqual(result,[[errorMessage]]);
+    assert.equal(h.startup.hidden,false);
+  }
+});
+test('Android warms exactly one WebView while waiting and never navigates before health',()=>{
+  const p=require('node:path').join(__dirname,'../android/app/src/main/java/tv/flick/local/MainActivity.java');
+  const native=fs.readFileSync(p,'utf8');
+  assert.match(native,/if \(web == null && preparedWeb == null\) startup\.postOnAnimation\(scheduleWebWarm\)/);
+  assert.match(native,/if \(destroyed \|\| !resumed \|\| !waitingForCore \|\| web != null \|\| preparedWeb != null\) return/);
+  assert.match(native,/preparedWeb = createWebView\(\)/);
+  assert.match(native,/if \(candidate != null && healthy\(candidate\)\)/);
+  assert.match(native,/web = preparedWeb;\s*preparedWeb = null;/);
+  assert.equal((native.match(/new WebView\(this\)/g)||[]).length,1);
+  assert.match(native,/discardPreparedWeb\(\);\s*startupWorker\.shutdownNow\(\)/);
+  assert.match(native,/Startup timing ms:/);
+});

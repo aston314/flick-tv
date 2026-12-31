@@ -6,6 +6,31 @@
   if (host) document.documentElement.classList.add('native-startup');
   function notify(state, message) { if (host) host.startupState(state, message || ''); }
   window.FlickStartup = {
+    // These three local GETs are independent. Keep the native cover until all
+    // have succeeded; commit the snapshot only once, in the caller's old order.
+    readInitial: function (request, done) {
+      var jobs = [
+        ['settings', '/api/settings', '设置读取失败，请重试'],
+        ['capabilities', '/api/capabilities', '服务尚未就绪，请重试'],
+        ['library', '/api/library', '媒体库读取失败，请重试']
+      ], pending = jobs.length, snapshot = {}, settled = false, claimed = {};
+      jobs.forEach(function (job) {
+        request(job[1], 'GET', null, function (error, value) {
+          if (settled || claimed[job[0]]) return;
+          claimed[job[0]] = true;
+          if (error || !value || typeof value !== 'object') {
+            settled = true;
+            done(job[2]);
+            return;
+          }
+          snapshot[job[0]] = value;
+          if (--pending === 0) {
+            settled = true;
+            done(null, snapshot);
+          }
+        });
+      });
+    },
     ready: function () {
       if (complete || failed) return;
       complete = true;

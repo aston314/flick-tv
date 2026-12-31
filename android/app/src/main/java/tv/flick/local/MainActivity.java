@@ -44,6 +44,11 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private StartupView startup;
     private volatile WebView web;
+    // Construct on the UI thread while the local service launches in its worker.
+    // Never navigate or expose a prepared view before the core passes /health.
+    private WebView preparedWeb;
+    private long startupStartedAt, coreReadyAt, webInitMillis, pageLoadAt;
+    private boolean usedPreparedWeb;
     private NativePlayerController nativePlayer;
     private CoreEndpoint endpoint;
     private volatile CoreService service;
@@ -77,6 +82,18 @@ public final class MainActivity extends Activity {
     private volatile boolean selectFocused;
     private int capturedVolumeKey;
 
+    private final Runnable warmWebView = () -> {
+        if (destroyed || !resumed || !waitingForCore || web != null || preparedWeb != null) return;
+        try {
+            preparedWeb = createWebView();
+        } catch (RuntimeException error) {
+            Log.w("FlickTV", "WebView startup prewarm unavailable: " + error.getClass().getSimpleName());
+        }
+    };
+    // First let the native cover draw; then run constructor work on the main
+    // thread while the worker is awaiting the core, not on a WebView-unsafe thread.
+    private final Runnable scheduleWebWarm = () -> main.post(warmWebView);
+
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (destroyed) return;
@@ -88,6 +105,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        startupStartedAt = android.os.SystemClock.elapsedRealtime();
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
@@ -110,6 +128,9 @@ public final class MainActivity extends Activity {
 
     private void startCore() {
         if (waitingForCore) return;
+        startupStartedAt = android.os.SystemClock.elapsedRealtime();
+        coreReadyAt = webInitMillis = pageLoadAt = 0;
+        usedPreparedWeb = false;
         startup.setVisibility(View.VISIBLE);
         startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
         if (service != null) {
@@ -127,16 +148,21 @@ public final class MainActivity extends Activity {
         uiReady = false;
         startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
         if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+        startup.removeCallbacks(scheduleWebWarm);
+        main.removeCallbacks(warmWebView);
+        if (web == null && preparedWeb == null) startup.postOnAnimation(scheduleWebWarm);
         startupWorker.execute(() -> {
             long deadline = android.os.SystemClock.elapsedRealtime() + 45000;
             while (!destroyed && android.os.SystemClock.elapsedRealtime() < deadline) {
                 CoreService active = service;
                 CoreEndpoint candidate = active == null ? null : active.endpoint();
                 if (candidate != null && healthy(candidate)) {
+                    final long confirmedAt = android.os.SystemClock.elapsedRealtime();
                     main.post(() -> {
                         if (destroyed || generation != coreWaitGeneration) return;
                         waitingForCore = false;
                         if (service != active || active.endpoint() != candidate) { startCoreWait(); return; }
+                        coreReadyAt = confirmedAt;
                         load(candidate);
                     });
                     return;
@@ -171,15 +197,48 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private WebView createWebView() {
+        long begin = android.os.SystemClock.elapsedRealtime();
+        WebView created = new WebView(this);
+        webInitMillis = android.os.SystemClock.elapsedRealtime() - begin;
+        return created;
+    }
+
+    private void cancelWebWarm() {
+        if (startup != null) startup.removeCallbacks(scheduleWebWarm);
+        main.removeCallbacks(warmWebView);
+    }
+
+    private void discardPreparedWeb() {
+        cancelWebWarm();
+        if (preparedWeb != null) {
+            preparedWeb.destroy();
+            preparedWeb = null;
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void load(CoreEndpoint endpoint) {
         if (destroyed) return;
+        cancelWebWarm();
         this.endpoint = endpoint;
         if (web != null) {
             root.removeView(web);
             web.destroy();
+            web = null;
         }
-        web = new WebView(this);
+        try {
+            usedPreparedWeb = preparedWeb != null;
+            if (usedPreparedWeb) {
+                web = preparedWeb;
+                preparedWeb = null;
+            } else {
+                web = createWebView();
+            }
+        } catch (RuntimeException error) {
+            failStartup("界面加载失败，请重试");
+            return;
+        }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setFocusable(false);
@@ -200,6 +259,7 @@ public final class MainActivity extends Activity {
         // ready frame. Hiding the WebView would prevent visual-state delivery.
         root.addView(web, root.indexOfChild(startup), new FrameLayout.LayoutParams(-1, -1));
         showStartup(web);
+        pageLoadAt = android.os.SystemClock.elapsedRealtime();
         web.loadUrl(endpoint.url);
     }
 
@@ -222,6 +282,7 @@ public final class MainActivity extends Activity {
 
     private void failStartup(String message) {
         if (destroyed || startup.getVisibility() != View.VISIBLE) return;
+        discardPreparedWeb();
         uiReady = false;
         if (startupTimeout != null) main.removeCallbacks(startupTimeout);
         startup.setStatus(message, false);
@@ -240,6 +301,10 @@ public final class MainActivity extends Activity {
                 owner.setFocusable(true);
                 owner.requestFocus();
                 Log.i("FlickTV", "Startup ready: native cover released after WebView frame");
+                long now = android.os.SystemClock.elapsedRealtime();
+                Log.i("FlickTV", "Startup timing ms: core=" + Math.max(0, coreReadyAt - startupStartedAt)
+                        + " webInit=" + webInitMillis + " prewarmed=" + usedPreparedWeb
+                        + " page=" + Math.max(0, now - pageLoadAt) + " total=" + Math.max(0, now - startupStartedAt));
             }
         });
     }
@@ -548,6 +613,7 @@ public final class MainActivity extends Activity {
         coreWaitGeneration++;
         main.removeCallbacks(healthMonitor);
         if (startupTimeout != null) main.removeCallbacks(startupTimeout);
+        discardPreparedWeb();
         startupWorker.shutdownNow();
         worker.shutdownNow();
         if (nativePlayer != null) {

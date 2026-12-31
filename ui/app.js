@@ -899,11 +899,14 @@
     }
   });
   function refreshTransfers(done) { transferPoll.refresh(done, !!done || !transferPollingNeeded()); }
+  function applyLibrarySnapshot(data) {
+    state.library = data.items || []; historyJournal.applyPending(state.library); refreshWatchedPosters();
+  }
   function loadLibrary(done, speculative) {
     var revision = ++libraryRequestRevision, sequence = historyJournal.sequence;
     request('/api/library', 'GET', null, function (error, data) {
       var applied = !error && (!speculative || (revision === libraryRequestRevision && sequence === historyJournal.sequence && !state.libraryDeleteBusy && !state.transferDeleteBusy));
-      if (applied) { state.library = data.items || []; historyJournal.applyPending(state.library); refreshWatchedPosters(); }
+      if (applied) applyLibrarySnapshot(data);
       if (done) done(error, applied);
     });
   }
@@ -1886,22 +1889,19 @@
   window.addEventListener('focus',function(){updateDueTick=0;updateTick();});
   function start() {
     fit(); historyJournal.load();
-    request('/api/settings', 'GET', null, function (error, settings) {
-      if (error) { window.FlickStartup.fail('设置读取失败，请重试'); return; }
+    libraryRequestRevision++;
+    window.FlickStartup.readInitial(request, function (error, snapshot) {
+      if (error) { window.FlickStartup.fail(error); return; }
+      var settings = snapshot.settings;
       state.preferences = settings.preferences;
       state.onlineProviders = settings.onlineProviders || [];
       state.downloaders = settings.downloaderProfiles || {};
       preferenceStore.load(state.preferences);
       applySidebarMode(state.preferences.sidebarMode);
-      request('/api/capabilities', 'GET', null, function (error, caps) {
-        if (error) { window.FlickStartup.fail('服务尚未就绪，请重试'); return; }
-        state.capabilities = caps;
-        loadLibrary(function (error) {
-          if (error) { window.FlickStartup.fail('媒体库读取失败，请重试'); return; }
-          document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers(); historyJournal.drain();
-          (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast('种子服务暂未就绪，在线功能可用；可重启应用后重试'); updateStarted=true; updateTick(); browsing.load(); });
-        });
-      });
+      state.capabilities = snapshot.capabilities;
+      applyLibrarySnapshot(snapshot.library);
+      document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers(); historyJournal.drain();
+      (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast('种子服务暂未就绪，在线功能可用；可重启应用后重试'); updateStarted=true; updateTick(); browsing.load(); });
     });
   }
   window.addEventListener('resize', fit); window.addEventListener('pageshow', fit);

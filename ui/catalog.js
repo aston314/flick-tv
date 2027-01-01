@@ -284,7 +284,7 @@
     if(!this.options || !this.options.continueItems || !this.active || this.detail || this.person || this.platformBrowser)return;
     var host=this.root.querySelector('[data-home-continue]');if(!host)return;
     var v=this.view,home=!v.query && (this.kind==='movie'?v.category==='trending':v.mode==='feed'&&v.provider==='home');
-    var records=home?this.options.continueItems(this.kind).slice(0,5):[],self=this, e=this.e.bind(this);
+    var all=home?this.options.continueItems(this.kind):[],records=all.slice(0,TV_HOME_MORE_THRESHOLD),self=this, e=this.e.bind(this);
     var previous=host.querySelector('.tv-home-rail'),oldScroll=previous?previous.scrollLeft:0;
     var active=host.contains(document.activeElement)?document.activeElement.getAttribute('data-focus'):'';
     var models=window.FlickLibraryModel,presentation=window.FlickMediaPresentation;
@@ -296,14 +296,14 @@
       var meta=episode?episode.badge:(ctx.year||item.year||'电影'),note=meta+' · '+progress+'%';
       return '<button type="button" class="media-card catalog-card home-continue-card focusable" data-focus="'+e(key)+'" data-home-resume="'+e(identity.key)+'" aria-label="'+e(title+'，'+note)+'"><div class="catalog-poster">'+(image?'<img loading="lazy" alt="" src="'+e(self.imageURL(image))+'">':'<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>')+'</div><div class="card-body"><div class="card-title">'+e(title)+'</div><div class="card-meta">'+e(note)+'</div><div class="progress-track"><span class="progress-value" style="width:'+progress+'%"></span></div></div></button>';
     }).join('');
-    var markup=records.length?'<section class="catalog-tv-home-section home-continue-section" aria-labelledby="home-continue-title"><header><h2 id="home-continue-title">继续观看</h2></header><div class="catalog-tv-home-content"><div class="tv-home-rail home-continue-rail">'+cards+this.moreCardMarkup('home-continue','继续观看','data-home-continue-more')+'</div></div></section>'+(this.kind==='movie'?'<div class="home-continue-divider catalog-tv-section-heading"><h2>今日热门</h2></div>':''):'';
+    var markup=records.length?'<section class="catalog-tv-home-section home-continue-section" aria-labelledby="home-continue-title"><header><h2 id="home-continue-title">继续观看</h2></header><div class="catalog-tv-home-content"><div class="tv-home-rail home-continue-rail">'+cards+(all.length>TV_HOME_MORE_THRESHOLD?this.moreCardMarkup('home-continue','继续观看','data-home-continue-more'):'')+'</div></div></section>'+(this.kind==='movie'?'<div class="home-continue-divider catalog-tv-section-heading"><h2>今日热门</h2></div>':''):'';
     host._continueRecords=records;
     if(host._continueMarkup===markup)return;
     host._continueMarkup=markup;host.hidden=!records.length;host.innerHTML=markup;
     if(records.length){
       var buttons=host.querySelectorAll('[data-home-resume]');
       Array.prototype.forEach.call(buttons,function(button,index){button.onclick=function(){self.options.openContinue(host._continueRecords[index],button);};});
-      host.querySelector('[data-home-continue-more]').onclick=function(){self.options.moreContinue(self.kind);};
+      var more=host.querySelector('[data-home-continue-more]');if(more)more.onclick=function(){self.options.moreContinue(self.kind);};
       self.imageFallbacks(host);
       host.querySelector('.tv-home-rail').scrollLeft=oldScroll;
     }

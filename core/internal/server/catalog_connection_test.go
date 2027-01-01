@@ -186,3 +186,42 @@ func TestTMDBArtworkFallsBackWithoutCredentialAndNoProxyInDirectMode(t *testing.
 		t.Fatal("explicit direct contacted proxy", w.Code, hits.Load())
 	}
 }
+
+func TestTMDBBackupProxyHoldAndDirectOnly(t *testing.T) {
+	var directCalls, primaryCalls, backupCalls atomic.Int32
+	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { directCalls.Add(1); http.Error(w, "blocked", 500) }))
+	defer direct.Close()
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { primaryCalls.Add(1); http.Error(w, "blocked", 502) }))
+	defer primary.Close()
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backupCalls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer test-credential" {
+			t.Error("metadata auth missing")
+		}
+		writeJSON(w, 200, map[string]int{"id": 42})
+	}))
+	defer backup.Close()
+	c := newCatalogService()
+	c.base = direct.URL
+	c.proxyBase = primary.URL
+	c.backupProxyBase = backup.URL
+	c.routes.setMode("proxy")
+	var value map[string]int
+	for _, path := range []string{"/movie/42", "/movie/43"} {
+		if _, _, err := c.fetchTMDB(context.Background(), "api", path, "test-credential", false, &value); err != nil || value["id"] != 42 {
+			t.Fatal(err, value)
+		}
+	}
+	if primaryCalls.Load() != 1 || backupCalls.Load() != 2 || directCalls.Load() != 0 {
+		t.Fatal(primaryCalls.Load(), backupCalls.Load(), directCalls.Load())
+	}
+	status := c.routes.status()["api"].(tmdbRouteStatus)
+	if status.Active != "proxy" || status.Provider != "skaz" || !status.Fallback {
+		t.Fatal(status)
+	}
+	c.routes.setMode("direct")
+	_, _, _ = c.fetchTMDB(context.Background(), "api", "/movie/44", "test-credential", false, &value)
+	if directCalls.Load() != 1 || primaryCalls.Load() != 1 || backupCalls.Load() != 2 {
+		t.Fatal("direct mode contacted a proxy")
+	}
+}

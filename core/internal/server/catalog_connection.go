@@ -16,11 +16,13 @@ import (
 )
 
 const (
-	tmdbOfficialAPI    = "https://api.themoviedb.org/3"
-	tmdbProxyAPI       = "https://tmdbapi.bylampa.online/3"
-	tmdbOfficialImages = "https://image.tmdb.org/t/p/"
-	tmdbProxyImages    = "https://tmdbimg.bylampa.online/t/p/"
-	tmdbRouteHold      = 5 * time.Minute
+	tmdbOfficialAPI       = "https://api.themoviedb.org/3"
+	tmdbProxyAPI          = "https://apitmdb.cub.red/3"
+	tmdbOfficialImages    = "https://image.tmdb.org/t/p/"
+	tmdbProxyImages       = "https://imagetmdb.cub.red/t/p/"
+	tmdbBackupProxyAPI    = "https://apitmdb.cubnotrip.top/3"
+	tmdbBackupProxyImages = "https://imagetmdb.cubnotrip.top/t/p/"
+	tmdbRouteHold         = 5 * time.Minute
 )
 
 // API and artwork have independent reachability. The selected setting controls
@@ -28,6 +30,7 @@ const (
 // failed requests. No token, URL, query or user identity is exposed by status.
 type tmdbRouteStatus struct {
 	Active   string `json:"active,omitempty"`
+	Provider string `json:"provider,omitempty"`
 	State    string `json:"state"`
 	Fallback bool   `json:"fallback"`
 	until    time.Time
@@ -76,7 +79,7 @@ func tmdbPreferred(mode string) string {
 	}
 	return "direct"
 }
-func (r *tmdbRoutes) plan(kind string, allowProxy bool, now time.Time) ([]string, uint64) {
+func (r *tmdbRoutes) plan(kind string, allowProxy bool, now time.Time, backups ...bool) ([]string, uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	mode := normalizedTMDBConnection(r.mode)
@@ -84,16 +87,33 @@ func (r *tmdbRoutes) plan(kind string, allowProxy bool, now time.Time) ([]string
 		return []string{"direct"}, r.generation
 	}
 	preferred := tmdbPreferred(mode)
+	routes := []string{"direct", "proxy"}
+	if mode == "proxy" {
+		routes = []string{"proxy", "direct"}
+	}
+	if len(backups) > 0 && backups[0] {
+		if mode == "proxy" {
+			routes = []string{"proxy", "proxy-backup", "direct"}
+		} else {
+			routes = []string{"direct", "proxy", "proxy-backup"}
+		}
+	}
 	st := r.field(kind)
 	first := preferred
 	if st.State == "ok" && st.Fallback && now.Before(st.until) {
 		first = st.Active
+		if st.Provider == "skaz" {
+			first = "proxy-backup"
+		}
 	}
-	other := "proxy"
-	if first == "proxy" {
-		other = "direct"
+	for i, route := range routes {
+		if route == first && i > 0 {
+			copy(routes[1:i+1], routes[:i])
+			routes[0] = route
+			break
+		}
 	}
-	return []string{first, other}, r.generation
+	return routes, r.generation
 }
 func (r *tmdbRoutes) record(kind, route string, generation uint64, ok bool, now time.Time) {
 	r.mu.Lock()
@@ -110,11 +130,19 @@ func (r *tmdbRoutes) record(kind, route string, generation uint64, ok bool, now 
 	until := time.Time{}
 	if fallback { // Do not extend the retry deadline for each successful fallback request.
 		until = now.Add(tmdbRouteHold)
-		if st.State == "ok" && st.Active == route && now.Before(st.until) {
+		if st.State == "ok" && (st.Active == route && st.Provider != "skaz" || route == "proxy-backup" && st.Provider == "skaz") && now.Before(st.until) {
 			until = st.until
 		}
 	}
-	*st = tmdbRouteStatus{Active: route, State: "ok", Fallback: fallback, until: until}
+	provider := ""
+	if route == "proxy" {
+		provider = "cub"
+	}
+	if route == "proxy-backup" {
+		route = "proxy"
+		provider = "skaz"
+	}
+	*st = tmdbRouteStatus{Active: route, Provider: provider, State: "ok", Fallback: fallback, until: until}
 }
 func (r *tmdbRoutes) status() map[string]interface{} {
 	r.mu.Lock()
@@ -172,12 +200,17 @@ func (s *Server) tmdbConnectionStatus(w http.ResponseWriter, r *http.Request) {
 // can replace both bases; an overridden direct fixture must not fall through to
 // a real third-party service. All redirects remain disabled by the client.
 func (c *catalogService) fetchTMDB(ctx context.Context, kind, suffix, token string, queryKey bool, value interface{}) ([]byte, int, error) {
-	direct, proxy := c.base, c.proxyBase
+	direct, proxy, backup := c.base, c.proxyBase, c.backupProxyBase
+	productionDirect, productionProxy, productionBackup := tmdbOfficialAPI, tmdbProxyAPI, tmdbBackupProxyAPI
 	if kind == "image" {
-		direct, proxy = c.imageBase, c.imageProxyBase
+		direct, proxy, backup = c.imageBase, c.imageProxyBase, c.imageBackupProxyBase
+		productionDirect, productionProxy, productionBackup = tmdbOfficialImages, tmdbProxyImages, tmdbBackupProxyImages
 	}
 	allowProxy := proxy != "" && ((kind == "api" && (direct == tmdbOfficialAPI || proxy != tmdbProxyAPI)) || (kind == "image" && (direct == tmdbOfficialImages || proxy != tmdbProxyImages)))
-	plans, generation := c.routes.plan(kind, allowProxy, time.Now())
+	// Only the configured production route pair or an explicitly overridden
+	// test backup may be used; loopback fixtures never leak to the public proxy.
+	allowBackup := allowProxy && backup != "" && ((direct == productionDirect && proxy == productionProxy) || backup != productionBackup)
+	plans, generation := c.routes.plan(kind, allowProxy, time.Now(), allowBackup)
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -190,6 +223,8 @@ func (c *catalogService) fetchTMDB(ctx context.Context, kind, suffix, token stri
 		base := direct
 		if route == "proxy" {
 			base = proxy
+		} else if route == "proxy-backup" {
+			base = backup
 		}
 		attemptCtx := ctx
 		stop := func() {}
@@ -239,7 +274,7 @@ func (c *catalogService) tmdbAttempt(ctx context.Context, kind, target, token st
 	if resp.StatusCode != 200 {
 		switch resp.StatusCode {
 		case 401:
-			return nil, 401, route == "proxy", fmt.Errorf("TMDB 凭据暂时无法使用")
+			return nil, 401, route != "direct", fmt.Errorf("TMDB 凭据暂时无法使用")
 		case 403:
 			return nil, 401, true, fmt.Errorf("TMDB 连接受限，请稍后重试")
 		case 404:

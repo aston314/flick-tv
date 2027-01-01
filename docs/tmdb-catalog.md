@@ -1,8 +1,8 @@
 # TMDB catalog and source identity
 
-The catalog uses TMDB v3. The Settings → TMDB Connection setting offers 自动 (official first, fallback on connection failure), 官方直连 (official only), and 代理优先 (ByLampa first, official fallback). API and artwork have independent route status and a short five-minute successful-fallback hold. No retry for an authoritative 401 on official TMDB, 404, or 429. A connection test uses configuration metadata and one small public artwork without playback or account data.
+The catalog uses TMDB v3. The Settings → TMDB Connection setting offers 自动 (official first, fallback on connection failure), 官方直连 (official only), and 代理优先 (CUB first, Skaz second, official fallback). API and artwork have independent route status and a short five-minute successful-fallback hold. No retry for an authoritative 401 on official TMDB, 404, or 429. A connection test uses configuration metadata and one small public artwork without playback or account data.
 
-The only third-party endpoints are `https://tmdbapi.bylampa.online/3` and `https://tmdbimg.bylampa.online/t/p/`. Proxy-enabled API requests may forward the app TMDB credential; this is disclosed in Settings, and the official-only mode never sends it to ByLampa. No remote script, identity parameter, HTTP downgrade, arbitrary host or redirect is used.
+The primary third-party endpoints are `https://apitmdb.cub.red/3` and `https://imagetmdb.cub.red/t/p/`. The backup pair is `https://apitmdb.cubnotrip.top/3` and `https://imagetmdb.cubnotrip.top/t/p/`. Proxy-enabled API requests may forward the app TMDB credential; this is disclosed in Settings, and the official-only mode never sends it to either proxy. No remote script, identity parameter, HTTP downgrade, arbitrary host or redirect is used.
 Every metadata request explicitly sends `language=zh`. Movie and TV catalogs
 are separate from the existing selected Torrent library and playback history.
 Browsing metadata never creates a Torrent task or downloads video pieces.

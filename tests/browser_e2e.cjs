@@ -133,6 +133,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       else {assert.equal(row.mark,0,JSON.stringify(row));assert.ok(row.center<1,JSON.stringify(row));}
     }
   }
+  async function checkGlobalSubtitle(){
+    await select('[data-focus="settings-category-subtitles"]');assert.equal(await active(),'global-subtitle-size');
+    const read=()=>ev('(()=>{const box=document.querySelector(".global-subtitle-preview"),sample=document.querySelector("[data-global-subtitle-sample]"),input=document.querySelector("#global-subtitle-size"),r=box.getBoundingClientRect();return {size:Number(input.value),font:parseFloat(getComputedStyle(sample).fontSize),ratio:r.width/r.height,visible:box.clientWidth>0&&sample.getBoundingClientRect().bottom<=document.querySelector(".settings-pane").getBoundingClientRect().bottom+1,primary:sample.textContent};})()');
+    const before=await read();assert.ok(before.visible&&Math.abs(before.ratio-16/9)<.03&&before.font>0,JSON.stringify(before));
+    await key(22);const changed=await read();assert.equal(changed.size,before.size+1);assert.ok(changed.font>before.font);assert.equal(await active(),'global-subtitle-size');
+    await wait('document.getElementById("global-subtitle-size-setting").getAttribute("data-save-state")==="saved"');
+    await snap('global-subtitle-preview');
+    await key(20);assert.equal(await active(),'global-subtitle-reset');await key(23);assert.equal((await read()).size,28);
+    await wait('document.getElementById("global-subtitle-size-setting").getAttribute("data-save-state")==="saved"');
+  }
   async function checkTMDBSpacing(){
     await checkChoiceMarks();
     const gaps=await ev(`(()=>{const b=document.querySelector('.tmdb-test-block'),[a,button,c]=Array.from(b.children).map(n=>n.getBoundingClientRect());return {above:button.top-a.bottom,below:c.top-button.bottom,copy:b.firstElementChild.textContent};})()`);
@@ -464,19 +474,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await preparePage(pages.find(t=>t.type==='page'),true);
     assert.equal(await active(),'nav-movies');await checkGutter();
     // Explicit OK, not merely arrow traversal, hands off to the first card once data is ready.
-    await key(23);assert.equal(await active(),'nav-movies');
+    await key(23);
+    // Desktop starts with seeded local history: it must be immediately
+    // usable even while the remote catalog is blocked. Empty-history TV
+    // still waits at the sidebar and enters only when the list arrives.
+    assert.equal(await active(),desktop?'home-resume-tmdb-movie-78':'nav-movies');
     await control({blockMovies:false});
+    if(desktop){await wait('!!document.querySelector(".card-grid.catalog-grid .catalog-card")');await key(20);}
     await wait('/^catalog-movie-/.test(document.activeElement.getAttribute("data-focus"))');
     assert.equal(await ev('document.activeElement===document.querySelector(".catalog-grid .catalog-card")'),true);
     await key(22);const rememberedMovie=await active();
     await select('[data-page="settings"]');assert.equal(await active(),'settings-category-display');await checkUpdateBadges(false);
     await select('[data-page="movies"]');assert.equal(await active(),rememberedMovie);
-    await key(21);await key(19);assert.match(await active(),/^catalog-category-/);
-    await control({blockTVHome:true});await select('[data-page="shows"]');assert.equal(await active(),'nav-shows');
+    await key(21);await key(19);if(desktop){assert.equal(await active(),'home-resume-tmdb-movie-78');await key(19);}assert.match(await active(),/^catalog-category-/);
+    await control({blockTVHome:true});await select('[data-page="shows"]');
+    if(desktop){assert.equal(await active(),'home-resume-tmdb-tv-77');await key(21);}
+    assert.equal(await active(),'nav-shows');
     await key(20);assert.equal(await active(),'nav-library');assert.equal(await ev('document.getElementById("page-title").textContent'),'电视剧');
     await control({blockTVHome:false});await wait('document.querySelectorAll(".tv-home-rail .catalog-card").length>2');
     await sleep(150);assert.equal(await active(),'nav-library','late list arrival cannot steal focus after moving sidebar');
-    await key(19);await key(23);await wait('/^tv-home-/.test(document.activeElement.getAttribute("data-focus"))');
+    await key(19);await key(23);
+    if(desktop)assert.equal(await active(),'home-resume-tmdb-tv-77');
+    else await wait('/^tv-home-/.test(document.activeElement.getAttribute("data-focus"))');
     await key(19);assert.match(await active(),/^catalog-provider-/);
     await select('[data-page="movies"]');await focus('[data-page="movies"]');
     const checkPosterTitles=async selector=>{
@@ -490,7 +509,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     };
     await checkPosterTitles('.catalog-grid .catalog-card');
     await snap('poster-titles');
-    await key(22);assert.match(await active(),/^catalog-movie-/);
+    await key(22);if(desktop&&/^home-resume-/.test(await active()))await key(20);assert.match(await active(),/^catalog-movie-/);
     await posterRing('.catalog-grid .catalog-card:first-child','poster-rounded-focus');
     await checkPosterReducedMotion('.catalog-grid .catalog-card:first-child');
     const gridShape=await ev('(()=>{const g=document.querySelector(".catalog-grid");return {count:g.children.length,cols:Number(g.dataset.focusColumns)};})()');
@@ -618,7 +637,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       assert.equal(await active(),'settings-category-display','desktop nav activation enters selected category immediately');
       await key(21);assert.equal(await active(),'nav-settings');await key(22);assert.equal(await active(),'settings-category-display');
       await checkChoiceMarks();
-      await select('[data-focus="settings-category-tmdb"]');await checkTMDBSpacing();await snap('desktop-tmdb-connection');
+      await checkGlobalSubtitle();await select('[data-focus="settings-category-tmdb"]');await checkTMDBSpacing();await snap('desktop-tmdb-connection');
       await select('[data-focus="settings-category-system"]');await checkChoiceMarks();await wait('document.querySelector("[data-update-message]").textContent.includes("已是最新版本")');
       await control({update:59});await select('[data-action="check-update"]');await wait('Array.from(document.querySelectorAll(".update-badge")).every(x=>!x.hidden)');await checkUpdateBadges(true);
       await focus('[data-page="settings"]');await snap('desktop-update-badge-icons');
@@ -1045,7 +1064,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await wait('document.querySelector("#setting-update-proxy").getAttribute("data-save-state")==="saved"');
     assert.equal(await ev('document.querySelectorAll("[data-action=copy-asset]").length'),5);
     assert.match(await ev('document.querySelector("[data-action=copy-asset]").textContent'),/ghfast.top/);
-    await select('[data-focus="settings-category-tmdb"]');await checkTMDBSpacing();
+    await checkGlobalSubtitle();await select('[data-focus="settings-category-tmdb"]');await checkTMDBSpacing();
     await select('#setting-tmdb-connection [data-setting-value="proxy"]');
     await wait('document.querySelector("#setting-tmdb-connection").getAttribute("data-save-state")==="saved"');
     assert.match(await ev('document.querySelector("#setting-tmdb-connection [data-setting-value=proxy]").textContent'),/代理优先/);

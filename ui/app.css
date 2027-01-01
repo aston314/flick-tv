@@ -1187,3 +1187,19 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .home-continue-card .progress-track { margin-top:7px; }
 .home-continue-card .card-meta { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .home-continue-divider { margin:0 0 12px; }
+
+/* Global subtitle sample has the same 16:9 composition as a video frame. */
+.global-subtitle-layout { display:flex; flex-wrap:nowrap; align-items:flex-start; }
+.global-subtitle-controls { flex:0 1 42%; min-width:0; max-width:100%; }
+.global-subtitle-preview-wrap { flex:1 1 58%; min-width:0; max-width:100%; margin-left:20px; }
+.global-subtitle-preview { position:relative; width:100%; height:0; padding-bottom:56.25%; border-radius:12px; overflow:hidden; background:linear-gradient(155deg,#263047,#121827 76%); }
+.global-subtitle-preview-surface { position:absolute; top:0; bottom:0; left:0; right:0; display:flex; align-items:flex-end; justify-content:center; padding-bottom:5.55%; }
+.global-subtitle-preview-surface span { color:#fff; text-align:center; line-height:1.4; font-weight:600; font-size:14px; text-shadow:0 1px 2px #000,0 0 8px #000; }
+.global-subtitle-controls output { color:var(--cyan); font-variant-numeric:tabular-nums; font-size:20px; }
+.global-subtitle-card .settings-help { margin-top:8px; }
+.global-subtitle-controls .subtitle-size-range.focusable { touch-action:pan-y; }
+
+.desktop-host .global-subtitle-preview-wrap { margin-left:12px; }
+.desktop-host .global-subtitle-controls .subtitle-size-control { padding:8px; }
+.desktop-host .global-subtitle-controls .subtitle-size-slider { margin:0 6px; }
+.desktop-host .global-subtitle-controls .subtitle-size-reset .player-button { font-size:14px; }

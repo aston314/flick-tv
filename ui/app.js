@@ -14,12 +14,12 @@
     return window.FlickMediaPresentation.tmdbImageURL(source,state.preferences.tmdbConnection);
   }
   var tmdbStatus=null,tmdbStatusTimer=0,tmdbStatusBusy=false,tmdbTestBusy=false,tmdbStatusLast=0,tmdbFallbackNotice='';
-  function tmdbRouteLabel(route){ return route==='proxy'?'代理':'官方直连'; }
+  function tmdbRouteLabel(route,provider){ return route==='proxy'?(provider==='skaz'?'Skaz 代理':provider==='cub'?'CUB 代理':'代理'):'官方直连'; }
   function paintTMDBStatus(){
     var node=content.querySelector('[data-tmdb-connection-status]');
     if(!node)return;
     if(tmdbTestBusy){node.textContent='正在测试连接…';return;}
-    function label(st){return !st||st.state==='unknown'?'尚未连接':st.state==='failed'?'连接失败':tmdbRouteLabel(st.active)+(st.fallback?'（已自动切换）':'');}
+    function label(st){return !st||st.state==='unknown'?'尚未连接':st.state==='failed'?'连接失败':tmdbRouteLabel(st.active,st.provider)+(st.fallback?'（已自动切换）':'');}
     node.textContent=tmdbStatus?'数据：'+label(tmdbStatus.api)+'　图片：'+label(tmdbStatus.image):'等待连接检测';
   }
   function refreshTMDBStatus(force){
@@ -361,6 +361,7 @@
       var active = document.activeElement;
       if (active && active.classList && active.classList.contains('focusable') && visible(active)) reveal(active);
       if (catalog) { catalog.refreshProviderRail(true); catalog.syncDetailOverview(); }
+      if(state.page==='settings')paintGlobalSubtitlePreview();
     });
   }
   var historyJournal = new window.FlickReliability.HistoryJournal({
@@ -1314,14 +1315,16 @@
     ];
     if (onlineConfigMarkup) categories.push({id:'online',label:'在线视频',markup:onlineConfigMarkup});
     categories.push({id:'download',label:'种子下载',markup:downloadConfigMarkup});
+    categories.push({id:'subtitles',label:'字幕',markup:
+      '<section class="settings-card global-subtitle-card" aria-labelledby="global-subtitle-title"><h2 id="global-subtitle-title">字幕</h2><div class="global-subtitle-layout"><div class="global-subtitle-controls"><div id="global-subtitle-size-setting" class="settings-choice subtitle-size-setting" data-setting-field="subtitleSize"><div class="settings-choice-heading"><label for="global-subtitle-size" class="settings-choice-title">字幕字号</label><span data-setting-feedback class="settings-choice-feedback" aria-hidden="true"></span><output data-global-subtitle-value for="global-subtitle-size">'+escape(p.subtitleSize||28)+'</output></div><div class="subtitle-size-control" data-global-subtitle-control><span aria-hidden="true">小</span><div class="subtitle-size-slider"><div class="subtitle-size-track" aria-hidden="true"><div data-global-subtitle-fill></div></div><input id="global-subtitle-size" class="subtitle-size-range focusable" data-focus="global-subtitle-size" type="range" min="16" max="56" step="1" aria-label="字幕字号" value="'+escape(p.subtitleSize||28)+'"></div><span aria-hidden="true">大</span></div><div class="subtitle-size-reset">'+button('global-subtitle-reset','恢复默认字号（28）','global-subtitle-reset')+'</div></div><p class="settings-help">设置会同步应用到播放器的文字字幕。</p></div><div class="global-subtitle-preview-wrap"><div class="global-subtitle-preview" aria-label="按画面比例预览字幕"><div class="global-subtitle-preview-surface"><span data-global-subtitle-sample>这是一段字幕预览</span></div></div><p class="settings-help">字幕预览 · 按画面比例显示</p></div></div></section>'});
     categories.push({id:'system',label:'系统与更新',markup:'<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>' + button('settings-check-update','检查更新','check-update') + button('settings-download-update','下载更新','download-update') + button('settings-cancel-update','取消下载','cancel-update') + button('settings-install-update','安装更新','install-update') + button('settings-copy-update','复制发行页','copy-update') + '</div><p class="settings-help" data-update-download role="status" hidden></p><p class="settings-help" data-update-link hidden></p><div class="settings-list">' + select('setting-update-proxy','updateProxy','更新连接',updateProxyChoices,p.updateProxy || updateProxyChoices[0][0]) + '</div><p class="settings-help">优先使用选中的代理，失败后依次尝试其余代理，最后直连 GitHub。选择直接连接则只使用 GitHub。更新检查不自动下载或安装。</p><div data-update-asset-links hidden></div></section>'});
-    categories.push({id:'tmdb',label:'TMDB 连接',markup:'<section class="settings-card" aria-labelledby="settings-tmdb-title"><h2 id="settings-tmdb-title">TMDB 连接</h2><div class="settings-list">' + select('setting-tmdb-connection','tmdbConnection','连接方式',[['auto','自动'],['direct','官方直连'],['proxy','代理优先']],p.tmdbConnection||'auto') + '</div><div class="tmdb-test-block"><p class="settings-help">自动模式直连失败时切换代理。ByLampa 代理可能接收 TMDB 密钥。</p><div class="downloader-actions">' + button('settings-tmdb-test','测试连接','tmdb-test') + '</div><p class="settings-help" data-tmdb-connection-status role="status"></p></div></section>'});
+    categories.push({id:'tmdb',label:'TMDB 连接',markup:'<section class="settings-card" aria-labelledby="settings-tmdb-title"><h2 id="settings-tmdb-title">TMDB 连接</h2><div class="settings-list">' + select('setting-tmdb-connection','tmdbConnection','连接方式',[['auto','自动'],['direct','官方直连'],['proxy','代理优先']],p.tmdbConnection||'auto') + '</div><div class="tmdb-test-block"><p class="settings-help">直连失败依次尝试 CUB、Skaz；代理可能接收 TMDB 密钥。</p><div class="downloader-actions">' + button('settings-tmdb-test','测试连接','tmdb-test') + '</div><p class="settings-help" data-tmdb-connection-status role="status"></p></div></section>'});
     if (!categories.some(function(c){return c.id===state.settingsCategory;})) state.settingsCategory=categories[0].id;
     content.innerHTML = '<div class="settings-workspace"><nav class="settings-rail" aria-label="设置分类">' + categories.map(function(c){return '<button type="button" class="settings-category focusable" data-focus="settings-category-'+c.id+'" data-settings-category="'+c.id+'" aria-pressed="'+(state.settingsCategory===c.id)+'">'+c.label+(c.id==='system'?'<span class="update-badge" aria-hidden="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg></span>':'')+'</button>';}).join('') + '</nav><div class="settings-pane">' + categories.map(function(c){return '<div data-settings-panel="'+c.id+'"'+(state.settingsCategory===c.id?'':' hidden')+'>'+c.markup+'</div>';}).join('') + '<div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div></div></div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){
       node.onclick=function(){ selectSettingsCategory(node.getAttribute('data-settings-category'));focusNode(node); };
     });
-    content.querySelector('.settings-pane').scrollTop=previousScroll;paintTMDBStatus();refreshTMDBStatus(true);
+    content.querySelector('.settings-pane').scrollTop=previousScroll;bindGlobalSubtitle();paintTMDBStatus();refreshTMDBStatus(true);
     content.querySelector('[data-action="tmdb-test"]').onclick=function(){
       if(tmdbTestBusy||preferenceStore.status('tmdbConnection')==='saving'||preferenceStore.status('tmdbConnection')==='error')return;
       tmdbTestBusy=true;this.setAttribute('aria-busy','true');paintTMDBStatus();
@@ -1382,6 +1385,26 @@
     Array.prototype.forEach.call(content.querySelectorAll('[data-settings-panel]'),function(node){node.hidden=node.getAttribute('data-settings-panel')!==id;});
     Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){node.setAttribute('aria-pressed',String(node.getAttribute('data-settings-category')===id));});
     content.querySelector('.settings-pane').scrollTop=0;
+    paintGlobalSubtitlePreview();
+  }
+  function paintGlobalSubtitlePreview(){
+    var input=content.querySelector('#global-subtitle-size'),box=content.querySelector('.global-subtitle-preview');
+    if(!input||!box)return;
+    var size=Math.max(16,Math.min(56,Math.round(Number(state.preferences.subtitleSize)||28)));
+    input.value=size;input.setAttribute('aria-valuetext',String(size));
+    content.querySelector('[data-global-subtitle-value]').textContent=size;
+    content.querySelector('[data-global-subtitle-fill]').style.width=((size-16)/40*100)+'%';
+    if(box.clientWidth){var reference=desktopHost?Math.max(1,stage.offsetWidth):1280;content.querySelector('[data-global-subtitle-sample]').style.fontSize=(size*box.clientWidth/reference)+'px';}
+  }
+  function bindGlobalSubtitle(){
+    var input=content.querySelector('#global-subtitle-size');if(!input)return;
+    var control=content.querySelector('[data-global-subtitle-control]');
+    function save(){var size=Math.max(16,Math.min(56,Math.round(Number(input.value)||28)));var changed=state.preferences.subtitleSize!==size;state.preferences.subtitleSize=size;state.lastSettingFocus=state.focused;paintGlobalSubtitlePreview();if(changed)preferenceStore.save();}
+    input.addEventListener('focus',function(){control.classList.add('is-size-focused');});
+    input.addEventListener('blur',function(){control.classList.remove('is-size-focused');});
+    input.addEventListener('input',save);
+    content.querySelector('[data-action=global-subtitle-reset]').onclick=function(){input.value=28;save();};
+    paintGlobalSubtitlePreview();
   }
   function downloaderEndpointValue(client, raw) {
     var value = String(raw || '').trim();

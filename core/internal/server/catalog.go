@@ -23,16 +23,18 @@ import (
 var BundledTMDBToken string
 
 type catalogService struct {
-	base           string
-	proxyBase      string
-	imageBase      string
-	imageProxyBase string
-	imageSlots     chan struct{}
-	routes         tmdbRoutes
-	client         *http.Client
-	mu             sync.Mutex
-	cache          map[string]catalogCacheEntry
-	bytes          int
+	base                 string
+	proxyBase            string
+	backupProxyBase      string
+	imageBase            string
+	imageProxyBase       string
+	imageBackupProxyBase string
+	imageSlots           chan struct{}
+	routes               tmdbRoutes
+	client               *http.Client
+	mu                   sync.Mutex
+	cache                map[string]catalogCacheEntry
+	bytes                int
 }
 type catalogCacheEntry struct {
 	body  []byte
@@ -40,7 +42,7 @@ type catalogCacheEntry struct {
 }
 
 func newCatalogService() catalogService {
-	return catalogService{base: tmdbOfficialAPI, proxyBase: tmdbProxyAPI, imageBase: tmdbOfficialImages, imageProxyBase: tmdbProxyImages, imageSlots: make(chan struct{}, 4), client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]catalogCacheEntry)}
+	return catalogService{base: tmdbOfficialAPI, proxyBase: tmdbProxyAPI, backupProxyBase: tmdbBackupProxyAPI, imageBase: tmdbOfficialImages, imageProxyBase: tmdbProxyImages, imageBackupProxyBase: tmdbBackupProxyImages, imageSlots: make(chan struct{}, 4), client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, cache: make(map[string]catalogCacheEntry)}
 }
 
 // A build or private state supplies the credential; it is never returned to UI.

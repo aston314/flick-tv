@@ -134,6 +134,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     }
   }
   async function checkGlobalSubtitle(){
+    assert.equal(await ev('document.querySelector(".settings-rail").lastElementChild.getAttribute("data-settings-category")'),'system');
     await select('[data-focus="settings-category-subtitles"]');assert.equal(await active(),'global-subtitle-size');
     const read=()=>ev('(()=>{const box=document.querySelector(".global-subtitle-preview"),sample=document.querySelector("[data-global-subtitle-sample]"),input=document.querySelector("#global-subtitle-size"),r=box.getBoundingClientRect();return {size:Number(input.value),font:parseFloat(getComputedStyle(sample).fontSize),ratio:r.width/r.height,visible:box.clientWidth>0&&sample.getBoundingClientRect().bottom<=document.querySelector(".settings-pane").getBoundingClientRect().bottom+1,primary:sample.textContent};})()');
     const before=await read();assert.ok(before.visible&&Math.abs(before.ratio-16/9)<.03&&before.font>0,JSON.stringify(before));

@@ -40,7 +40,7 @@
     TV_HOME_SECTIONS.push([provider + '_recent', labels[provider]]);
   });
   var TV_HOME_BATCH_SIZE = 6;
-  var TV_HOME_ROW_LIMIT = 20;
+  var TV_HOME_ROW_LIMIT = 10;
   var TV_HOME_MORE_THRESHOLD = 10;
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];

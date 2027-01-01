@@ -58,8 +58,8 @@ test('movie view keeps its trending grid and TV view starts a lazy TMDB shelf fe
  c.mount('tv');assert.equal(c.view.category,'trending');assert.equal(c.view.mode,'feed');assert.equal(c.view.provider,'home');
  assert.match(requests[2].path,/^\/api\/catalog\/tv\?section=trending_week&page=1&date=\d{4}-\d{2}-\d{2}/);assert.equal(requests.length,8);
 });
-test('TMDB home rails fit 20 posters before the More card',()=>{
- assert.equal(Catalog.TV_HOME_ROW_LIMIT,20);
+test('TMDB home rails fit 10 posters before the More card',()=>{
+ assert.equal(Catalog.TV_HOME_ROW_LIMIT,10);
  assert.equal(Catalog.TV_HOME_MORE_THRESHOLD,10);
 });
 test('TV home removes an empty category shelf without an empty message or More card',()=>{
@@ -90,6 +90,7 @@ test('TV home only adds the centered More card when a shelf has over ten results
   assert.equal(content.querySelector('[data-tv-home-more]'),null);
  }
  const {content,c}=paint(11);
+ assert.equal((content.innerHTML.match(/data-tmdb-id=/g)||[]).length,10);
  assert.match(content.innerHTML,/<div class="catalog-poster catalog-tv-more-poster"><span>更多<\/span><\/div>/);
  assert.doesNotMatch(content.innerHTML,/<span class="catalog-poster catalog-tv-more-poster">/);
  const more=content.querySelector('[data-tv-home-more]');more.onclick();assert.equal(c.opened,'trending_week');

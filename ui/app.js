@@ -110,7 +110,17 @@
       var scaleY = viewRect.height / container.offsetHeight || 1, scaleX = viewRect.width / container.offsetWidth || 1;
       var marginY = (posterCard ? 12 : 10) * scaleY, marginX = (posterCard ? 10 : 6) * scaleX;
       if (container.scrollHeight > container.clientHeight) {
-        if (itemRect.top < viewRect.top + marginY) container.scrollTop -= (viewRect.top + marginY - itemRect.top) / scaleY;
+        var revealTop=itemRect.top;
+        if(container===content){
+          // Vertical navigation between home shelves must expose the shelf
+          // heading as well as the focused poster. Keep the ordinary card
+          // fallback for a viewport too short to fit both.
+          var section=ancestor(node,'catalog-tv-home-section',content);
+          var heading=section&&section.querySelector('header h2');
+          if(!heading&&posterCard){var grid=ancestor(node,'card-grid',content),divider=grid&&container.querySelector('.home-continue-divider h2');if(grid&&divider&&grid.classList.contains('catalog-grid')&&Array.prototype.indexOf.call(grid.children,node)>=0&&Array.prototype.indexOf.call(grid.children,node)<(Number(grid.getAttribute('data-focus-columns'))||5))heading=divider;}
+          if(heading&&!heading.hidden){var headingRect=heading.getBoundingClientRect();if(headingRect.height>0&&headingRect.top<=itemRect.top&&itemRect.bottom-headingRect.top+2*marginY<=viewRect.height)revealTop=headingRect.top;}
+        }
+        if (revealTop < viewRect.top + marginY) container.scrollTop -= (viewRect.top + marginY - revealTop) / scaleY;
         else if (itemRect.bottom > viewRect.bottom - marginY) container.scrollTop += (itemRect.bottom - viewRect.bottom + marginY) / scaleY;
       }
       if (container.scrollWidth > container.clientWidth) {

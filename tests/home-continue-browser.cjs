@@ -35,6 +35,12 @@ const out=process.argv[2]||'/tmp/flick-home-continue-browser';fs.mkdirSync(out,{
   assert.deepEqual(await rail.locator('[data-home-resume]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-home-resume'))),['tmdb-tv-42','tmdb-tv-43'].concat(Array.from({length:18},(_,i)=>'tmdb-tv-'+(79-i))));
   assert.match(await rail.locator('[data-home-resume="tmdb-tv-42"]').textContent(),/第2季 · 第7集/);
   await page.locator('[data-focus="catalog-provider-home"]').focus();await key(20);assert.equal(await active(),'home-resume-tmdb-tv-42');await key(20);assert.match(await active(),/^tv-home-trending_week-/);await key(19);assert.equal(await active(),'home-resume-tmdb-tv-42');
+  const shelfBounds=()=>page.evaluate(()=>{const a=document.activeElement,section=a.closest('.catalog-tv-home-section'),v=document.getElementById('page-content').getBoundingClientRect();if(!section)return null;const h=section.querySelector('header h2').getBoundingClientRect(),r=a.getBoundingClientRect();return {headTop:h.top,headBottom:h.bottom,cardTop:r.top,cardBottom:r.bottom,viewTop:v.top,viewBottom:v.bottom};});
+  const assertShelf=async()=>{const b=await shelfBounds();assert.ok(b&&b.headTop>=b.viewTop-1&&b.cardBottom<=b.viewBottom+1,JSON.stringify(b));};
+  await assertShelf();await key(20);await assertShelf();
+  await page.waitForFunction(()=>document.querySelectorAll('.catalog-tv-home-section .tv-home-rail').length>=3);
+  await key(20);await assertShelf();await key(20);await assertShelf();
+  await key(19);await assertShelf();await page.screenshot({path:path.join(out,(desktop?'desktop':'tv')+'-'+width+'-middle-shelf-up.png')});await key(19);await assertShelf();await key(19);await assertShelf();
   await page.screenshot({path:path.join(out,(desktop?'desktop':'tv')+'-'+width+'-shows.png')});
   await rail.locator('[data-home-continue-more]').click();assert.equal(await page.locator('[data-library-type="tv"]').getAttribute('aria-pressed'),'true');
   await page.evaluate(()=>window.FlickTVBack());await rail.waitFor();assert.equal(await active(),'tv-home-more-home-continue');await page.locator('[data-provider="netflix"]').click();assert.equal(await rail.count(),0);

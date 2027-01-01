@@ -852,6 +852,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.ok(await ev('(()=>{const r=document.querySelector(".tv-home-rail");return Math.abs(r.scrollWidth-r.clientWidth-r.scrollLeft)<=2;})()'),'final rail card must reach right edge');
     for(let i=1;i<railCount;i++)await key(21);
     await posterRing('.tv-home-rail .catalog-card:first-child');
+    // Reported on a real TV: returning up from another group must reveal
+    // the heading of that specific row, not only its first poster.
+    await wait('document.querySelectorAll(".catalog-tv-home-section .tv-home-rail").length>=3');
+    async function checkHomeShelf(){const b=await ev('(()=>{const n=document.activeElement,s=n.closest(".catalog-tv-home-section"),v=document.getElementById("page-content").getBoundingClientRect(),h=s.querySelector("header h2").getBoundingClientRect(),r=n.getBoundingClientRect();return {top:h.top,bottom:r.bottom,vtop:v.top,vbottom:v.bottom};})()');assert.ok(b.top>=b.vtop-1&&b.bottom<=b.vbottom+1,JSON.stringify(b));}
+    await key(20);await checkHomeShelf();await key(20);await checkHomeShelf();await key(19);await checkHomeShelf();await key(19);await checkHomeShelf();await snap('tv-home-shelf-heading-restored');
     await checkSearchRing('tv-search-focus');await checkProviderAlignment('tv-platform-alignment');
     // The TV platform rail uses real production choices, not simulated labels.
     await focus('[data-focus="catalog-provider-home"]');

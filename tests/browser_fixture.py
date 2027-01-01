@@ -101,7 +101,10 @@ class Handler(SimpleHTTPRequestHandler):
     rows+= [dict(short,tmdbId=short['tmdbId']+200+i,title=('星海纪行' if k=='movie' else '时间之旅')+' · 测试作品 '+str(i+1)) for i in range(18)]
     rows=[dict(r,posterUrl='/fixture-poster/%d.svg'%r['tmdbId']) for r in rows]
    if k=='movie':rows[0]=dict(rows[0],backdropPreviewUrl='/fixture-backdrop-preview.svg')
-   return self.send_json({'items':rows,'page':1,'total':len(rows),'hasMore':False,'fixture':True})
+   has_next=k=='tv' and q.get('section')==['trending_week'] and q.get('page',['1'])==['1']
+   if k=='tv' and q.get('section')==['trending_week'] and q.get('page',['1'])!=['1']:
+    return self.send_json({'items':[dict(short,tmdbId=999,title='下一页合成剧集')],'page':2,'total':21,'hasMore':False,'fixture':True})
+   return self.send_json({'items':rows,'page':1,'total':len(rows)+(1 if has_next else 0),'hasMore':has_next,'fixture':True})
   if re.fullmatch(r'/api/catalog/(tv|movie)/\d+',p):
    if not wait_control('blockDetail',False):return self.send_json({'error':'Detail barrier timeout'},503)
    row=title(p.split('/')[3])

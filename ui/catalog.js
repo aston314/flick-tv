@@ -40,8 +40,8 @@
     TV_HOME_SECTIONS.push([provider + '_recent', labels[provider]]);
   });
   var TV_HOME_BATCH_SIZE = 6;
-  var TV_HOME_ROW_LIMIT = 10;
-  var TV_HOME_MORE_THRESHOLD = 10;
+  var TV_HOME_ROW_LIMIT = 20;
+  var TV_HOME_MORE_THRESHOLD = 20;
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
     if (provider === 'all' || provider === 'home') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];
@@ -330,7 +330,7 @@
     if(row.loading&&!row.loaded){content.innerHTML='<p class="catalog-tv-row-message"><span class="catalog-inline-spinner" aria-hidden="true"></span>正在加载…</p>';return;}
     if(row.loaded&&!row.items.length){if(node.parentNode)node.parentNode.removeChild(node);else node.hidden=true;return;}
     var cards=(row.items||[]).slice(0,TV_HOME_ROW_LIMIT).map(function(item){return self.cardMarkup(item,'tv-home-'+id+'-'+item.tmdbId);}).join('');
-    if((row.items||[]).length>TV_HOME_MORE_THRESHOLD)cards+=moreCard;
+    if((row.items||[]).length>TV_HOME_MORE_THRESHOLD || Number(row.total)>TV_HOME_MORE_THRESHOLD || (row.items||[]).length>=TV_HOME_MORE_THRESHOLD&&row.hasMore)cards+=moreCard;
     content.innerHTML='<div class="catalog-grid tv-home-rail" data-focus-columns="1">'+cards+'</div>';
     Array.prototype.forEach.call(content.querySelectorAll('[data-tmdb-id]'),function(button){button.onclick=function(){self.open(Number(this.getAttribute('data-tmdb-id')), '', this);};});
     var more=content.querySelector('[data-tv-home-more]');if(more)more.onclick=function(){self.openTVHomeSection(id);};
@@ -348,7 +348,7 @@
     row.request=this.options.request('/api/catalog/tv?section='+encodeURIComponent(id)+'&page=1'+calendarQuery(calendar),'GET',null,function(error,result){
       if(row.revision!==revision || self.tvHome!==home || (home.generation || 0)!==generation)return;
       row.request=null;
-      row.loading=false;row.loaded=!error;row.error=error&&error.message||'';row.items=!error&&result&&result.items||[];row.fixture=!!(result&&result.fixture);
+      row.loading=false;row.loaded=!error;row.error=error&&error.message||'';row.items=!error&&result&&result.items||[];row.fixture=!!(result&&result.fixture);row.total=!error&&result?Number(result.total)||0:0;row.hasMore=!!(!error&&result&&result.hasMore);
       if(self.active&&self.kind==='tv'&&self.view.mode==='feed')self.paintTVHomeRow(section,row);
       if(done)done();
     });

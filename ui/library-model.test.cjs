@@ -44,3 +44,12 @@ test('media type filters classify trusted metadata, legacy episodes, and unknown
  assert.deepEqual(M.filterType(rows,'other'),[local]);
  assert.equal(M.mediaKind({subtitleContext:{kind:'tv'},kind:'movie'}),'tv');
 });
+
+test('home continue row picks newest actual viewing per exact title, type separated, hides completed and unplayed',()=>{
+ const rec=(id,kind,tmdbId,position,updatedAt,completed=false,episode=1)=>({id,position,duration:100,updatedAt,completed,subtitleContext:{kind,tmdbId,season:1,episode}});
+ const old=rec('old','tv',1,20,10),newest=rec('new','tv',1,50,30,false,3),other=rec('other','tv',2,10,20),movie=rec('movie','movie',1,25,90),finished=rec('complete','tv',3,100,80,true),stale=rec('stale','tv',3,10,60),download=rec('download','tv',1,0,100);
+ const rows=[old,newest,other,movie,finished,stale,download,{id:'unknown',position:40,updatedAt:999}];
+ assert.deepEqual(M.continueWatching(rows,'tv').map(x=>x.id),['new','other']);
+ assert.deepEqual(M.continueWatching(rows,'movie').map(x=>x.id),['movie']);
+ assert.deepEqual(M.continueWatching([finished,download],'tv'),[]);
+});

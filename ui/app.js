@@ -133,7 +133,7 @@
     state.focused = node.getAttribute('data-focus');
     if (content.contains(node) && state.focused) {
       contentFocus[state.page] = state.focused;
-      var entryCard=(state.page==='movies'||state.page==='shows')?node.classList.contains('catalog-card')&&node.hasAttribute('data-tmdb-id')&&ancestor(node,'catalog-browser',content):
+      var entryCard=(state.page==='movies'||state.page==='shows')?node.classList.contains('catalog-card')&&(node.hasAttribute('data-tmdb-id')||node.hasAttribute('data-home-resume'))&&ancestor(node,'catalog-browser',content):
         state.page==='library'?node.classList.contains('media-card')&&ancestor(node,'library-grid',content):
         state.page==='transfers'?node.classList.contains('transfer-row'):false;
       if(entryCard)sidebarCardFocus[state.page]=state.focused;
@@ -251,7 +251,7 @@
       // callback refreshes the index; avoid racing that write with a duplicate read.
       if (!historyJournal.pending()) browsing.load(true);
       if (state.page === 'library' && !catalog.active) renderLibrary();
-      if (catalog) catalog.resumeSources();
+      if (catalog) { catalog.resumeSources(); catalog.renderContinueRow(); }
       if (catalog && catalog.refreshEpisodeProgress) catalog.refreshEpisodeProgress();
       if (catalog && catalog.refreshDetailResume) catalog.refreshDetailResume();
       transferPoll.tick(transferPollingNeeded());
@@ -260,6 +260,18 @@
   });
   var catalog = new window.FlickCatalog(content, {
     hasWatched:function(key){return !!watchedPosterIndex[key];},
+    continueItems:function(kind){return window.FlickLibraryModel.continueWatching(state.library,kind);},
+    openContinue:function(item,card){
+      var identity=window.FlickLibraryModel.identity(item);
+      if(item.catalogOnly&&identity) catalog.open(identity.tmdbId,window.FlickLibraryModel.playbackMode(item,state.library),card);
+      else openItem(item.id);
+    },
+    moreContinue:function(kind){
+      var returned={page:state.page,focus:state.focused,scroll:content.scrollTop};
+      state.libraryMode='continue';state.libraryType=kind;state.libraryManage=false;state.librarySelection={};
+      state.libraryScroll.continue=0;state.pageScroll.library=0;
+      navigate('library');state.homeContinueReturn=returned;focus('library-type-'+kind,content);
+    },
     columns: posterColumns, syncDesktopGrids: syncDesktopGrids, personColumns: function(){return desktopHost?posterColumns():6;},
     sourceLayer: document.getElementById('catalog-source-layer'),
     preferences: function () { return state.preferences; },
@@ -377,7 +389,17 @@
     }
   });
   function saveHistory(entry) {
-    state.library.forEach(function (item) { if (item.id === entry.id) { item.position = entry.position; item.duration = entry.duration; item.completed = entry.completed; item.progress = entry.position / entry.duration; if(entry.playbackSource)item.playbackSource=entry.playbackSource; } });
+    var existing=state.library.filter(function(item){return item.id===entry.id;})[0];
+    if(!existing&&window.FlickLibraryModel.identity(entry)){
+      existing={id:entry.id,title:entry.title,subtitleContext:entry.subtitleContext,catalogOnly:true};
+      state.library.push(existing);
+    }
+    if(existing){
+      existing.position=entry.position;existing.duration=entry.duration;existing.completed=entry.completed;
+      existing.progress=entry.duration>0?entry.position/entry.duration:0;existing.started=entry.started;
+      existing.updatedAt=Date.now()/1000;
+      if(entry.playbackSource)existing.playbackSource=entry.playbackSource;
+    }
     historyJournal.enqueue(entry);
   }
   function button(id, text, action) { return '<button class="player-button focusable" data-focus="' + id + '" data-action="' + action + '">' + text + '</button>'; }
@@ -665,7 +687,7 @@
     player.open(item, queue);
   }
   function sidebarCardSelector(page) {
-    if(page==='movies'||page==='shows')return '.catalog-browser .catalog-card[data-tmdb-id]';
+    if(page==='movies'||page==='shows')return '.catalog-browser .catalog-card[data-tmdb-id], .catalog-browser .home-continue-card';
     if(page==='library')return '.library-grid .media-card';
     if(page==='transfers')return '.transfer-list .transfer-row';
     return '';
@@ -696,7 +718,7 @@
     return focusNode(target);
   }
   function navigate(page, enterContent) {
-    sidebarEntry=null;
+    sidebarEntry=null;state.homeContinueReturn=null;
     if (state.phoneInput) closeDialog();
     if (player.item) player.close(true);
     catalog.unmount();
@@ -902,6 +924,7 @@
   function refreshTransfers(done) { transferPoll.refresh(done, !!done || !transferPollingNeeded()); }
   function applyLibrarySnapshot(data) {
     state.library = data.items || []; historyJournal.applyPending(state.library); refreshWatchedPosters();
+    if(catalog&&!player.item&&!state.dialog)catalog.renderContinueRow();
   }
   function loadLibrary(done, speculative) {
     var revision = ++libraryRequestRevision, sequence = historyJournal.sequence;
@@ -1561,7 +1584,7 @@
     if (direction === 'right') {
       if(state.page==='settings'&&focusSelectedSettingsCategory())return true;
       if (contentFocus[state.page] && focus(contentFocus[state.page], content)) return true;
-      var first = content.querySelector('.catalog-grid .focusable, .card-grid .focusable') || focusables(content)[0];
+      var first = content.querySelector('.home-continue-rail .focusable, .catalog-grid .focusable, .card-grid .focusable') || focusables(content)[0];
       if (first) focusNode(first);
       return true;
     }
@@ -1802,6 +1825,7 @@
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
     if (catalog.back()) return true;
+    if(state.page==='library'&&state.homeContinueReturn){var returned=state.homeContinueReturn;navigate(returned.page);content.scrollTop=returned.scroll;focus(returned.focus,content);return true;}
     if (document.activeElement && document.activeElement.tagName === 'SELECT') {
       document.activeElement.blur();
       focusNav(state.page);

@@ -241,7 +241,7 @@
     var listClass=v.mode==='section'?' catalog-tv-section-list':v.mode==='filtered'?' catalog-tv-filter-results':'';
     this.root.innerHTML = '<section class="catalog-browser' + listClass + '">' + sectionHeader + '<form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索' + noun + '" placeholder="搜索' + noun + '名称…" value="' + this.e(v.searchDraft) + '"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' + b('catalog-search', '搜索', 'type="submit"') + (window.FlickDesktop === true ? '' : b('catalog-search-scan', sourceFilterMarkup('scan', '扫码搜索', this.e.bind(this)), 'aria-label="用手机扫码搜索"')) + '</form>' +
       '<div class="catalog-toolbar"><div class="catalog-filter-panel"></div><span class="catalog-count" role="status"></span></div>' +
-      '<div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="' + (this.options.columns ? this.options.columns() : 5) + '"></div><div class="catalog-list-footer"></div></section>';
+      '<div data-home-continue hidden></div><div class="catalog-notice" role="status"></div><div class="card-grid catalog-grid" data-focus-columns="' + (this.options.columns ? this.options.columns() : 5) + '"></div><div class="catalog-list-footer"></div></section>';
     var form = this.root.querySelector('.catalog-search');
     form.onsubmit = function (event) {
       event.preventDefault();
@@ -266,7 +266,7 @@
     v.provider='home';
     if(v.searchOpen==null)v.searchOpen=!!v.query;
     if(v.searchDraft==null)v.searchDraft=v.query||'';
-    this.root.innerHTML='<section class="catalog-browser catalog-tv-home"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索电视剧" placeholder="搜索电视剧名称…" value="'+this.e(v.searchDraft)+'"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>'+b('catalog-search','搜索','type="submit"')+(window.FlickDesktop === true ? '' : b('catalog-search-scan',sourceFilterMarkup('scan','扫码搜索',this.e.bind(this)),'aria-label="用手机扫码搜索"'))+'</form><div class="catalog-toolbar"><div class="catalog-filter-panel"></div></div><div class="catalog-tv-home-notice" role="status"></div><div class="catalog-tv-home-rows"></div><div class="catalog-tv-home-footer"></div></section>';
+    this.root.innerHTML='<section class="catalog-browser catalog-tv-home"><form id="catalog-search-form" class="catalog-search" role="search"'+(v.searchOpen?'':' hidden')+'><span class="catalog-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="text" enterkeyhint="search" autocomplete="off" class="focusable" data-focus="catalog-query" aria-label="搜索电视剧" placeholder="搜索电视剧名称…" value="'+this.e(v.searchDraft)+'"><button type="button" class="catalog-search-clear focusable" data-focus="catalog-search-clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>'+b('catalog-search','搜索','type="submit"')+(window.FlickDesktop === true ? '' : b('catalog-search-scan',sourceFilterMarkup('scan','扫码搜索',this.e.bind(this)),'aria-label="用手机扫码搜索"'))+'</form><div class="catalog-toolbar"><div class="catalog-filter-panel"></div></div><div data-home-continue hidden></div><div class="catalog-tv-home-notice" role="status"></div><div class="catalog-tv-home-rows"></div><div class="catalog-tv-home-footer"></div></section>';
     var form=this.root.querySelector('.catalog-search');
     form.onsubmit=function(event){event.preventDefault();self.submitSearch(form.querySelector('input').value);};
     form.querySelector('input').oninput=function(){v.searchDraft=this.value;self.updateSearchClear();if(!this.value&&v.query)self.clearSearch(false);};
@@ -280,6 +280,41 @@
     this.refreshTVHomeRows();
     this.scheduleMore();
   };
+  Catalog.prototype.renderContinueRow = function () {
+    if(!this.options || !this.options.continueItems || !this.active || this.detail || this.person || this.platformBrowser)return;
+    var host=this.root.querySelector('[data-home-continue]');if(!host)return;
+    var v=this.view,home=!v.query && (this.kind==='movie'?v.category==='trending':v.mode==='feed'&&v.provider==='home');
+    var records=home?this.options.continueItems(this.kind).slice(0,5):[],self=this, e=this.e.bind(this);
+    var previous=host.querySelector('.tv-home-rail'),oldScroll=previous?previous.scrollLeft:0;
+    var active=host.contains(document.activeElement)?document.activeElement.getAttribute('data-focus'):'';
+    var models=window.FlickLibraryModel,presentation=window.FlickMediaPresentation;
+    var cards=records.map(function(item){
+      var identity=models.identity(item),ctx=item.subtitleContext||{},key='home-resume-'+identity.key;
+      var title=presentation.title(item),image=ctx.posterUrl||presentation.portraitPoster(item),episode=presentation.episodeInfo(item);
+      var rate=Number(item.progress);if(!isFinite(rate))rate=item.duration>0?item.position/item.duration:0;
+      var progress=Math.max(0,Math.min(100,Math.round(rate*100)));
+      var meta=episode?episode.badge:(ctx.year||item.year||'电影'),note=meta+' · '+progress+'%';
+      return '<button type="button" class="media-card catalog-card home-continue-card focusable" data-focus="'+e(key)+'" data-home-resume="'+e(identity.key)+'" aria-label="'+e(title+'，'+note)+'"><div class="catalog-poster">'+(image?'<img loading="lazy" alt="" src="'+e(self.imageURL(image))+'">':'<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>')+'</div><div class="card-body"><div class="card-title">'+e(title)+'</div><div class="card-meta">'+e(note)+'</div><div class="progress-track"><span class="progress-value" style="width:'+progress+'%"></span></div></div></button>';
+    }).join('');
+    var markup=records.length?'<section class="catalog-tv-home-section home-continue-section" aria-labelledby="home-continue-title"><header><h2 id="home-continue-title">继续观看</h2></header><div class="catalog-tv-home-content"><div class="tv-home-rail home-continue-rail">'+cards+this.moreCardMarkup('home-continue','继续观看','data-home-continue-more')+'</div></div></section>'+(this.kind==='movie'?'<div class="home-continue-divider catalog-tv-section-heading"><h2>今日热门</h2></div>':''):'';
+    host._continueRecords=records;
+    if(host._continueMarkup===markup)return;
+    host._continueMarkup=markup;host.hidden=!records.length;host.innerHTML=markup;
+    if(records.length){
+      var buttons=host.querySelectorAll('[data-home-resume]');
+      Array.prototype.forEach.call(buttons,function(button,index){button.onclick=function(){self.options.openContinue(host._continueRecords[index],button);};});
+      host.querySelector('[data-home-continue-more]').onclick=function(){self.options.moreContinue(self.kind);};
+      self.imageFallbacks(host);
+      host.querySelector('.tv-home-rail').scrollLeft=oldScroll;
+    }
+    if(active&&!self.options.focus(active)){
+      var next=host.querySelector('.focusable')||self.root.querySelector('.catalog-filter-row [aria-pressed="true"]');
+      if(next)self.options.focus(next.getAttribute('data-focus'));else self.options.sidebar();
+    }
+  };
+  Catalog.prototype.moreCardMarkup = function (id,label,attrs) {
+    return '<button type="button" class="catalog-tv-more-card focusable" data-focus="tv-home-more-'+id+'" '+attrs+' aria-label="更多：'+this.e(label)+'"><div class="catalog-poster catalog-tv-more-poster"><span>更多</span></div></button>';
+  };
   Catalog.prototype.appendTVHomeRow = function (section,row) {
     if(row&&row.loaded&&!row.error&&!(row.items||[]).length)return;
     var rows=this.root.querySelector('.catalog-tv-home-rows');if(!rows)return;
@@ -290,7 +325,7 @@
   Catalog.prototype.paintTVHomeRow = function (section,row) {
     var self=this,id=section[0],node=this.root.querySelector('[data-tv-home-section="'+id+'"]');if(!node)return;
     var content=node.querySelector('.catalog-tv-home-content');
-    var moreCard='<button type="button" class="catalog-tv-more-card focusable" data-focus="tv-home-more-'+id+'" data-tv-home-more="'+id+'" aria-label="更多：'+this.e(section[1])+'"><div class="catalog-poster catalog-tv-more-poster"><span>更多</span></div></button>';
+    var moreCard=this.moreCardMarkup(id,section[1],'data-tv-home-more="'+id+'"');
     if(row.error){content.innerHTML='<div class="catalog-tv-row-message"><span>'+this.e(row.error)+'</span>'+this.button('tv-home-retry-'+id,'重试')+'</div>';var retry=content.querySelector('[data-focus="tv-home-retry-'+id+'"]');retry.onclick=function(){self.fetchTVHomeRow(section);};return;}
     if(row.loading&&!row.loaded){content.innerHTML='<p class="catalog-tv-row-message"><span class="catalog-inline-spinner" aria-hidden="true"></span>正在加载…</p>';return;}
     if(row.loaded&&!row.items.length){if(node.parentNode)node.parentNode.removeChild(node);else node.hidden=true;return;}
@@ -438,6 +473,7 @@
     if (this.kind === 'tv') markup += row('provider', '平台', TV_PROVIDERS, v.provider || 'all', 'provider');
     if (!isTVHome) markup += row('category', this.kind === 'tv' ? '分类' : '类型', categoryOptions(this.kind, v.provider || 'all'), v.category, 'category');
     panel.innerHTML = markup;
+    this.renderContinueRow();
     var providerRail = panel.querySelector && panel.querySelector('.catalog-provider-rail');
     if (providerRail) {
       providerRail.scrollLeft = v.providerScroll || 0;
@@ -543,6 +579,7 @@
     });
   };
   Catalog.prototype.onFocus = function (node) {
+    if(this.active&&!this.detail&&node.parentNode&&node.parentNode.classList&&node.parentNode.classList.contains('home-continue-rail'))this.revealPageHeader(node);
     if (this.active && !this.detail && !this.person && !this.platformBrowser) this.prefetchBackdrop(node);
     var rail = node.getAttribute('data-provider') && node.parentNode;
     if (this.active && this.view && rail && rail.classList && rail.classList.contains('catalog-provider-rail')) {
@@ -744,13 +781,13 @@
     this.loading = true; this.loadError = false;
     var note = this.root.querySelector(append ? '.catalog-list-footer' : '.catalog-notice'), more = this.root.querySelector('[data-focus="catalog-load-more"]');
     if (!note) return; if (more) more.disabled = true;
-    if (!append) Array.prototype.forEach.call(this.root.querySelectorAll('.catalog-card'), function (card) { card.disabled = true; });
+    if (!append) Array.prototype.forEach.call(this.root.querySelectorAll('.catalog-grid .catalog-card'), function (card) { card.disabled = true; });
     note.innerHTML = '<span class="catalog-inline-spinner" aria-hidden="true"></span>' + (append ? '正在加载更多…' : '正在加载媒体库…');
     this.pending.push(this.options.request(this.listPath(page), 'GET', null, function (error, result) {
       if (!self.active || generation !== self.generation || self.detail) return;
       self.loading = false;
       if (more) more.disabled = false;
-      if (!append) Array.prototype.forEach.call(self.root.querySelectorAll('.catalog-card'), function (card) { card.disabled = false; });
+      if (!append) Array.prototype.forEach.call(self.root.querySelectorAll('.catalog-grid .catalog-card'), function (card) { card.disabled = false; });
       if (error) {
         self.loadError = true;
         note.innerHTML = '<div class="catalog-message"><strong>' + (append ? '更多影片加载失败' : '媒体库暂时无法加载') + '</strong><p>' + self.e(error.message) + '</p>' + self.button('catalog-retry','重试') + '</div>';
@@ -1336,6 +1373,7 @@
         else { var filterRows=this.root.querySelectorAll('.catalog-filter-row'),lastFilter=filterRows.length&&filterRows[filterRows.length-1].querySelector('[aria-pressed="true"]');this.options.focus(lastFilter?lastFilter.getAttribute('data-focus'):this.view.searchOpen?'catalog-query':'catalog-search-toggle'); }
       }else if(direction==='down'){
         if(railIndex+1<rails.length){var below=rails[railIndex+1].querySelectorAll('.focusable');focusNode(below[Math.min(railPosition,below.length-1)]);}
+        else if(this.kind==='movie'){var movieGrid=this.root.querySelector('.card-grid.catalog-grid'),firstRow=movieGrid&&Array.prototype.slice.call(movieGrid.children,0,Number(movieGrid.getAttribute('data-focus-columns'))||5);if(firstRow&&firstRow.length)focusNode(sourceNearestX(current,firstRow,railPosition));else focusNode(this.root.querySelector('.catalog-notice .focusable'));}
         else if(this.tvHome.nextIndex<TV_HOME_SECTIONS.length){this.tvHome.pendingDown={from:current.getAttribute('data-focus'),index:railPosition};this.loadTVHomeBatch();}
       }
       return true;
@@ -1456,7 +1494,7 @@
           if (this.view.mode === 'section') {
             var sectionUp = this.view.searchOpen ? this.root.querySelector('[data-focus="catalog-query"]') : this.root.querySelector('[data-focus="catalog-tv-section-back"]');
             if (sectionUp) focusNode(sectionUp); else this.options.focus('catalog-search-toggle');
-          } else this.options.focus('catalog-category-' + this.view.category);
+          } else {var resume=this.root.querySelector('.home-continue-rail');if(resume)focusNode(sourceNearestX(current,resume.querySelectorAll('.focusable'),index));else this.options.focus('catalog-category-' + this.view.category);}
         }
         else if (direction === 'down' && this.view.hasMore && !this.loadError) {
           if (!this.loading) this.load(true, false);
@@ -1511,7 +1549,7 @@
             var category = rows[rowIndex + 1].querySelector('[data-category="' + this.view.category + '"]');
             focusNode(category || below[0]);
           } else {
-            var first = this.root.querySelector('.catalog-grid .focusable') || this.root.querySelector('.catalog-notice .focusable');
+            var first = this.root.querySelector('.home-continue-rail .focusable') || this.root.querySelector('.catalog-grid .focusable') || this.root.querySelector('.catalog-notice .focusable');
             if (first) focusNode(first);
           }
         }

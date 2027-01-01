@@ -124,6 +124,7 @@
       var p = pending.payload;
       item.position = p.position; item.duration = p.duration; item.completed = p.completed;
       item.progress = p.duration > 0 ? p.position / p.duration : 0;
+      if(p.clientSequence)item.updatedAt=Math.max(Number(item.updatedAt)||0,p.clientSequence/1024/1000);
       if (p.playbackSource) item.playbackSource = p.playbackSource;
     });
   };

@@ -1180,3 +1180,10 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .desktop-host .source-info-group + .source-info-group {margin-top:9px}
 .desktop-host .source-info-group h3 {font-size:15px;margin-bottom:5px}
 .desktop-host .source-info-scroll-hint {font-size:12px}
+
+/* Home continuation uses the same portrait rail and More tile as TV sections. */
+.home-continue-section { min-height:0; margin-bottom:18px; }
+.home-continue-section .home-continue-rail { align-items:flex-start; }
+.home-continue-card .progress-track { margin-top:7px; }
+.home-continue-card .card-meta { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.home-continue-divider { margin:0 0 12px; }

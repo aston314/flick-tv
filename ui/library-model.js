@@ -53,6 +53,15 @@
     });
     return latest;
   }
+  // Use exact catalog identity, not filenames. The most recent watched
+  // record wins, including a completed episode (never resurrect an older one).
+  function continueWatching(items, kind) {
+    var latest=latestByTitle(items);
+    return Object.keys(latest).map(function(key){return latest[key];}).filter(function(item){
+      var target=identity(item);
+      return target && target.kind===kind && Number(item.position)>0 && !item.completed;
+    }).sort(latestOrder);
+  }
   function all(items, browsed) {
     var result = [], groups = {}, snapshots = {};
     (browsed || []).forEach(function (item) { snapshots[item.id] = item; });
@@ -90,5 +99,5 @@
     return items.map(function (item,i) { return {item:item,index:positions[item.id] == null ? ids.length + i : positions[item.id]}; })
       .sort(function (a,b) { return a.index - b.index; }).map(function (entry) { return entry.item; });
   }
-  return { identity:identity,mediaKind:mediaKind,filterType:filterType,latestByTitle:latestByTitle,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
+  return { identity:identity,mediaKind:mediaKind,filterType:filterType,latestByTitle:latestByTitle,continueWatching:continueWatching,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
 }));

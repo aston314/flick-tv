@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Each movie or TV source owns its request, retry and successful results. ES5. */
 (function(){
   'use strict';
@@ -32,7 +34,7 @@
   Catalog.prototype.torrentSourceListFailed=function(state,error){
     var self=this,sources=this.sourceLayer.querySelector('.catalog-sources');
     sources.setAttribute('aria-busy','false');
-    sources.innerHTML=this.torrentEmptyCard({tone:'error',title:'种子来源暂时无法加载',detail:error?error.message:'请重试'},this.button('catalog-source-retry','重试'));
+    sources.innerHTML=this.torrentEmptyCard({tone:'error',title:flickText('种子来源暂时无法加载'),detail:error?error.message:flickText('请重试')},this.button('catalog-source-retry',flickText('重试')));
     sources.querySelector('button').onclick=function(){self.findSources(self.sourceBrowseAll,true);};
     if(!this.sourceSuspended)this.options.focus('catalog-source-retry');
   };
@@ -47,8 +49,8 @@
       if(!self.torrentSourcesCurrent(state)||revision!==site.revision)return;
       site.request=null;site.loading=false;
       var provider=result&&result.providers&&result.providers[0];
-      if(!error&&(!result||!Array.isArray(result.items)))error=new Error('来源结果不完整，请重试');
-      if(!error&&provider&&provider.status==='error')error=new Error(provider.message||'暂时无法连接');
+      if(!error&&(!result||!Array.isArray(result.items)))error=new Error(flickText('来源结果不完整，请重试'));
+      if(!error&&provider&&provider.status==='error')error=new Error(provider.message||flickText('暂时无法连接'));
       site.searchedAt=result&&result.searchedAt;site.cached=!!(result&&result.cached);
       site.partial=!!(!error&&provider&&provider.status==='partial');site.message=provider&&provider.message||'';site.code=provider&&provider.code||'';
       if(error)site.error=error.message;else{site.items=result.items;site.imdb=result.imdbId;site.fixture=result.fixture;}
@@ -65,7 +67,7 @@
     if(!this.torrentSourcesCurrent(state))return;
     var self=this,sources=this.sourceLayer.querySelector('.catalog-sources'),region=sources.querySelector('.source-providers');if(!region)return;
     if(!region.querySelector('[data-torrent-provider]')){
-      region.innerHTML=state.sites.map(function(site){return '<span class="source-provider source-provider-card" data-torrent-provider="'+site.id+'"><span class="source-provider-indicator" data-provider-indicator aria-hidden="true"></span><span class="source-provider-copy"><strong class="source-provider-name">'+self.e(site.name)+'</strong><span class="source-provider-label" data-provider-label></span></span><button type="button" class="source-provider-retry focusable" data-focus="source-provider-retry-'+site.id+'" aria-label="'+self.e('重试 '+site.name)+'" hidden>'+retryIcon+'<span data-provider-retry-label>重试</span></button></span>';}).join('');
+      region.innerHTML=state.sites.map(function(site){return '<span class="source-provider source-provider-card" data-torrent-provider="'+site.id+'"><span class="source-provider-indicator" data-provider-indicator aria-hidden="true"></span><span class="source-provider-copy"><strong class="source-provider-name">'+self.e(site.name)+'</strong><span class="source-provider-label" data-provider-label></span></span><button type="button" class="source-provider-retry focusable" data-focus="source-provider-retry-'+site.id+'" aria-label="'+self.e(flickText('重试 ')+site.name)+'" hidden>'+retryIcon+flickText('<span data-provider-retry-label>重试</span></button></span>');}).join('');
       state.sites.forEach(function(site){region.querySelector('[data-torrent-provider="'+site.id+'"] button').onclick=function(){if(!site.loading)self.loadTorrentSource(state,site);};});
     }
     var notices=[];
@@ -78,11 +80,11 @@
       node.querySelector('[data-provider-label]').textContent=presentation.label;
       node.setAttribute('aria-label',site.name+'：'+presentation.label+(presentation.detail?'，'+presentation.detail:''));
       var retryLabel=button.querySelector('[data-provider-retry-label]');
-      if(site.loading&&button.hidden===false){retryLabel.textContent='重试中';button.setAttribute('aria-busy','true');}
-      else {button.hidden=!(site.error||site.partial);retryLabel.textContent='重试';button.removeAttribute('aria-busy');}
+      if(site.loading&&button.hidden===false){retryLabel.textContent=flickText('重试中');button.setAttribute('aria-busy','true');}
+      else {button.hidden=!(site.error||site.partial);retryLabel.textContent=flickText('重试');button.removeAttribute('aria-busy');}
       if(presentation.detail)notices.push(site.name+'：'+presentation.detail);
     });
-    if(this.sourceData&&this.sourceData.conflicts)notices.push('已隐藏 '+this.sourceData.conflicts+' 条跨来源季集冲突记录');
+    if(this.sourceData&&this.sourceData.conflicts)notices.push(flickText('已隐藏 ')+this.sourceData.conflicts+flickText(' 条跨来源季集冲突记录'));
     var warnings=sources.querySelector('.source-warnings');if(warnings)warnings.innerHTML=notices.length?'<div class="source-notice" role="status"><span class="source-notice-icon" aria-hidden="true">'+providerIcon('partial')+'</span><span>'+notices.map(function(text){return self.e(text);}).join(' · ')+'</span></div>':'';
   };
   Catalog.prototype.refreshTorrentSources=function(state){

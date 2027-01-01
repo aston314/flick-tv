@@ -170,7 +170,7 @@ func (s *Server) catalogTVHomeSection(w http.ResponseWriter, r *http.Request, se
 	}
 	items := make([]catalogTitle, 0, len(list.Results))
 	for _, title := range list.Results {
-		items = append(items, normalizeTitle(title, "tv"))
+		items = append(items, normalizeTitle(title, "tv", catalogLanguage(r.Context())))
 	}
 	pageLimit := min(list.TotalPages, 500)
 	writeJSON(w, http.StatusOK, map[string]interface{}{

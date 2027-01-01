@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* WebView subtitle rendering; acquisition belongs to the independent Go service. */
 (function (root, factory) {
   var api = factory();
@@ -6,12 +8,12 @@
 }(typeof window === 'object' ? window : this, function () {
   'use strict';
   var languages = [
-    ['chi','简体中文'],['zht','繁体中文'],['eng','英语'],['jpn','日语'],['kor','韩语'],
-    ['fre','法语'],['ger','德语'],['spa','西班牙语'],['rus','俄语'],['ita','意大利语'],
-    ['por','葡萄牙语'],['pob','葡萄牙语（巴西）'],['dut','荷兰语'],['ara','阿拉伯语'],
-    ['tur','土耳其语'],['swe','瑞典语'],['pol','波兰语'],['vie','越南语'],['ell','希腊语'],
-    ['hun','匈牙利语'],['cze','捷克语'],['rum','罗马尼亚语'],['tha','泰语'],['hin','印地语'],
-    ['fin','芬兰语'],['dan','丹麦语'],['nor','挪威语'],['ind','印尼语'],['heb','希伯来语'],['ukr','乌克兰语']
+    ['chi',flickText('简体中文')],['zht',flickText('繁体中文')],['eng',flickText('英语')],['jpn',flickText('日语')],['kor',flickText('韩语')],
+    ['fre',flickText('法语')],['ger',flickText('德语')],['spa',flickText('西班牙语')],['rus',flickText('俄语')],['ita',flickText('意大利语')],
+    ['por',flickText('葡萄牙语')],['pob',flickText('葡萄牙语（巴西）')],['dut',flickText('荷兰语')],['ara',flickText('阿拉伯语')],
+    ['tur',flickText('土耳其语')],['swe',flickText('瑞典语')],['pol',flickText('波兰语')],['vie',flickText('越南语')],['ell',flickText('希腊语')],
+    ['hun',flickText('匈牙利语')],['cze',flickText('捷克语')],['rum',flickText('罗马尼亚语')],['tha',flickText('泰语')],['hin',flickText('印地语')],
+    ['fin',flickText('芬兰语')],['dan',flickText('丹麦语')],['nor',flickText('挪威语')],['ind',flickText('印尼语')],['heb',flickText('希伯来语')],['ukr',flickText('乌克兰语')]
   ];
   function language(value) {
     var code = String(value || '').split(',')[0].trim().toLowerCase();
@@ -115,7 +117,7 @@
           availableFonts: { 'arial': '/ui/vendor/libass/NotoSansCJKsc-Regular.otf', 'noto sans cjk sc': '/ui/vendor/libass/NotoSansCJKsc-Regular.otf' },
           targetFps: 30, libassMemoryLimit: 32, libassGlyphLimit: 8,
           onReady: function () { if (generation === self.generation) { self.assReady = true; self.resize(); self.update(self.seconds); } },
-          onError: function () { if (generation === self.generation) { self.disposeASS(); self.notify('ASS 渲染失败，已切换为文本字幕'); self.update(self.seconds); } }
+          onError: function () { if (generation === self.generation) { self.disposeASS(); self.notify(flickText('ASS 渲染失败，已切换为文本字幕')); self.update(self.seconds); } }
         });
         this.resize();
       }

@@ -10,40 +10,44 @@
   <link rel="stylesheet" href="/ui/app.css">
   <link rel="stylesheet" href="/ui/catalog-person.css">
   <link rel="stylesheet" href="/ui/desktop-layout.css">
+  <script src="/ui/locales/zh-CN.js"></script>
+  <script src="/ui/locales/zh-TW.js"></script>
+  <script src="/ui/locales/en-US.js"></script>
+  <script src="/ui/i18n.js"></script>
   <script src="/ui/startup.js"></script>
 </head>
 <body>
   <div id="stage">
     <div id="startup" class="startup">
       <div class="startup-brand"><img class="startup-logo" src="/ui/assets/flick-mark.svg" alt="" width="88" height="88"><div class="startup-ring" aria-hidden="true"></div></div>
-      <div class="startup-status">正在启动 Flick…</div>
+      <div class="startup-status" data-i18n="正在启动 Flick…">正在启动 Flick…</div>
       <div class="startup-version">版本 0.1.37</div>
-      <button class="startup-retry" data-startup-retry hidden>重试</button>
+      <button class="startup-retry" data-startup-retry hidden data-i18n="重试">重试</button>
     </div>
     <div id="app" class="app-shell" hidden>
-      <aside class="sidebar" aria-label="主导航">
+      <aside class="sidebar" aria-label="主导航" data-i18n-aria="主导航">
         <div class="brand">
           <img class="brand-mark" src="/ui/assets/flick-mark.svg" alt="" width="36" height="36">
           <span class="brand-name">Flick<span class="status-dot brand-status" aria-hidden="true"></span></span>
         </div>
-        <nav id="nav" class="nav-list" aria-label="主导航">
-          <div class="nav-section nav-main" role="group" aria-label="内容导航">
-            <button class="nav-item is-active focusable" data-page="movies" data-focus="nav-movies"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4"/></svg></span><span>电影</span></span></button>
-            <button class="nav-item focusable" data-page="shows" data-focus="nav-shows"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8m-4-4v4m-2-14 5 3-5 3z"/></svg></span><span>电视剧</span></span></button>
-            <button class="nav-item focusable" data-page="library" data-focus="nav-library"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="7" rx="1"/><rect x="14" y="4" width="6" height="7" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></span><span>我的片库</span></span></button>
-            <button class="nav-item focusable" data-page="transfers" data-focus="nav-transfers"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 8.5 16 12l-6 3.5z"/><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3"/></svg></span><span>种子播放</span></span></button>
+        <nav id="nav" class="nav-list" aria-label="主导航" data-i18n-aria="主导航">
+          <div class="nav-section nav-main" role="group" aria-label="内容导航" data-i18n-aria="内容导航">
+            <button class="nav-item is-active focusable" data-page="movies" data-focus="nav-movies"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4"/></svg></span><span data-i18n="电影">电影</span></span></button>
+            <button class="nav-item focusable" data-page="shows" data-focus="nav-shows"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8m-4-4v4m-2-14 5 3-5 3z"/></svg></span><span data-i18n="电视剧">电视剧</span></span></button>
+            <button class="nav-item focusable" data-page="library" data-focus="nav-library"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="7" rx="1"/><rect x="14" y="4" width="6" height="7" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></span><span data-i18n="我的片库">我的片库</span></span></button>
+            <button class="nav-item focusable" data-page="transfers" data-focus="nav-transfers"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 8.5 16 12l-6 3.5z"/><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3"/></svg></span><span data-i18n="种子播放">种子播放</span></span></button>
           </div>
-          <div class="nav-section nav-settings" role="group" aria-label="应用设置">
-            <button class="nav-item focusable" data-page="settings" data-focus="nav-settings"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7.7 7.7 0 0 0 0-3l2-1.5-2-3.4-2.4 1a8 8 0 0 0-2.6-1.5L13.6 2h-3.2L10 5.1a8 8 0 0 0-2.6 1.5L5 5.6 3 9l2 1.5a7.7 7.7 0 0 0 0 3L3 15l2 3.4 2.4-1A8 8 0 0 0 10 19l.4 3h3.2l.4-3a8 8 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></span><span class="update-badge" aria-hidden="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg></span><span>设置</span></span></button>
+          <div class="nav-section nav-settings" role="group" aria-label="应用设置" data-i18n-aria="应用设置">
+            <button class="nav-item focusable" data-page="settings" data-focus="nav-settings"><span class="nav-item-content"><span class="nav-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7.7 7.7 0 0 0 0-3l2-1.5-2-3.4-2.4 1a8 8 0 0 0-2.6-1.5L13.6 2h-3.2L10 5.1a8 8 0 0 0-2.6 1.5L5 5.6 3 9l2 1.5a7.7 7.7 0 0 0 0 3L3 15l2 3.4 2.4-1A8 8 0 0 0 10 19l.4 3h3.2l.4-3a8 8 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg></span><span class="update-badge" aria-hidden="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg></span><span data-i18n="设置">设置</span></span></button>
           </div>
         </nav>
       </aside>
       <main class="main-area">
         <header class="topbar">
           <div class="page-heading">
-            <h1 id="page-title">电影</h1>
+            <h1 id="page-title" data-i18n="电影">电影</h1>
           </div>
-          <button type="button" class="catalog-search-toggle focusable" data-focus="catalog-search-toggle" aria-label="搜索电影" aria-expanded="false" aria-controls="catalog-search-form" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
+          <button type="button" class="catalog-search-toggle focusable" data-focus="catalog-search-toggle" aria-label="搜索电影" data-i18n-aria="搜索电影" aria-expanded="false" aria-controls="catalog-search-form" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
         </header>
         <div id="page-content" class="page-content" aria-live="polite"></div>
       </main>
@@ -53,6 +57,7 @@
     <div id="dialog-layer" class="dialog-layer" hidden></div>
     <div id="toast" class="toast" aria-live="polite"></div>
   </div>
+  <script>window.FlickI18n.applyStatic(document);</script>
   <script src="/ui/vendor/libass/subtitles-octopus.js"></script>
   <script src="/ui/selection-mark.js"></script>
   <script src="/ui/loading.js"></script>

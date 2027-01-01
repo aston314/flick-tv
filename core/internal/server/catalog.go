@@ -66,21 +66,31 @@ func (s *Server) tmdbCredential() string {
 const catalogDetailAppend = "credits,external_ids,alternative_titles"
 
 func catalogCacheKey(token, path string, query url.Values) string {
-	if query.Get("language") != "en-US" {
+	if !validTMDBLanguage(query.Get("language")) {
 		query.Set("language", "zh")
 	}
 	digest := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(digest[:]) + path + "?" + query.Encode()
 }
 func (c *catalogService) cachedDetail(token, path string, value interface{}) bool {
-	key := catalogCacheKey(token, path, url.Values{"append_to_response": {catalogDetailAppend}})
-	c.mu.Lock()
-	entry, ok := c.cache[key]
-	c.mu.Unlock()
-	return ok && time.Now().Before(entry.until) && json.Unmarshal(entry.body, value) == nil
+	for _, lang := range []string{"zh", "zh-CN", "zh-TW", "en-US"} {
+		key := catalogCacheKey(token, path, url.Values{"append_to_response": {catalogDetailAppend}, "language": {lang}})
+		c.mu.Lock()
+		entry, ok := c.cache[key]
+		c.mu.Unlock()
+		if ok && time.Now().Before(entry.until) && json.Unmarshal(entry.body, value) == nil {
+			return true
+		}
+	}
+	return false
 }
 func (c *catalogService) get(ctx context.Context, token, path string, query url.Values, value interface{}) (int, error) {
 	query.Del("api_key")
+	if query.Get("language") == "" {
+		if locale := catalogLanguage(ctx); locale != "" {
+			query.Set("language", locale)
+		}
+	}
 	key := catalogCacheKey(token, path, query)
 	c.mu.Lock()
 	cached, ok := c.cache[key]
@@ -220,7 +230,16 @@ func tmdbImage(path, size string) string {
 	}
 	return "https://image.tmdb.org/t/p/" + size + path
 }
-func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
+func normalizeTitle(t tmdbTitle, kind string, locales ...string) catalogTitle {
+	localized := display.SimplifiedChinese
+	if len(locales) > 0 {
+		switch locales[0] {
+		case "en-US":
+			localized = display.English
+		case "zh-TW":
+			localized = display.TraditionalChinese
+		}
+	}
 	title, original, date := t.Title, t.OriginalTitle, t.Release
 	if kind == "tv" {
 		title, original, date = t.Name, t.OriginalName, t.AirDate
@@ -269,11 +288,11 @@ func normalizeTitle(t tmdbTitle, kind string) catalogTitle {
 		}
 		seen[code] = true
 		uniqueCodes = append(uniqueCodes, code)
-		countries = append(countries, display.SimplifiedChinese.Regions().Name(region))
+		countries = append(countries, localized.Regions().Name(region))
 	}
 	langName := ""
 	if tag, err := language.Parse(t.OriginalLanguage); err == nil && tag != language.Und {
-		langName = display.SimplifiedChinese.Tags().Name(tag)
+		langName = localized.Tags().Name(tag)
 	}
 	regionalDefault := prefersRegionalOnline(uniqueCodes)
 	var platforms []catalogPlatform
@@ -519,6 +538,7 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 		catalogError(w, 405, "GET required")
 		return
 	}
+	r = r.WithContext(withCatalogLanguage(r.Context(), r.Header.Get("X-Flick-Language")))
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/catalog/"), "/")
 	kind := parts[0]
 	if kind == "platform" {
@@ -651,7 +671,7 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]interface{}{"tmdbId": id, "kind": kind, "season": season, "episodes": title.Episodes, "fixture": false})
 			return
 		}
-		normalized := normalizeTitle(title, kind)
+		normalized := normalizeTitle(title, kind, catalogLanguage(r.Context()))
 		s.updateWatchedMetadata(normalized)
 		writeJSON(w, 200, normalized)
 		return
@@ -696,7 +716,7 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []catalogTitle{}
 	for _, t := range list.Results {
-		items = append(items, normalizeTitle(t, kind))
+		items = append(items, normalizeTitle(t, kind, catalogLanguage(r.Context())))
 	}
 	writeJSON(w, 200, map[string]interface{}{"items": items, "page": list.Page, "totalPages": min(list.TotalPages, 500), "total": list.Total, "hasMore": page < min(list.TotalPages, 500), "fixture": false})
 

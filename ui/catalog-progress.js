@@ -1,12 +1,14 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 (function(){
   'use strict';
   var Catalog=window.FlickCatalog;
   Catalog.prototype.episodeResumeLabel=function(){
     var item=this.episodeResume,detail=this.detail;
-    if(!item)return '选择剧集';
+    if(!item)return flickText('选择剧集');
     var seasons=detail&&detail.seasons||[],seasonCount=seasons.filter(function(season){return Number(season.season_number)>0;}).length;
-    var location=(seasonCount>1||item.season!==1?'第 '+item.season+' 季':'')+'第 '+item.episode+' 集';
-    return (item.completed?'重新观看 · ':'继续观看 · ')+location;
+    var location=(seasonCount>1||item.season!==1?flickText('第 ')+item.season+flickText(' 季'):'')+flickText('第 ')+item.episode+flickText(' 集');
+    return (item.completed?flickText('重新观看 · '):flickText('继续观看 · '))+location;
   };
   Catalog.prototype.refreshEpisodeResume=function(){
     var self=this,detail=this.detail;
@@ -23,7 +25,7 @@
       var button=self.root.querySelector('[data-focus="catalog-watch"]');
       if(!button)return;
       var label=button.querySelector('[data-episode-resume-label]');
-      if(label)label.textContent=self.episodeResume?(self.episodeResume.completed?'重新观看':'继续观看'):'选择剧集';
+      if(label)label.textContent=self.episodeResume?(self.episodeResume.completed?flickText('重新观看'):flickText('继续观看')):flickText('选择剧集');
       button.setAttribute('aria-label',self.episodeResumeLabel());
       self.paintDetailProgress(self.episodeResume,true);
     }));
@@ -38,9 +40,9 @@
     var location='';
     if(series){
       var seasons=(this.detail&&this.detail.seasons||[]).filter(function(season){return Number(season.season_number)>0;});
-      location=(seasons.length>1||item.season!==1?'第 '+item.season+' 季':'')+'第 '+item.episode+' 集';
+      location=(seasons.length>1||item.season!==1?flickText('第 ')+item.season+flickText(' 季'):'')+flickText('第 ')+item.episode+flickText(' 集');
     }
-    label.textContent=item.completed?(location?'已看完 · '+location:'已看完'):(location?'上次观看 · '+location:'上次观看');
+    label.textContent=item.completed?(location?flickText('已看完 · ')+location:flickText('已看完')):(location?flickText('上次观看 · ')+location:flickText('上次观看'));
     var raw=Number(item.progress),known=!!item.completed||(Number(item.duration)>0&&item.progress!=null&&isFinite(raw));
     var percent=item.completed?100:known?Math.max(0,Math.min(100,raw*100)):0;
     track.hidden=!known;percentLabel.hidden=!known;fill.style.width=percent+'%';percentLabel.textContent=known?Math.round(percent)+'%':'';
@@ -70,12 +72,12 @@
         var track=node.querySelector('[data-episode-progress-track]'),fill=node.querySelector('[data-episode-progress-fill]'),label=node.querySelector('[data-episode-watch-status]');
         if(!track||!fill||!label)return;
         var has=entry && (entry.completed||Number(entry.position)>0) && node.getAttribute('data-upcoming')!=='true';
-        var baseLabel='第 '+node.getAttribute('data-episode')+' 集'+(node.getAttribute('data-upcoming')==='true'?'，尚未播出':'');
+        var baseLabel=flickText('第 ')+node.getAttribute('data-episode')+flickText(' 集')+(node.getAttribute('data-upcoming')==='true'?flickText('，尚未播出'):'');
         if(node.classList){node.classList.toggle('has-watch-progress',!!has);node.classList.toggle('is-completed',!!(has&&entry.completed));}
         track.hidden=!has;label.hidden=!has;if(!has){fill.style.width='0%';label.textContent='';if(node.setAttribute)node.setAttribute('aria-label',baseLabel);return;}
         var percent=entry.completed?100:Math.max(0,Math.min(100,Number(entry.progress||0)*100));
         fill.style.width=percent+'%';
-        label.textContent=entry.completed?'已看完':'已观看 '+Math.round(percent)+'% · '+Math.max(1,Math.floor(Number(entry.position)/60))+' 分钟';
+        label.textContent=entry.completed?flickText('已看完'):flickText('已观看 ')+Math.round(percent)+'% · '+Math.max(1,Math.floor(Number(entry.position)/60))+flickText(' 分钟');
         if(node.setAttribute)node.setAttribute('aria-label',baseLabel+'，'+label.textContent);
       });
     }));

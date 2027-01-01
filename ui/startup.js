@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 (function () {
   'use strict';
   var complete = false;
@@ -10,9 +12,9 @@
     // have succeeded; commit the snapshot only once, in the caller's old order.
     readInitial: function (request, done) {
       var jobs = [
-        ['settings', '/api/settings', '设置读取失败，请重试'],
-        ['capabilities', '/api/capabilities', '服务尚未就绪，请重试'],
-        ['library', '/api/library', '媒体库读取失败，请重试']
+        ['settings', '/api/settings', flickText('设置读取失败，请重试')],
+        ['capabilities', '/api/capabilities', flickText('服务尚未就绪，请重试')],
+        ['library', '/api/library', flickText('媒体库读取失败，请重试')]
       ], pending = jobs.length, snapshot = {}, settled = false, claimed = {};
       jobs.forEach(function (job) {
         request(job[1], 'GET', null, function (error, value) {
@@ -53,6 +55,6 @@
     }
   };
   window.addEventListener('error', function (event) {
-    if (event.error || (event.target && event.target.tagName === 'SCRIPT')) window.FlickStartup.fail('界面加载失败，请重试');
+    if (event.error || (event.target && event.target.tagName === 'SCRIPT')) window.FlickStartup.fail(flickText('界面加载失败，请重试'));
   }, true);
 }());

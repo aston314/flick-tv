@@ -1,3 +1,4 @@
+var flickText = function(text){return typeof window==="object"&&window.FlickI18n?window.FlickI18n.t(text):text;};
 /* Short-lived phone input sessions; all values return through the TV dialog. */
 (function (root) {
   'use strict';
@@ -40,7 +41,7 @@
         self.createNext();
         return;
       }
-      if (error) { self.options.update({ phase: 'error', error: error.message }); return; }
+      if (error) { self.options.update({ phase: 'error', error: flickText(error.message) }); return; }
       self.session = session; self.publish(); self.schedule(generation);
     });
   };
@@ -59,7 +60,7 @@
         if (generation !== self.generation) return;
         self.pollRequest = null;
         if (error) {
-          self.options.update({ phase: error.status === 410 ? 'expired' : 'error', error: error.message });
+          self.options.update({ phase: error.status === 410 ? 'expired' : 'error', error: flickText(error.message) });
           self.close(); return;
         }
         self.session = session;

@@ -1203,3 +1203,9 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .desktop-host .global-subtitle-controls .subtitle-size-control { padding:8px; }
 .desktop-host .global-subtitle-controls .subtitle-size-slider { margin:0 6px; }
 .desktop-host .global-subtitle-controls .subtitle-size-reset .player-button { font-size:14px; }
+
+/* English labels expand naturally instead of clipping the TV focus target. */
+html[lang="en-US"] .nav-item-content > span:last-child { white-space:normal; line-height:1.15; overflow-wrap:break-word; }
+html[lang="en-US"] .settings-category { line-height:1.25; padding:10px 12px; }
+html[lang="en-US"] .settings-inline-options .settings-option { flex:0 1 auto; max-width:100%; white-space:normal; line-height:1.2; }
+html[lang="en-US"] .catalog-filter-choices .catalog-button { font-size:19px; white-space:normal; }

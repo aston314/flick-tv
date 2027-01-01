@@ -38,7 +38,7 @@ type personWork struct {
 
 // TMDB combined credits are not paginated. Deduplicate and page the cached
 // response here so a TV does not create hundreds of poster elements at once.
-func personWorks(person tmdbPerson, kind string) []personWork {
+func personWorks(person tmdbPerson, kind string, locales ...string) []personWork {
 	works := make([]personWork, 0)
 	seen := make(map[int]int)
 	for _, credit := range person.Credits.Cast {
@@ -52,7 +52,7 @@ func personWorks(person tmdbPerson, kind string) []personWork {
 			continue
 		}
 		seen[credit.ID] = len(works)
-		title := normalizeTitle(credit.tmdbTitle, kind)
+		title := normalizeTitle(credit.tmdbTitle, kind, locales...)
 		dateOrder := title.Date
 		if _, err := time.Parse("2006-01-02", dateOrder); err != nil {
 			dateOrder = ""
@@ -126,7 +126,7 @@ func (s *Server) catalogPerson(w http.ResponseWriter, r *http.Request, parts []s
 		return
 	}
 	if credits {
-		works := personWorks(person, kind)
+		works := personWorks(person, kind, catalogLanguage(r.Context()))
 		const pageSize = 24
 		start := min((page-1)*pageSize, len(works))
 		end := min(start+pageSize, len(works))

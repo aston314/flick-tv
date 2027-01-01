@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* One writer for settings-page and player preference changes. */
 (function (root, factory) {
   var api = factory();
@@ -47,7 +49,7 @@
     Object.keys(current).forEach(function (field) { if (current[field] !== self.confirmed[field]) fields[field] = true; });
     this.saving = current; this.error = null; this.failed = {}; this.publish();
     this.options.request('/api/settings', 'PUT', current, function (error, response) {
-      if (!error && (!response || !response.preferences || !equal(response.preferences, current))) error = new Error('设置未能确认，请重试');
+      if (!error && (!response || !response.preferences || !equal(response.preferences, current))) error = new Error(flickText('设置未能确认，请重试'));
       self.saving = null;
       if (error) {
         self.error = error; self.failed = fields; self.publish();

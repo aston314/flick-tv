@@ -55,7 +55,7 @@ func (s *Server) catalogRecommendations(w http.ResponseWriter, r *http.Request, 
 			continue
 		}
 		seen[item.ID] = true
-		items = append(items, normalizeTitle(item, kind))
+		items = append(items, normalizeTitle(item, kind, catalogLanguage(r.Context())))
 	}
 	writeJSON(w, 200, map[string]interface{}{"items": items, "page": page, "hasMore": page < min(response.TotalPages, 500), "fixture": false})
 }

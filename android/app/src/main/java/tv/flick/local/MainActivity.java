@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
                 if (web != null) { root.removeView(web); web.destroy(); web = null; }
                 startupGeneration++;
                 startup.setVisibility(View.VISIBLE);
-                failStartup("服务已中断，请重试");
+                failStartup(uiString(R.string.service_stopped));
             }
             main.postDelayed(this, 1000);
         }
@@ -112,7 +112,7 @@ public final class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         nativePlayer = new NativePlayerController(this, root, this::dispatchPlaybackEvent);
-        startup = new StartupView(this, this::startCore);
+        startup = new StartupView(localizedUIContext(), this::startCore);
         root.addView(startup);
         setContentView(root);
         bindCore();
@@ -133,7 +133,7 @@ public final class MainActivity extends Activity {
         coreReadyAt = webInitMillis = pageLoadAt = 0;
         usedPreparedWeb = false;
         startup.setVisibility(View.VISIBLE);
-        startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
+        startup.setStatus(uiString(R.string.startup_loading, getString(R.string.product_name)), true);
         if (service != null) {
             if (endpoint == null && service.endpoint() != null && !waitingForCore) service.restart();
             else service.ensureRunning();
@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
         final int generation = ++coreWaitGeneration;
         startup.setVisibility(View.VISIBLE);
         uiReady = false;
-        startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
+        startup.setStatus(uiString(R.string.startup_loading, getString(R.string.product_name)), true);
         if (startupTimeout != null) main.removeCallbacks(startupTimeout);
         startup.removeCallbacks(scheduleWebWarm);
         main.removeCallbacks(warmWebView);
@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
                 if (destroyed || generation != coreWaitGeneration) return;
                 waitingForCore = false;
                 if (timedOut && service != null) service.invalidate();
-                failStartup(getString(R.string.product_name) + " 启动失败，请重试");
+                failStartup(uiString(R.string.startup_failed, getString(R.string.product_name)));
             });
         });
     }
@@ -237,7 +237,7 @@ public final class MainActivity extends Activity {
                 web = createWebView();
             }
         } catch (RuntimeException error) {
-            failStartup("界面加载失败，请重试");
+            failStartup(uiString(R.string.interface_failed));
             return;
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
@@ -253,7 +253,7 @@ public final class MainActivity extends Activity {
                 if (view == web) showStartup(view);
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (view == web && request.isForMainFrame()) failStartup("界面加载失败，请重试");
+                if (view == web && request.isForMainFrame()) failStartup(uiString(R.string.interface_failed));
             }
         });
         // The native startup stays above the live WebView until its first
@@ -267,7 +267,7 @@ public final class MainActivity extends Activity {
     private void showStartup(WebView owner) {
         uiReady = false;
         int generation = ++startupGeneration;
-        startup.setStatus(getString(R.string.startup_loading, getString(R.string.product_name)), true);
+        startup.setStatus(uiString(R.string.startup_loading, getString(R.string.product_name)), true);
         startup.setVisibility(View.VISIBLE);
         owner.setFocusable(false);
         owner.setFocusableInTouchMode(false);
@@ -276,7 +276,7 @@ public final class MainActivity extends Activity {
         owner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if (startupTimeout != null) main.removeCallbacks(startupTimeout);
         startupTimeout = () -> {
-            if (!destroyed && web == owner && generation == startupGeneration && startup.getVisibility() == View.VISIBLE) failStartup("界面加载超时，请重试");
+            if (!destroyed && web == owner && generation == startupGeneration && startup.getVisibility() == View.VISIBLE) failStartup(uiString(R.string.interface_timeout));
         };
         main.postDelayed(startupTimeout, 30000);
     }
@@ -329,11 +329,18 @@ public final class MainActivity extends Activity {
             catch (RuntimeException error) { return false; }
         }
         @JavascriptInterface public String lanAddress() { return PhoneInputNetwork.address(MainActivity.this); }
+        @JavascriptInterface public String systemLanguage() { return android.content.res.Resources.getSystem().getConfiguration().locale.toLanguageTag(); }
+        @JavascriptInterface public String getUILanguage() { return getSharedPreferences("flick_ui", Context.MODE_PRIVATE).getString("language","system"); }
+        @JavascriptInterface public void setUILanguage(String value) {
+            if (destroyed || web != owner || !("system".equals(value) || "zh-CN".equals(value) || "zh-TW".equals(value) || "en-US".equals(value))) return;
+            getSharedPreferences("flick_ui", Context.MODE_PRIVATE).edit().putString("language",value).apply();
+        }
+
         @JavascriptInterface public void startupState(String state, String message) {
             main.post(() -> {
                 if (destroyed || web != owner || startup.getVisibility() != View.VISIBLE) return;
                 if ("ready".equals(state)) finishStartup(owner);
-                else if ("error".equals(state)) failStartup(message == null || message.length() > 160 ? "界面加载失败，请重试" : message);
+                else if ("error".equals(state)) failStartup(message == null || message.length() > 160 ? uiString(R.string.interface_failed) : message);
             });
         }
         @JavascriptInterface public void diagnostics(String value) {}
@@ -347,7 +354,7 @@ public final class MainActivity extends Activity {
                 ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                 if (clipboard != null) {
                     clipboard.setPrimaryClip(ClipData.newPlainText("Flick 播放诊断", text));
-                    Toast.makeText(MainActivity.this, "诊断信息已复制", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, uiString(R.string.diagnostics_copied), Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -363,7 +370,7 @@ public final class MainActivity extends Activity {
                         if (destroyed || web != owner || !resumed) { verifyingUpdate.set(false); return; }
                         if (apk == null) {
                             verifyingUpdate.set(false);
-                            Toast.makeText(MainActivity.this,"更新包校验失败，未安装。请重新下载。",Toast.LENGTH_LONG).show();
+                            Toast.makeText(MainActivity.this,uiString(R.string.update_invalid),Toast.LENGTH_LONG).show();
                             return;
                         }
                         // Verification can outlive the settings page. Never open the
@@ -372,7 +379,7 @@ public final class MainActivity extends Activity {
                             verifyingUpdate.set(false);
                             if (!"true".equals(allowed) || destroyed || web != owner || !resumed) return;
                             try { UpdateInstaller.handoff(MainActivity.this,apk); }
-                            catch (Exception error) { Toast.makeText(MainActivity.this,"当前设备无法打开系统安装器",Toast.LENGTH_LONG).show(); }
+                            catch (Exception error) { Toast.makeText(MainActivity.this,uiString(R.string.installer_unavailable),Toast.LENGTH_LONG).show(); }
                         });
                     });
                 });
@@ -389,7 +396,7 @@ public final class MainActivity extends Activity {
                 ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                 if (clipboard != null) {
                     clipboard.setPrimaryClip(ClipData.newPlainText("Flick 发行页", value));
-                    Toast.makeText(MainActivity.this, "发行页地址已复制", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, uiString(R.string.release_copied), Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -582,13 +589,26 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private Context localizedUIContext() {
+        String preference = getSharedPreferences("flick_ui", Context.MODE_PRIVATE).getString("language", "system");
+        java.util.Locale actual = android.content.res.Resources.getSystem().getConfiguration().locale;
+        String tag = "system".equals(preference) ? actual.toLanguageTag() : preference;
+        String lower = tag.toLowerCase(java.util.Locale.ROOT);
+        String chosen = lower.startsWith("zh") ? (lower.contains("hant") || lower.contains("-tw") || lower.contains("-hk") || lower.contains("-mo") ? "zh-TW" : "zh-CN") : "en-US";
+        android.content.res.Configuration config = new android.content.res.Configuration(getResources().getConfiguration());
+        config.setLocale(java.util.Locale.forLanguageTag(chosen));
+        return createConfigurationContext(config);
+    }
+
+    private String uiString(int id, Object... args) { return localizedUIContext().getString(id,args); }
+
     private void confirmExit() {
         if (confirming) return;
         confirming = true;
         AlertDialog exitDialog = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.exit_title, getString(R.string.product_name)))
-                .setNegativeButton("取消", (dialog, which) -> confirming = false)
-                .setPositiveButton("退出", (dialog, which) -> { confirming = false; finish(); })
+                .setTitle(uiString(R.string.exit_title, getString(R.string.product_name)))
+                .setNegativeButton(uiString(R.string.exit_cancel), (dialog, which) -> confirming = false)
+                .setPositiveButton(uiString(R.string.exit_confirm), (dialog, which) -> { confirming = false; finish(); })
                 .setOnCancelListener(dialog -> confirming = false)
                 .create();
         exitDialog.setOnShowListener(ignored -> exitDialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());

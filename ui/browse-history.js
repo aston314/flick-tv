@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Serialize watched-title reads and removals; playback history owns recording. */
 (function (root, factory) {
   var api = factory();
@@ -25,7 +27,7 @@
     var self = this; this.loading = true; this.error = null; this.publish();
     this.push({path:'/api/library/watched',method:'GET',body:null,done:function (error,result) {
       self.loading = false;
-      if (!error && (!result || !Array.isArray(result.items))) error = new Error('最近观看记录暂时无法读取');
+      if (!error && (!result || !Array.isArray(result.items))) error = new Error(flickText('最近观看记录暂时无法读取'));
       self.error = error;
       if (!error) { self.items = result.items; self.loaded = true; self.enrich(); }
       if (self.reload) { self.reload = false; self.load(true); }
@@ -59,7 +61,7 @@
   Controller.prototype.remove = function (ids,done) {
     var self = this;
     this.push({path:'/api/library/remove',method:'POST',body:{collection:'watched',ids:ids},done:function (error,result) {
-      if (!error && (!result || result.collection !== 'watched')) error = new Error('删除结果未能确认');
+      if (!error && (!result || result.collection !== 'watched')) error = new Error(flickText('删除结果未能确认'));
       if (!error) self.items = self.items.filter(function (item) { return ids.indexOf(item.id) < 0; });
       done(error,result);
     }});

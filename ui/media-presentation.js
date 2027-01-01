@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.FlickMediaPresentation = factory();
@@ -11,7 +13,7 @@
     var identity = context(item);
     if (identity.displayTitle) return identity.displayTitle;
     if (identity.tmdbId && identity.title) return identity.title;
-    return item && (item.title || item.name) || '未知影片';
+    return item && (item.title || item.name) || flickText('未知影片');
   }
   function seriesTitle(item) {
     var identity = context(item);
@@ -27,11 +29,11 @@
         Math.floor(season) !== season || Math.floor(episode) !== episode) return null;
     var name = String(identity.episodeName || item && item.episodeName || '').trim();
     if (windowEpisodeNameIsNumber(name, episode)) name = '';
-    return {season:season,episode:episode,name:name,badge:'第'+season+'季 · 第'+episode+'集'};
+    return {season:season,episode:episode,name:name,badge:flickText('第')+season+flickText('季 · 第')+episode+flickText('集')};
   }
   function episodeLabel(item) {
     var info=episodeInfo(item);
-    return info ? '第 ' + info.season + ' 季 · 第 ' + info.episode + ' 集' + (info.name ? ' · ' + info.name : '') : '';
+    return info ? flickText('第 ') + info.season + flickText(' 季 · 第 ') + info.episode + flickText(' 集') + (info.name ? ' · ' + info.name : '') : '';
   }
   function windowEpisodeNameIsNumber(name, episode) {
     if (!name) return false;
@@ -43,7 +45,7 @@
     if (series) return series;
     var identity = context(item);
     if (identity.tmdbId && identity.kind === 'movie') return title(item);
-    return item && (item.title || item.name) || '未知影片';
+    return item && (item.title || item.name) || flickText('未知影片');
   }
   function poster(item) {
     var identity = context(item);
@@ -74,7 +76,7 @@
     return item && item.seriesKey || '';
   }
   function groupTitle(item) {
-    return seriesTitle(item) || '电影与短片';
+    return seriesTitle(item) || flickText('电影与短片');
   }
   function knownQuality(value) {
     var match = /(?:^|[^a-z0-9])(4320|2160|1440|1080|720|576|540|480|360)p(?=$|[^a-z0-9])/i.exec(String(value || ''));
@@ -117,12 +119,12 @@
   }
   function sourceSummary(source) {
     if (!source) return '';
-    if (source.type === 'online') return [source.provider,source.line].filter(Boolean).join(' · ') || '在线视频';
+    if (source.type === 'online') return [source.provider,source.line].filter(Boolean).join(' · ') || flickText('在线视频');
     var size = Number(source.sizeBytes) || 0, sizeText = '';
     if (size >= 1073741824) sizeText = (size / 1073741824).toFixed(1) + ' GB';
     else if (size >= 1048576) sizeText = (size / 1048576).toFixed(0) + ' MB';
     else if (size > 0) sizeText = Math.max(1,Math.round(size / 1024)) + ' KB';
-    return [source.quality,sizeText,source.release,source.group].filter(Boolean).join(' · ') || '种子播放';
+    return [source.quality,sizeText,source.release,source.group].filter(Boolean).join(' · ') || flickText('种子播放');
   }
 
   return {

@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -48,8 +50,8 @@
     if (!rows.length) return null;
     var row = rows.slice().sort(function (a,b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0) || Number(b.progress || 0) - Number(a.progress || 0); })[0];
     var percent = row.completed ? 100 : Math.max(0, Math.min(100, Number(row.progress || 0) * 100));
-    var label = row.completed ? '已看完' : '已观看 ' + Math.round(percent) + '% · ' + Math.max(1, Math.floor(Number(row.position) / 60)) + ' 分钟';
-    if (kind === 'tv' && !episode && row.episode > 0) label = '第 ' + row.episode + ' 集 · ' + label;
+    var label = row.completed ? flickText('已看完') : flickText('已观看 ') + Math.round(percent) + '% · ' + Math.max(1, Math.floor(Number(row.position) / 60)) + flickText(' 分钟');
+    if (kind === 'tv' && !episode && row.episode > 0) label = flickText('第 ') + row.episode + flickText(' 集 · ') + label;
     return {percent:percent,label:label};
   }
   function resumeCandidates(items, entries, kind, identity) {
@@ -117,7 +119,7 @@
       return String(item[field] == null ? 0 : item[field]) === String(value);
     });
   }
-  function label(item, kind) { return kind === 'movie' ? item.quality || '其他' : item.seriesPack ? '多季 / 全剧合集' : item.pack ? '第 ' + item.season + ' 季 · 合集' : item.episode ? '第 ' + item.season + ' 季 · 第 ' + item.episode + ' 集' : '未标注季集'; }
+  function label(item, kind) { return kind === 'movie' ? item.quality || flickText('其他') : item.seriesPack ? flickText('多季 / 全剧合集') : item.pack ? flickText('第 ') + item.season + flickText(' 季 · 合集') : item.episode ? flickText('第 ') + item.season + flickText(' 季 · 第 ') + item.episode + flickText(' 集') : flickText('未标注季集'); }
   function group(items, kind, filters) {
     var groups = [], byKey = {};
     items.filter(function (item) { return matches(item, filters); }).forEach(function (item) {
@@ -153,16 +155,16 @@
   function captureLabel(item) {
     var value=String(item.sourceCapture||'');
     if(item.captureConflict||ordinaryRelease(item.release))return null;
-    if (['CAM','HDCAM','HDTS','TELESYNC'].indexOf(value)>=0) return {label:'枪版',title:'来源标记：'+value,tone:'cam'};
-    if (value==='TC'||value==='HDTC') return {label:value+'转制',title:'来源标记：'+value,tone:'special'};
-    if (value==='SCR'||value==='DVDSCR') return {label:value+'审片版',title:'来源标记：'+value,tone:'special'};
+    if (['CAM','HDCAM','HDTS','TELESYNC'].indexOf(value)>=0) return {label:flickText('枪版'),title:flickText('来源标记：')+value,tone:'cam'};
+    if (value==='TC'||value==='HDTC') return {label:value+flickText('转制'),title:flickText('来源标记：')+value,tone:'special'};
+    if (value==='SCR'||value==='DVDSCR') return {label:value+flickText('审片版'),title:flickText('来源标记：')+value,tone:'special'};
     return null;
   }
   function countLabels(item) {
     var c=item.counts;
-    if(!c)return {seeders:'做种 '+(item.seeders||0),peers:'连接 '+(item.peers||0),hint:''};
-    var observed=c.basis==='observed',stale=c.basis==='stale',hint=observed?'来源观测统计，非当前连接或测速':stale?'来源旧索引统计，非当前连接或测速':'来源报告，非当前连接或测速';
-    return {seeders:(observed?'观测做种 ':stale?'旧索引做种 ':'索引做种 ')+(c.seeders==null?'—':c.seeders),peers:'节点 '+(c.peers==null?'—':c.peers),hint:hint};
+    if(!c)return {seeders:flickText('做种 ')+(item.seeders||0),peers:flickText('连接 ')+(item.peers||0),hint:''};
+    var observed=c.basis==='observed',stale=c.basis==='stale',hint=observed?flickText('来源观测统计，非当前连接或测速'):stale?flickText('来源旧索引统计，非当前连接或测速'):flickText('来源报告，非当前连接或测速');
+    return {seeders:(observed?flickText('观测做种 '):stale?flickText('旧索引做种 '):flickText('索引做种 '))+(c.seeders==null?'—':c.seeders),peers:flickText('节点 ')+(c.peers==null?'—':c.peers),hint:hint};
   }
   function merge(lists, kind) {
     var byHash={},result=[];
@@ -195,28 +197,28 @@
   // unavailable service from a successfully completed search with zero matches.
   function providerPresentation(site) {
     var count = (site.items || []).length, error = String(site.error || ''), code = String(site.code || ''), label, detail = '';
-    if (site.loading) return {tone:'loading', label:site.revision>1?'重新搜索中':'正在搜索', detail:''};
+    if (site.loading) return {tone:'loading', label:site.revision>1?flickText('重新搜索中'):flickText('正在搜索'), detail:''};
     if (error) {
-      if (code==='timeout'||/超时|timed?\s*out|timeout/i.test(error)) label='搜索超时';
-      else if (code==='connection'||/连接失败|无法连接|network error/i.test(error)) label='连接失败';
-      else if (/HTTP\s*([0-9]{3})/i.test(error)) label='服务异常 · HTTP '+RegExp.$1;
-      else if (code==='incomplete'||/响应中断|响应不完整/i.test(error)) label='响应不完整';
-      else if (code==='invalid_response'||/解析|数据异常|标识不匹配/i.test(error)) label='来源数据异常';
-      else {label='来源暂不可用';detail=error;}
-      if (count) label += ' · 保留上次结果';
+      if (code==='timeout'||/超时|timed?\s*out|timeout/i.test(error)) label=flickText('搜索超时');
+      else if (code==='connection'||/连接失败|无法连接|network error/i.test(error)) label=flickText('连接失败');
+      else if (/HTTP\s*([0-9]{3})/i.test(error)) label=flickText('服务异常 · HTTP ')+RegExp.$1;
+      else if (code==='incomplete'||/响应中断|响应不完整/i.test(error)) label=flickText('响应不完整');
+      else if (code==='invalid_response'||/解析|数据异常|标识不匹配/i.test(error)) label=flickText('来源数据异常');
+      else {label=flickText('来源暂不可用');detail=error;}
+      if (count) label += flickText(' · 保留上次结果');
       return {tone:'error',label:label,detail:detail};
     }
-    if (site.partial) return {tone:'partial',label:count+' 个 · 部分结果',detail:String(site.message||'')};
-    if (!count) return {tone:'empty',label:'无匹配结果',detail:String(site.message||'')};
-    return {tone:'ready',label:count+' 个资源',detail:String(site.message||'')};
+    if (site.partial) return {tone:'partial',label:count+flickText(' 个 · 部分结果'),detail:String(site.message||'')};
+    if (!count) return {tone:'empty',label:flickText('无匹配结果'),detail:String(site.message||'')};
+    return {tone:'ready',label:count+flickText(' 个资源'),detail:String(site.message||'')};
   }
   function emptySearchPresentation(data) {
     var all=data.providers||[],failed=all.filter(function(p){return p.status==='error'||p.status==='partial';});
-    if(data.loading) return {tone:'loading',title:'正在等待搜索结果',detail:'各来源独立搜索，有结果后会立即显示。'};
-    if(all.length&&all.every(function(p){return p.status==='error';})) return {tone:'error',title:'种子来源暂不可用',detail:'本次搜索未能完成，可单独重试失败来源，或重新搜索。'};
-    if(failed.length) return {tone:'partial',title:'部分来源暂不可用',detail:'已完成的来源暂无符合当前筛选的结果；可重试其他来源。'};
-    if((data.items||[]).length) return {tone:'empty',title:'当前筛选没有结果',detail:'可以调整季集或重置筛选，查看其他版本。'};
-    return {tone:'empty',title:'没有找到匹配的种子',detail:'来源已完成搜索，可稍后重新搜索。'};
+    if(data.loading) return {tone:'loading',title:flickText('正在等待搜索结果'),detail:flickText('各来源独立搜索，有结果后会立即显示。')};
+    if(all.length&&all.every(function(p){return p.status==='error';})) return {tone:'error',title:flickText('种子来源暂不可用'),detail:flickText('本次搜索未能完成，可单独重试失败来源，或重新搜索。')};
+    if(failed.length) return {tone:'partial',title:flickText('部分来源暂不可用'),detail:flickText('已完成的来源暂无符合当前筛选的结果；可重试其他来源。')};
+    if((data.items||[]).length) return {tone:'empty',title:flickText('当前筛选没有结果'),detail:flickText('可以调整季集或重置筛选，查看其他版本。')};
+    return {tone:'empty',title:flickText('没有找到匹配的种子'),detail:flickText('来源已完成搜索，可稍后重新搜索。')};
   }
   return { rank: rank, mediaTags:mediaTags, options: options, matches: matches, group: group, hash:hash, playback:playback, resumeCandidates:resumeCandidates, resumeFile:resumeFile, merge:merge, countLabels:countLabels, captureLabel:captureLabel, providerPresentation:providerPresentation, emptySearchPresentation:emptySearchPresentation };
 }));

@@ -73,7 +73,7 @@ dependencies {
 // WebView UI used by desktop, so subtitle and offline assets cannot diverge.
 def prepareFlickUiAssets = tasks.register("prepareFlickUiAssets", Sync) {
     from(rootProject.file("../ui")) {
-        include "*.js", "*.css", "assets/**", "vendor/libass/**",
+        include "*.js", "*.css", "locales/**", "assets/**", "vendor/libass/**",
                 "vendor/franc/**", "vendor/hls.min.js", "vendor/HLS-LICENSE.txt"
     }
     into(layout.buildDirectory.dir("generated/flickUiAssets/flick-ui"))

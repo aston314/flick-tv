@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Recommendations belong to the current detail and never replace its cast. */
 (function () {
   'use strict';
@@ -34,7 +36,7 @@
   Catalog.prototype.paintRecommendations=function(){
     var panel=this.root.querySelector('.catalog-recommendations'),state=this.recommendations;if(!panel||!state)return;
     var status=panel.querySelector('.recommendation-status');if(!status)return;
-    status.innerHTML=state.error?'<span>推荐内容暂时无法加载</span>'+this.button('recommendations-retry','重试'):state.loading?'<span class="catalog-inline-spinner"></span>正在加载推荐…':state.loaded&&!state.items.length?'暂无相关推荐':'';
+    status.innerHTML=state.error?flickText('<span>推荐内容暂时无法加载</span>')+this.button('recommendations-retry',flickText('重试')):state.loading?flickText('<span class="catalog-inline-spinner"></span>正在加载推荐…'):state.loaded&&!state.items.length?flickText('暂无相关推荐'):'';
     var self=this,retry=panel.querySelector('[data-focus="recommendations-retry"]');if(retry)retry.onclick=function(){self.loadRecommendations(state.items.length>0,true);};
   };
   Catalog.prototype.moveRecommendation=function(current,direction,above){

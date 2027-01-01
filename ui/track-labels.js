@@ -60,7 +60,9 @@
         var name = namer.of(code); if (name && name !== code) return name;
       } catch (_) {}
     }
-    return track.lang_name || track.lang_native || track.lang_english || dictionary(ui)[0];
+    if(lang==='en' && track.lang_english)return track.lang_english;
+    var fallback=track.lang_name || track.lang_native || track.lang_english || dictionary(ui)[0];
+    return lang==='zh'&&dictionary(ui)===words['zh-Hant']&&root.FlickI18n?root.FlickI18n.t(fallback):fallback;
   }
   function sourceName(track, value) {
     var id = track.track_id == null ? track.id : track.track_id;

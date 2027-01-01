@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Load one selected website and playback line. Keep optional title choices separate. ES5. */
 (function () {
   'use strict';
@@ -50,16 +52,16 @@
   }
   function providerChoices(r) {
     var automatic=r.providers.filter(function(site){return site.id===r.defaultProvider;})[0];
-    return [{id:'',name:'默认（自动）',description:automatic?'当前：'+automatic.name:''}].concat(r.providers);
+    return [{id:'',name:flickText('默认（自动）'),description:automatic?flickText('当前：')+automatic.name:''}].concat(r.providers);
   }
   proto.loadOnlineProviders = function () {
     var c = this, r = this.onlinePicker = {detail:this.detail,generation:this.onlineGeneration,defaultGroup:this.detail.regionalOnlineSources === true ? 'regional' : 'online',selectionMode:'auto',providers:[],items:[],choices:[],lines:[],status:'loading',menu:'',provider:null,revision:0,progress:null,progressRevision:0,progressLoaded:false};
     r.group=r.defaultGroup;
     this.sourceLayer.querySelector('.catalog-sources').innerHTML =
-      '<div class="regional-toolbar">'+this.button('regional-title',content(this,'choose','选片'),'aria-haspopup="listbox"')+
-      this.button('regional-provider',content(this,'site','视频源'),'aria-haspopup="listbox"')+
-      this.button('regional-line',content(this,'line','线路'),'aria-haspopup="listbox" hidden')+
-      this.button('source-refresh',content(this,'refresh','重新获取'))+'</div>'+
+      '<div class="regional-toolbar">'+this.button('regional-title',content(this,'choose',flickText('选片')),'aria-haspopup="listbox"')+
+      this.button('regional-provider',content(this,'site',flickText('视频源')),'aria-haspopup="listbox"')+
+      this.button('regional-line',content(this,'line',flickText('线路')),'aria-haspopup="listbox" hidden')+
+      this.button('source-refresh',content(this,'refresh',flickText('重新获取')))+'</div>'+
       '<p class="regional-status" role="status" aria-live="polite"></p><div class="regional-choice" hidden></div><div class="regional-result"></div>';
     this.sourceLayer.querySelector('.online-source-dialog').classList.add('regional-source-dialog');
     ['title','provider','line'].forEach(function (name) {
@@ -74,7 +76,7 @@
       if (!valid(c,r)) return;
       c.onlineRequest = null;
       r.providers = !error && result && Array.isArray(result.providers) ? result.providers.filter(function (site) { return /^[a-z0-9-]{1,32}$/.test(site.id); }) : [];
-      if (!r.providers.length) { r.status='error';r.error=error?RequestPolicy.message(error,'视频源暂时无法加载，请重试'):'视频源暂时无法加载，请重试';c.renderOnlinePicker();finishWaiting(c,r,focusWait);return; }
+      if (!r.providers.length) { r.status='error';r.error=error?RequestPolicy.message(error,flickText('视频源暂时无法加载，请重试')):flickText('视频源暂时无法加载，请重试');c.renderOnlinePicker();finishWaiting(c,r,focusWait);return; }
       var selected = r.providers.filter(function (site) { return site.id === result.selectedProvider; })[0] || r.providers[0];
       r.defaultProvider=result.defaultProvider || selected.id;
       r.selectionMode=result.selectionMode==='manual'?'manual':'auto';
@@ -111,7 +113,7 @@
     clearLookupTimers(r);
     if(!options.retry){r.lookupStartedAt=Date.now();r.autoRetryCount=0;r.slow=false;}
     var budget=options.retry?RequestPolicy.remaining(r.group,r.lookupStartedAt,Date.now()):RequestPolicy.budget(r.group);
-    if(budget<100){r.status='error';r.error='取源等待已达上限，请重试或切换视频源';this.renderOnlinePicker();finishWaiting(c,r,focusWait);return;}
+    if(budget<100){r.status='error';r.error=flickText('取源等待已达上限，请重试或切换视频源');this.renderOnlinePicker();finishWaiting(c,r,focusWait);return;}
     if (r.request && r.request.abort) r.request.abort();
     if ((candidateId != null && candidateId !== r.candidateId) || (lineId != null && lineId !== '' && lineId !== r.lineId)) r.autoRetryCount=0;
     var revision=++r.revision,body={provider:r.provider.id};
@@ -131,7 +133,7 @@
     r.lookupTimer=(window.setTimeout||setTimeout)(function(){
       r.lookupTimer=null;if(!valid(c,r)||revision!==r.revision)return;
       if(r.request&&r.request.abort)r.request.abort();r.request=null;r.revision++;clearLookupTimers(r);
-      r.status='error';r.error='取源等待已达上限，请重试或切换视频源';c.renderOnlinePicker();
+      r.status='error';r.error=flickText('取源等待已达上限，请重试或切换视频源');c.renderOnlinePicker();
       finishWaiting(c,r,focusWait);
     },budget+500);
     r.request=this.options.request('/api/player/online','POST',body,function (error,result) {
@@ -161,7 +163,7 @@
       r.expectedLineName=r.items[0] && r.items[0].lineName || lineName || '';
       r.status=r.items.length?'ready':r.choices.length?'choices':'error';
       r.autoRetryCount=0;
-      if (r.status==='error') r.error='当前视频源暂无可播放内容，可以切换视频源';
+      if (r.status==='error') r.error=flickText('当前视频源暂无可播放内容，可以切换视频源');
       if (r.status==='choices' && !r.menu) { r.menu='candidate';r.menuReturn='regional-title'; }
       c.renderOnlinePicker();
       finishWaiting(c,r,focusWait,r.status==='ready'?'regional-play':r.status==='choices' && r.menu==='candidate'?'regional-option-0':'',focusResult);
@@ -184,7 +186,7 @@
     if (kind==='provider' && !r.providers.length) return;
     if (kind==='candidate' && !r.choices.length) {
       if(r.candidateId && !r.request){this.resetOnlineRoute();return;}
-      if(this.options.toast)this.options.toast(r.status==='loading'?'正在查找片名，请稍候':'当前没有可选择的片名');return;
+      if(this.options.toast)this.options.toast(r.status==='loading'?flickText('正在查找片名，请稍候'):flickText('当前没有可选择的片名'));return;
     }
     if (kind==='line' && r.lines.length<2) return;
     r.menuReturn=kind==='candidate'?'regional-title':kind==='provider'?'regional-provider':'regional-line';
@@ -224,7 +226,7 @@
     if(!r || r.saving)return;
     if(r.retryTimer){
       (window.clearTimeout||clearTimeout)(r.retryTimer);r.retryTimer=null;
-      r.status='error';r.error='连接暂时失败，请重试或切换视频源';
+      r.status='error';r.error=flickText('连接暂时失败，请重试或切换视频源');
     }
     var body={scope:'choice',provider:provider,kind:identity.kind,tmdbId:identity.tmdbId,preferredGroup:r.defaultGroup};
     if(identity.kind==='tv')body.season=identity.season;
@@ -233,8 +235,8 @@
     r.saving=this.options.request('/api/player/online/preference','PUT',body,function(error,result){
       if(!valid(c,r))return;
       r.saving=null;r.savingIndex=null;
-      if(!error && (!result || !r.providers.some(function(site){return site.id===result.selectedProvider;})))error=new Error('视频源选择未能确认，请重试');
-      if(error){r.resultFocusWait=null;c.renderOnlinePicker();if(c.options.toast)c.options.toast(error.message || '视频源未能保存，请重试');return;}
+      if(!error && (!result || !r.providers.some(function(site){return site.id===result.selectedProvider;})))error=new Error(flickText('视频源选择未能确认，请重试'));
+      if(error){r.resultFocusWait=null;c.renderOnlinePicker();if(c.options.toast)c.options.toast(flickText(error.message) || flickText('视频源未能保存，请重试'));return;}
       r.selectionMode=result.selectionMode==='manual'?'manual':'auto';
       r.defaultProvider=result.defaultProvider || r.defaultProvider;
       done(result);
@@ -253,20 +255,20 @@
     var hadResultFocus=!!result.querySelector('[data-focus="'+current+'"]'),hadChoiceFocus=!!choicePanel.querySelector('[data-focus="'+current+'"]');
     var source=scope.querySelector('[data-focus="regional-provider"]'),line=scope.querySelector('[data-focus="regional-line"]');
     scope.querySelector('[data-focus="regional-title"]').hidden=r.group!=='regional' && !r.choices.length;
-    source.innerHTML=content(this,'site','视频源'+(r.provider?' '+(r.selectionMode==='auto'?'默认 · ':'')+r.provider.name:''));
+    source.innerHTML=content(this,'site',flickText('视频源')+(r.provider?' '+(r.selectionMode==='auto'?flickText('默认 · '):'')+r.provider.name:''));
     line.hidden=r.lines.length<2;
     var selectedLine=r.lines.filter(function(v){return v.id===r.lineId;})[0];
-    line.innerHTML=content(this,'line','线路'+(selectedLine?' '+selectedLine.name:''));
+    line.innerHTML=content(this,'line',flickText('线路')+(selectedLine?' '+selectedLine.name:''));
     var status=scope.querySelector('.regional-status');
     // The centered error panel already carries the failure and retry action.
     // Keep the status row only for non-error guidance such as ambiguous matches.
-    status.textContent=r.status==='choices'?'找到多个匹配结果，请选择片名 / 版本':'';
+    status.textContent=r.status==='choices'?flickText('找到多个匹配结果，请选择片名 / 版本'):'';
     status.hidden=!status.textContent;
     ['candidate','provider','line'].forEach(function(kind){scope.querySelector('[data-focus="regional-'+(kind==='candidate'?'title':kind)+'"]').setAttribute('aria-expanded',String(r.menu===kind));});
     choicePanel.hidden=!r.menu;result.hidden=!!r.menu;
     if(r.menu){
       var kind=r.menu,rows=kind==='provider'?providerChoices(r):kind==='line'?r.lines:r.choices;
-      choicePanel.innerHTML='<header><h3>'+({provider:'选择视频源',line:'选择线路',candidate:'选择片名 / 版本'}[kind])+'</h3>'+this.button('regional-menu-close','收起')+'</header><div class="regional-options" role="listbox">'+rows.map(function(row,index){
+      choicePanel.innerHTML='<header><h3>'+({provider:flickText('选择视频源'),line:flickText('选择线路'),candidate:flickText('选择片名 / 版本')}[kind])+'</h3>'+this.button('regional-menu-close',flickText('收起'))+'</header><div class="regional-options" role="listbox">'+rows.map(function(row,index){
         var selected=kind==='provider'?r.selectionMode==='auto'?!row.id:r.provider&&row.id===r.provider.id:kind==='line'?row.id===r.lineId:row.candidateId===r.candidateId;
         var busy=!!r.saving && r.savingIndex===index;
         return '<button type="button" class="regional-option focusable" data-focus="regional-option-'+index+'" data-regional-index="'+index+'" role="option" aria-busy="'+busy+'" aria-selected="'+!!selected+'"><span><strong>'+c.e(row.name)+'</strong>'+(row.description?'<span>'+c.e(row.description)+'</span>':'')+'</span><span class="regional-check" aria-hidden="true">'+(busy?Loading.ring():Selection.mark(selected))+'</span></button>';
@@ -274,19 +276,19 @@
       choicePanel.querySelector('[data-focus="regional-menu-close"]').onclick=function(){c.closeOnlineChoice();};
       Array.prototype.forEach.call(choicePanel.querySelectorAll('[data-regional-index]'),function(node){node.onclick=function(){c.chooseOnlineOption(Number(this.getAttribute('data-regional-index')));};});
     } else choicePanel.innerHTML='';
-    if(r.saving && !r.menu) result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>正在保存视频源选择…</p></div>';
-    else if(r.status==='loading'||r.status==='retrying') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>'+(r.slow?'此来源响应较慢，可切换视频源':r.status==='retrying'?this.e(r.retryProviderName || r.provider.name)+' 连接暂时失败，正在自动重试…':'正在查找播放内容…')+'</p></div>';
-    else if(r.status==='empty') result.innerHTML='<div class="regional-message"><strong>当前视频源暂无对应资源</strong>'+this.button('regional-switch-provider',content(this,'site','切换视频源'))+'</div>';
-    else if(r.status==='error') result.innerHTML='<div class="regional-message"><strong>暂时无法获取</strong><p>'+this.e(r.error)+'</p><div class="regional-recovery-actions">'+this.button('regional-retry',content(this,'refresh','重试'))+((r.candidateId||r.lineId)?this.button('regional-reset','重新选片／线路'):'')+'</div></div>';
-    else if(r.status==='choices') result.innerHTML='<div class="regional-message"><p>请选择匹配的片名或版本</p>'+this.button('regional-pick',content(this,'choose','选片'))+'</div>';
+    if(r.saving && !r.menu) result.innerHTML=flickText('<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>正在保存视频源选择…</p></div>');
+    else if(r.status==='loading'||r.status==='retrying') result.innerHTML='<div class="regional-message"><span class="loading-spinner" aria-hidden="true"></span><p>'+(r.slow?flickText('此来源响应较慢，可切换视频源'):r.status==='retrying'?this.e(r.retryProviderName || r.provider.name)+flickText(' 连接暂时失败，正在自动重试…'):flickText('正在查找播放内容…'))+'</p></div>';
+    else if(r.status==='empty') result.innerHTML=flickText('<div class="regional-message"><strong>当前视频源暂无对应资源</strong>')+this.button('regional-switch-provider',content(this,'site',flickText('切换视频源')))+'</div>';
+    else if(r.status==='error') result.innerHTML=flickText('<div class="regional-message"><strong>暂时无法获取</strong><p>')+this.e(r.error)+'</p><div class="regional-recovery-actions">'+this.button('regional-retry',content(this,'refresh',flickText('重试')))+((r.candidateId||r.lineId)?this.button('regional-reset',flickText('重新选片／线路')):'')+'</div></div>';
+    else if(r.status==='choices') result.innerHTML=flickText('<div class="regional-message"><p>请选择匹配的片名或版本</p>')+this.button('regional-pick',content(this,'choose',flickText('选片')))+'</div>';
     else {
       var item=r.items[0],language=item.lang_bcp47&&window.FlickTrackLabels?window.FlickTrackLabels.displayName(item,document.documentElement.lang):item.language;
       var quality=item.quality||'';
       var progress=r.progress&&Number(r.progress.duration)>0&&(Number(r.progress.position)>0||r.progress.completed)?r.progress:null;
       var percent=progress?Math.max(0,Math.min(100,Math.round(Number(progress.progress)*100))):0;
-      var progressMarkup=progress?'<span class="regional-play-progress"><span>'+this.e(progress.completed?'已看完 · 100%':'已观看 '+percent+'% · 继续上次进度')+'</span><span class="regional-play-track"><span style="width:'+percent+'%"></span></span></span>':'';
+      var progressMarkup=progress?'<span class="regional-play-progress"><span>'+this.e(progress.completed?flickText('已看完 · 100%'):flickText('已观看 ')+percent+flickText('% · 继续上次进度'))+'</span><span class="regional-play-track"><span style="width:'+percent+'%"></span></span></span>':'';
       var mediaMeta=[quality,language].filter(Boolean).join(' · ');
-      result.innerHTML='<button type="button" class="regional-play focusable'+(progress?' has-progress':'')+'" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?' · 第 '+this.onlineIdentity.episode+' 集':'')+'</strong>'+(mediaMeta?'<span class="regional-play-quality">'+this.e(mediaMeta)+'</span>':'')+progressMarkup+'</span><span class="regional-play-label">'+(progress&&!progress.completed?'继续播放':progress&&progress.completed?'重新播放':'播放')+'</span></button>';
+      result.innerHTML='<button type="button" class="regional-play focusable'+(progress?' has-progress':'')+'" data-focus="regional-play"><span class="regional-play-icon">'+icon('play')+'</span><span><strong>'+this.e(this.detail.title)+(this.onlineIdentity.episode?flickText(' · 第 ')+this.onlineIdentity.episode+flickText(' 集'):'')+'</strong>'+(mediaMeta?'<span class="regional-play-quality">'+this.e(mediaMeta)+'</span>':'')+progressMarkup+'</span><span class="regional-play-label">'+(progress&&!progress.completed?flickText('继续播放'):progress&&progress.completed?flickText('重新播放'):flickText('播放'))+'</span></button>';
     }
     var retry=result.querySelector('[data-focus="regional-retry"]'),reset=result.querySelector('[data-focus="regional-reset"]'),switchProvider=result.querySelector('[data-focus="regional-switch-provider"]'),pick=result.querySelector('[data-focus="regional-pick"]'),play=result.querySelector('[data-focus="regional-play"]');
     if(retry)retry.onclick=function(){c.refreshOnline();};

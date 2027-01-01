@@ -17,6 +17,7 @@ import (
 )
 
 type Preferences struct {
+	UILanguage                string                         `json:"uiLanguage"`
 	TMDBConnection            string                         `json:"tmdbConnection"`
 	UpdateProxy               string                         `json:"updateProxy"`
 	SidebarMode               string                         `json:"sidebarMode"`
@@ -92,7 +93,7 @@ type SubtitleFileChoice struct {
 
 func defaultState() diskState {
 	return diskState{
-		Settings:            Preferences{TMDBConnection: "auto", UpdateProxy: updateProxies[0], SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
+		Settings:            Preferences{UILanguage: "system", TMDBConnection: "auto", UpdateProxy: updateProxies[0], SidebarMode: "expanded", DownloadClient: "none", SeekStep: 10, AutoNext: true, Resume: true, Autohide: true, SubtitleLanguages: "zh,en", SubtitleSize: 28, SubtitleOrder: "original-first", SubtitleTranslationMode: "off", SubtitleTranslationTarget: "zh", EpisodePlaybackMode: "torrent", EpisodeListMode: "cards", EpisodeTrims: map[string]EpisodeTrimSettings{}},
 		History:             make(map[string]HistoryEntry),
 		HiddenMedia:         make(map[string]bool),
 		SubtitleFileChoices: make(map[string]SubtitleFileChoice),
@@ -157,6 +158,9 @@ func (s *Server) OpenState(dir string) error {
 				s.state.MediaTitles[id] = *entry.SubtitleContext
 			}
 		}
+	}
+	if !validUILanguage(s.state.Settings.UILanguage) {
+		s.state.Settings.UILanguage = "system"
 	}
 	if !validTMDBConnection(s.state.Settings.TMDBConnection) {
 		s.state.Settings.TMDBConnection = "auto"
@@ -361,6 +365,10 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid episode list mode", http.StatusBadRequest)
 			return
 		}
+		if p.UILanguage != "" && !validUILanguage(p.UILanguage) {
+			http.Error(w, "invalid UI language", http.StatusBadRequest)
+			return
+		}
 		if p.TMDBConnection != "" && !validTMDBConnection(p.TMDBConnection) {
 			http.Error(w, "invalid TMDB connection", http.StatusBadRequest)
 			return
@@ -387,6 +395,9 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Lock()
 		previous := s.state
+		if p.UILanguage == "" {
+			p.UILanguage = s.state.Settings.UILanguage
+		}
 		// Older clients omit these fields; retain the user's remembered choice.
 		if p.SubtitleTranslationMode == "" {
 			p.SubtitleTranslationMode = s.state.Settings.SubtitleTranslationMode

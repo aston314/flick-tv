@@ -25,7 +25,7 @@ function appHarness(meta=files,startHash=hash,library){
   if(html.includes('data-action="play"'))nodes['[data-action="play"]']=fakeNode();
   inputs=Array.from(html.matchAll(/<input[^>]*value="(\d+)"[^>]*>/g),m=>({value:m[1],checked:/\schecked(?:\s|>)/.test(m[0])}));
  }});
- const scope={state,dialog,window:{FlickSourceModel:Source,FlickPlayerModel:Player},escape:String,bytes:String,
+ const scope={flickText:s=>s,state,dialog,window:{FlickSourceModel:Source,FlickPlayerModel:Player},escape:String,bytes:String,
   button:(id,label,action)=>'<button data-focus="'+id+'" data-action="'+action+'">'+label+'</button>',
   Selection:{icon:()=>''},Loading:{set(){}},focus:id=>focused.push(id),toast:s=>toasts.push(s),
   setSourceBackdropCovered(){},closeDialog(){state.busy=false;state.dialog=false;},transferPoll:{invalidate(){}},refreshTransfers(){},

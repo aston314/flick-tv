@@ -24,7 +24,8 @@ var files fs.FS = defaultAssets
 const apkAssetRoot = "assets/flick-ui"
 
 var requiredAssets = []string{
-	"app.js", "app.css", "player.js", "subtitles.js",
+	"app.js", "app.css", "player.js", "subtitles.js", "i18n.js",
+	"locales/zh-CN.js", "locales/zh-TW.js", "locales/en-US.js",
 	"vendor/libass/NotoSansCJKsc-Regular.otf",
 	"vendor/libass/subtitles-octopus.js",
 	"vendor/libass/subtitles-octopus-worker.js",

@@ -1,8 +1,18 @@
 <resources>
   <string name="app_name">Flick</string>
   <string name="app_version">0.1.37</string>
-  <string name="startup_loading">正在启动 %1$s…</string>
-  <string name="startup_version_label">版本 %1$s</string>
-  <string name="startup_retry">重试</string>
-  <string name="exit_title">退出 %1$s？</string>
+  <string name="startup_loading">Starting %1$s…</string>
+  <string name="startup_version_label">Version %1$s</string>
+  <string name="startup_retry">Retry</string>
+  <string name="exit_title">Exit %1$s?</string>
+  <string name="exit_cancel">Cancel</string>
+  <string name="exit_confirm">Exit</string>
+  <string name="service_stopped">Service stopped. Try again.</string>
+  <string name="interface_failed">Could not load interface. Try again.</string>
+  <string name="interface_timeout">Interface load timed out. Try again.</string>
+  <string name="startup_failed">%1$s could not start. Try again.</string>
+  <string name="diagnostics_copied">Diagnostics copied</string>
+  <string name="update_invalid">Update verification failed; not installed. Download again.</string>
+  <string name="installer_unavailable">Cannot open the system installer</string>
+  <string name="release_copied">Release link copied</string>
 </resources>

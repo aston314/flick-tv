@@ -55,7 +55,7 @@ func (s *Server) catalogCollection(w http.ResponseWriter, r *http.Request, rawID
 			continue
 		}
 		seen[part.ID] = true
-		items = append(items, normalizeTitle(part, "movie"))
+		items = append(items, normalizeTitle(part, "movie", catalogLanguage(r.Context())))
 	}
 	// Missing/invalid dates sort after dated films; retain the upstream order
 	// for equal dates. Future films remain discoverable as metadata.

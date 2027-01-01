@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Person profiles and filmographies share the catalog's request/focus owner. */
 (function () {
   'use strict';
@@ -8,7 +10,7 @@
     if (this.person) { this.person.loading = false; this.person.pendingDown = null; }
   };
   Catalog.prototype.saveFrame = function () {
-    if (this.frames.length >= 10) { if (this.options.toast) this.options.toast('请先返回上一页，再继续浏览'); return false; }
+    if (this.frames.length >= 10) { if (this.options.toast) this.options.toast(flickText('请先返回上一页，再继续浏览')); return false; }
     var season = this.root.querySelector('.catalog-seasons [aria-pressed="true"]');
     var frame = {kind:this.kind,view:this.view,detail:this.detail,person:this.person,scroll:this.root.scrollTop,focus:this.options.currentFocus(),castFocus:this.castFocus,lastEpisodeFocus:this.lastEpisodeFocus,detailActionFocus:this.detailActionFocus,episodeResume:this.episodeResume,selectedEpisode:this.selectedEpisode,reloadSeason:this.seasonLoading,season:season && Number(season.getAttribute('data-season')),recommendations:this.recommendations,recommendationFocus:this.recommendationFocus,collection:this.collection,collectionFocus:this.collectionFocus,platformBrowser:this.platformBrowser,platformFocus:this.platformFocus};
     frame.scrolls = Array.prototype.map.call(this.root.querySelectorAll('.catalog-cast-row, .catalog-seasons, .recommendation-row, .collection-row, .catalog-platform-row, .catalog-platform-tabs'),function (node) { return {node:node,left:node.scrollLeft}; });
@@ -56,14 +58,14 @@
     this.cancelPersonRequests();
     var self=this,p=this.person,generation=this.generation,revision=this.personRevision;
     this.root.scrollTop=0;
-    this.root.innerHTML='<section class="person-page detail-loading-page'+(this.androidHost()?' android-detail':'')+'"><div class="catalog-detail-toolbar"'+(this.androidHost()?' hidden':'')+'>' + this.button('person-back',sourceFilterMarkup('back','返回影片',this.e.bind(this))) + '</div><div class="person-body">'+this.detailLoadingMarkup('正在加载演员资料…')+'</div></section>';
+    this.root.innerHTML='<section class="person-page detail-loading-page'+(this.androidHost()?' android-detail':'')+'"><div class="catalog-detail-toolbar"'+(this.androidHost()?' hidden':'')+'>' + this.button('person-back',sourceFilterMarkup('back',flickText('返回影片'),this.e.bind(this))) + '</div><div class="person-body">'+this.detailLoadingMarkup(flickText('正在加载演员资料…'))+'</div></section>';
     this.root.querySelector('[data-focus="person-back"]').onclick=function(){self.back();};this.focusDetailLoading('person-back');
     this.personRequest=this.options.request('/api/catalog/person/'+p.id,'GET',null,function(error,data){
       if(!self.active || self.person!==p || self.generation!==generation || revision!==self.personRevision)return;
       self.finishDetailLoading();
       self.personRequest=null;
       if(error){
-        self.root.querySelector('.person-body').innerHTML='<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>演员资料暂时无法加载</strong><p>'+self.e(error.message)+'</p>'+self.button('person-retry','重试')+'</div></div>';
+        self.root.querySelector('.person-body').innerHTML=flickText('<div class="catalog-detail-state"><div class="catalog-message" role="status"><strong>演员资料暂时无法加载</strong><p>')+self.e(flickText(error.message))+'</p>'+self.button('person-retry',flickText('重试'))+'</div></div>';
         self.root.querySelector('[data-focus="person-retry"]').onclick=function(){self.loadPerson();};self.options.focus('person-retry');return;
       }
       p.data=data;p.kind=data.movieCount>0 || !data.tvCount ? 'movie':'tv';self.renderPerson();self.loadPersonCredits(false);
@@ -75,12 +77,12 @@
   }
   Catalog.prototype.renderPerson = function () {
     var self=this,p=this.person,t=p.data,e=this.e.bind(this),b=this.button.bind(this);
-    var department={Acting:'演员',Directing:'导演',Writing:'编剧',Production:'制片人'}[t.department] || '影视人物';
-    var facts=[department,t.birthday ? '出生：'+t.birthday:'',t.deathday ? '逝世：'+t.deathday:'',t.placeOfBirth].filter(function(v){return !!v;});
-    var bio=t.biography || '暂无人物介绍。';
-    this.root.querySelector('.person-body').innerHTML='<header class="person-hero"><div class="person-portrait"><span class="person-portrait-placeholder" aria-hidden="true">✦</span>'+(t.profileUrl?'<img alt="" src="'+e(this.imageURL(t.profileUrl))+'">':'')+'</div><div class="person-copy"><h2>'+e(t.name)+'</h2><p class="person-facts">'+e(facts.join(' · '))+'</p><p id="person-biography" class="person-biography'+(bio.length>150?' is-collapsed':'')+'">'+e(bio)+'</p>'+(bio.length>150?b('person-bio-toggle','展开介绍','aria-controls="person-biography" aria-expanded="false"'):'')+'</div></header><section class="person-works" aria-labelledby="person-works-title"><div class="person-works-heading"><h3 id="person-works-title">参演作品</h3><div class="person-tabs" role="tablist" aria-label="作品分类">'+b('person-kind-movie','电影 · '+(Number(t.movieCount)||0),'data-person-kind="movie" role="tab" aria-controls="person-work-panel"')+b('person-kind-tv','电视剧 · '+(Number(t.tvCount)||0),'data-person-kind="tv" role="tab" aria-controls="person-work-panel"')+'</div></div><div id="person-work-panel" role="tabpanel"><div class="person-work-notice" role="status"></div><div class="card-grid catalog-grid person-work-grid" data-focus-columns="'+(this.options.personColumns?this.options.personColumns():6)+'"></div><div class="person-work-footer" role="status"></div></div></section>';
+    var department={Acting:flickText('演员'),Directing:flickText('导演'),Writing:flickText('编剧'),Production:flickText('制片人')}[t.department] || flickText('影视人物');
+    var facts=[department,t.birthday ? flickText('出生：')+t.birthday:'',t.deathday ? flickText('逝世：')+t.deathday:'',t.placeOfBirth].filter(function(v){return !!v;});
+    var bio=t.biography || flickText('暂无人物介绍。');
+    this.root.querySelector('.person-body').innerHTML='<header class="person-hero"><div class="person-portrait"><span class="person-portrait-placeholder" aria-hidden="true">✦</span>'+(t.profileUrl?'<img alt="" src="'+e(this.imageURL(t.profileUrl))+'">':'')+'</div><div class="person-copy"><h2>'+e(t.name)+'</h2><p class="person-facts">'+e(facts.join(' · '))+'</p><p id="person-biography" class="person-biography'+(bio.length>150?' is-collapsed':'')+'">'+e(bio)+'</p>'+(bio.length>150?b('person-bio-toggle',flickText('展开介绍'),'aria-controls="person-biography" aria-expanded="false"'):'')+flickText('</div></header><section class="person-works" aria-labelledby="person-works-title"><div class="person-works-heading"><h3 id="person-works-title">参演作品</h3><div class="person-tabs" role="tablist" aria-label="作品分类">')+b('person-kind-movie',flickText('电影 · ')+(Number(t.movieCount)||0),'data-person-kind="movie" role="tab" aria-controls="person-work-panel"')+b('person-kind-tv',flickText('电视剧 · ')+(Number(t.tvCount)||0),'data-person-kind="tv" role="tab" aria-controls="person-work-panel"')+'</div></div><div id="person-work-panel" role="tabpanel"><div class="person-work-notice" role="status"></div><div class="card-grid catalog-grid person-work-grid" data-focus-columns="'+(this.options.personColumns?this.options.personColumns():6)+'"></div><div class="person-work-footer" role="status"></div></div></section>';
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-person-kind]'),function(node){node.onclick=function(){self.setPersonKind(this.getAttribute('data-person-kind'));};});
-    var toggle=this.root.querySelector('[data-focus="person-bio-toggle"]');if(toggle)toggle.onclick=function(){var expanded=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(expanded));this.textContent=expanded?'收起介绍':'展开介绍';self.root.querySelector('.person-biography').classList.toggle('is-collapsed',!expanded);self.options.focus('person-bio-toggle');};
+    var toggle=this.root.querySelector('[data-focus="person-bio-toggle"]');if(toggle)toggle.onclick=function(){var expanded=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(expanded));this.textContent=expanded?flickText('收起介绍'):flickText('展开介绍');self.root.querySelector('.person-biography').classList.toggle('is-collapsed',!expanded);self.options.focus('person-bio-toggle');};
     this.imageFallbacks(this.root);this.personTabs();this.options.focus('person-kind-'+p.kind);
   };
   Catalog.prototype.personTabs = function () {
@@ -133,11 +135,11 @@
     var p=this.person;if(!p || !p.data)return;
     var notice=this.root.querySelector('.person-work-notice'),footer=this.root.querySelector('.person-work-footer');if(!notice||!footer)return;
     notice.innerHTML='';footer.innerHTML='';
-    if(p.error){(p.items.length?footer:notice).innerHTML='<div class="catalog-message"><strong>'+(p.items.length?'更多作品加载失败':'作品暂时无法加载')+'</strong><p>'+this.e(p.error.message)+'</p>'+this.button('person-credits-retry','重试')+'</div>';}
-    else if(p.loading){(p.items.length?footer:notice).innerHTML='<p class="menu-note"><span class="catalog-inline-spinner"></span>正在加载'+(p.kind==='movie'?'电影':'电视剧')+'作品…</p>';}
-    else if(p.loaded&&!p.items.length)notice.innerHTML='<p class="person-empty">暂无收录的'+(p.kind==='movie'?'电影':'电视剧')+'作品。</p>';
-    else if(p.hasMore)footer.innerHTML=this.button('person-load-more','加载更多作品');
-    else if(p.items.length)footer.innerHTML='<span>已显示全部 '+p.items.length+' 部作品</span>';
+    if(p.error){(p.items.length?footer:notice).innerHTML='<div class="catalog-message"><strong>'+(p.items.length?flickText('更多作品加载失败'):flickText('作品暂时无法加载'))+'</strong><p>'+this.e(p.flickText(error.message))+'</p>'+this.button('person-credits-retry',flickText('重试'))+'</div>';}
+    else if(p.loading){(p.items.length?footer:notice).innerHTML=flickText('<p class="menu-note"><span class="catalog-inline-spinner"></span>正在加载')+(p.kind==='movie'?flickText('电影'):flickText('电视剧'))+flickText('作品…</p>');}
+    else if(p.loaded&&!p.items.length)notice.innerHTML=flickText('<p class="person-empty">暂无收录的')+(p.kind==='movie'?flickText('电影'):flickText('电视剧'))+flickText('作品。</p>');
+    else if(p.hasMore)footer.innerHTML=this.button('person-load-more',flickText('加载更多作品'));
+    else if(p.items.length)footer.innerHTML=flickText('<span>已显示全部 ')+p.items.length+flickText(' 部作品</span>');
     var self=this,retry=this.root.querySelector('[data-focus="person-credits-retry"]');if(retry)retry.onclick=function(){self.loadPersonCredits(p.items.length>0,true);};
     var more=this.root.querySelector('[data-focus="person-load-more"]');if(more)more.onclick=function(){self.loadPersonCredits(true,true);};
   };

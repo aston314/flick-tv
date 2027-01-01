@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 (function () {
   'use strict';
   var Selection = window.FlickSelection;
@@ -14,13 +16,13 @@
     return window.FlickMediaPresentation.tmdbImageURL(source,state.preferences.tmdbConnection);
   }
   var tmdbStatus=null,tmdbStatusTimer=0,tmdbStatusBusy=false,tmdbTestBusy=false,tmdbStatusLast=0,tmdbFallbackNotice='';
-  function tmdbRouteLabel(route,provider){ return route==='proxy'?(provider==='skaz'?'Skaz 代理':provider==='cub'?'CUB 代理':'代理'):'官方直连'; }
+  function tmdbRouteLabel(route,provider){ return route==='proxy'?(provider==='skaz'?flickText('Skaz 代理'):provider==='cub'?flickText('CUB 代理'):flickText('代理')):flickText('官方直连'); }
   function paintTMDBStatus(){
     var node=content.querySelector('[data-tmdb-connection-status]');
     if(!node)return;
-    if(tmdbTestBusy){node.textContent='正在测试连接…';return;}
-    function label(st){return !st||st.state==='unknown'?'尚未连接':st.state==='failed'?'连接失败':tmdbRouteLabel(st.active,st.provider)+(st.fallback?'（已自动切换）':'');}
-    node.textContent=tmdbStatus?'数据：'+label(tmdbStatus.api)+'　图片：'+label(tmdbStatus.image):'等待连接检测';
+    if(tmdbTestBusy){node.textContent=flickText('正在测试连接…');return;}
+    function label(st){return !st||st.state==='unknown'?flickText('尚未连接'):st.state==='failed'?flickText('连接失败'):tmdbRouteLabel(st.active,st.provider)+(st.fallback?flickText('（已自动切换）'):'');}
+    node.textContent=tmdbStatus?flickText('数据：')+label(tmdbStatus.api)+flickText('　图片：')+label(tmdbStatus.image):flickText('等待连接检测');
   }
   function refreshTMDBStatus(force){
     if(document.hidden||tmdbStatusBusy||tmdbTestBusy)return;
@@ -31,10 +33,10 @@
         tmdbStatusBusy=false;if(tmdbTestBusy||error||!result||!result.api||!result.image)return;
         tmdbStatus=result;paintTMDBStatus();
         var active=[result.api,result.image].filter(function(st){return st.state==='ok'&&st.fallback;}).map(function(st){return st.active;});
-        var failure=result.api.state==='failed'?'数据':result.image.state==='failed'?'图片':'';
+        var failure=result.api.state==='failed'?flickText('数据'):result.image.state==='failed'?flickText('图片'):'';
         var signature=active.join(',')+(failure?'|'+failure:'');
         if(signature&&signature!==tmdbFallbackNotice&&state.page!=='settings'&&!(player&&player.item)){
-          toast(failure?'TMDB '+failure+'连接失败，可在设置中测试连接':'TMDB 连接已自动切换至'+tmdbRouteLabel(active[0]));
+          toast(failure?'TMDB '+failure+flickText('连接失败，可在设置中测试连接'):flickText('TMDB 连接已自动切换至')+tmdbRouteLabel(active[0]));
         }
         tmdbFallbackNotice=signature;
       });
@@ -46,6 +48,7 @@
     var xhr = new XMLHttpRequest(), finished = false;
     function finish(error, value) { if (finished) return; finished = true; done(error, value); if(path.indexOf("/api/catalog/")===0&&path!=="/api/catalog/connection"&&path!=="/api/catalog/source-providers")refreshTMDBStatus(false); }
     xhr.open(method || 'GET', path, true); xhr.timeout = path === '/api/torrent/media-info' ? 65000 : path === '/api/torrent/resolve' && payload && payload.purpose==='media-info' ? 65000 : path.indexOf('/api/player/smart-skip?') === 0 ? 5000 : path.indexOf('/api/phone-input') === 0 ? 10000 : path === '/api/history' ? 12000 : path === '/api/transfers' ? 8000 : 75000;
+    if(window.FlickI18n) xhr.setRequestHeader('X-Flick-Language',window.FlickI18n.locale());
     if (payload != null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () {
       var value; try { value = JSON.parse(xhr.responseText); } catch (_) {}
@@ -59,8 +62,8 @@
         finish(error);
       }
     };
-    xhr.onerror = function () { var error=new Error('网络连接失败，请重试');error.code='connection';finish(error); };
-    xhr.ontimeout = function () { var error=new Error('请求超时，请重试');error.code='timeout';finish(error); };
+    xhr.onerror = function () { var error=new Error(flickText('网络连接失败，请重试'));error.code='connection';finish(error); };
+    xhr.ontimeout = function () { var error=new Error(flickText('请求超时，请重试'));error.code='timeout';finish(error); };
     xhr.send(payload == null ? null : JSON.stringify(payload));
     return xhr;
   }
@@ -293,7 +296,7 @@
     searchChanged: function (visible, expanded, kind) {
       var toggle = document.querySelector('[data-focus="catalog-search-toggle"]');
       toggle.hidden = !visible; toggle.setAttribute('aria-expanded',String(expanded));
-      toggle.setAttribute('aria-label',expanded ? '收起搜索' : '搜索' + (kind === 'tv' ? '电视剧' : '电影'));
+      toggle.setAttribute('aria-label',expanded ? flickText('收起搜索') : flickText('搜索') + (kind === 'tv' ? flickText('电视剧') : flickText('电影')));
     },
     finishEditing: function () { if (window.FlickTVApp && window.FlickTVApp.finishTextEditing) window.FlickTVApp.finishTextEditing(); },
     phoneInput: desktopHost ? null : openPhoneInput,
@@ -319,11 +322,11 @@
     if (state.phoneInput) closeDialog();
     catalog.finishSearchEditing();
     var isDownloader = kind.indexOf('downloader-') === 0;
-    var title = isDownloader ? '扫码配置下载器' : kind === 'torrent' ? '扫码添加' : '扫码搜索' + (kind === 'tv' ? '电视剧' : '电影');
+    var title = isDownloader ? flickText('扫码配置下载器') : kind === 'torrent' ? flickText('扫码添加') : flickText('扫码搜索') + (kind === 'tv' ? flickText('电视剧') : flickText('电影'));
     state.dialogReturnFocus = returnFocus; state.dialog = true;
     state.phoneInput = { kind: kind, apply: apply, returnFocus: returnFocus, initial: initial || null, phase: '', id: '' };
     dialog.hidden = false;
-    dialog.innerHTML = '<section class="dialog-card phone-input-card" role="dialog" aria-modal="true" aria-labelledby="phone-input-title"><h2 id="phone-input-title">' + title + '</h2><div class="phone-input-body"><div class="phone-input-code"><div class="loading-spinner" data-phone-spinner></div><img data-phone-qr alt="手机输入二维码" hidden></div><div class="phone-input-copy"><p>手机与电视连接同一局域网<br>' + (isDownloader ? '扫码后，在手机填写完整配置并提交' : '扫码后，在手机上' + (kind === 'torrent' ? '粘贴磁力链接' : '输入片名')) + '</p><p class="phone-input-status" data-phone-status role="status">正在生成二维码…</p><p class="phone-input-preview" data-phone-preview hidden></p></div></div><div class="dialog-actions">' + button('phone-cancel', '取消', 'phone-cancel') + button('phone-refresh', '刷新二维码', 'phone-refresh') + '<button class="player-button focusable" data-focus="phone-apply" data-action="phone-apply" disabled>' + (isDownloader ? '保存并测试' : kind === 'torrent' ? '选择视频' : '搜索') + '</button></div></section>';
+    dialog.innerHTML = '<section class="dialog-card phone-input-card" role="dialog" aria-modal="true" aria-labelledby="phone-input-title"><h2 id="phone-input-title">' + title + flickText('</h2><div class="phone-input-body"><div class="phone-input-code"><div class="loading-spinner" data-phone-spinner></div><img data-phone-qr alt="手机输入二维码" hidden></div><div class="phone-input-copy"><p>手机与电视连接同一局域网<br>') + (isDownloader ? flickText('扫码后，在手机填写完整配置并提交') : flickText('扫码后，在手机上') + (kind === 'torrent' ? flickText('粘贴磁力链接') : flickText('输入片名'))) + flickText('</p><p class="phone-input-status" data-phone-status role="status">正在生成二维码…</p><p class="phone-input-preview" data-phone-preview hidden></p></div></div><div class="dialog-actions">') + button('phone-cancel', flickText('取消'), 'phone-cancel') + button('phone-refresh', flickText('刷新二维码'), 'phone-refresh') + '<button class="player-button focusable" data-focus="phone-apply" data-action="phone-apply" disabled>' + (isDownloader ? flickText('保存并测试') : kind === 'torrent' ? flickText('选择视频') : flickText('搜索')) + '</button></div></section>';
     dialog.querySelector('[data-action="phone-cancel"]').onclick = closeDialog;
     dialog.querySelector('[data-action="phone-refresh"]').onclick = function () { phoneInput.open(kind,initial); focus('phone-refresh', dialog); };
     dialog.querySelector('[data-action="phone-apply"]').onclick = function () {
@@ -343,11 +346,11 @@
     img.hidden = !session || update.phase === 'expired' || update.phase === 'error';
     if (session && current.id !== session.id) {
       current.id = session.id; img.src = '/api/phone-input/' + session.id + '/qr';
-      img.onerror = function () { if (state.phoneInput === current) { img.hidden = true; status.textContent = '二维码暂时无法显示，请刷新'; } };
+      img.onerror = function () { if (state.phoneInput === current) { img.hidden = true; status.textContent = flickText('二维码暂时无法显示，请刷新'); } };
     }
     var isDownloader = current.kind.indexOf('downloader-') === 0;
-    status.textContent = update.phase === 'creating' ? '正在生成二维码…' : update.phase === 'error' ? update.error || '暂时无法连接，请刷新二维码' : update.phase === 'expired' ? '二维码已过期，请刷新' : received ? isDownloader ? '配置已收到，按确认保存并测试。' : '已收到，请确认后' + (current.kind === 'torrent' ? '选择视频' : '搜索') : (isDownloader ? '等待手机提交完整配置 · ' : '等待手机输入 · ') + Math.floor(update.seconds / 60) + ':' + (update.seconds % 60 < 10 ? '0' : '') + update.seconds % 60;
-    preview.hidden = !received; preview.textContent = received ? isDownloader ? '整份配置已接收，密码和密钥不会显示在电视画面上。' : session.value : '';
+    status.textContent = update.phase === 'creating' ? flickText('正在生成二维码…') : update.phase === 'error' ? update.error || flickText('暂时无法连接，请刷新二维码') : update.phase === 'expired' ? flickText('二维码已过期，请刷新') : received ? isDownloader ? flickText('配置已收到，按确认保存并测试。') : flickText('已收到，请确认后') + (current.kind === 'torrent' ? flickText('选择视频') : flickText('搜索')) : (isDownloader ? flickText('等待手机提交完整配置 · ') : flickText('等待手机输入 · ')) + Math.floor(update.seconds / 60) + ':' + (update.seconds % 60 < 10 ? '0' : '') + update.seconds % 60;
+    preview.hidden = !received; preview.textContent = received ? isDownloader ? flickText('整份配置已接收，密码和密钥不会显示在电视画面上。') : session.value : '';
     apply.disabled = !received;
     if (received && current.phase !== 'received') focus('phone-apply', dialog);
     else if (!received && wasApply) focus('phone-refresh', dialog);
@@ -430,44 +433,44 @@
     var artKey=state.libraryMode==='continue'?libraryArt.key(item):'';
     var identity = item.subtitleContext || {};
     var renderedPoster=tmdbArtworkURL(posterUrl);
-    var meta = [episode ? episode.name : identity.year || (source ? '' : item.meta || 'Torrent 视频'), item.completed ? '已看完' : ''].filter(function (value) { return !!value; }).join(' · ');
+    var meta = [episode ? episode.name : identity.year || (source ? '' : item.meta || flickText('Torrent 视频')), item.completed ? flickText('已看完') : ''].filter(function (value) { return !!value; }).join(' · ');
     var selected = !!state.librarySelection[item.id];
     var progress = Math.max(0, Math.min(100, Math.round(Number(item.progress || 0) * 100)));
-    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? '种子播放' : '在线视频') + '，' + sourceLabel : '') + (state.libraryManage && selected ? '，已选择' : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '"' + (artKey?' data-episode-art="'+escape(artKey)+'"':'') + '>' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(renderedPoster + (item.posterVersion && renderedPoster===posterUrl ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
+    return '<button class="media-card focusable' + (state.libraryManage && selected ? ' is-selected' : '') + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(title + (episode ? '，'+episode.badge : '') + (meta ? '，'+meta : '') + (source ? '，' + (source.type === 'torrent' ? flickText('种子播放') : flickText('在线视频')) + '，' + sourceLabel : '') + (state.libraryManage && selected ? flickText('，已选择') : '')) + '" data-focus="card-' + escape(item.id) + '" data-id="' + escape(item.id) + '"><div class="poster' + (posterUrl ? ' has-poster' : '') + '" data-poster="' + escape(item.poster || 'poster-sintel') + '"' + (artKey?' data-episode-art="'+escape(artKey)+'"':'') + '>' + (posterUrl ? '<img class="poster-image" alt="" src="' + escape(renderedPoster + (item.posterVersion && renderedPoster===posterUrl ? '&v=' + item.posterVersion : '')) + '">' : '') + sourceBadge + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(title) + '</div>' + (meta || episode ? '<div class="card-meta'+(episode?' library-episode-meta':'')+'">' + escape(meta) + '</div>' : '') + sourceNote + '<div class="progress-track"><div class="progress-value" style="width:' + progress + '%"></div></div></div></button>';
   }
   function titleCard(item,latest) {
     var isBrowse = state.libraryMode === 'browsing', selected = !!state.librarySelection[item.id];
-    var meta = [item.year || '年份待定', item.kind === 'tv' ? '剧集' : '电影'].join(' · ');
+    var meta = [item.year || flickText('年份待定'), item.kind === 'tv' ? flickText('剧集') : flickText('电影')].join(' · ');
     var imageUrl = window.FlickMediaPresentation.portraitPoster(item);
     var last=item.latest || latest, episode=item.kind==='tv' ? window.FlickMediaPresentation.episodeInfo(last) : null;
     var watchKey=WatchMark&&WatchMark.key(item),watchMark=watchKey?WatchMark.markup(watchKey,!!watchedPosterIndex[watchKey]):'';
     var note = '';
-    if (!isBrowse && item.members) note=episode ? episode.name : item.members.length + ' 个播放记录';
-    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? '，最近记录 '+episode.badge : '') + (state.libraryManage && selected ? '，已选择' : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(tmdbArtworkURL(imageUrl)) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + watchMark + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
+    if (!isBrowse && item.members) note=episode ? episode.name : item.members.length + flickText(' 个播放记录');
+    return '<button class="media-card catalog-card library-title-card focusable' + (selected ? ' is-selected' : '') + '" data-id="' + escape(item.id) + '" data-focus="card-' + escape(item.id) + '"' + (state.libraryManage ? ' role="checkbox" aria-checked="' + selected + '"' : '') + ' aria-label="' + escape(item.title + '，' + meta + (episode ? flickText('，最近记录 ')+episode.badge : '') + (state.libraryManage && selected ? flickText('，已选择') : '')) + '"><div class="catalog-poster library-title-poster">' + (imageUrl ? '<img loading="lazy" src="' + escape(tmdbArtworkURL(imageUrl)) + '" alt="">' : '<span class="catalog-poster-placeholder" aria-hidden="true">✦</span>') + (item.score > 0 ? '<span class="catalog-rating">' + Number(item.score).toFixed(1) + '</span>' : '') + watchMark + episodeBadge(episode) + (state.libraryManage ? '<span class="library-selection-mark' + (selected ? ' is-checked' : '') + '" aria-hidden="true">' + Selection.mark(selected) + '</span>' : '') + '</div><div class="card-body"><div class="card-title">' + escape(item.title) + '</div><div class="card-meta">' + escape(meta) + '</div>' + (note ? '<div class="library-entry-note">' + escape(note) + '</div>' : '') + '</div></button>';
   }
-  var libraryTypes=[['all','全部'],['movie','电影'],['tv','电视剧'],['other','其他']];
+  var libraryTypes=[['all',flickText('全部')],['movie',flickText('电影')],['tv',flickText('电视剧')],['other',flickText('其他')]];
   function libraryTypeLabel(){return (libraryTypes.filter(function(t){return t[0]===state.libraryType;})[0]||libraryTypes[0])[1];}
   function renderLibrary() {
     var presentation = window.FlickMediaPresentation;
     var isContinue = state.libraryMode === 'continue', isBrowsing = state.libraryMode === 'browsing';
     var items = visibleLibraryItems();
     var latest = isBrowsing ? window.FlickLibraryModel.latestByTitle(state.library) : {};
-    var tabs = '<div class="library-switch" role="tablist" aria-label="片库内容">' +
-      '<button class="library-tab focusable' + (isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + isContinue + '" data-library-mode="continue" data-focus="library-continue">继续观看' +
+    var tabs = flickText('<div class="library-switch" role="tablist" aria-label="片库内容">') +
+      '<button class="library-tab focusable' + (isContinue ? ' is-selected' : '') + '" role="tab" aria-selected="' + isContinue + flickText('" data-library-mode="continue" data-focus="library-continue">继续观看') +
       (state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length ? '<span class="library-tab-count">' + state.library.filter(function (item) { return item.position > 0 && !item.completed; }).length + '</span>' : '') +
-      '</button><button class="library-tab focusable' + (isBrowsing ? ' is-selected' : '') + '" role="tab" aria-selected="' + isBrowsing + '" data-library-mode="browsing" data-focus="library-browsing">最近观看</button><button class="library-tab focusable' + (state.libraryMode === 'all' ? ' is-selected' : '') + '" role="tab" aria-selected="' + (state.libraryMode === 'all') + '" data-library-mode="all" data-focus="library-all">全部媒体</button></div>';
-    var notice = isBrowsing && browsing.error ? '<div class="library-notice" role="status">最近观看记录暂时无法加载' + button('library-browsing-retry','重试','retry-browsing') + '</div>' : isBrowsing && browsing.loading && !items.length ? '<div class="library-notice" role="status"><span class="catalog-inline-spinner"></span>正在加载最近观看记录…</div>' : '';
+      '</button><button class="library-tab focusable' + (isBrowsing ? ' is-selected' : '') + '" role="tab" aria-selected="' + isBrowsing + flickText('" data-library-mode="browsing" data-focus="library-browsing">最近观看</button><button class="library-tab focusable') + (state.libraryMode === 'all' ? ' is-selected' : '') + '" role="tab" aria-selected="' + (state.libraryMode === 'all') + flickText('" data-library-mode="all" data-focus="library-all">全部媒体</button></div>');
+    var notice = isBrowsing && browsing.error ? flickText('<div class="library-notice" role="status">最近观看记录暂时无法加载') + button('library-browsing-retry',flickText('重试'),'retry-browsing') + '</div>' : isBrowsing && browsing.loading && !items.length ? flickText('<div class="library-notice" role="status"><span class="catalog-inline-spinner"></span>正在加载最近观看记录…</div>') : '';
     var selectedCount = items.filter(function (item) { return !!state.librarySelection[item.id]; }).length;
-    var typeFilter='<div class="library-type-filter" role="group" aria-label="影片类型">'+libraryTypes.map(function(t){
+    var typeFilter=flickText('<div class="library-type-filter" role="group" aria-label="影片类型">')+libraryTypes.map(function(t){
       return '<button type="button" class="catalog-button library-type-button focusable" data-focus="library-type-'+t[0]+'" data-library-type="'+t[0]+'" aria-pressed="'+(state.libraryType===t[0])+'">'+t[1]+'</button>';
     }).join('')+'</div>';
-    var management = '<div class="library-management' + (state.libraryManage ? ' is-active' : '') + '" role="group" aria-label="管理片库">' +
-      '<button class="library-manage-button focusable" data-focus="library-manage" data-library-action="manage">' + (state.libraryManage ? '完成' : '管理') + '</button>' +
-      (state.libraryManage ? '<button class="library-manage-button focusable" data-focus="library-select-all" data-library-action="select-all">' + (items.length && selectedCount === items.length ? '取消全选' : state.libraryType==='all'?'全选':'全选本类') + '</button><span class="library-selection-count" data-library-selected-count role="status" aria-live="polite">已选 ' + selectedCount + ' 项</span><button class="library-manage-button is-danger focusable" data-focus="library-delete-selected" data-library-action="delete-selected"' + (selectedCount ? '' : ' disabled') + '>删除所选</button><button class="library-manage-button is-danger focusable" data-focus="library-delete-all" data-library-action="delete-all"' + (items.length ? '' : ' disabled') + '>' + (state.libraryType==='all'?'全部删除':'删除本类全部') + '</button>' : '') +
+    var management = '<div class="library-management' + (state.libraryManage ? ' is-active' : '') + flickText('" role="group" aria-label="管理片库">') +
+      '<button class="library-manage-button focusable" data-focus="library-manage" data-library-action="manage">' + (state.libraryManage ? flickText('完成') : flickText('管理')) + '</button>' +
+      (state.libraryManage ? '<button class="library-manage-button focusable" data-focus="library-select-all" data-library-action="select-all">' + (items.length && selectedCount === items.length ? flickText('取消全选') : state.libraryType==='all'?flickText('全选'):flickText('全选本类')) + flickText('</button><span class="library-selection-count" data-library-selected-count role="status" aria-live="polite">已选 ') + selectedCount + flickText(' 项</span><button class="library-manage-button is-danger focusable" data-focus="library-delete-selected" data-library-action="delete-selected"') + (selectedCount ? '' : ' disabled') + flickText('>删除所选</button><button class="library-manage-button is-danger focusable" data-focus="library-delete-all" data-library-action="delete-all"') + (items.length ? '' : ' disabled') + '>' + (state.libraryType==='all'?flickText('全部删除'):flickText('删除本类全部')) + '</button>' : '') +
       '</div>';
     var toolbar='<div class="library-toolbar">'+typeFilter+management+'</div>';
     if (!items.length) {
-      content.innerHTML = tabs + toolbar + notice + ((isBrowsing && (browsing.loading || browsing.error)) ? '' : '<div class="empty-state"><h2>' + (state.libraryType!=='all'?'暂无'+libraryTypeLabel()+'记录。':isContinue ? '还没有继续观看的影片。' : isBrowsing ? '还没有观看过的影片。' : '片库还是空的。') + '</h2><p>' + (state.libraryType!=='all'?'可以切换类型查看其他影片。':isContinue ? '开始播放后会自动保存进度，之后可以从这里接着看。' : isBrowsing ? '实际开始播放后，会在这里留下海报，方便回到影片详情。' : '从电影、电视剧详情页选择资源，或添加磁力链接。') + '</p><div class="empty-actions">' + button('empty-browse', '浏览电影', 'browse') + (isBrowsing ? '' : button('empty-magnet', '添加磁力链接', 'magnet')) + '</div></div>');
+      content.innerHTML = tabs + toolbar + notice + ((isBrowsing && (browsing.loading || browsing.error)) ? '' : '<div class="empty-state"><h2>' + (state.libraryType!=='all'?flickText('暂无')+libraryTypeLabel()+flickText('记录。'):isContinue ? flickText('还没有继续观看的影片。') : isBrowsing ? flickText('还没有观看过的影片。') : flickText('片库还是空的。')) + '</h2><p>' + (state.libraryType!=='all'?flickText('可以切换类型查看其他影片。'):isContinue ? flickText('开始播放后会自动保存进度，之后可以从这里接着看。') : isBrowsing ? flickText('实际开始播放后，会在这里留下海报，方便回到影片详情。') : flickText('从电影、电视剧详情页选择资源，或添加磁力链接。')) + '</p><div class="empty-actions">' + button('empty-browse', flickText('浏览电影'), 'browse') + (isBrowsing ? '' : button('empty-magnet', flickText('添加磁力链接'), 'magnet')) + '</div></div>');
       bindLibraryTabs();
       bindLibraryManagement();
       var browseAction = content.querySelector('[data-action="browse"]'), magnetAction = content.querySelector('[data-action="magnet"]');
@@ -487,7 +490,7 @@
           Number(aContext.episode || a.episode || 0) - Number(bContext.episode || b.episode || 0);
       });
       var titleGrid = isBrowsing || (!isContinue && key === 'titles');
-      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : '最近播放') + '</h2><span>' + rows.length + ' 个视频</span></div>' : key === 'local' ? '<div class="section-heading"><h2>'+(state.libraryType==='all'?'其他视频':escape(libraryTypeLabel()))+'</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : landscapeColumns()) + '">' + rows.map(function(item){return card(item,latest[item.id]);}).join('') + '</div>';
+      return (isContinue ? '<div class="section-heading"><h2>' + escape(key ? presentation.groupTitle(rows[0]) : flickText('最近播放')) + '</h2><span>' + rows.length + flickText(' 个视频</span></div>') : key === 'local' ? '<div class="section-heading"><h2>'+(state.libraryType==='all'?flickText('其他视频'):escape(libraryTypeLabel()))+'</h2></div>' : '') + '<div class="card-grid library-grid' + (titleGrid ? ' catalog-grid' : '') + '" data-focus-columns="' + (titleGrid ? posterColumns() : landscapeColumns()) + '">' + rows.map(function(item){return card(item,latest[item.id]);}).join('') + '</div>';
     }).join('');
     bindLibraryTabs();
     bindLibraryManagement();
@@ -568,14 +571,14 @@
         node.setAttribute('role', 'checkbox');
         node.setAttribute('aria-checked', String(selected));
       }
-      node.setAttribute('aria-label', node.getAttribute('aria-label').replace(/，已选择$/, '') + (state.libraryManage && selected ? '，已选择' : ''));
+      node.setAttribute('aria-label', node.getAttribute('aria-label').replace(/，已选择$/, '') + (state.libraryManage && selected ? flickText('，已选择') : ''));
       var mark = node.querySelector('.library-selection-mark');
       if (mark) { mark.classList.toggle('is-checked', selected); mark.innerHTML = Selection.mark(selected); }
     });
     var count = content.querySelector('[data-library-selected-count]');
-    if (count) count.textContent = '已选 ' + selectedCount + ' 项';
+    if (count) count.textContent = flickText('已选 ') + selectedCount + flickText(' 项');
     var selectAll = content.querySelector('[data-library-action="select-all"]');
-    if (selectAll) selectAll.textContent = items.length && selectedCount === items.length ? '取消全选' : state.libraryType==='all'?'全选':'全选本类';
+    if (selectAll) selectAll.textContent = items.length && selectedCount === items.length ? flickText('取消全选') : state.libraryType==='all'?flickText('全选'):flickText('全选本类');
     var deleteSelected = content.querySelector('[data-library-action="delete-selected"]');
     if (deleteSelected) deleteSelected.disabled = selectedCount === 0;
   }
@@ -588,12 +591,12 @@
   function requestLibraryRemoval(removeAll) {
     var items = visibleLibraryItems();
     var selected = removeAll ? items : items.filter(function (item) { return !!state.librarySelection[item.id]; });
-    if (!selected.length) { toast('请先选择要删除的内容'); return; }
+    if (!selected.length) { toast(flickText('请先选择要删除的内容')); return; }
     state.libraryDeletePending = { items: selected.slice(), mode:state.libraryMode, focusId: state.focused, removeAll: removeAll, libraryIndex: items.indexOf(selected[0]) };
-    var label = state.libraryMode === 'continue' ? '观看记录' : state.libraryMode === 'browsing' ? '最近观看' : '片库内容';
+    var label = state.libraryMode === 'continue' ? flickText('观看记录') : state.libraryMode === 'browsing' ? flickText('最近观看') : flickText('片库内容');
     dialog.hidden = false;
     state.dialog = true;
-    dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="library-delete-title"><h2 id="library-delete-title">' + (removeAll ? (state.libraryType==='all'?'全部删除':'删除本类全部') : '删除所选') + '？</h2><p>将从' + label + (state.libraryType==='all'?'':'的「'+escape(libraryTypeLabel())+'」分类') + '中删除 ' + selected.length + ' 项。此操作无法撤销。</p><div class="dialog-actions">' + button('library-delete-cancel', '取消', 'cancel') + '<button class="player-button focusable is-danger" data-focus="library-delete-confirm" data-library-delete-confirm>确认删除</button></div></section>';
+    dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="library-delete-title"><h2 id="library-delete-title">' + (removeAll ? (state.libraryType==='all'?flickText('全部删除'):flickText('删除本类全部')) : flickText('删除所选')) + flickText('？</h2><p>将从') + label + (state.libraryType==='all'?'':flickText('的「')+escape(libraryTypeLabel())+flickText('」分类')) + flickText('中删除 ') + selected.length + flickText(' 项。此操作无法撤销。</p><div class="dialog-actions">') + button('library-delete-cancel', flickText('取消'), 'cancel') + flickText('<button class="player-button focusable is-danger" data-focus="library-delete-confirm" data-library-delete-confirm>确认删除</button></div></section>');
     dialog.querySelector('[data-action="cancel"]').onclick = function () { closeLibraryDelete(); };
     dialog.querySelector('[data-library-delete-confirm]').onclick = function () { confirmLibraryRemoval(); };
     focus('library-delete-cancel', dialog);
@@ -623,17 +626,17 @@
       });
     }
     var historyFence = collection === 'browsing' ? null : historyJournal.beforeDelete(window.FlickReliability.deletedMatcher(ids, torrentIds));
-    if (collection !== 'browsing' && !historyFence) { state.libraryDeleteBusy = false; toast('待保存观看记录无法确认，请稍后重试删除'); return; }
+    if (collection !== 'browsing' && !historyFence) { state.libraryDeleteBusy = false; toast(flickText('待保存观看记录无法确认，请稍后重试删除')); return; }
     if (torrentIds.length) transferPoll.invalidate();
     dialog.querySelector('[data-library-delete-confirm]').disabled = true;
-    Loading.set(dialog.querySelector('[data-library-delete-confirm]'),'正在删除…',true);
+    Loading.set(dialog.querySelector('[data-library-delete-confirm]'),flickText('正在删除…'),true);
     var completeRemoval = function (error, result) {
       if (historyFence) historyJournal.afterDelete(error);
       if (torrentIds.length) transferPoll.invalidate();
       state.libraryDeleteBusy = false;
       if (state.libraryDeletePending !== operation) { if (!error && collection !== 'browsing') loadLibrary(); return; }
       if (error) {
-        toast('删除失败：' + error.message);
+        toast(flickText('删除失败：') + flickText(error.message));
         closeLibraryDelete();
         return;
       }
@@ -665,7 +668,7 @@
           var targetIndex = Math.min(Math.max(operation.libraryIndex, 0), next.length - 1);
           focus('card-' + next[targetIndex].id, content) || focus('library-' + state.libraryMode, content);
         } else focus('library-' + state.libraryMode, content);
-        toast(loadError ? '已删除，片库刷新失败' : '已删除 ' + operation.items.length + (collection === 'browsing' ? ' 条最近观看记录' : collection === 'history' ? ' 条观看记录' : ' 项片库内容'));
+        toast(loadError ? flickText('已删除，片库刷新失败') : flickText('已删除 ') + operation.items.length + (collection === 'browsing' ? flickText(' 条最近观看记录') : collection === 'history' ? flickText(' 条观看记录') : flickText(' 项片库内容')));
       });
     };
     if (collection === 'browsing') browsing.remove(ids,completeRemoval);
@@ -745,7 +748,7 @@
       if(entry)refreshTransfers(function(error){
         if(sidebarEntry!==entry)return;
         entry.awaitTransfers=false;
-        if(error&&error.code!=='cancelled')toast('任务加载失败：'+error.message);
+        if(error&&error.code!=='cancelled')toast(flickText('任务加载失败：')+flickText(error.message));
         trySidebarEntry();
       });
       else refreshTransfers();
@@ -759,14 +762,14 @@
       node.classList.toggle('is-active', active);
       if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
     });
-    document.getElementById('page-title').textContent = { movies: '电影', shows: '电视剧', library: '我的片库', transfers: '种子播放', settings: '设置' }[state.page];
+    document.getElementById('page-title').textContent = { movies: flickText('电影'), shows: flickText('电视剧'), library: flickText('我的片库'), transfers: flickText('种子播放'), settings: flickText('设置') }[state.page];
     content.setAttribute('data-view', state.page);
     if (state.page === 'movies' || state.page === 'shows') catalog.mount(state.page === 'movies' ? 'movie' : 'tv');
     else if (state.page === 'transfers') renderTransfers(); else if (state.page === 'settings') renderSettings(); else renderLibrary();
   }
   function renderTransfers() {
     var allSelected = state.transfers.length && state.transfers.every(function (item) { return !!state.transferSelection[item.id]; });
-    content.innerHTML = '<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="' + escape(state.torrentInput) + '">' + button('torrent-add', '选择视频', 'resolve') + (desktopHost ? '' : button('torrent-scan', '扫码添加', 'scan-torrent')) + '</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">' + (state.transferManage ? '完成' : '管理') + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? '取消全选' : '全选') + '</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"' + (state.transfers.length ? '' : ' disabled') + '>全部删除</button>' : '') + '</div><div class="transfer-list"></div>';
+    content.innerHTML = flickText('<div class="torrent-input"><input id="torrent-input" class="focusable" data-focus="torrent-input" aria-label="Magnet 或 Torrent 链接" placeholder="粘贴 magnet 或 HTTPS .torrent 地址" value="') + escape(state.torrentInput) + '">' + button('torrent-add', flickText('选择视频'), 'resolve') + (desktopHost ? '' : button('torrent-scan', flickText('扫码添加'), 'scan-torrent')) + flickText('</div><p class="menu-note torrent-note">先选择视频，再边加载边播放。播放使用内存缓存，不保存完整视频。</p><div class="transfer-management" role="group" aria-label="管理种子任务"><button class="transfer-manage-button focusable" data-focus="transfer-manage" data-transfer-action="manage">') + (state.transferManage ? flickText('完成') : flickText('管理')) + '</button>' + (state.transferManage ? '<button class="transfer-manage-button focusable" data-focus="transfer-select-all" data-transfer-action="select-all"' + (state.transfers.length ? '' : ' disabled') + '>' + (allSelected ? flickText('取消全选') : flickText('全选')) + flickText('</button><span class="transfer-selection-count" data-transfer-selected-count role="status">已选 0 项</span><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-selected" data-transfer-action="delete-selected" disabled>删除所选</button><button class="transfer-manage-button is-danger focusable" data-focus="transfer-delete-all" data-transfer-action="delete-all"') + (state.transfers.length ? '' : ' disabled') + flickText('>全部删除</button>') : '') + '</div><div class="transfer-list"></div>';
     var input = content.querySelector('#torrent-input');
     input.oninput = function () { state.torrentInput = this.value; };
     content.querySelector('[data-action="resolve"]').onclick = function () { resolveTorrent(input.value); };
@@ -783,7 +786,7 @@
     Array.prototype.forEach.call(list.querySelectorAll('.transfer-row'), function (row) { existing[row.getAttribute('data-id')] = row; });
     if (!state.transfers.length) {
       Object.keys(existing).forEach(function (id) { existing[id].remove(); });
-      if (!list.querySelector('.empty-state')) list.innerHTML = '<div class="empty-state"><h2>还没有添加种子</h2><p>' + (desktopHost ? '粘贴磁力链接或 HTTPS .torrent 地址开始观看。' : '粘贴磁力链接，或扫码添加视频开始观看。') + '</p></div>';
+      if (!list.querySelector('.empty-state')) list.innerHTML = flickText('<div class="empty-state"><h2>还没有添加种子</h2><p>') + (desktopHost ? flickText('粘贴磁力链接或 HTTPS .torrent 地址开始观看。') : flickText('粘贴磁力链接，或扫码添加视频开始观看。')) + '</p></div>';
       if (hadRowFocus) focus('torrent-add', content);
       return;
     }
@@ -804,7 +807,7 @@
             return;
           }
           var items = state.library.filter(function (libraryItem) { return libraryItem.torrentId === id; });
-          if (items.length) player.open(items[0], items); else toast('此任务还没有选定的视频文件');
+          if (items.length) player.open(items[0], items); else toast(flickText('此任务还没有选定的视频文件'));
         });
       }
       var movie = state.library.filter(function (libraryItem) {
@@ -814,13 +817,13 @@
       var filePath = label && (label.relative_path || label.path);
       var displayName = movie && movie.title || filePath && filePath.split(/[\\/]/).pop() || item.name;
       var cacheProgress = item.cacheMode === 'ram' ? Math.min(100, Math.round(item.cacheBytes / Math.max(1, item.cacheLimitBytes) * 100)) : Math.round(item.progress * 100);
-      var cacheLabel = item.cacheMode === 'ram' ? '内存缓存 ' + bytes(item.cacheBytes) : Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes);
+      var cacheLabel = item.cacheMode === 'ram' ? flickText('内存缓存 ') + bytes(item.cacheBytes) : Math.round(item.progress * 100) + '% · ' + bytes(item.verifiedBytes) + ' / ' + bytes(item.totalBytes);
       var selected = !!state.transferSelection[item.id];
       row.setAttribute('role', state.transferManage ? 'checkbox' : 'button');
       row.setAttribute('aria-checked', state.transferManage ? String(selected) : 'false');
-      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + cacheLabel + (state.transferManage && selected ? '，已选择' : ''));
+      row.setAttribute('aria-label', displayName + '，' + transferState(item.state) + '，' + cacheLabel + (state.transferManage && selected ? flickText('，已选择') : ''));
       row.classList.toggle('is-selected', state.transferManage && selected);
-      row.innerHTML = '<div class="transfer-icon">' + (state.transferManage ? '<span class="transfer-selection-mark' + (selected ? ' is-checked' : '') + '">' + Selection.mark(selected) + '</span>' : '▶') + '</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + ' 个连接 · ' + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
+      row.innerHTML = '<div class="transfer-icon">' + (state.transferManage ? '<span class="transfer-selection-mark' + (selected ? ' is-checked' : '') + '">' + Selection.mark(selected) + '</span>' : '▶') + '</div><div class="transfer-main"><div class="transfer-name">' + escape(displayName) + '</div><div class="transfer-sub">' + escape(item.error || transferState(item.state)) + ' · ' + item.peers + flickText(' 个连接 · ') + bytes(item.downloadBytesPerSecond) + '/s</div></div><div class="transfer-progress"><div class="transfer-sub">' + cacheLabel + '</div><div class="progress-track"><div class="progress-value" style="width:' + cacheProgress + '%"></div></div></div>';
       if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
       delete existing[item.id];
     });
@@ -853,23 +856,23 @@
       var selected = !!state.transferSelection[row.getAttribute('data-id')];
       row.classList.toggle('is-selected', selected);
       row.setAttribute('aria-checked', String(selected));
-      row.setAttribute('aria-label', row.getAttribute('aria-label').replace(/，已选择$/, '') + (selected ? '，已选择' : ''));
+      row.setAttribute('aria-label', row.getAttribute('aria-label').replace(/，已选择$/, '') + (selected ? flickText('，已选择') : ''));
       var mark = row.querySelector('.transfer-selection-mark');
       if (mark) { mark.classList.toggle('is-checked', selected); mark.innerHTML = Selection.mark(selected); }
     });
     var countNode = content.querySelector('[data-transfer-selected-count]');
-    if (countNode) countNode.textContent = '已选 ' + count + ' 项';
+    if (countNode) countNode.textContent = flickText('已选 ') + count + flickText(' 项');
     var deleteButton = content.querySelector('[data-transfer-action="delete-selected"]');
     if (deleteButton) deleteButton.disabled = count === 0;
     var selectAll = content.querySelector('[data-transfer-action="select-all"]');
-    if (selectAll) selectAll.textContent = count === state.transfers.length && count > 0 ? '取消全选' : '全选';
+    if (selectAll) selectAll.textContent = count === state.transfers.length && count > 0 ? flickText('取消全选') : flickText('全选');
   }
   function requestTransferRemoval(removeAll) {
     var selected = removeAll ? state.transfers.slice() : state.transfers.filter(function (item) { return !!state.transferSelection[item.id]; });
-    if (!selected.length) { toast('请先选择要删除的种子任务'); return; }
+    if (!selected.length) { toast(flickText('请先选择要删除的种子任务')); return; }
     state.transferDeletePending = { items: selected, focusId: state.focused, transferIndex: state.transfers.indexOf(selected[0]) };
     state.dialog = true; dialog.hidden = false;
-    dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-delete-title"><h2 id="transfer-delete-title">' + (removeAll ? '全部删除种子任务' : '删除所选种子任务') + '？</h2><p>将删除 ' + selected.length + ' 个任务及其观看记录，并释放对应的播放缓存。此操作无法撤销。</p><div class="dialog-actions">' + button('transfer-delete-cancel', '取消', 'cancel') + '<button class="player-button focusable is-danger" data-focus="transfer-delete-confirm">确认删除</button></div></section>';
+    dialog.innerHTML = '<section class="dialog-card library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-delete-title"><h2 id="transfer-delete-title">' + (removeAll ? flickText('全部删除种子任务') : flickText('删除所选种子任务')) + flickText('？</h2><p>将删除 ') + selected.length + flickText(' 个任务及其观看记录，并释放对应的播放缓存。此操作无法撤销。</p><div class="dialog-actions">') + button('transfer-delete-cancel', flickText('取消'), 'cancel') + flickText('<button class="player-button focusable is-danger" data-focus="transfer-delete-confirm">确认删除</button></div></section>');
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
     dialog.querySelector('[data-focus="transfer-delete-confirm"]').onclick = confirmTransferRemoval;
     focus('transfer-delete-cancel', dialog);
@@ -880,16 +883,16 @@
     state.transferDeleteBusy = true; libraryRequestRevision++;
     var ids = operation.items.map(function (item) { return item.id; });
     var historyFence = historyJournal.beforeDelete(window.FlickReliability.deletedMatcher([], ids));
-    if (!historyFence) { state.transferDeleteBusy = false; toast('待保存观看记录无法确认，请稍后重试删除'); return; }
+    if (!historyFence) { state.transferDeleteBusy = false; toast(flickText('待保存观看记录无法确认，请稍后重试删除')); return; }
     transferPoll.invalidate();
     var confirm = dialog.querySelector('[data-focus="transfer-delete-confirm"]');
-    confirm.disabled = true; Loading.set(confirm,'正在删除…',true);
+    confirm.disabled = true; Loading.set(confirm,flickText('正在删除…'),true);
     request('/api/torrent/remove', 'POST', { ids: ids, historyWriter: historyFence.historyWriter, historyCutoff: historyFence.historyCutoff }, function (error, result) {
       historyJournal.afterDelete(error);
       transferPoll.invalidate();
       state.transferDeleteBusy = false;
       state.dialog = false; state.transferDeletePending = null; dialog.hidden = true; dialog.innerHTML = '';
-      if (error) { focus(operation.focusId, content) || focus('transfer-manage', content); toast('删除失败：' + error.message); return; }
+      if (error) { focus(operation.focusId, content) || focus('transfer-manage', content); toast(flickText('删除失败：') + flickText(error.message)); return; }
       state.transferSelection = {}; state.transferManage = false;
       state.transfers = state.transfers.filter(function (item) { return ids.indexOf(item.id) < 0; });
       state.library = state.library.filter(function (item) { return ids.indexOf(item.torrentId) < 0; });
@@ -902,8 +905,8 @@
           if (rows.length && document.activeElement && document.activeElement.getAttribute('data-focus') === 'transfer-manage') {
             focusNode(rows[Math.min(Math.max(operation.transferIndex, 0), rows.length - 1)]);
           }
-          if (libraryError || transferError) toast('已删除并释放缓存，但列表刷新失败');
-          else toast('已释放并删除 ' + (result && result.removed || ids.length) + ' 个种子任务');
+          if (libraryError || transferError) toast(flickText('已删除并释放缓存，但列表刷新失败'));
+          else toast(flickText('已释放并删除 ') + (result && result.removed || ids.length) + flickText(' 个种子任务'));
         });
       });
     });
@@ -916,7 +919,7 @@
   }
   var transferPoll = new window.FlickReliability.TransferPoll({
     request: request,
-    error: function (error) { if (!document.hidden && state.page === 'transfers' && !player.item) toast('任务加载失败：' + error.message); },
+    error: function (error) { if (!document.hidden && state.page === 'transfers' && !player.item) toast(flickText('任务加载失败：') + flickText(error.message)); },
     context: function () { return player.item && player.item.torrentId ? String(player.session) + ':' + player.item.torrentId : ''; },
     update: function (response, context) {
       state.transfers = response.items || [];
@@ -927,7 +930,7 @@
       if (player.item && player.item.torrentId && context === String(player.session) + ':' + player.item.torrentId) {
         var current = state.transfers.filter(function (item) { return item.id === player.item.torrentId; })[0];
         var node = player.root.querySelector('.player-buffer-detail');
-        if (current && node) node.textContent = current.peers + ' 个连接 · ' + bytes(current.downloadBytesPerSecond) + '/s · ' + (current.cacheMode === 'ram' ? '内存缓存 ' + bytes(current.cacheBytes) : '已验证 ' + bytes(current.verifiedBytes));
+        if (current && node) node.textContent = current.peers + flickText(' 个连接 · ') + bytes(current.downloadBytesPerSecond) + '/s · ' + (current.cacheMode === 'ram' ? flickText('内存缓存 ') + bytes(current.cacheBytes) : flickText('已验证 ') + bytes(current.verifiedBytes));
         if (current && current.error) player.event('failed', current.error);
       }
     }
@@ -995,7 +998,7 @@
     if(!a)return;
     dialog.classList.add('source-action-layer');
     dialog.hidden=false;
-    dialog.innerHTML='<section class="dialog-card source-action-drawer" role="dialog" aria-modal="true" aria-labelledby="source-action-title"><header class="source-action-header"><h2 id="source-action-title">'+escape(title)+'</h2><p class="source-action-name">'+escape(a.item.title||a.item.filename||'种子资源')+'</p></header><div class="source-action-scroll">'+markup+'</div><div class="dialog-actions">'+actions+'</div></section>';
+    dialog.innerHTML='<section class="dialog-card source-action-drawer" role="dialog" aria-modal="true" aria-labelledby="source-action-title"><header class="source-action-header"><h2 id="source-action-title">'+escape(title)+'</h2><p class="source-action-name">'+escape(a.item.title||a.item.filename||flickText('种子资源'))+'</p></header><div class="source-action-scroll">'+markup+'</div><div class="dialog-actions">'+actions+'</div></section>';
     var backButton=dialog.querySelector('[data-action="source-action-back"]');
     if(backButton)backButton.onclick=sourceActionBack;
     var close=dialog.querySelector('[data-action="source-action-close"]');
@@ -1013,9 +1016,9 @@
     cancelSourceActionRequest();
     var a=state.sourceActions;
     if(!a)return;a.stage='menu';
-    sourceDrawer('种子操作',
-      '<button class="player-button source-action-option focusable" data-focus="source-media-info" data-action="source-media-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>媒体信息<small>查看视频、音轨与内嵌字幕</small></span></button><p class="source-action-note">按需查询第三方媒体信息服务，仅发送种子哈希和文件编号。</p>',
-      button('source-action-close','关闭','source-action-close'),'source-media-info');
+    sourceDrawer(flickText('种子操作'),
+      flickText('<button class="player-button source-action-option focusable" data-focus="source-media-info" data-action="source-media-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>媒体信息<small>查看视频、音轨与内嵌字幕</small></span></button><p class="source-action-note">按需查询第三方媒体信息服务，仅发送种子哈希和文件编号。</p>'),
+      button('source-action-close',flickText('关闭'),'source-action-close'),'source-media-info');
     dialog.querySelector('[data-action="source-media-info"]').onclick=resolveMediaInfo;
   }
   function openSourceActions(candidate) {
@@ -1025,65 +1028,65 @@
     setSourceBackdropCovered(true); renderSourceActions(); return true;
   }
   function mediaInfoLoading(message,detail) {
-    sourceDrawer('媒体信息','<div class="source-info-loading" role="status" aria-live="polite"><div class="loading-spinner" aria-hidden="true"></div><strong>'+escape(message)+'</strong><p>'+escape(detail||'可随时取消，不影响正常播放')+'</p></div>',button('source-action-back','取消','source-action-back'),'source-action-back');
+    sourceDrawer(flickText('媒体信息'),'<div class="source-info-loading" role="status" aria-live="polite"><div class="loading-spinner" aria-hidden="true"></div><strong>'+escape(message)+'</strong><p>'+escape(detail||flickText('可随时取消，不影响正常播放'))+'</p></div>',button('source-action-back',flickText('取消'),'source-action-back'),'source-action-back');
   }
   function mediaInfoError(message,retry) {
-    sourceDrawer('媒体信息','<div class="source-info-status" role="status"><strong>暂未获取到媒体信息</strong><p>'+escape(message||'请重试，不影响正常播放。')+'</p></div>',button('source-action-back','返回','source-action-back')+(retry?button('source-info-retry','重试','source-info-retry'):''),retry?'source-info-retry':'source-action-back');
+    sourceDrawer(flickText('媒体信息'),flickText('<div class="source-info-status" role="status"><strong>暂未获取到媒体信息</strong><p>')+escape(message||flickText('请重试，不影响正常播放。'))+'</p></div>',button('source-action-back',flickText('返回'),'source-action-back')+(retry?button('source-info-retry',flickText('重试'),'source-info-retry'):''),retry?'source-info-retry':'source-action-back');
     var node=dialog.querySelector('[data-action="source-info-retry"]');if(node)node.onclick=retry;
   }
   function resolveMediaInfo() {
     cancelSourceActionRequest();var a=state.sourceActions;if(!a)return;a.stage='resolve';a.files=null;
-    var revision=a.revision;mediaInfoLoading('正在识别种子文件…','资源较冷门时可能需要稍等，可随时取消');
+    var revision=a.revision;mediaInfoLoading(flickText('正在识别种子文件…'),flickText('资源较冷门时可能需要稍等，可随时取消'));
     a.request=request('/api/torrent/resolve','POST',{input:a.item.magnet,purpose:'media-info'},function(error,resolved){
       if(state.sourceActions!==a||a.revision!==revision)return;a.request=null;
-      if(error||!resolved||!resolved.infohash){mediaInfoError(error&&error.message,resolveMediaInfo);return;}
+      if(error||!resolved||!resolved.infohash){mediaInfoError(error&&flickText(error.message),resolveMediaInfo);return;}
       var expected=window.FlickSourceModel.hash(a.item);
-      if(expected&&/^[a-f0-9]{40}$/i.test(expected)&&String(resolved.infohash).toLowerCase()!==expected.toLowerCase()&&!state.capabilities.fixture){mediaInfoError('种子哈希与所选资源不一致。',resolveMediaInfo);return;}
+      if(expected&&/^[a-f0-9]{40}$/i.test(expected)&&String(resolved.infohash).toLowerCase()!==expected.toLowerCase()&&!state.capabilities.fixture){mediaInfoError(flickText('种子哈希与所选资源不一致。'),resolveMediaInfo);return;}
       a.hash=String(resolved.infohash);
       a.files=(resolved.files||[]).filter(function(file){return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path||file.path||'')&&Number(file.index)>=0&&Math.floor(Number(file.index))===Number(file.index);});
-      if(!a.files.length){mediaInfoError('此种子没有可检查的视频文件。',null);return;}
+      if(!a.files.length){mediaInfoError(flickText('此种子没有可检查的视频文件。'),null);return;}
       if(a.files.length===1){queryMediaInfo(a.files[0]);return;}renderMediaFiles();
     });
   }
   function renderMediaFiles() {
     cancelSourceActionRequest();var a=state.sourceActions;if(!a||!a.files)return;a.stage='files';
-    sourceDrawer('选择检查的视频','<p class="source-action-note">合集中的文件可能具有不同的音轨和字幕。</p><div class="source-action-files">'+a.files.map(function(f,i){
+    sourceDrawer(flickText('选择检查的视频'),flickText('<p class="source-action-note">合集中的文件可能具有不同的音轨和字幕。</p><div class="source-action-files">')+a.files.map(function(f,i){
       return '<button class="player-button focusable source-action-file" data-focus="source-info-file-'+i+'" data-info-file="'+i+'"><span>'+escape(f.title||f.relative_path||f.path)+'</span><small>'+escape(bytes(f.length))+'</small></button>';
-    }).join('')+'</div>',button('source-action-back','返回','source-action-back'),'source-info-file-0');
+    }).join('')+'</div>',button('source-action-back',flickText('返回'),'source-action-back'),'source-info-file-0');
     Array.prototype.forEach.call(dialog.querySelectorAll('[data-info-file]'),function(n){n.onclick=function(){queryMediaInfo(a.files[Number(n.getAttribute('data-info-file'))]);};});
   }
   function mediaInfoLanguage(code) {
     code=String(code||'').trim().toLowerCase();
-    var names={eng:'英语',en:'英语',chi:'中文',zho:'中文',cmn:'普通话',yue:'粤语',zh:'中文','zh-hans':'简体中文','zh-hant':'繁体中文',jpn:'日语',ja:'日语',kor:'韩语',ko:'韩语',fre:'法语',fra:'法语',fr:'法语',ger:'德语',deu:'德语',de:'德语',spa:'西班牙语',es:'西班牙语',rus:'俄语',ru:'俄语',hin:'印地语',tha:'泰语',por:'葡萄牙语',ita:'意大利语',ara:'阿拉伯语'};
-    if(!code||code==='und'||code==='zxx')return '未标注语言';
+    var names={eng:flickText('英语'),en:flickText('英语'),chi:flickText('中文'),zho:flickText('中文'),cmn:flickText('普通话'),yue:flickText('粤语'),zh:flickText('中文'),'zh-hans':flickText('简体中文'),'zh-hant':flickText('繁体中文'),jpn:flickText('日语'),ja:flickText('日语'),kor:flickText('韩语'),ko:flickText('韩语'),fre:flickText('法语'),fra:flickText('法语'),fr:flickText('法语'),ger:flickText('德语'),deu:flickText('德语'),de:flickText('德语'),spa:flickText('西班牙语'),es:flickText('西班牙语'),rus:flickText('俄语'),ru:flickText('俄语'),hin:flickText('印地语'),tha:flickText('泰语'),por:flickText('葡萄牙语'),ita:flickText('意大利语'),ara:flickText('阿拉伯语')};
+    if(!code||code==='und'||code==='zxx')return flickText('未标注语言');
     return names[code]||code.toUpperCase();
   }
   function mediaInfoRate(n) { n=Number(n)||0;return n>0?(n>=1000000?(n/1000000).toFixed(2)+' Mbps':Math.round(n/1000)+' kbps'):''; }
-  function mediaInfoCodec(v) { var code=String(v||'').toLowerCase();return ({h264:'H.264',hevc:'HEVC',av1:'AV1',vp8:'VP8',vp9:'VP9',ac3:'AC-3',eac3:'E-AC-3',truehd:'TrueHD',subrip:'SRT',ass:'ASS',hdmv_pgs_subtitle:'PGS',dvd_subtitle:'VobSub'})[code]||String(v||'未知格式').toUpperCase(); }
+  function mediaInfoCodec(v) { var code=String(v||'').toLowerCase();return ({h264:'H.264',hevc:'HEVC',av1:'AV1',vp8:'VP8',vp9:'VP9',ac3:'AC-3',eac3:'E-AC-3',truehd:'TrueHD',subrip:'SRT',ass:'ASS',hdmv_pgs_subtitle:'PGS',dvd_subtitle:'VobSub'})[code]||String(v||flickText('未知格式')).toUpperCase(); }
   function renderMediaInfo(file,result) {
     var a=state.sourceActions;if(!a)return;a.stage='info';var all=result.tracks||[];
-    var sections=[['video','视频'],['audio','音轨'],['subtitle','内嵌字幕']];
-    var name=file.title||file.relative_path||file.path||'视频文件';
-    var markup='<p class="source-info-file-name">'+escape(name)+'</p><p class="source-info-provenance">'+(result.cached?'已缓存 · ':'')+'第三方媒体信息 · 仅用于选源参考</p>'+sections.map(function(def){
+    var sections=[['video',flickText('视频')],['audio',flickText('音轨')],['subtitle',flickText('内嵌字幕')]];
+    var name=file.title||file.relative_path||file.path||flickText('视频文件');
+    var markup='<p class="source-info-file-name">'+escape(name)+'</p><p class="source-info-provenance">'+(result.cached?flickText('已缓存 · '):'')+flickText('第三方媒体信息 · 仅用于选源参考</p>')+sections.map(function(def){
       var tracks=all.filter(function(t){return t.type===def[0];});
-      return '<section class="source-info-group"><h3>'+def[1]+'<span>'+tracks.length+'</span></h3>'+(!tracks.length?'<p class="source-info-empty">未检测到'+def[1]+'</p>':tracks.map(function(t,i){
+      return '<section class="source-info-group"><h3>'+def[1]+'<span>'+tracks.length+'</span></h3>'+(!tracks.length?flickText('<p class="source-info-empty">未检测到')+def[1]+'</p>':tracks.map(function(t,i){
         var caption=t.type==='video'?mediaInfoCodec(t.codec):mediaInfoLanguage(t.language);
-        var parts=t.type==='video'?[t.width&&t.height?t.width+' × '+t.height:'',t.profile,t.transfer==='smpte2084'?'PQ':t.transfer==='arib-std-b67'?'HLG':'',mediaInfoRate(t.bitRate)]:[mediaInfoCodec(t.codec),t.channels?(t.channelLayout||t.channels+' 声道'):'',mediaInfoRate(t.bitRate),t.title];
+        var parts=t.type==='video'?[t.width&&t.height?t.width+' × '+t.height:'',t.profile,t.transfer==='smpte2084'?'PQ':t.transfer==='arib-std-b67'?'HLG':'',mediaInfoRate(t.bitRate)]:[mediaInfoCodec(t.codec),t.channels?(t.channelLayout||t.channels+flickText(' 声道')):'',mediaInfoRate(t.bitRate),t.title];
         return '<div class="source-info-track"><span class="source-info-index">'+(i+1)+'</span><span><strong>'+escape(caption)+'</strong><small>'+parts.filter(Boolean).map(escape).join(' · ')+'</small></span></div>';
       }).join(''))+'</section>';
     }).join('');
-    sourceDrawer('媒体信息',markup,button('source-action-back','返回','source-action-back'),'source-action-back');
+    sourceDrawer(flickText('媒体信息'),markup,button('source-action-back',flickText('返回'),'source-action-back'),'source-action-back');
     var region=dialog.querySelector('.source-action-scroll');
-    if(region&&region.scrollHeight>region.clientHeight){region.setAttribute('role','region');region.setAttribute('aria-label','媒体信息详情');var footer=dialog.querySelector('.dialog-actions'),hint=document.createElement('span');hint.className='source-info-scroll-hint';hint.textContent=desktopHost?'滚动查看详情':'上下键滚动查看';footer.insertBefore(hint,footer.firstChild);}
+    if(region&&region.scrollHeight>region.clientHeight){region.setAttribute('role','region');region.setAttribute('aria-label',flickText('媒体信息详情'));var footer=dialog.querySelector('.dialog-actions'),hint=document.createElement('span');hint.className='source-info-scroll-hint';hint.textContent=desktopHost?flickText('滚动查看详情'):flickText('上下键滚动查看');footer.insertBefore(hint,footer.firstChild);}
   }
   function queryMediaInfo(file,retried) {
     cancelSourceActionRequest();var a=state.sourceActions;if(!a)return;a.stage='info';
-    var revision=a.revision;mediaInfoLoading(retried?'正在再次获取媒体信息…':'正在检查媒体信息…',retried?'首次分析尚未返回，已自动重试一次，可随时取消':'首次分析可能需要约一分钟，可随时取消');
+    var revision=a.revision;mediaInfoLoading(retried?flickText('正在再次获取媒体信息…'):flickText('正在检查媒体信息…'),retried?flickText('首次分析尚未返回，已自动重试一次，可随时取消'):flickText('首次分析可能需要约一分钟，可随时取消'));
     a.request=request('/api/torrent/media-info','POST',{hash:a.hash,index:Number(file.index)},function(error,result){
       if(state.sourceActions!==a||a.revision!==revision)return;a.request=null;
       if(error||!result||!Array.isArray(result.tracks)||!result.tracks.length){
         if(!retried&&error&&(error.status===502||error.status===503||error.status===504||error.code==='connection'||error.code==='timeout')){queryMediaInfo(file,true);return;}
-        mediaInfoError(error&&error.message,function(){queryMediaInfo(file);});return;
+        mediaInfoError(error&&flickText(error.message),function(){queryMediaInfo(file);});return;
       }
       renderMediaInfo(file,result);
     });
@@ -1116,20 +1119,20 @@
     state.preparing = item; state.preparingDirect = false; state.dialog = true; state.busy = true; state.dialogReturnFocus = returnTarget || state.focused;
     var art = tmdbArtworkURL(window.FlickMediaPresentation.preparationPoster(item));
     var identity = item.subtitleContext || {};
-    var prepareTitle = identity.displayTitle || identity.title || item.title || '未知影片';
+    var prepareTitle = identity.displayTitle || identity.title || item.title || flickText('未知影片');
     var prepareSeason = Number(item.season || identity.season) || 0;
     var prepareEpisode = Number(item.episode || identity.episode) || 0;
     var isSeries = identity.kind === 'tv' || !!item.series;
     var prepareMetadata = isSeries && prepareSeason > 0 && prepareEpisode > 0
-      ? '第 ' + prepareSeason + ' 季 · 第 ' + prepareEpisode + ' 集'
-      : identity.year || (isSeries ? '剧集资源' : '影片资源');
+      ? flickText('第 ') + prepareSeason + flickText(' 季 · 第 ') + prepareEpisode + flickText(' 集')
+      : identity.year || (isSeries ? flickText('剧集资源') : flickText('影片资源'));
     dialog.hidden = false;
     dialog.innerHTML = '<section class="dialog-card playback-prepare-card" role="dialog" aria-modal="true" aria-labelledby="prepare-heading">' +
       '<div class="prepare-art"' + (art ? ' style="background-image:url(&quot;' + escape(art) + '&quot;)"' : '') + '><div class="prepare-art-shade"></div>' + (art ? '' : '<span class="prepare-art-mark" aria-hidden="true">✦</span>') + '<div class="prepare-film"><p>' + escape(prepareMetadata) + '</p></div></div>' +
-      '<div class="prepare-body"><div class="prepare-ring" data-prepare-ring role="progressbar" aria-label="起播缓冲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="prepare-ring-track" cx="60" cy="60" r="52"/><circle class="prepare-ring-fill" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg><div class="prepare-percentage"><strong data-prepare-percent>···</strong><span>起播缓冲</span></div></div><h3 class="prepare-heading" id="prepare-heading"><strong class="prepare-heading-title" title="' + escape(prepareTitle) + '">' + escape(prepareTitle) + '</strong></h3><p class="prepare-caption" data-prepare-caption>缓冲完成后自动播放，也可以选择立即播放</p><div class="prepare-stats"><div><span>已缓冲</span><strong data-prepare-bytes>—</strong></div><div><span>接收速度</span><strong data-prepare-speed>—</strong></div><div><span>资源连接</span><strong data-prepare-peers>—</strong></div></div><p class="prepare-error" data-prepare-error hidden></p><div class="dialog-actions prepare-actions">' + button('prepare-now', '立即播放', 'play-now') + button('prepare-cancel', '取消播放', 'cancel') + '<button class="player-button focusable prepare-retry" data-focus="prepare-retry" data-action="retry" hidden>重新准备</button></div></div></section>';
+      flickText('<div class="prepare-body"><div class="prepare-ring" data-prepare-ring role="progressbar" aria-label="起播缓冲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="prepare-ring-track" cx="60" cy="60" r="52"/><circle class="prepare-ring-fill" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg><div class="prepare-percentage"><strong data-prepare-percent>···</strong><span>起播缓冲</span></div></div><h3 class="prepare-heading" id="prepare-heading"><strong class="prepare-heading-title" title="') + escape(prepareTitle) + '">' + escape(prepareTitle) + flickText('</strong></h3><p class="prepare-caption" data-prepare-caption>缓冲完成后自动播放，也可以选择立即播放</p><div class="prepare-stats"><div><span>已缓冲</span><strong data-prepare-bytes>—</strong></div><div><span>接收速度</span><strong data-prepare-speed>—</strong></div><div><span>资源连接</span><strong data-prepare-peers>—</strong></div></div><p class="prepare-error" data-prepare-error hidden></p><div class="dialog-actions prepare-actions">') + button('prepare-now', flickText('立即播放'), 'play-now') + button('prepare-cancel', flickText('取消播放'), 'cancel') + flickText('<button class="player-button focusable prepare-retry" data-focus="prepare-retry" data-action="retry" hidden>重新准备</button></div></div></section>');
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
     dialog.querySelector('[data-action="retry"]').onclick = function () { preparePlayback(item, queue, ready, returnTarget); };
-    dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; Loading.set(this,'正在进入…',true); preparation.playNow(); };
+    dialog.querySelector('[data-action="play-now"]').onclick = function () { state.preparingDirect = true; this.disabled = true; Loading.set(this,flickText('正在进入…'),true); preparation.playNow(); };
     focus('prepare-now');
     setSourceBackdropCovered(true);
     preparation.start(item, function (status) {
@@ -1142,10 +1145,10 @@
       ring.classList.toggle('is-failed', failed);
       ring.querySelector('.prepare-ring-fill').style.strokeDashoffset = 326.73 * (1 - progress / 100);
       dialog.querySelector('[data-prepare-percent]').textContent = failed ? '!' : progress ? Math.floor(progress) + '%' : '···';
-      dialog.querySelector('[data-prepare-caption]').textContent = failed ? '可以重新准备，或返回选择其他资源' : resumeAt>0 ? '从 ' + resumeTime + ' 继续 · ' + (status.stage==='locating' ? '正在定位播放位置' : '准备好后自动播放，也可立即播放') : '缓冲完成后自动播放，也可以选择立即播放';
+      dialog.querySelector('[data-prepare-caption]').textContent = failed ? flickText('可以重新准备，或返回选择其他资源') : resumeAt>0 ? flickText('从 ') + resumeTime + flickText(' 继续 · ') + (status.stage==='locating' ? flickText('正在定位播放位置') : flickText('准备好后自动播放，也可立即播放')) : flickText('缓冲完成后自动播放，也可以选择立即播放');
       dialog.querySelector('[data-prepare-bytes]').textContent = bytes(status.bufferedBytes || 0) + (status.targetBytes ? ' / ' + bytes(status.targetBytes) : '');
       dialog.querySelector('[data-prepare-speed]').textContent = bytes(status.downloadBytesPerSecond || 0) + '/s';
-      dialog.querySelector('[data-prepare-peers]').textContent = (status.peers || 0) + ' 个';
+      dialog.querySelector('[data-prepare-peers]').textContent = (status.peers || 0) + flickText(' 个');
       var errorNode = dialog.querySelector('[data-prepare-error]');
       errorNode.hidden = !failed; errorNode.textContent = status.error || '';
       dialog.querySelector('[data-action="retry"]').hidden = !failed;
@@ -1163,16 +1166,16 @@
   window.addEventListener('pagehide', function () { if (state.preparing) preparation.cancel(); });
   function resolveTorrent(input, returnTarget, subtitleContext, resumeTarget) {
     if (state.busy) return;
-    input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast('请输入 magnet 链接或 HTTPS .torrent 地址'); return; }
+    input = String(input || '').trim(); if (!/^(magnet:|https:\/\/)/.test(input)) { toast(flickText('请输入 magnet 链接或 HTTPS .torrent 地址')); return; }
     state.dialogReturnFocus = returnTarget || state.focused;
     state.busy = true; state.dialog = true; var generation = ++state.resolveGeneration;
-    dialog.hidden = false; dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在识别视频</h2><div class="loading-spinner"></div><p>正在获取 Torrent 元数据，请稍候…</p>' + button('resolve-cancel', '取消', 'cancel') + '</div>';
+    dialog.hidden = false; dialog.innerHTML = flickText('<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在识别视频</h2><div class="loading-spinner"></div><p>正在获取 Torrent 元数据，请稍候…</p>') + button('resolve-cancel', flickText('取消'), 'cancel') + '</div>';
     dialog.querySelector('[data-action="cancel"]').onclick = closeDialog; focus('resolve-cancel');
     setSourceBackdropCovered(true);
     request('/api/torrent/resolve', 'POST', { input: input }, function (error, resolved) {
       if (generation !== state.resolveGeneration) return;
       state.busy = false;
-      if (error) { dialog.querySelector('p').textContent = '识别失败：' + error.message; var ring=dialog.querySelector('.loading-spinner');if(ring)ring.hidden=true;return; }
+      if (error) { dialog.querySelector('p').textContent = flickText('识别失败：') + flickText(error.message); var ring=dialog.querySelector('.loading-spinner');if(ring)ring.hidden=true;return; }
       var videos = (resolved.files || []).filter(function (file) { return /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg|ts|m2ts|mts|wmv|flv|ogv|3gp|vob)$/i.test(file.relative_path || file.path || ''); });
       var matchedResumeFile = window.FlickSourceModel.resumeFile(resolved.infohash,resumeTarget,videos,window.FlickPlayerModel.torrentEpisodeInfo);
       var resumeIndex = matchedResumeFile ? Number(matchedResumeFile.index) : null;
@@ -1195,22 +1198,22 @@
       var requiresChoice = videos.length !== 1 || (!!resumeTarget && !matchedResumeFile);
       if (requiresChoice) {
         var selectionNote = resumeTarget ? (matchedResumeFile ?
-          '已定位上次观看的文件，保留勾选即可从该文件继续播放。' + (isSeasonPack ? ' 可取消不想加入连续播放的集。' : '') :
-          '无法准确匹配上次观看的文件，请手动选择要播放的视频。') :
-          isSeasonPack ? '已识别为第 ' + requestedSeason + ' 季合集，默认选中该季各集，可取消不想加入连续播放的集。' : '勾选想看的视频，可按顺序连续观看。';
-        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || '选择视频') + '</h2><p>' + selectionNote + '</p><div class="file-choices">' + videos.map(function (file, index) {
+          flickText('已定位上次观看的文件，保留勾选即可从该文件继续播放。') + (isSeasonPack ? flickText(' 可取消不想加入连续播放的集。') : '') :
+          flickText('无法准确匹配上次观看的文件，请手动选择要播放的视频。')) :
+          isSeasonPack ? flickText('已识别为第 ') + requestedSeason + flickText(' 季合集，默认选中该季各集，可取消不想加入连续播放的集。') : flickText('勾选想看的视频，可按顺序连续观看。');
+        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>' + escape(resolved.name || flickText('选择视频')) + '</h2><p>' + selectionNote + '</p><div class="file-choices">' + videos.map(function (file, index) {
           var selected = resumeTarget ? !!initiallySelected[Number(file.index)] : isSeasonPack ? !!initiallySelected[Number(file.index)] : index === 0;
           return '<label class="file-choice"><span class="file-selection-control"><input class="focusable focus-row-control" data-focus="file-' + file.index + '" type="checkbox" value="' + file.index + '" aria-label="' + escape(file.title || file.relative_path || file.path) + '" ' + (selected ? 'checked' : '') + '>'+Selection.icon()+'</span><span>' + escape(file.title || file.relative_path || file.path) + '</span><small>' + bytes(file.length) + '</small></label>';
-        }).join('') + (!videos.length ? '<p>这个 Torrent 中没有可播放的视频。</p>' : '') + '</div><div class="dialog-actions">' + button('files-cancel', '取消', 'cancel') + (videos.length ? button('files-play', '开始播放', 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
+        }).join('') + (!videos.length ? flickText('<p>这个 Torrent 中没有可播放的视频。</p>') : '') + '</div><div class="dialog-actions">' + button('files-cancel', flickText('取消'), 'cancel') + (videos.length ? button('files-play', flickText('开始播放'), 'play') : '') + '</div><p class="menu-error" data-resolve-error></p></div>';
         dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
       } else {
-        dialog.innerHTML = '<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在准备播放</h2><div class="loading-spinner"></div><p data-resolve-error>已找到视频，正在准备播放资源…</p><div class="dialog-actions">' + button('resolve-cancel', '取消', 'cancel') + '<button class="player-button focusable" data-focus="files-play" data-action="play" hidden>重试</button></div></div>';
+        dialog.innerHTML = flickText('<div class="dialog-card" role="dialog" aria-modal="true"><h2>正在准备播放</h2><div class="loading-spinner"></div><p data-resolve-error>已找到视频，正在准备播放资源…</p><div class="dialog-actions">') + button('resolve-cancel', flickText('取消'), 'cancel') + flickText('<button class="player-button focusable" data-focus="files-play" data-action="play" hidden>重试</button></div></div>');
         dialog.querySelector('[data-action="cancel"]').onclick = closeDialog;
       }
       var start = dialog.querySelector('[data-action="play"]');
       function startSelected(selected) {
         if (state.busy) return;
-        if (!selected.length) { toast('请选择至少一个视频'); return; }
+        if (!selected.length) { toast(flickText('请选择至少一个视频')); return; }
         var resumePicked = matchedResumeFile && selected.indexOf(resumeIndex) >= 0;
         var playbackContext=subtitleContext;
         if(resumeTarget && subtitleContext){
@@ -1219,20 +1222,20 @@
           playbackContext.episode=resumePicked ? Number(resumeTarget.episode)||0 : 0;
           playbackContext.episodeName='';
         }
-        state.busy = true; if (start) { start.disabled = true; Loading.set(start,'正在准备播放…',true); }
+        state.busy = true; if (start) { start.disabled = true; Loading.set(start,flickText('正在准备播放…'),true); }
         var ring=dialog.querySelector('.loading-spinner:not(.loading-spinner-small)');if(ring)ring.hidden=false;
         request('/api/torrent/start', 'POST', { input: input, files: selected }, function (error, result) {
           if (generation !== state.resolveGeneration) return;
-          if (error) { selectionFailure('启动失败：' + error.message); return; }
+          if (error) { selectionFailure(flickText('启动失败：') + flickText(error.message)); return; }
           if(resumePicked && (!result || window.FlickSourceModel.hash({hash:result.infohash})!==window.FlickSourceModel.hash({hash:resumeTarget.hash}))){
-            selectionFailure('启动结果与上次观看的种子不一致，请重新选择');return;
+            selectionFailure(flickText('启动结果与上次观看的种子不一致，请重新选择'));return;
           }
           loadLibrary(function (error) {
             if (generation !== state.resolveGeneration) return;
-            if (error) { selectionFailure('媒体库加载失败，请重试'); return; }
+            if (error) { selectionFailure(flickText('媒体库加载失败，请重试')); return; }
             var queue = state.library.filter(function (item) { return item.torrentId === result.infohash && selected.indexOf(item.index) >= 0; });
             var exactResumeItem=resumePicked && queue.filter(function(item){return Number(item.index)===resumeIndex;})[0];
-            if(resumePicked && !exactResumeItem){selectionFailure('未能加载上次观看的文件，请重试');return;}
+            if(resumePicked && !exactResumeItem){selectionFailure(flickText('未能加载上次观看的文件，请重试'));return;}
             if (playbackContext) queue.forEach(function (item) {
               var historicalIdentity=resumePicked && item===exactResumeItem;
               item.subtitleContext = Object.assign({},playbackContext);
@@ -1253,7 +1256,7 @@
               }
               if (playbackContext.torrentRelease) item.torrentRelease = Object.assign({}, playbackContext.torrentRelease);
             });
-            if (!queue.length) { selectionFailure('未能加载选定的视频，请重试'); return; }
+            if (!queue.length) { selectionFailure(flickText('未能加载选定的视频，请重试')); return; }
             queue.sort(function (a, b) {
               return (Number(a.season || (a.subtitleContext || {}).season) || 0) - (Number(b.season || (b.subtitleContext || {}).season) || 0) ||
                 (Number(a.episode || (a.subtitleContext || {}).episode) || 0) - (Number(b.episode || (b.subtitleContext || {}).episode) || 0) ||
@@ -1274,9 +1277,9 @@
         });
       }
       function selectionFailure(message) {
-        state.busy=false;if(start){start.disabled=false;Loading.set(start,'开始播放',false);}
+        state.busy=false;if(start){start.disabled=false;Loading.set(start,flickText('开始播放'),false);}
         dialog.querySelector('[data-resolve-error]').textContent = message;
-        if (!requiresChoice) { var spinner = dialog.querySelector('.loading-spinner'); if (spinner) spinner.hidden = true; start.hidden = false; start.textContent = '重试'; start.onclick = function () { startSelected([videos[0].index]); }; focus('files-play'); }
+        if (!requiresChoice) { var spinner = dialog.querySelector('.loading-spinner'); if (spinner) spinner.hidden = true; start.hidden = false; start.textContent = flickText('重试'); start.onclick = function () { startSelected([videos[0].index]); }; focus('files-play'); }
       }
       if (!requiresChoice) { startSelected([videos[0].index]); return; }
       if (start) start.onclick = function () {
@@ -1306,31 +1309,31 @@
     var client = p.downloadClient || 'none', cfg = state.downloaders[client] || {}, isQB = client === 'qbittorrent', isAria = client === 'aria2';
     var secretConfigured = isQB ? cfg.passwordConfigured : cfg.tokenConfigured;
     var ariaAddress = aria2Address(cfg.endpoint);
-    var endpointMarkup = isAria ? '<label class="downloader-field"><span>Aria2 IP 地址</span><span class="downloader-endpoint"><span>http://</span><input type="text" inputmode="decimal" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="192.168.1.20" value="' + escape(ariaAddress.ip) + '"><span>/jsonrpc</span></span></label><label class="downloader-field"><span>Aria2 端口</span><input type="number" inputmode="numeric" min="1" max="65535" class="focusable downloader-input downloader-port" data-focus="downloader-port" aria-label="Aria2 端口" value="' + escape(ariaAddress.port) + '"></label>' : '<label class="downloader-field"><span>qBittorrent Web UI 地址</span><input type="url" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="http://192.168.1.20:8080" value="' + escape(cfg.endpoint || '') + '"></label>';
-    var downloadConfigMarkup = '<section class="settings-card downloader-settings" aria-labelledby="settings-downloader-title"><h2 id="settings-downloader-title">种子下载</h2><div class="settings-list">' +
-      select('setting-download-client','downloadClient','下载器',[['none','暂不配置'],['qbittorrent','qBittorrent'],['aria2','Aria2']],client) +
-      '<p class="settings-help">Flick 只提交磁力链接；下载任务和播放由下载器及外部播放器处理。</p>' +
+    var endpointMarkup = isAria ? flickText('<label class="downloader-field"><span>Aria2 IP 地址</span><span class="downloader-endpoint"><span>http://</span><input type="text" inputmode="decimal" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="192.168.1.20" value="') + escape(ariaAddress.ip) + flickText('"><span>/jsonrpc</span></span></label><label class="downloader-field"><span>Aria2 端口</span><input type="number" inputmode="numeric" min="1" max="65535" class="focusable downloader-input downloader-port" data-focus="downloader-port" aria-label="Aria2 端口" value="') + escape(ariaAddress.port) + '"></label>' : flickText('<label class="downloader-field"><span>qBittorrent Web UI 地址</span><input type="url" class="focusable downloader-input" data-focus="downloader-endpoint" autocomplete="off" placeholder="http://192.168.1.20:8080" value="') + escape(cfg.endpoint || '') + '"></label>';
+    var downloadConfigMarkup = flickText('<section class="settings-card downloader-settings" aria-labelledby="settings-downloader-title"><h2 id="settings-downloader-title">种子下载</h2><div class="settings-list">') +
+      select('setting-download-client','downloadClient',flickText('下载器'),[['none',flickText('暂不配置')],['qbittorrent','qBittorrent'],['aria2','Aria2']],client) +
+      flickText('<p class="settings-help">Flick 只提交磁力链接；下载任务和播放由下载器及外部播放器处理。</p>') +
       '<div class="downloader-config"' + (client === 'none' ? ' hidden' : '') + '>' +
       endpointMarkup +
-      (isQB ? '<label class="downloader-field"><span>账号</span><input type="text" class="focusable downloader-input" data-focus="downloader-username" autocomplete="off" value="' + escape(cfg.username || '') + '"></label><label class="downloader-field"><span>密码</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.passwordConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : isAria ? '<label class="downloader-field"><span>RPC 密钥</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="' + (cfg.tokenConfigured ? '已配置；留空保持不变' : '未设置') + '"></label>' : '') +
-      '<label class="downloader-field"><span>下载目录（可选）</span><input type="text" class="focusable downloader-input" data-focus="downloader-directory" autocomplete="off" placeholder="留空使用下载器默认目录" value="' + escape(cfg.directory || '') + '"></label>' +
-      '<div class="downloader-actions">' + (desktopHost ? '' : button('downloader-scan','扫码配置','scan-downloader')) + button('downloader-test','测试连接','test-downloader') + (secretConfigured ? button('downloader-clear-auth','清除认证信息','clear-downloader-auth') : '') + '</div>' +
-      '<p class="downloader-status" data-downloader-status role="status" aria-live="polite">' + escape(state.downloaderStatus || (client === 'none' ? '请选择并配置一个下载器。' : '下载器设置会在离开输入框后自动保存。')) + '</p><p class="settings-help">扫码后可在手机一次填写全部配置并回传电视；Aria2 可分别输入 IP 和端口。</p></div></div></section>';
+      (isQB ? flickText('<label class="downloader-field"><span>账号</span><input type="text" class="focusable downloader-input" data-focus="downloader-username" autocomplete="off" value="') + escape(cfg.username || '') + flickText('"></label><label class="downloader-field"><span>密码</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="') + (cfg.passwordConfigured ? flickText('已配置；留空保持不变') : flickText('未设置')) + '"></label>' : isAria ? flickText('<label class="downloader-field"><span>RPC 密钥</span><input type="password" class="focusable downloader-input" data-focus="downloader-secret" autocomplete="new-password" placeholder="') + (cfg.tokenConfigured ? flickText('已配置；留空保持不变') : flickText('未设置')) + '"></label>' : '') +
+      flickText('<label class="downloader-field"><span>下载目录（可选）</span><input type="text" class="focusable downloader-input" data-focus="downloader-directory" autocomplete="off" placeholder="留空使用下载器默认目录" value="') + escape(cfg.directory || '') + '"></label>' +
+      '<div class="downloader-actions">' + (desktopHost ? '' : button('downloader-scan',flickText('扫码配置'),'scan-downloader')) + button('downloader-test',flickText('测试连接'),'test-downloader') + (secretConfigured ? button('downloader-clear-auth',flickText('清除认证信息'),'clear-downloader-auth') : '') + '</div>' +
+      '<p class="downloader-status" data-downloader-status role="status" aria-live="polite">' + escape(state.downloaderStatus || (client === 'none' ? flickText('请选择并配置一个下载器。') : flickText('下载器设置会在离开输入框后自动保存。'))) + flickText('</p><p class="settings-help">扫码后可在手机一次填写全部配置并回传电视；Aria2 可分别输入 IP 和端口。</p></div></div></section>');
     var onlineProviders = state.onlineProviders || [];
     function providerOptions(group) { return onlineProviders.filter(function (row) { return row.group === group; }).map(function (row) { return [row.id, row.name]; }); }
     var regionalDefaults = providerOptions('regional'), onlineDefaults = providerOptions('online');
-    var onlineConfigMarkup = regionalDefaults.length && onlineDefaults.length ? '<section class="settings-card" aria-labelledby="settings-online-title"><h2 id="settings-online-title">在线视频</h2><div class="settings-list">' + select('setting-regional-source','defaultRegionalProvider','亚洲影片默认源',regionalDefaults,p.defaultRegionalProvider) + select('setting-online-source','defaultOnlineProvider','其他影片默认源',onlineDefaults,p.defaultOnlineProvider) + '</div><p class="settings-help">按出品地区自动选择；跨地区合拍或地区不明时使用其他影片默认源。手动选源仅记在当前电影或整部剧。</p></section>' : '';
+    var onlineConfigMarkup = regionalDefaults.length && onlineDefaults.length ? flickText('<section class="settings-card" aria-labelledby="settings-online-title"><h2 id="settings-online-title">在线视频</h2><div class="settings-list">') + select('setting-regional-source','defaultRegionalProvider',flickText('亚洲影片默认源'),regionalDefaults,p.defaultRegionalProvider) + select('setting-online-source','defaultOnlineProvider',flickText('其他影片默认源'),onlineDefaults,p.defaultOnlineProvider) + flickText('</div><p class="settings-help">按出品地区自动选择；跨地区合拍或地区不明时使用其他影片默认源。手动选源仅记在当前电影或整部剧。</p></section>') : '';
     var categories = [
-      {id:'display',label:'界面与导航',markup:'<section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">界面与导航</h2><div class="settings-list">' + select('setting-sidebar','sidebarMode','菜单显示',[['expanded','图标和文字'],['icons','仅显示图标']],p.sidebarMode || 'expanded') + '</div></section>'}
+      {id:'display',label:flickText('界面与导航'),markup:flickText('<section class="settings-card" aria-labelledby="settings-display-title"><h2 id="settings-display-title">界面与导航</h2><div class="settings-list">') + select('setting-sidebar','sidebarMode',flickText('菜单显示'),[['expanded',flickText('图标和文字')],['icons',flickText('仅显示图标')]],p.sidebarMode || 'expanded') + select('setting-language','uiLanguage',flickText('界面语言'),[['system',flickText('跟随系统')],['zh-CN','简体中文'],['zh-TW','繁體中文'],['en-US','English']],p.uiLanguage || 'system') + '</div></section>'}
     ];
-    if (onlineConfigMarkup) categories.push({id:'online',label:'在线视频',markup:onlineConfigMarkup});
-    categories.push({id:'download',label:'种子下载',markup:downloadConfigMarkup});
-    categories.push({id:'subtitles',label:'字幕',markup:
-      '<section class="settings-card global-subtitle-card" aria-labelledby="global-subtitle-title"><h2 id="global-subtitle-title">字幕</h2><div class="global-subtitle-layout"><div class="global-subtitle-controls"><div id="global-subtitle-size-setting" class="settings-choice subtitle-size-setting" data-setting-field="subtitleSize"><div class="settings-choice-heading"><label for="global-subtitle-size" class="settings-choice-title">字幕字号</label><span data-setting-feedback class="settings-choice-feedback" aria-hidden="true"></span><output data-global-subtitle-value for="global-subtitle-size">'+escape(p.subtitleSize||28)+'</output></div><div class="subtitle-size-control" data-global-subtitle-control><span aria-hidden="true">小</span><div class="subtitle-size-slider"><div class="subtitle-size-track" aria-hidden="true"><div data-global-subtitle-fill></div></div><input id="global-subtitle-size" class="subtitle-size-range focusable" data-focus="global-subtitle-size" type="range" min="16" max="56" step="1" aria-label="字幕字号" value="'+escape(p.subtitleSize||28)+'"></div><span aria-hidden="true">大</span></div><div class="subtitle-size-reset">'+button('global-subtitle-reset','恢复默认字号（28）','global-subtitle-reset')+'</div></div><p class="settings-help">设置会同步应用到播放器的文字字幕。</p></div><div class="global-subtitle-preview-wrap"><div class="global-subtitle-preview" aria-label="按画面比例预览字幕"><div class="global-subtitle-preview-surface"><span data-global-subtitle-sample>这是一段字幕预览</span></div></div><p class="settings-help">字幕预览 · 按画面比例显示</p></div></div></section>'});
-    categories.push({id:'tmdb',label:'TMDB 连接',markup:'<section class="settings-card" aria-labelledby="settings-tmdb-title"><h2 id="settings-tmdb-title">TMDB 连接</h2><div class="settings-list">' + select('setting-tmdb-connection','tmdbConnection','连接方式',[['auto','自动'],['direct','官方直连'],['proxy','代理优先']],p.tmdbConnection||'auto') + '</div><div class="tmdb-test-block"><p class="settings-help">直连失败依次尝试 CUB、Skaz；代理可能接收 TMDB 密钥。</p><div class="downloader-actions">' + button('settings-tmdb-test','测试连接','tmdb-test') + '</div><p class="settings-help" data-tmdb-connection-status role="status"></p></div></section>'});
-    categories.push({id:'system',label:'系统与更新',markup:'<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>' + button('settings-check-update','检查更新','check-update') + button('settings-download-update','下载更新','download-update') + button('settings-cancel-update','取消下载','cancel-update') + button('settings-install-update','安装更新','install-update') + button('settings-copy-update','复制发行页','copy-update') + '</div><p class="settings-help" data-update-download role="status" hidden></p><p class="settings-help" data-update-link hidden></p><div class="settings-list">' + select('setting-update-proxy','updateProxy','更新连接',updateProxyChoices,p.updateProxy || updateProxyChoices[0][0]) + '</div><p class="settings-help">优先使用选中的代理，失败后依次尝试其余代理，最后直连 GitHub。选择直接连接则只使用 GitHub。更新检查不自动下载或安装。</p><div data-update-asset-links hidden></div></section>'});
+    if (onlineConfigMarkup) categories.push({id:'online',label:flickText('在线视频'),markup:onlineConfigMarkup});
+    categories.push({id:'download',label:flickText('种子下载'),markup:downloadConfigMarkup});
+    categories.push({id:'subtitles',label:flickText('字幕'),markup:
+      flickText('<section class="settings-card global-subtitle-card" aria-labelledby="global-subtitle-title"><h2 id="global-subtitle-title">字幕</h2><div class="global-subtitle-layout"><div class="global-subtitle-controls"><div id="global-subtitle-size-setting" class="settings-choice subtitle-size-setting" data-setting-field="subtitleSize"><div class="settings-choice-heading"><label for="global-subtitle-size" class="settings-choice-title">字幕字号</label><span data-setting-feedback class="settings-choice-feedback" aria-hidden="true"></span><output data-global-subtitle-value for="global-subtitle-size">')+escape(p.subtitleSize||28)+flickText('</output></div><div class="subtitle-size-control" data-global-subtitle-control><span aria-hidden="true">小</span><div class="subtitle-size-slider"><div class="subtitle-size-track" aria-hidden="true"><div data-global-subtitle-fill></div></div><input id="global-subtitle-size" class="subtitle-size-range focusable" data-focus="global-subtitle-size" type="range" min="16" max="56" step="1" aria-label="字幕字号" value="')+escape(p.subtitleSize||28)+flickText('"></div><span aria-hidden="true">大</span></div><div class="subtitle-size-reset">')+button('global-subtitle-reset',flickText('恢复默认字号（28）'),'global-subtitle-reset')+flickText('</div></div><p class="settings-help">设置会同步应用到播放器的文字字幕。</p></div><div class="global-subtitle-preview-wrap"><div class="global-subtitle-preview" aria-label="按画面比例预览字幕"><div class="global-subtitle-preview-surface"><span data-global-subtitle-sample>这是一段字幕预览</span></div></div><p class="settings-help">字幕预览 · 按画面比例显示</p></div></div></section>')});
+    categories.push({id:'tmdb',label:flickText('TMDB 连接'),markup:flickText('<section class="settings-card" aria-labelledby="settings-tmdb-title"><h2 id="settings-tmdb-title">TMDB 连接</h2><div class="settings-list">') + select('setting-tmdb-connection','tmdbConnection',flickText('连接方式'),[['auto',flickText('自动')],['direct',flickText('官方直连')],['proxy',flickText('代理优先')]],p.tmdbConnection||'auto') + flickText('</div><div class="tmdb-test-block"><p class="settings-help">直连失败依次尝试 CUB、Skaz；代理可能接收 TMDB 密钥。</p><div class="downloader-actions">') + button('settings-tmdb-test',flickText('测试连接'),'tmdb-test') + '</div><p class="settings-help" data-tmdb-connection-status role="status"></p></div></section>'});
+    categories.push({id:'system',label:flickText('系统与更新'),markup:flickText('<section class="settings-card" aria-labelledby="settings-system-title"><h2 id="settings-system-title">系统与更新</h2><div class="settings-version"><span>当前版本</span><strong data-current-version></strong></div><p class="settings-help" data-update-message role="status"></p><p class="settings-help" data-update-notes hidden></p><div class="downloader-actions" data-update-actions>') + button('settings-check-update',flickText('检查更新'),'check-update') + button('settings-download-update',flickText('下载更新'),'download-update') + button('settings-cancel-update',flickText('取消下载'),'cancel-update') + button('settings-install-update',flickText('安装更新'),'install-update') + button('settings-copy-update',flickText('复制发行页'),'copy-update') + '</div><p class="settings-help" data-update-download role="status" hidden></p><p class="settings-help" data-update-link hidden></p><div class="settings-list">' + select('setting-update-proxy','updateProxy',flickText('更新连接'),updateProxyChoices,p.updateProxy || updateProxyChoices[0][0]) + flickText('</div><p class="settings-help">优先使用选中的代理，失败后依次尝试其余代理，最后直连 GitHub。选择直接连接则只使用 GitHub。更新检查不自动下载或安装。</p><div data-update-asset-links hidden></div></section>')});
     if (!categories.some(function(c){return c.id===state.settingsCategory;})) state.settingsCategory=categories[0].id;
-    content.innerHTML = '<div class="settings-workspace"><nav class="settings-rail" aria-label="设置分类">' + categories.map(function(c){return '<button type="button" class="settings-category focusable" data-focus="settings-category-'+c.id+'" data-settings-category="'+c.id+'" aria-pressed="'+(state.settingsCategory===c.id)+'">'+c.label+(c.id==='system'?'<span class="update-badge" aria-hidden="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg></span>':'')+'</button>';}).join('') + '</nav><div class="settings-pane">' + categories.map(function(c){return '<div data-settings-panel="'+c.id+'"'+(state.settingsCategory===c.id?'':' hidden')+'>'+c.markup+'</div>';}).join('') + '<div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>' + button('settings-retry','重试','retry-settings') + '</div></div></div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
+    content.innerHTML = flickText('<div class="settings-workspace"><nav class="settings-rail" aria-label="设置分类">') + categories.map(function(c){return '<button type="button" class="settings-category focusable" data-focus="settings-category-'+c.id+'" data-settings-category="'+c.id+'" aria-pressed="'+(state.settingsCategory===c.id)+'">'+c.label+(c.id==='system'?'<span class="update-badge" aria-hidden="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg></span>':'')+'</button>';}).join('') + '</nav><div class="settings-pane">' + categories.map(function(c){return '<div data-settings-panel="'+c.id+'"'+(state.settingsCategory===c.id?'':' hidden')+'>'+c.markup+'</div>';}).join('') + flickText('<div class="settings-persistence-error" hidden><span>设置已在本次使用中生效，但尚未保存。</span>') + button('settings-retry',flickText('重试'),'retry-settings') + '</div></div></div><span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>';
     Array.prototype.forEach.call(content.querySelectorAll('[data-settings-category]'),function(node){
       node.onclick=function(){ selectSettingsCategory(node.getAttribute('data-settings-category'));focusNode(node); };
     });
@@ -1339,9 +1342,9 @@
       if(tmdbTestBusy||preferenceStore.status('tmdbConnection')==='saving'||preferenceStore.status('tmdbConnection')==='error')return;
       tmdbTestBusy=true;this.setAttribute('aria-busy','true');paintTMDBStatus();
       request('/api/catalog/connection','POST',null,function(error,result){
-        tmdbTestBusy=false;if(!error&&result&&result.api&&result.image)tmdbStatus=result;else if(!error)error=new Error('连接状态无效');
+        tmdbTestBusy=false;if(!error&&result&&result.api&&result.image)tmdbStatus=result;else if(!error)error=new Error(flickText('连接状态无效'));
         var current=content.querySelector('[data-action="tmdb-test"]');if(current)current.removeAttribute('aria-busy');
-        paintTMDBStatus();if(error)toast('TMDB 连接测试失败，请重试');
+        paintTMDBStatus();if(error)toast(flickText('TMDB 连接测试失败，请重试'));
       });
     };
     content.querySelector('[data-action="check-update"]').onclick=function(){if(this.getAttribute('aria-disabled')!=='true')checkUpdates(true);};
@@ -1447,12 +1450,12 @@
     }
     if (endpoint) endpoint.onchange = function () {
       var value = downloaderEndpointValue(client,this.value,port && port.value);
-      if (value === null) { status('请输入有效的 Aria2 IPv4 地址。',true); return; }
+      if (value === null) { status(flickText('请输入有效的 Aria2 IPv4 地址。'),true); return; }
       save({endpoint:value});
     };
     if (port) port.onchange = function () {
       var value = downloaderEndpointValue(client,endpoint && endpoint.value,this.value);
-      if (value === null) { status('请输入有效的 Aria2 IPv4 地址和端口。',true); return; }
+      if (value === null) { status(flickText('请输入有效的 Aria2 IPv4 地址和端口。'),true); return; }
       save({endpoint:value});
     };
     if (username) username.onchange = function () { save({username:this.value}); };
@@ -1463,14 +1466,14 @@
       var payload = client === 'aria2' ? {token:value} : {password:value};
       save(payload, function (error) {
         if (error || !secret) return;
-        secret.value=''; secret.placeholder='已配置；留空保持不变';
+        secret.value=''; secret.placeholder=flickText('已配置；留空保持不变');
       });
     };
     var test = content.querySelector('[data-action="test-downloader"]');
     var scan = content.querySelector('[data-action="scan-downloader"]');
     if (scan) scan.onclick = function () {
-      if (client !== 'qbittorrent' && client !== 'aria2') { status('请先选择 qBittorrent 或 Aria2。',true); focus('setting-download-client',content); return; }
-      if (preferenceStore.status('downloadClient') === 'saving' || preferenceStore.confirmed.downloadClient !== client) { status('下载器选择正在保存，请稍候再扫码。'); return; }
+      if (client !== 'qbittorrent' && client !== 'aria2') { status(flickText('请先选择 qBittorrent 或 Aria2。'),true); focus('setting-download-client',content); return; }
+      if (preferenceStore.status('downloadClient') === 'saving' || preferenceStore.confirmed.downloadClient !== client) { status(flickText('下载器选择正在保存，请稍候再扫码。')); return; }
       var cfg = state.downloaders[client] || {}, initial;
       if (client === 'aria2') initial = {ip:endpoint && endpoint.value || '',port:Number(port && port.value) || 6800,directory:directory && directory.value || '',secretConfigured:!!cfg.tokenConfigured};
       else initial = {endpoint:endpoint && endpoint.value || '',username:username && username.value || '',directory:directory && directory.value || '',secretConfigured:!!cfg.passwordConfigured};
@@ -1478,26 +1481,26 @@
     };
     if (test) test.onclick = function () {
       if (test.getAttribute('aria-busy') === 'true') return;
-      if (client === 'none') { status('先选择 qBittorrent 或 Aria2。',true); return; }
+      if (client === 'none') { status(flickText('先选择 qBittorrent 或 Aria2。'),true); return; }
       var fields = {};
       if (endpoint) {
         fields.endpoint=downloaderEndpointValue(client,endpoint.value,port && port.value);
-        if (fields.endpoint === null) { status('请输入有效的 Aria2 IPv4 地址和端口。',true); return; }
+        if (fields.endpoint === null) { status(flickText('请输入有效的 Aria2 IPv4 地址和端口。'),true); return; }
       }
       if (username) fields.username=username.value;
       if (directory) fields.directory=directory.value;
       if (secret && secret.value) fields[client === 'aria2' ? 'token' : 'password']=secret.value;
       var clientName = client === 'aria2' ? 'Aria2' : 'qBittorrent';
-      test.setAttribute('aria-disabled','true'); Loading.set(test,'正在保存…',true);
-      status('正在保存下载器配置…');
+      test.setAttribute('aria-disabled','true'); Loading.set(test,flickText('正在保存…'),true);
+      status(flickText('正在保存下载器配置…'));
       save(fields,function (saveError) {
-        if (saveError) { test.removeAttribute('aria-disabled'); Loading.set(test,'测试连接',false); return; }
-        if (secret) { secret.value=''; secret.placeholder='已配置；留空保持不变'; }
-        Loading.set(test,'正在测试…',true);
-        status('配置已保存，正在测试与' + clientName + '的连接…');
+        if (saveError) { test.removeAttribute('aria-disabled'); Loading.set(test,flickText('测试连接'),false); return; }
+        if (secret) { secret.value=''; secret.placeholder=flickText('已配置；留空保持不变'); }
+        Loading.set(test,flickText('正在测试…'),true);
+        status(flickText('配置已保存，正在测试与') + clientName + flickText('的连接…'));
         request('/api/downloaders/test?client=' + encodeURIComponent(client),'POST',{},function(error,result){
-          test.removeAttribute('aria-disabled'); Loading.set(test,'测试连接',false);
-          status(error ? '连接失败：'+error.message : '连接成功 · '+clientName+' '+(result&&result.version||''),!!error);
+          test.removeAttribute('aria-disabled'); Loading.set(test,flickText('测试连接'),false);
+          status(error ? flickText('连接失败：')+flickText(error.message) : flickText('连接成功 · ')+clientName+' '+(result&&result.version||''),!!error);
         });
       });
     };
@@ -1521,7 +1524,7 @@
       var node = content.querySelector('[data-downloader-status]');
       if (node) { node.textContent = text; node.classList.toggle('is-error',!!failed); }
     }
-    if (!client || !config || state.preferences.downloadClient !== client || typeof config.endpoint !== 'string') { status('配置未能读取，请重新扫码提交。',true); return; }
+    if (!client || !config || state.preferences.downloadClient !== client || typeof config.endpoint !== 'string') { status(flickText('配置未能读取，请重新扫码提交。'),true); return; }
     var fields = { endpoint:config.endpoint, directory:config.directory || '' };
     if (client === 'qbittorrent') {
       fields.username = config.username || '';
@@ -1529,9 +1532,9 @@
     } else if (config.token) fields.token = config.token;
     state.downloaderQueue.push({client:client,fields:fields,status:status,done:function(error){
       if(error)return;
-      status('配置已保存，正在测试连接…');
+      status(flickText('配置已保存，正在测试连接…'));
       request('/api/downloaders/test?client=' + encodeURIComponent(client),'POST',{},function(testError,testResult){
-        status(testError ? '配置已保存，连接失败：'+testError.message : '配置已保存 · 连接成功 · '+(client==='aria2'?'Aria2 ':'qBittorrent ')+(testResult&&testResult.version||''),!!testError);
+        status(testError ? flickText('配置已保存，连接失败：')+testError.message : flickText('配置已保存 · 连接成功 · ')+(client==='aria2'?'Aria2 ':'qBittorrent ')+(testResult&&testResult.version||''),!!testError);
         if (state.page === 'settings' && state.preferences.downloadClient === client) { renderSettings(); focus('downloader-scan',content); }
       });
     }});
@@ -1539,38 +1542,39 @@
   }
   function runDownloaderConfigQueue() {
     if (state.downloaderSaving || !state.downloaderQueue.length) return;
-    var operation=state.downloaderQueue.shift();state.downloaderSaving=true;operation.status('正在保存下载器设置…');
+    var operation=state.downloaderQueue.shift();state.downloaderSaving=true;operation.status(flickText('正在保存下载器设置…'));
     request('/api/downloaders/config?client=' + encodeURIComponent(operation.client),'PUT',operation.fields,function(error,result){
       state.downloaderSaving=false;
-      if(error)operation.status('保存失败：'+error.message,true);
-      else{if(result)state.downloaders[operation.client]=result;operation.status('下载器设置已保存。');}
+      if(error)operation.status(flickText('保存失败：')+flickText(error.message),true);
+      else{if(result)state.downloaders[operation.client]=result;operation.status(flickText('下载器设置已保存。'));}
       if(operation.done)operation.done(error||null);
       runDownloaderConfigQueue();
     });
   }
   function updateSettingsFeedback() {
     if (!preferenceStore) return;
+    if(window.FlickI18n&&state.page==='settings'&&!preferenceStore.saving&&!preferenceStore.error&&preferenceStore.confirmed.uiLanguage&&preferenceStore.status('uiLanguage')==='saved'&&window.FlickI18n.sync(preferenceStore.confirmed.uiLanguage,true))return;
     if (player && player.item) player.updateSubtitlePreferencesStatus();
     var sidebarFailed = preferenceStore.error && preferenceStore.status('sidebarMode') === 'error';
     applySidebarMode(sidebarFailed ? preferenceStore.confirmed.sidebarMode : state.preferences.sidebarMode);
     if (state.page !== 'settings') {
-      if (preferenceStore.error && !(player && player.item)) toast('设置尚未保存，可在设置页重试');
+      if (preferenceStore.error && !(player && player.item)) toast(flickText('设置尚未保存，可在设置页重试'));
       return;
     }
     var status = content.querySelector('#settings-status');
     if (!status) return;
     Array.prototype.forEach.call(content.querySelectorAll('[data-setting-field]'), function (node) {
       var field = node.getAttribute('data-setting-field'), phase = preferenceStore.status(field);
-      var text = { saving:'正在保存…',error:'尚未保存',saved:'已保存',idle:'' }[phase];
+      var text = { saving:flickText('正在保存…'),error:flickText('尚未保存'),saved:flickText('已保存'),idle:'' }[phase];
       Loading.set(node.querySelector('[data-setting-feedback]'),text,phase==='saving');
       node.setAttribute('data-save-state', phase);
       paintSettingChoice(node);
     });
     content.querySelector('.settings-persistence-error').hidden = !preferenceStore.error;
-    content.querySelector('.settings-persistence-error > span').textContent = sidebarFailed ? '菜单显示尚未保存，暂时保留原来的样式。' : '设置已在本次使用中生效，但尚未保存。';
+    content.querySelector('.settings-persistence-error > span').textContent = sidebarFailed ? flickText('菜单显示尚未保存，暂时保留原来的样式。') : flickText('设置已在本次使用中生效，但尚未保存。');
     paintUpdateStatus();
     if(preferenceStore.status('tmdbConnection')==='saved')refreshTMDBStatus(true);
-    status.textContent = preferenceStore.error ? '设置尚未保存，请重试' : preferenceStore.saving ? '正在保存设置' : Object.keys(preferenceStore.touched).length ? '设置已保存' : '';
+    status.textContent = preferenceStore.error ? flickText('设置尚未保存，请重试') : preferenceStore.saving ? flickText('正在保存设置') : Object.keys(preferenceStore.touched).length ? flickText('设置已保存') : '';
   }
   function paintSettingChoice(group) {
     var field=group.getAttribute('data-setting-field'), current=String(state.preferences[field]);
@@ -1956,8 +1960,8 @@
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-page]'), function (node) { node.onclick = function () { navigate(this.getAttribute('data-page'),true); }; });
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
-  function transferState(value) { return { checking: '正在校验', downloading: '正在加载', paused: '已暂停', seeding: '可播放', error: '加载失败' }[value] || value; }
-  var updateProxyChoices=[['https://gh-proxy.com/','gh-proxy.com'],['https://v4.gh-proxy.org/','v4.gh-proxy.org'],['https://gh-proxy.org/','gh-proxy.org'],['https://ghfast.top/','ghfast.top'],['direct','GitHub 直连']];
+  function transferState(value) { return { checking: flickText('正在校验'), downloading: flickText('正在加载'), paused: flickText('已暂停'), seeding: flickText('可播放'), error: flickText('加载失败') }[value] || value; }
+  var updateProxyChoices=[['https://gh-proxy.com/','gh-proxy.com'],['https://v4.gh-proxy.org/','v4.gh-proxy.org'],['https://gh-proxy.org/','gh-proxy.org'],['https://ghfast.top/','ghfast.top'],['direct',flickText('GitHub 直连')]];
   var updateDownloadInFlight=false, updateDownloadPoll=0;
   window.FlickUpdateCanInstall=function(name){
     var status=state.updateStatus, download=status&&status.download, known=status&&status.known;
@@ -1966,9 +1970,9 @@
   function copyUpdateAddress(address) {
     if (!address) return;
     if(window.FlickTVApp&&window.FlickTVApp.copyUpdateLink){window.FlickTVApp.copyUpdateLink(address);}
-    else if(window.runtime&&window.runtime.ClipboardSetText){window.runtime.ClipboardSetText(address).then(function(){toast('已复制下载地址');},function(){toast('请手动复制下载地址');});}
-    else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(address).then(function(){toast('已复制下载地址');},function(){toast('请手动复制下载地址');});}
-    else toast('请手动复制下载地址');
+    else if(window.runtime&&window.runtime.ClipboardSetText){window.runtime.ClipboardSetText(address).then(function(){toast(flickText('已复制下载地址'));},function(){toast(flickText('请手动复制下载地址'));});}
+    else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(address).then(function(){toast(flickText('已复制下载地址'));},function(){toast(flickText('请手动复制下载地址'));});}
+    else toast(flickText('请手动复制下载地址'));
   }
   function updateProxyReady(){
     if(typeof preferenceStore==='undefined'||!preferenceStore)return true;
@@ -1978,10 +1982,10 @@
     var asset=status&&status.known&&status.known.asset, origin=asset&&asset.download_url;
     if(!origin||origin.indexOf('https://github.com/aston314/flick-tv/releases/download/')!==0)return [];
     var selected=state.preferences&&state.preferences.updateProxy||updateProxyChoices[0][0];
-    if(selected==='direct')return [['GitHub 直连',origin]];
+    if(selected==='direct')return [[flickText('GitHub 直连'),origin]];
     var routes=updateProxyChoices.filter(function(row){return row[0]!=='direct';});
     routes=routes.filter(function(row){return row[0]===selected;}).concat(routes.filter(function(row){return row[0]!==selected;}));
-    return routes.map(function(row){return [row[1],row[0]+origin];}).concat([['GitHub 直连',origin]]);
+    return routes.map(function(row){return [row[1],row[0]+origin];}).concat([[flickText('GitHub 直连'),origin]]);
   }
   function changeUpdateDownload(action){
     if(updateDownloadInFlight||action==='download'&&(updateInFlight||!updateProxyReady()||!updateSafe()))return;
@@ -1989,7 +1993,7 @@
     request(updatePath(action,false),'POST',{},function(error,result){
       updateDownloadInFlight=false;
       if(!error&&result)state.updateStatus=result;
-      if(error)toast('更新下载操作未完成，请重试');
+      if(error)toast(flickText('更新下载操作未完成，请重试'));
       paintUpdateStatus();
     });
   }
@@ -2019,11 +2023,11 @@
     var version=content.querySelector('[data-current-version]'), message=content.querySelector('[data-update-message]');
     if(!version||!message)return;
     var status=state.updateStatus, known=status&&status.known, notes=content.querySelector('[data-update-notes]'), link=content.querySelector('[data-update-link]'), check=content.querySelector('[data-action="check-update"]');
-    version.textContent=status?status.currentVersion+' · '+status.currentCode:'读取中…';
-    message.textContent=updateInFlight?'正在检查更新…': !status?'尚未检查':!status.supported?'当前预览环境不提供更新检查':known?'发现新版本 '+known.versionName+(status.failure?'（本次检查失败，保留上次结果）':''):status.failure?'暂时无法检查，稍后重试。':status.attempt?'已是最新版本':'尚未检查';
+    version.textContent=status?status.currentVersion+' · '+status.currentCode:flickText('读取中…');
+    message.textContent=updateInFlight?flickText('正在检查更新…'): !status?flickText('尚未检查'):!status.supported?flickText('当前预览环境不提供更新检查'):known?flickText('发现新版本 ')+known.versionName+(status.failure?flickText('（本次检查失败，保留上次结果）'):''):status.failure?flickText('暂时无法检查，稍后重试。'):status.attempt?flickText('已是最新版本'):flickText('尚未检查');
     notes.hidden=!known||!known.notes;notes.textContent=known&&known.notes||'';
     link.hidden=!status||!status.supported;
-    link.textContent=status&&status.supported?'也可以手动打开官方发行页：'+(known?known.releaseUrl:status.releasePage):'';
+    link.textContent=status&&status.supported?flickText('也可以手动打开官方发行页：')+(known?known.releaseUrl:status.releasePage):'';
     var download=status&&status.download, active=!!(download&&download.active), available=!!(known&&known.asset&&known.asset.download_url), ready=!!(download&&download.state==='ready'&&known&&download.versionCode===known.versionCode&&available&&download.sha256===known.asset.sha256);
     var priorUpdateFocus=document.activeElement;
     var dl=content.querySelector('[data-action="download-update"]'), cancel=content.querySelector('[data-action="cancel-update"]'), install=content.querySelector('[data-action="install-update"]'), detail=content.querySelector('[data-update-download]');
@@ -2031,19 +2035,19 @@
     // actions navigable; their click handlers and request gates suppress repeats.
     check.hidden=!!status&&!status.supported; check.setAttribute('aria-disabled',String(active||updateInFlight||!updateProxyReady()));
     dl.hidden=!available||active; dl.setAttribute('aria-disabled',String(updateInFlight||updateDownloadInFlight||!updateProxyReady()));
-    dl.textContent=ready?'重新校验下载包':'下载更新';
+    dl.textContent=ready?flickText('重新校验下载包'):flickText('下载更新');
     cancel.hidden=!active; cancel.setAttribute('aria-disabled',String(updateDownloadInFlight));
     install.hidden=!(ready&&status.platform==='android'&&window.FlickTVApp&&window.FlickTVApp.installUpdate);
     var copy=content.querySelector('[data-action="copy-update"]'); copy.hidden=!status||!status.supported;
     check.setAttribute('aria-busy',String(updateInFlight));
     detail.hidden=!download||!download.state;
-    detail.textContent=active?'正在下载 '+Math.min(100,Math.floor(100*(download.downloaded||0)/(download.size||1)))+'%（可以取消）':ready?(status.platform==='android'?'下载和 SHA256 校验完成，选择安装更新将核对 APK 签名并打开系统确认。':'下载已校验并保存至：'+download.path+'。请退出 Flick，手动解压替换程序。'):download&&download.state==='failed'?'下载或校验失败，仍保留更新信息。可重试或复制资产链接。':download&&download.state==='canceled'?'下载已取消。':'';
+    detail.textContent=active?flickText('正在下载 ')+Math.min(100,Math.floor(100*(download.downloaded||0)/(download.size||1)))+flickText('%（可以取消）'):ready?(status.platform==='android'?flickText('下载和 SHA256 校验完成，选择安装更新将核对 APK 签名并打开系统确认。'):flickText('下载已校验并保存至：')+download.path+flickText('。请退出 Flick，手动解压替换程序。')):download&&download.state==='failed'?flickText('下载或校验失败，仍保留更新信息。可重试或复制资产链接。'):download&&download.state==='canceled'?flickText('下载已取消。'):'';
     var routes=updateFallbackLinks(status), fallback=content.querySelector('[data-update-asset-links]');
     fallback.hidden=!routes.length;
     var routeKey=JSON.stringify(routes);
     if(fallback.getAttribute('data-route-key')!==routeKey){
       fallback.setAttribute('data-route-key',routeKey);
-      fallback.innerHTML='<p class="settings-help">手动下载地址（下载后请自行验证 SHA256：'+escape(available?known.asset.sha256:'')+'）</p><div class="downloader-actions">'+routes.map(function(row,i){return button('settings-asset-'+i,'复制 '+escape(row[0]),'copy-asset');}).join('')+'</div>';
+      fallback.innerHTML=flickText('<p class="settings-help">手动下载地址（下载后请自行验证 SHA256：')+escape(available?known.asset.sha256:'')+'）</p><div class="downloader-actions">'+routes.map(function(row,i){return button('settings-asset-'+i,flickText('复制 ')+escape(row[0]),'copy-asset');}).join('')+'</div>';
       Array.prototype.forEach.call(fallback.querySelectorAll('[data-action="copy-asset"]'),function(node,i){node.onclick=function(){copyUpdateAddress(routes[i][1]);};});
     }
     if((priorUpdateFocus===dl&&dl.hidden)||(priorUpdateFocus===cancel&&cancel.hidden)||(priorUpdateFocus===install&&install.hidden)||(priorUpdateFocus===check&&check.hidden)||(priorUpdateFocus===copy&&copy.hidden)){
@@ -2060,7 +2064,7 @@
     if(!known||updateInFlight||status.busy||status.download&&status.download.active||status.failure||!status.attempt||seconds<status.attempt||seconds-status.attempt>=3600||!updateSafe()||known.versionCode<=Math.max(status.notified||0,updateShownCode))return;
     updateShownCode=known.versionCode;
     state.dialogReturnFocus=state.focused;state.dialog=true;dialog.hidden=false;
-    dialog.innerHTML='<section class="dialog-card update-dialog" role="dialog" aria-modal="true"><h2>发现新版本 '+escape(known.versionName)+'</h2><p class="settings-help">可在设置 · 系统与更新中查看发行信息，手动更新。</p><div class="dialog-actions">'+button('update-later','稍后','update-later')+button('update-settings','查看更新','update-settings')+'</div></section>';
+    dialog.innerHTML=flickText('<section class="dialog-card update-dialog" role="dialog" aria-modal="true"><h2>发现新版本 ')+escape(known.versionName)+flickText('</h2><p class="settings-help">可在设置 · 系统与更新中查看发行信息，手动更新。</p><div class="dialog-actions">')+button('update-later',flickText('稍后'),'update-later')+button('update-settings',flickText('查看更新'),'update-settings')+'</div></section>';
     dialog.querySelector('[data-action="update-later"]').onclick=closeDialog;
     dialog.querySelector('[data-action="update-settings"]').onclick=function(){closeDialog();navigate('settings');selectSettingsCategory('system');focus('settings-category-system',content);};
     focus('update-later',dialog);
@@ -2080,7 +2084,7 @@
       if(!error&&result)state.updateStatus=result;
       if(error&&state.updateStatus)state.updateStatus.failure=true;
       paintUpdateStatus();
-      if(manual&&error)toast('暂时无法检查更新，请重试');
+      if(manual&&error)toast(flickText('暂时无法检查更新，请重试'));
       if(manual&&!error&&result&&result.known){
         updateShownCode=result.known.versionCode;
         markUpdateSeen(updateShownCode);
@@ -2110,14 +2114,17 @@
       if (error) { window.FlickStartup.fail(error); return; }
       var settings = snapshot.settings;
       state.preferences = settings.preferences;
+      if(window.FlickI18n && state.preferences.uiLanguage && window.FlickI18n.sync(state.preferences.uiLanguage))return;
       state.onlineProviders = settings.onlineProviders || [];
       state.downloaders = settings.downloaderProfiles || {};
       preferenceStore.load(state.preferences);
       applySidebarMode(state.preferences.sidebarMode);
       state.capabilities = snapshot.capabilities;
       applyLibrarySnapshot(snapshot.library);
-      document.getElementById('app').hidden = false; renderPage(); focus('nav-movies'); refreshTransfers(); historyJournal.drain();
-      (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast('播放进度待保存记录无法持久保存，请勿立即退出'); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast('种子服务暂未就绪，在线功能可用；可重启应用后重试'); updateStarted=true; updateTick(); browsing.load(); });
+      document.getElementById('app').hidden = false;
+      if(window.FlickI18n&&window.FlickI18n.takeReturn()){state.page='settings';renderPage();focusSettingChoice('setting-language');}else{renderPage();focus('nav-movies');}
+      refreshTransfers(); historyJournal.drain();
+      (window.requestAnimationFrame || window.setTimeout)(function () { window.FlickStartup.ready(); if (historyJournal.storageError) toast(flickText('播放进度待保存记录无法持久保存，请勿立即退出')); else if(window.FlickTVApp&&!state.capabilities.fixture&&!state.capabilities.torrentSidecar) toast(flickText('种子服务暂未就绪，在线功能可用；可重启应用后重试')); updateStarted=true; updateTick(); browsing.load(); });
     });
   }
   window.addEventListener('resize', fit); window.addEventListener('pageshow', fit);

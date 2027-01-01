@@ -12,7 +12,7 @@ function harness() {
   const dialog={hidden:true,innerHTML:'',querySelector:()=>({})};
   const player={item:null};
   let now=10000000;
-  const context={state,player,dialog,Date:{now:()=>now},document:{hidden:false,querySelectorAll:()=>[badge],addEventListener:()=>{}},content:{},window:{location:{search:''},setTimeout:fn=>timers.push(fn),addEventListener:()=>{}},modalScope:()=>state.dialog,escape:s=>s,button:()=>'',closeDialog:()=>{state.dialog=false;dialog.hidden=true;},focus:()=>{},request:(path,method,body,done)=>requests.push({path,body,done}),toast:()=>{}};
+  const context={flickText:s=>s,state,player,dialog,Date:{now:()=>now},document:{hidden:false,querySelectorAll:()=>[badge],addEventListener:()=>{}},content:{},window:{location:{search:''},setTimeout:fn=>timers.push(fn),addEventListener:()=>{}},modalScope:()=>state.dialog,escape:s=>s,button:()=>'',closeDialog:()=>{state.dialog=false;dialog.hidden=true;},focus:()=>{},request:(path,method,body,done)=>requests.push({path,body,done}),toast:()=>{}};
   vm.createContext(context);vm.runInContext(code+'\nupdateStarted=true;',context);
   const record=(version,advance=0,failure=false)=>({supported:true,attempt:Math.floor((now+advance)/1000),known:version?{versionCode:version,versionName:'v'+version}:null,failure});
   return {state,badge,dialog,player,context,requests,record,

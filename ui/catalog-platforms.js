@@ -1,12 +1,14 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Platform metadata and browsing share the catalog frame and request lifecycle. */
 (function () {
   'use strict';
   var Catalog = window.FlickCatalog;
   function categories(kind) {
-    return kind === 'tv' ? [['popular','热门'],['latest','最新'],['today','今日播放'],['week','本周播放'],['month','本月新剧'],['ongoing','连载中'],['documentary','纪录片'],['animation','动漫']] : [['popular','热门'],['latest','最新'],['documentary','纪录片'],['animation','动画']];
+    return kind === 'tv' ? [['popular',flickText('热门')],['latest',flickText('最新')],['today',flickText('今日播放')],['week',flickText('本周播放')],['month',flickText('本月新剧')],['ongoing',flickText('连载中')],['documentary',flickText('纪录片')],['animation',flickText('动漫')]] : [['popular',flickText('热门')],['latest',flickText('最新')],['documentary',flickText('纪录片')],['animation',flickText('动画')]];
   }
   function backMarkup() {
-    return '<span class="button-content"><span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>返回影片</span></span>';
+    return flickText('<span class="button-content"><span class="source-filter-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>返回影片</span></span>');
   }
   Catalog.prototype.loadDetailPlatforms = function () {
     var detail = this.detail, panel = this.root.querySelector('.catalog-platforms');
@@ -22,8 +24,8 @@
     items = items.filter(function (item) { if (!item || !(Number(item.id)>0) || !item.name || seen[item.id]) return false; seen[item.id] = true; return true; });
     panel.hidden = !items.length;
     if (panel.hidden) { panel.innerHTML = ''; return; }
-    panel.innerHTML = '<div class="catalog-platform-heading"><h3 id="catalog-platforms-title">流媒体平台</h3></div><div class="catalog-platform-row">' + items.map(function (item,index) {
-      return '<button type="button" class="catalog-button catalog-platform-button focusable' + (item.logoUrl ? ' has-logo' : '') + '" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + '" aria-label="浏览' + e(item.name) + '的剧集"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo is-loading" aria-busy="true">' + window.FlickLoading.ring() + '<img loading="lazy" alt="" src="' + e(self.imageURL(item.logoUrl)) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
+    panel.innerHTML = flickText('<div class="catalog-platform-heading"><h3 id="catalog-platforms-title">流媒体平台</h3></div><div class="catalog-platform-row">') + items.map(function (item,index) {
+      return '<button type="button" class="catalog-button catalog-platform-button focusable' + (item.logoUrl ? ' has-logo' : '') + '" data-focus="catalog-platform-' + index + '" data-platform-index="' + index + flickText('" aria-label="浏览') + e(item.name) + '的剧集"><span class="catalog-platform-button-content">' + (item.logoUrl ? '<span class="catalog-platform-logo is-loading" aria-busy="true">' + window.FlickLoading.ring() + '<img loading="lazy" alt="" src="' + e(self.imageURL(item.logoUrl)) + '"></span>' : '') + '<span class="catalog-platform-name">' + e(item.name) + '</span></span></button>';
     }).join('') + '</div>';
     Array.prototype.forEach.call(panel.querySelectorAll('[data-platform-index]'),function (node) {
       node.onclick = function () { self.openPlatform(items[Number(this.getAttribute('data-platform-index'))]); };
@@ -53,7 +55,7 @@
     if (!p) return;
     var columns = this.options.columns ? this.options.columns() : 5;
     this.root.scrollTop = 0;
-    this.root.innerHTML = '<section class="catalog-platform-page' + (this.androidHost() ? ' android-detail' : '') + '">' + (!this.androidHost() ? '<div class="catalog-platform-toolbar">' + this.button('platform-back',backMarkup()) + '</div>' : '') + '<header class="catalog-platform-page-heading"><h2>' + e(p.name) + ' · ' + (p.kind === 'tv' ? '剧集' : '电影') + '</h2></header><div class="catalog-platform-tabs" role="group" aria-label="平台作品分类">' + categories(p.kind).map(function (choice) { return self.button('platform-category-' + choice[0],choice[1],'data-platform-category="' + choice[0] + '" aria-pressed="' + (choice[0] === p.category) + '"'); }).join('') + '</div><div class="catalog-platform-notice" role="status"></div><div class="card-grid catalog-grid platform-work-grid" data-focus-columns="' + columns + '"></div><div class="catalog-platform-footer" role="status"></div></section>';
+    this.root.innerHTML = '<section class="catalog-platform-page' + (this.androidHost() ? ' android-detail' : '') + '">' + (!this.androidHost() ? '<div class="catalog-platform-toolbar">' + this.button('platform-back',backMarkup()) + '</div>' : '') + '<header class="catalog-platform-page-heading"><h2>' + e(p.name) + ' · ' + (p.kind === 'tv' ? flickText('剧集') : flickText('电影')) + flickText('</h2></header><div class="catalog-platform-tabs" role="group" aria-label="平台作品分类">') + categories(p.kind).map(function (choice) { return self.button('platform-category-' + choice[0],choice[1],'data-platform-category="' + choice[0] + '" aria-pressed="' + (choice[0] === p.category) + '"'); }).join('') + '</div><div class="catalog-platform-notice" role="status"></div><div class="card-grid catalog-grid platform-work-grid" data-focus-columns="' + columns + '"></div><div class="catalog-platform-footer" role="status"></div></section>';
     var back = this.root.querySelector('[data-focus="platform-back"]');
     if (back) back.onclick = function () { self.back(); };
     Array.prototype.forEach.call(this.root.querySelectorAll('[data-platform-category]'),function (node) { node.onclick = function () { self.setPlatformCategory(this.getAttribute('data-platform-category')); }; });
@@ -81,7 +83,7 @@
     this.pending.push(this.options.request(path,'GET',null,function (error,result) {
       if (!self.active || self.platformBrowser !== p || self.generation !== generation || p.revision !== revision) return;
       p.loading = false;
-      if (!error && (!result || !Array.isArray(result.items) || Number(result.page) !== page)) error = new Error('平台作品数据不完整');
+      if (!error && (!result || !Array.isArray(result.items) || Number(result.page) !== page)) error = new Error(flickText('平台作品数据不完整'));
       if (error) {
         p.error = error; self.platformFooter();
         if ((p.pendingDown && self.options.currentFocus() === p.pendingDown.from) || (actionFocus && self.options.currentFocus() === waiting)) self.options.focus('platform-retry');
@@ -116,11 +118,11 @@
     if (!p || !notice || !footer) return;
     notice.innerHTML = ''; footer.innerHTML = '';
     var target = p.items.length ? footer : notice;
-    if (p.error) target.innerHTML = '<div class="catalog-message"><strong>' + (p.items.length ? '更多作品加载失败' : '平台作品暂时无法加载') + '</strong><p>' + this.e(p.error.message) + '</p>' + this.button('platform-retry','重试') + '</div>';
-    else if (p.loading) target.innerHTML = '<p class="menu-note"><span class="catalog-inline-spinner"></span>正在加载平台作品…</p>';
-    else if (p.loaded && !p.items.length) notice.innerHTML = '<p class="menu-note">该分类暂无作品</p>';
-    else if (p.hasMore) footer.innerHTML = this.button('platform-more','加载更多作品');
-    else if (p.items.length) footer.innerHTML = '<span>已显示全部 ' + p.items.length + ' 部作品</span>';
+    if (p.error) target.innerHTML = '<div class="catalog-message"><strong>' + (p.items.length ? flickText('更多作品加载失败') : flickText('平台作品暂时无法加载')) + '</strong><p>' + this.e(p.flickText(error.message)) + '</p>' + this.button('platform-retry',flickText('重试')) + '</div>';
+    else if (p.loading) target.innerHTML = flickText('<p class="menu-note"><span class="catalog-inline-spinner"></span>正在加载平台作品…</p>');
+    else if (p.loaded && !p.items.length) notice.innerHTML = flickText('<p class="menu-note">该分类暂无作品</p>');
+    else if (p.hasMore) footer.innerHTML = this.button('platform-more',flickText('加载更多作品'));
+    else if (p.items.length) footer.innerHTML = flickText('<span>已显示全部 ') + p.items.length + flickText(' 部作品</span>');
     var self = this, retry = this.root.querySelector('[data-focus="platform-retry"]'), more = this.root.querySelector('[data-focus="platform-more"]');
     if (retry) retry.onclick = function () { self.loadPlatformTitles(p.items.length>0,true); };
     if (more) more.onclick = function () { self.loadPlatformTitles(true); };

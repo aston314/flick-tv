@@ -1,10 +1,12 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Bounded, playback-prioritized subtitle batches. ES5 for Android WebView. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./subtitle-language.js'));
   else root.FlickTranslation = factory(root.FlickSubtitleLanguage);
 }(typeof window === 'object' ? window : this, function (language) {
   'use strict';
-  var targets = [['zh','简体中文'],['zh-TW','繁体中文'],['en','英语'],['ja','日语'],['ko','韩语'],['fr','法语'],['de','德语'],['es','西班牙语']];
+  var targets = [['zh',flickText('简体中文')],['zh-TW',flickText('繁体中文')],['en',flickText('英语')],['ja',flickText('日语')],['ko',flickText('韩语')],['fr',flickText('法语')],['de',flickText('德语')],['es',flickText('西班牙语')]];
   function normalized(cues) {
     return cues.filter(function (c) { return isFinite(c.start) && isFinite(c.end) && c.end > c.start && String(c.text || '').trim(); }).map(function (c) {
       var text = String(c.text).trim();
@@ -235,21 +237,21 @@
     if (this.options.status) this.options.status(this.status());
   };
   Controller.prototype.status = function () {
-    if (this.mode === 'off') return '翻译已关闭';
-    if (!this.document) return '请先选择文本字幕；PGS 图像字幕不翻译';
-    if (!this.cues.length) return this.rolling ? '等待内置文本字幕缓冲' : '此字幕没有可翻译的文本';
+    if (this.mode === 'off') return flickText('翻译已关闭');
+    if (!this.document) return flickText('请先选择文本字幕；PGS 图像字幕不翻译');
+    if (!this.cues.length) return this.rolling ? flickText('等待内置文本字幕缓冲') : flickText('此字幕没有可翻译的文本');
     if (this.sameLanguage) {
       var selfTarget=this.target;
-      var label=this.target.indexOf('zh')===0 ? '中文' : (targets.filter(function(t) { return t[0]===selfTarget; })[0] || [this.target,this.target])[1];
-      return '当前字幕已是' + label + '，无需翻译';
+      var label=this.target.indexOf('zh')===0 ? flickText('中文') : (targets.filter(function(t) { return t[0]===selfTarget; })[0] || [this.target,this.target])[1];
+      return flickText('当前字幕已是') + label + flickText('，无需翻译');
     }
     var self=this, ready=0, total=0;
     this.cues.forEach(function(c) { if(c.end>self.position && c.start<=self.position+60 && !self.skipped[c.id]) { total+=1; if(self.results[c.id]) ready+=1; } });
-    if(this.blocked)return this.message + ' · 前方 ' + ready + '/' + total + ' 条';
+    if(this.blocked)return this.message + flickText(' · 前方 ') + ready + '/' + total + flickText(' 条');
     var wait=Math.ceil((this.nextRetry()-this.now())/1000);
-    if(wait>0)return (this.rateLimitUntil>this.now()?'服务繁忙':'翻译暂时未完成') + '，' + wait + ' 秒后自动重试 · 前方 ' + ready + '/' + total + ' 条';
-    if(!total)return '等待下一句字幕';
-    return (this.activeRequests().length ? '正在分组翻译' : '译文已就绪') + ' · 前方 ' + ready + '/' + total + ' 条';
+    if(wait>0)return (this.rateLimitUntil>this.now()?flickText('服务繁忙'):flickText('翻译暂时未完成')) + '，' + wait + flickText(' 秒后自动重试 · 前方 ') + ready + '/' + total + flickText(' 条');
+    if(!total)return flickText('等待下一句字幕');
+    return (this.activeRequests().length ? flickText('正在分组翻译') : flickText('译文已就绪')) + flickText(' · 前方 ') + ready + '/' + total + flickText(' 条');
   };
   Controller.prototype.seek = function (seconds) {
     this.suspended = false;
@@ -295,7 +297,7 @@
     // Transient failures open a bounded retry window, never a permanent latch.
     // Provider rejection and invalid local parameters remain explicit actions.
     if(error.code==='filtered'||error.code==='invalid_batch'){
-      this.blocked=true;this.message=error.code==='filtered'?'这组字幕暂时无法翻译，请重试或切换字幕':'字幕数据异常，请重新载入字幕';
+      this.blocked=true;this.message=error.code==='filtered'?flickText('这组字幕暂时无法翻译，请重试或切换字幕'):flickText('字幕数据异常，请重新载入字幕');
     }else if(!this.blocked)this.message='';
   };
   Controller.prototype.translationSucceeded = function(){
@@ -344,7 +346,7 @@
         pending.cues.forEach(function(c){delete self.aliases[c.id];});
         self.publish();self.tick(self.position);return;
       }
-      if(!error && (!data || !Array.isArray(data.cues) || data.cues.length!==batch.length || !data.cues.every(function(c,i) {return c.id===batch[i].id && typeof c.text==='string' && c.text.trim();}))) {error=new Error('译文条目不完整');error.code='mapping';}
+      if(!error && (!data || !Array.isArray(data.cues) || data.cues.length!==batch.length || !data.cues.every(function(c,i) {return c.id===batch[i].id && typeof c.text==='string' && c.text.trim();}))) {error=new Error(flickText('译文条目不完整'));error.code='mapping';}
       if(error) {
         self.translationFailed(error,pending.cues);
         pending.cues.forEach(function(c){delete self.aliases[c.id];});
@@ -421,7 +423,7 @@
         batch.forEach(function(c){delete self.aliases[c.id];});
         self.publish();self.tick(self.position);return;
       }
-      if(!error&&(pending.invalid||!batch.every(function(c){return pending.received[c.id];}))){error=new Error('译文条目不完整');error.code='mapping';}
+      if(!error&&(pending.invalid||!batch.every(function(c){return pending.received[c.id];}))){error=new Error(flickText('译文条目不完整'));error.code='mapping';}
       if(error){
         self.translationFailed(error,batch);
       }else self.translationSucceeded();

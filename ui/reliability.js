@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Durable history writes and single-flight transfer polling; ES5 for TV WebView. */
 (function (root, factory) {
   var api = factory();
@@ -76,7 +78,7 @@
     }
   };
   HistoryJournal.prototype.storageWarning = function () {
-    if (!this.storageError) this.warn('播放进度待保存记录无法持久保存，请勿立即退出');
+    if (!this.storageError) this.warn(flickText('播放进度待保存记录无法持久保存，请勿立即退出'));
     this.storageError = true;
   };
   HistoryJournal.prototype.persist = function () {
@@ -102,13 +104,13 @@
     var payload = copy(entry), id = payload.id, previous = this.items[id];
     // Never evict an unconfirmed entry just to fit the queue.
     if (!previous && Object.keys(this.items).length >= HISTORY_LIMIT) {
-      this.warn('待保存的观看记录过多，请等待自动重试后再播放其他视频');
+      this.warn(flickText('待保存的观看记录过多，请等待自动重试后再播放其他视频'));
       this.drain();
       return false;
     }
     payload.clientWriter = this.writer; payload.clientSequence = this.next();
     if (JSON.stringify(payload).length > 8192 || !validSequence(payload.clientSequence)) {
-      this.warn('当前播放进度过大，未能保存');
+      this.warn(flickText('当前播放进度过大，未能保存'));
       return false;
     }
     this.items[id] = { payload: payload, failures: previous && isFinite(previous.due) ? previous.failures : 0, due: previous && isFinite(previous.due) ? previous.due : 0 };
@@ -165,7 +167,7 @@
         current.failures = Math.min(7, current.failures + 1);
         var permanent = error.status === 400 || error.status === 403 || error.status === 413;
         current.due = permanent ? Infinity : self.now() + Math.min(60000, 1000 * Math.pow(2, current.failures - 1));
-        if (current.failures === 1) self.warn(permanent ? '播放进度暂未保存，待下次进度更新后重试' : '播放进度暂未保存，将自动重试');
+        if (current.failures === 1) self.warn(permanent ? flickText('播放进度暂未保存，待下次进度更新后重试') : flickText('播放进度暂未保存，将自动重试'));
       }
       if (!error && self.options.confirm) self.options.confirm(response);
       self.drain();
@@ -227,7 +229,7 @@
     token.handle = this.options.request('/api/transfers', 'GET', null, function (error, response) {
       if (self.active !== token) return;
       self.active = null;
-      if (!error && (!response || !Array.isArray(response.items))) error = new Error('无效的种子任务响应');
+      if (!error && (!response || !Array.isArray(response.items))) error = new Error(flickText('无效的种子任务响应'));
       if (error) {
         self.failures = Math.min(5, self.failures + 1);
         self.due = self.now() + Math.min(30000, 3000 * Math.pow(2, self.failures));
@@ -244,7 +246,7 @@
     this.active = null; this.due = 0; this.failures = 0;
     if (!token) return;
     if (token.handle && token.handle.abort) token.handle.abort();
-    var error = new Error('请求已取消'); error.code = 'cancelled';
+    var error = new Error(flickText('请求已取消')); error.code = 'cancelled';
     token.waiters.forEach(function (waiter) { waiter(error); });
   };
   TransferPoll.prototype.tick = function (needed) {

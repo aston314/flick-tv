@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 (function (root) {
   'use strict';
   var serial = 0;
@@ -21,7 +23,7 @@
       if (epoch !== task.epoch) return;
       if (error || !status || status.requestId !== task.id) {
         self.active = null; self.remove(task);
-        update({ phase: 'failed', error: error ? error.message : '准备状态已失效，请重试' }); return;
+        update({ phase: 'failed', error: error ? error.message : flickText('准备状态已失效，请重试') }); return;
       }
       task.acknowledged = true;
       // Match TorrServe's state-driven handoff. A final progress repaint is

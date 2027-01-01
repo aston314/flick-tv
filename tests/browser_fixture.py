@@ -18,8 +18,8 @@ def update_status():
  platform='macos-arm64' if control['desktop'] else 'android'; name='Flick-v0.1.99-macos-arm64.zip' if control['desktop'] else 'flick-tv-0.1.99-android-arm64-armv7.apk'
  return {'supported':True,'platform':platform,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release','asset':{'file_name':name,'sha256':'a'*64,'size':100,'download_url':'https://github.com/aston314/flick-tv/releases/download/v0.1.99/'+name}} if control['update'] else None),'download':{'active':control['updateDownload']=='downloading','state':control['updateDownload'],'versionCode':control['update'],'downloaded':30,'size':100,'name':name}}
 lock=threading.Lock()
-metrics={'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'mediaInfoCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateDownloads':0,'updateSeen':0,'history':{},'starts':[]}
-prefs={'tmdbConnection':'auto','updateProxy':'https://gh-proxy.com/','sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','smartAutoSkip':False,'resume':True,'subtitleDelay':0,'subtitleSize':28,'subtitleLanguages':'en','subtitleTranslationMode':'bilingual','subtitleTranslationTarget':'zh'}
+metrics={'catalogLanguages':{},'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'mediaInfoCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateDownloads':0,'updateSeen':0,'history':{},'starts':[]}
+prefs={'uiLanguage':'zh-CN','tmdbConnection':'auto','updateProxy':'https://gh-proxy.com/','sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','smartAutoSkip':False,'resume':True,'subtitleDelay':0,'subtitleSize':28,'subtitleLanguages':'en','subtitleTranslationMode':'bilingual','subtitleTranslationTarget':'zh'}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
 def prepare_status(request_id):
@@ -46,6 +46,18 @@ class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args):
   if self.path.startswith(("/api/","/fixture-control")):super().log_message(*args)
  def send_json(self,obj,status=200):
+  if self.path.startswith('/api/catalog/') and self.headers.get('X-Flick-Language') in ('en-US','zh-TW'):
+   locale=self.headers.get('X-Flick-Language')
+   def localize(row):
+    if isinstance(row,list):return [localize(x) for x in row]
+    if not isinstance(row,dict):return row
+    result={k:localize(v) for k,v in row.items()}
+    if 'tmdbId' in result and 'title' in result and 'kind' in result:
+     label=('Sample Movie ' if result['kind']=='movie' else 'Sample TV Show ') if locale=='en-US' else ('測試電影 ' if result['kind']=='movie' else '測試劇集 ')
+     result['title']=label+str(result['tmdbId'])
+    if 'overview' in result:result['overview']='Synthetic fixture. No real media.' if locale=='en-US' else '合成測試樣本，不含真實媒體。'
+    return result
+   obj=localize(obj)
   body=json.dumps(obj,ensure_ascii=False).encode()
   try:
    self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
@@ -70,6 +82,9 @@ class Handler(SimpleHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','image/svg+xml');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   if p=='/metrics':
    with lock: return self.send_json(dict(metrics))
+  if p.startswith('/api/catalog/') and p != '/api/catalog/connection':
+   language=self.headers.get('X-Flick-Language','')
+   with lock: metrics['catalogLanguages'][language]=metrics['catalogLanguages'].get(language,0)+1
   if p=='/api/catalog/connection':return self.send_json({'mode':prefs.get('tmdbConnection','auto'),'api':{'active':'proxy' if prefs.get('tmdbConnection')=='proxy' else 'direct','state':'ok','fallback':False},'image':{'active':'direct','state':'ok','fallback':prefs.get('tmdbConnection')=='proxy'}})
   if p=='/api/settings':return self.send_json({'preferences':prefs,'onlineProviders':[{'id':id,'name':name,'group':group} for group,rows in [('regional',[('ffzy','非凡'),('maoyan','佚名'),('yzzy','优质'),('lzi','量子'),('rycj','如意')]),('online',[('vidrock','Vidrock'),('hexa','Hexa'),('cinejoy','Cinejoy')])] for id,name in rows],'downloaderProfiles':{'aria2':{}},'fixture':True})
   if p=='/api/player/online/providers':

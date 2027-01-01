@@ -1,0 +1,16 @@
+<resources>
+  <string name="startup_loading">正在啟動 %1$s…</string>
+  <string name="startup_version_label">版本 %1$s</string>
+  <string name="startup_retry">重試</string>
+  <string name="exit_title">離開 %1$s？</string>
+  <string name="exit_cancel">取消</string>
+  <string name="exit_confirm">離開</string>
+  <string name="service_stopped">服務已中斷，請重試</string>
+  <string name="interface_failed">介面載入失敗，請重試</string>
+  <string name="interface_timeout">介面載入逾時，請重試</string>
+  <string name="startup_failed">%1$s 啟動失敗，請重試</string>
+  <string name="diagnostics_copied">已複製診斷資訊</string>
+  <string name="update_invalid">更新套件驗證失敗，未安裝。請重新下載。</string>
+  <string name="installer_unavailable">無法開啟系統安裝程式</string>
+  <string name="release_copied">已複製發行頁面連結</string>
+</resources>

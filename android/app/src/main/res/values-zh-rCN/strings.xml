@@ -1,0 +1,16 @@
+<resources>
+  <string name="startup_loading">正在启动 %1$s…</string>
+  <string name="startup_version_label">版本 %1$s</string>
+  <string name="startup_retry">重试</string>
+  <string name="exit_title">退出 %1$s？</string>
+  <string name="exit_cancel">取消</string>
+  <string name="exit_confirm">退出</string>
+  <string name="service_stopped">服务已中断，请重试</string>
+  <string name="interface_failed">界面加载失败，请重试</string>
+  <string name="interface_timeout">界面加载超时，请重试</string>
+  <string name="startup_failed">%1$s 启动失败，请重试</string>
+  <string name="diagnostics_copied">诊断信息已复制</string>
+  <string name="update_invalid">更新包校验失败，未安装。请重新下载。</string>
+  <string name="installer_unavailable">当前设备无法打开系统安装器</string>
+  <string name="release_copied">发行页地址已复制</string>
+</resources>

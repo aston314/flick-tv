@@ -332,20 +332,26 @@ func (p *phoneInputService) servePhone(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	// Only this token-scoped input page exists on the LAN listener.
+	locale := phonePageLanguage(r.Header.Get("Accept-Language"))
+	translate := phonePageTranslator(locale)
 	id := strings.TrimPrefix(r.URL.Path, "/input/")
 	session, ok := p.snapshot(id)
 	if !strings.HasPrefix(r.URL.Path, "/input/") || !ok {
-		http.Error(w, "二维码已失效，请在电视上刷新", http.StatusGone)
+		http.Error(w, translate("二维码已失效，请在电视上刷新"), http.StatusGone)
 		return
 	}
 	expectedHost := strings.TrimSuffix(strings.TrimPrefix(session.URL, "http://"), "/input/"+id)
 	if r.Host != expectedHost || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+expectedHost) {
-		http.Error(w, "此输入窗口不可用", http.StatusForbidden)
+		http.Error(w, translate("此输入窗口不可用"), http.StatusForbidden)
 		return
 	}
 	if r.Method == http.MethodGet {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = phoneInputPage.Execute(w, session)
+		_ = phoneInputPage.Execute(w, struct {
+			phoneInputSession
+			Locale    string
+			Translate func(string) string
+		}{session, locale, translate})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -357,37 +363,37 @@ func (p *phoneInputService) servePhone(w http.ResponseWriter, r *http.Request) {
 		Value string `json:"value"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 68<<10)).Decode(&body) != nil {
-		catalogError(w, 400, "内容不完整或过长，请重新输入")
+		catalogError(w, 400, translate("内容不完整或过长，请重新输入"))
 		return
 	}
 	value := strings.TrimSpace(body.Value)
 	if body.Kind != session.Kind || !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > session.MaxLength || strings.ContainsRune(value, 0) {
-		catalogError(w, 400, "请输入有效内容")
+		catalogError(w, 400, translate("请输入有效内容"))
 		return
 	}
 	if session.Kind == "torrent" && !strings.HasPrefix(value, "magnet:") && !strings.HasPrefix(value, "https://") {
-		catalogError(w, 400, "请粘贴 magnet 链接或 HTTPS .torrent 地址")
+		catalogError(w, 400, translate("请粘贴 magnet 链接或 HTTPS .torrent 地址"))
 		return
 	}
 	if session.Kind == "downloader-qbittorrent" || session.Kind == "downloader-aria2" {
 		validated, err := validatePhoneDownloaderConfig(session.Kind, value)
 		if err != nil {
-			catalogError(w, 400, err.Error())
+			catalogError(w, 400, translate(err.Error()))
 			return
 		}
 		value = validated
 	} else if session.Kind != "torrent" && len(value) > 400 {
-		catalogError(w, 400, "片名过长，请缩短后重试")
+		catalogError(w, 400, translate("片名过长，请缩短后重试"))
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.current == nil || p.current.ID != id || !time.Now().Before(p.current.ExpiresAt) {
-		catalogError(w, 410, "二维码已失效，请在电视上刷新")
+		catalogError(w, 410, translate("二维码已失效，请在电视上刷新"))
 		return
 	}
 	if p.current.Value != "" {
-		catalogError(w, 409, "已发送，请在电视上确认")
+		catalogError(w, 409, translate("已发送，请在电视上确认"))
 		return
 	}
 	p.current.Value = value

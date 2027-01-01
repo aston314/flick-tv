@@ -11,7 +11,7 @@ PREFIX = "assets/flick-ui/"
 
 def expected_assets(ui):
     result = {}
-    for pattern in ("*.js", "*.css", "assets/**/*", "vendor/libass/**/*",
+    for pattern in ("*.js", "*.css", "locales/*.js", "assets/**/*", "vendor/libass/**/*",
                     "vendor/franc/**/*", "vendor/hls.min.js", "vendor/HLS-LICENSE.txt"):
         for path in ui.glob(pattern):
             if path.is_file():

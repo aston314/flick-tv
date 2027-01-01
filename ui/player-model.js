@@ -1,3 +1,5 @@
+/* Localize static UI strings only; media data and identifiers remain untouched. */
+var flickText = function (text) { return typeof window === "object" && window.FlickI18n ? window.FlickI18n.t(text) : text; };
 /* Behavior adapted from Flick ui.rs and playback_actor.rs; no platform output. */
 (function (root, factory) {
   var api = factory();
@@ -27,7 +29,7 @@
     else if (event === 'seeking') { s.lastMoveAt = now; if (s.firstFrame && !s.paused) s.phase = 'buffering'; }
     else if (event === 'stalled' && s.firstFrame && !s.paused && s.phase !== 'ended' && s.phase !== 'failed') s.phase = 'buffering';
     else if (event === 'ended' && s.firstFrame) s.phase = 'ended';
-    else if (event === 'failed') { s.phase = 'failed'; s.error = String(value || '无法播放此视频'); }
+    else if (event === 'failed') { s.phase = 'failed'; s.error = String(value || flickText('无法播放此视频')); }
     else if (event === 'speed') s.speed = Number(value) || 1;
     else if (event === 'volume') s.volume = Number(value) || 0;
     else if (event === 'muted') s.muted = value === true || value === 'true';
@@ -188,7 +190,7 @@
         item = {};
         Object.keys(current || {}).forEach(function (key) { item[key] = current[key]; });
         item.id = 'torrent-tv-' + tmdbId + '-s' + season + '-e' + number;
-        item.title = (identity.displayTitle || current.title || '剧集') + ' · S' + (Number(season) < 10 ? '0' : '') + Number(season) + 'E' + (number < 10 ? '0' : '') + number;
+        item.title = (identity.displayTitle || current.title || flickText('剧集')) + ' · S' + (Number(season) < 10 ? '0' : '') + Number(season) + 'E' + (number < 10 ? '0' : '') + number;
         delete item.torrentId;
         delete item.index;
         delete item.source;
@@ -260,12 +262,12 @@
     if (w >= 1260 || h >= 700) return '720p';
     if (w >= 850 || h >= 470) return '480p';
     if (w >= 630 || h >= 350) return '360p';
-    return h > 0 ? Math.round(h) + 'p' : '原始画质';
+    return h > 0 ? Math.round(h) + 'p' : flickText('原始画质');
   }
   function videoSubheading(meta, resolution) {
     var parts = [];
-    if (meta) parts.push(String(meta).replace(/^Torrent\s*·\s*/i, '大小 '));
-    if (resolution) parts.push('视频 ' + resolution);
+    if (meta) parts.push(String(meta).replace(/^Torrent\s*·\s*/i, flickText('大小 ')));
+    if (resolution) parts.push(flickText('视频 ') + resolution);
     return parts.join(' · ');
   }
   function normalizeEpisodeTrim(value) {

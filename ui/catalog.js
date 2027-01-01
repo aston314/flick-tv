@@ -41,7 +41,7 @@
   });
   var TV_HOME_BATCH_SIZE = 6;
   var TV_HOME_ROW_LIMIT = 20;
-  var TV_HOME_MORE_THRESHOLD = 6;
+  var TV_HOME_MORE_THRESHOLD = 10;
   function categoryOptions(kind, provider) {
     if (kind !== 'tv') return [['trending', '今日热门'], ['new', '正在上映'], ['popular', '热门'], ['top_rated', '高分']];
     if (provider === 'all' || provider === 'home') return [['trending', '本周热门'], ['popular', '热门电视剧'], ['top_rated', '高分剧集'], ['new', '正在播出']];

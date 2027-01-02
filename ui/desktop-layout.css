@@ -188,6 +188,7 @@
 .desktop-host .torrent-source-scroll { min-height:108px; flex-basis:108px; padding-top:5px; }
 .desktop-host .torrent-source-controls .source-filterbar .catalog-button, .desktop-host .torrent-source-controls .source-heading>.catalog-button { min-height:34px; font-size:13px; padding:5px 8px; margin-bottom:7px; margin-right:8px; }
 .desktop-host .source-filterbar .catalog-button { min-height:34px; font-size:13px; }
+.desktop-host .source-filter-options .catalog-button { min-width:60px; min-height:34px; padding:4px 10px; line-height:22px; margin:0 8px 6px 0; }
 .desktop-host .source-group { margin:9px 0 12px; }
 .desktop-host .source-group-heading { padding-bottom:6px; margin-bottom:8px; }
 .desktop-host .source-group-heading strong { font-size:15px; }

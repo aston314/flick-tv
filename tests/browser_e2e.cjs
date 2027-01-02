@@ -433,6 +433,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.ok((await ids()).includes('tmdb-movie-78')&&(await ids()).includes('fixture-local'));
     await snap('library-types-all');
   }
+  async function checkCompactFilters(field,name){
+    await select('[data-source-filter="'+field+'"]');
+    const g=await ev('(()=>{const p=document.querySelector(".source-filter-options"),pr=p.getBoundingClientRect(),s=getComputedStyle(p),items=[...p.querySelectorAll("button")],r=items.map(n=>n.getBoundingClientRect()),b=getComputedStyle(items[0]),stage=document.getElementById("stage"),scale=stage.getBoundingClientRect().width/stage.offsetWidth;return {border:s.borderTopWidth,background:s.backgroundColor,display:s.display,wrap:s.flexWrap,width:pr.width,first:r[0].width,firstHeight:r[0].height/scale,fontSize:b.fontSize,ring:b.boxShadow,count:items.length,rows:new Set(r.map(x=>Math.round(x.top))).size,overflow:r.some(x=>x.left<pr.left-1||x.right>pr.right+1),rightmost:Math.max(...r.map(x=>x.right)),left:pr.left};})()');
+    assert.equal(g.border,'0px');assert.equal(g.background,'rgba(0, 0, 0, 0)');assert.equal(g.display,'flex');assert.equal(g.wrap,'wrap');
+    assert.ok(g.first<g.width*.35&&g.firstHeight<=50&&!g.overflow,JSON.stringify(g));
+    assert.equal(g.fontSize,desktop?'14px':'18px');assert.notEqual(g.ring,'none');
+    if(field==='quality'&&g.count>1){await key(22);assert.equal(await active(),'source-option-1');await key(21);assert.equal(await active(),'source-option-0');}
+    if(field==='episode'&&g.rows>1){await key(20);assert.match(await active(),/^source-option-/);assert.notEqual(await active(),'source-option-0');await key(19);assert.match(await active(),/^source-option-/);}
+    await snap(name);await back();assert.equal(await active(),'source-filter-'+field);
+  }
   const sourcePane = '(()=>{let p=document.querySelector(".source-results");while(p&&!(p.scrollHeight>p.clientHeight+20&&["auto","scroll"].includes(getComputedStyle(p).overflowY)))p=p.parentElement;return p;})()';
   const bounds = () => ev('(()=>{let p='+sourcePane+', r=p.getBoundingClientRect(),a=document.activeElement.getBoundingClientRect();return {top:p.scrollTop,max:p.scrollHeight-p.clientHeight,visible:a.top>=r.top-2&&a.bottom<=r.bottom+2,filter:document.querySelector(".source-filterbar-tv").getBoundingClientRect().top};})()');
   async function preparePage(page,verifyStartup=false) {
@@ -599,6 +609,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await snap('desktop-actor');
       await resize(1280,800);await back();assert.ok(await ev('document.querySelector(".catalog-backdrop").classList.contains("is-subdued")'),'restored actor focus must restore dim backdrop');await checkRestoredActor("desktop-actor-restored-focus");
       await select('[data-focus="catalog-find"]');await wait('document.querySelectorAll(".source-card").length>1');
+      await checkCompactFilters('quality','desktop-compact-filter');
       await resize(800,450);await snap('desktop-source-small');
       assert.ok(await ev('(()=>{const p=document.querySelector(".torrent-source-scroll"),b=p.getBoundingClientRect();return b.top>=0&&b.bottom<=450&&b.height>95&&p.scrollHeight>p.clientHeight;})()'));
       await focus('.source-card');await key(20);
@@ -823,6 +834,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await metricWait(m=>m.downloads===1);
     await control({releaseProviders:true});
     await wait('document.querySelectorAll(".source-card").length>1');
+    await checkCompactFilters('quality','movie-compact-filter');
     assert.equal(await ev('document.querySelector('+JSON.stringify(download)+').getAttribute("aria-busy")'),'true');
     await select(download); await sleep(250);
     assert.equal((await metrics()).downloads,1,'duplicate download after provider redraw');
@@ -903,6 +915,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(await ev('document.querySelector("[data-source-filter=quality]").getAttribute("aria-pressed")'),'true');
     await select('[data-focus="source-reset"]');
     await wait('document.querySelectorAll(".source-card").length>15');
+    await checkCompactFilters('episode','tv-compact-episode-filter');
+    await checkCompactFilters('quality','tv-compact-quality-filter');
     await checkSourceMediaDrawer('tv-media-info');
     assert.match(await ev('document.querySelector(".source-resume-episode").textContent'),/第2季.*第7集/);
     await focus('.source-resume-item'); await key(20);

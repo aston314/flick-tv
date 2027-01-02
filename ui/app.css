@@ -803,7 +803,7 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .torrent-source-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .torrent-source-controls { flex: 0 1 auto; min-height: 72px; max-height: 62%; padding: 6px 6px 10px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .torrent-source-scroll { flex: 1 1 176px; min-height: 176px; padding: 8px 6px 12px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-.torrent-source-controls .source-heading { margin-bottom: 10px; }
+.catalog-source-dialog .torrent-source-controls .source-heading { margin-bottom: 8px; }
 .torrent-source-controls .source-heading > .catalog-button { min-height: 46px; }
 .torrent-source-scroll .menu-note { margin: 0 0 8px; }
 .torrent-source-scroll .source-progress-status:empty { margin: 0; }
@@ -866,7 +866,7 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .source-filterbar { display: flex; flex-wrap: wrap; padding: 6px; margin: -6px -6px 10px; }
 .source-filterbar .catalog-button { max-width: 100%; min-height: 48px; margin: 0 14px 14px 0; padding: 10px 16px; white-space: nowrap; }
 .torrent-source-controls .source-filterbar { display: flex; flex-wrap: wrap; align-items: stretch; padding: 6px; margin: -6px -6px 0; }
-.torrent-source-controls .source-filterbar .catalog-button { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-width: 0; max-width: 100%; min-height: 46px; margin: 0 12px 12px 0; padding: 8px 11px; font-size: 16px; white-space: normal; text-align: left; }
+.torrent-source-controls .source-filterbar .catalog-button { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-width: 0; max-width: 100%; min-height: 46px; margin: 0 10px 6px 0; padding: 8px 11px; font-size: 16px; white-space: normal; text-align: left; }
 .torrent-source-controls .source-filterbar .source-filter-icon { width: 20px; height: 20px; margin-right: 7px; }
 .torrent-source-controls .source-filterbar .source-filter-label { overflow: visible; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
 .source-filterbar-tv { display: flex; flex-wrap: wrap; align-items: stretch; }
@@ -875,8 +875,10 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .source-filter-icon svg { display: block; width: 100%; height: 100%; }
 .source-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-filterbar .catalog-button[aria-pressed="true"] .source-filter-icon { color: var(--cyan); }
-.source-filter-options { padding: 12px; margin: 0 0 18px; border: 1px solid rgba(113,217,233,.24); border-radius: 12px; background: var(--panel-2); }
-.source-filter-options .catalog-button { margin: 4px 8px 4px 0; }
+/* The inline options are a compact, wrapping strip, not a second full-width
+   panel. The padding and margins reserve room for the existing focus ring. */
+.source-filter-options { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; padding: 4px; margin: 0 -4px 2px; }
+.source-filter-options .catalog-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 1 auto; min-width: 76px; max-width: 100%; min-height: 42px; margin: 0 10px 8px 0; padding: 6px 14px; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
 .source-group { margin: 14px 0 22px; }
 .source-group-heading { display: flex; align-items: center; padding: 0 0 9px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
 .source-group-heading strong { font-size: 18px; }
@@ -909,8 +911,6 @@ html:not(.desktop-host) .catalog-detail-actions .catalog-button:not(:focus):not(
 .source-card-progress .progress-track { display: block; height: 4px; margin-top: 4px; }
 .source-progress-status { display: block; }
 .source-progress-status:empty { display: none; }
-.source-filter-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: 12px; }
-.source-filter-options .catalog-button { min-width: 0; margin: 0; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
 .source-resume-section { margin: 0 0 14px; }
 .source-resume-heading { display: block; margin: 0 0 12px; color: var(--text); font-size: 18px; font-weight: 600; }
 .source-resume-row { display: flex; gap: 10px; min-height: 0; padding: 5px 6px 8px; margin: -5px -6px -8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }

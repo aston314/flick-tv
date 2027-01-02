@@ -7,6 +7,19 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   var Selection = window.FlickSelection || (typeof require === 'function' ? require('./selection-mark.js') : null);
   var Loading = window.FlickLoading || (typeof require === 'function' ? require('./loading.js') : null);
   var RequestPolicy = window.FlickOnlineRequestPolicy || (typeof require === 'function' ? require('./online-request-policy.js') : null);
+  // Language IDs are not country IDs. Use a fixed representative flag only for
+  // existing choices; unknown future languages keep their readable text label.
+  var subtitleFlagCountries = {
+    chi:'cn',zht:'cn',eng:'gb',jpn:'jp',kor:'kr',fre:'fr',ger:'de',spa:'es',rus:'ru',ita:'it',
+    por:'pt',pob:'br',dut:'nl',ara:'sa',tur:'tr',swe:'se',pol:'pl',vie:'vn',ell:'gr',hun:'hu',
+    cze:'cz',rum:'ro',tha:'th',hin:'in',fin:'fi',dan:'dk',nor:'no',ind:'id',heb:'il',ukr:'ua',
+    zh:'cn','zh-TW':'cn',en:'gb',ja:'jp',ko:'kr',fr:'fr',de:'de',es:'es'
+  };
+  function subtitleLanguageLabel(code, escapedLabel) {
+    var country = Object.prototype.hasOwnProperty.call(subtitleFlagCountries, code) && subtitleFlagCountries[code];
+    if (!country) return escapedLabel;
+    return '<span class="subtitle-language-label"><img class="subtitle-language-flag" src="/ui/assets/subtitle-flags/' + country + '.svg" alt="" aria-hidden="true" draggable="false" width="28" height="21"><span>' + escapedLabel + '</span></span>';
+  }
   // Compare local DOM values without layout reads. Node-local styles also avoid
   // CSSOM rounding (e.g. fractional percentages) triggering an identical write.
   function paintProperty(node, name, value) {
@@ -1788,11 +1801,11 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       body = [['original-first',flickText('原文在上 · 译文在下')],['translation-first',flickText('译文在上 · 原文在下')]].map(function(item){return choice('translation-order-'+item[0],item[1],'translation-order-'+item[0],(self.prefs().subtitleOrder || 'original-first')===item[0]);}).join('');
     } else if (name === 'translation-language') {
       title = flickText('选择翻译语言');
-      body = window.FlickTranslation.targets.map(function (item) { return choice('translation-target-' + item[0],e(item[1]),'translation-target-' + item[0],self.translator.target === item[0]); }).join('');
+      body = window.FlickTranslation.targets.map(function (item) { return choice('translation-target-' + item[0],subtitleLanguageLabel(item[0],e(item[1])),'translation-target-' + item[0],self.translator.target === item[0]); }).join('');
     } else if (name === 'subtitle-language') {
       title = this.subtitleLanguageReturn==='subtitle-settings' ? flickText('优先字幕语言') : flickText('选择下载语言');
       var preferred = window.FlickSubtitles.language(this.downloadLanguage || this.prefs().subtitleLanguages).code;
-      body = window.FlickSubtitles.languages.map(function (item) { return choice('subtitle-language-' + item[0],e(item[1]),'subtitle-language-' + item[0],item[0] === preferred); }).join('');
+      body = window.FlickSubtitles.languages.map(function (item) { return choice('subtitle-language-' + item[0],subtitleLanguageLabel(item[0],e(item[1])),'subtitle-language-' + item[0],item[0] === preferred); }).join('');
     } else if (name === 'subtitle-download') {
       title = flickText('下载字幕');
       var identity = this.item.subtitleContext || {}, identified = /^tt\d{5,12}$/i.test(identity.imdbId || '');

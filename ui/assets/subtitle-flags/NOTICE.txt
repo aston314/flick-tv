@@ -1,0 +1,3 @@
+4:3 country flag SVGs from flag-icons v7.10.0 (MIT), reused from OpenRung.
+https://github.com/lipis/flag-icons
+Language icons are representative only; language codes remain unchanged.

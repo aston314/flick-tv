@@ -1,0 +1,40 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const [port,debug,out,width,height,browserPid,hostMode]=process.argv.slice(2);
+const base='http://127.0.0.1:'+port,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const tabs=await(await fetch('http://127.0.0.1:'+debug+'/json/list')).json(),ws=new WebSocket(tabs[0].webSocketDebuggerUrl);
+ await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+ let id=0;const pending=new Map(),errors=[];
+ ws.onmessage=e=>{const o=JSON.parse(e.data);if(o.method==='Runtime.exceptionThrown')errors.push(o.params.exceptionDetails);if(o.id&&pending.has(o.id)){const [r,j]=pending.get(o.id);pending.delete(o.id);o.error?j(Error(JSON.stringify(o.error))):r(o.result);}};
+ const send=(method,params={})=>new Promise((r,j)=>{const n=++id;pending.set(n,[r,j]);ws.send(JSON.stringify({id:n,method,params}));});
+ const ev=async expression=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+ const wait=async exp=>{for(let i=0;i<200;i++){try{if(await ev(exp))return;}catch(_){}await sleep(100);}throw Error('timeout: '+exp);};
+ const click=async sel=>{await wait('!!document.querySelector('+JSON.stringify(sel)+')');await ev('document.querySelector('+JSON.stringify(sel)+').click()');};
+ const screenshot=async name=>{const r=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,name+'-'+width+'x'+height+'.png'),Buffer.from(r.data,'base64'));};
+ assert.ok((await fetch(base+'/fixture-control',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({prepare:true,releaseProviders:true})})).ok);
+ await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:Number(width),height:Number(height),deviceScaleFactor:1,mobile:false});
+ if(hostMode==='desktop')await send('Page.addScriptToEvaluateOnNewDocument',{source:'window.runtime={};window.go={main:{App:{}}};'});
+ await send('Page.navigate',{url:base+'/'});
+ await wait('window.FlickPlayer && document.getElementById("app")&&!document.getElementById("app").hidden');
+ const expected={chi:'cn',zht:'cn',eng:'gb',jpn:'jp',kor:'kr',fre:'fr',ger:'de',spa:'es',rus:'ru',ita:'it',por:'pt',pob:'br',dut:'nl',ara:'sa',tur:'tr',swe:'se',pol:'pl',vie:'vn',ell:'gr',hun:'hu',cze:'cz',rum:'ro',tha:'th',hin:'in',fin:'fi',dan:'dk',nor:'no',ind:'id',heb:'il',ukr:'ua',zh:'cn','zh-TW':'cn',en:'gb',ja:'jp',ko:'kr',fr:'fr',de:'de',es:'es'};
+ await ev(`(()=>{const root=document.createElement('div');root.className='player-layer is-fullscreen';root.innerHTML='<div class="player-panel"><div class="player-menu"></div></div>';document.getElementById('stage').appendChild(root);const prefs={subtitleLanguages:'eng',subtitleSize:28};const p=Object.assign(Object.create(FlickPlayer.prototype),{root,android:${hostMode!=='desktop'},desktop:${hostMode==='desktop'},menu:'',menuGeneration:0,subtitleLanguageReturn:'subtitle-download',downloadLanguage:'eng',item:{title:'Fixture'},translator:{target:'ja',mode:'off'},options:{escape:String,focus(id){const n=root.querySelector('[data-focus="'+id+'"]');if(!n)return false;root.querySelectorAll('.is-focused').forEach(x=>x.classList.remove('is-focused'));n.classList.add('is-focused');n.focus({preventScroll:true});n.scrollIntoView({block:'nearest'});return true;},preferences:()=>prefs},showControls(){},updateTranslationStatus(){},updateSubtitlePreferencesStatus(){}});window.flagPlayer=p;})()`);
+ for(const [menu,prefix,count,selected,next] of [['subtitle-language','subtitle-language-',30,'eng','jpn'],['translation-language','translation-target-',8,'ja','ko']]){
+   await ev('flagPlayer.showMenu('+JSON.stringify(menu)+')');
+   await wait(`Array.from(document.querySelectorAll('.subtitle-language-flag')).length===${count} && Array.from(document.querySelectorAll('.subtitle-language-flag')).every(i=>i.complete&&i.naturalWidth>0)`);
+   const rows=await ev(`Array.from(document.querySelectorAll('.player-menu .subtitle-language-flag')).map(img=>{const b=img.closest('button'),r=img.getBoundingClientRect(),t=img.nextElementSibling.getBoundingClientRect(),br=b.getBoundingClientRect();return {code:b.dataset.focus.slice(${prefix.length}),url:img.getAttribute('src'),label:b.getAttribute('aria-label'),selected:b.getAttribute('aria-pressed')==='true',check:!!b.querySelector('.selection-icon'),focusable:img.tabIndex>=0,ratio:r.width/r.height,inside:r.left>=br.left&&t.right<=br.right+1&&r.right<t.left};})`);
+   assert.equal(rows.length,count);for(const row of rows){assert.equal(row.url,'/ui/assets/subtitle-flags/'+expected[row.code]+'.svg');assert.ok(row.label&&row.inside&&!row.focusable&&Math.abs(row.ratio-4/3)<.04,JSON.stringify(row));assert.equal(row.check,row.selected);}
+   assert.equal(rows.filter(r=>r.selected).length,1);assert.equal(rows.find(r=>r.selected).code,selected);
+   assert.equal(await ev('document.activeElement.dataset.focus'),prefix+selected);
+   await screenshot(menu+'-selected');
+   await ev('flagPlayer.moveFocus(document.activeElement,"down")');assert.equal(await ev('document.activeElement.dataset.focus'),prefix+next);
+   assert.equal(await ev('document.querySelector("[data-focus='+prefix+selected+']").getAttribute("aria-pressed")'),'true');
+   await screenshot(menu+'-focus');
+   const before=await ev('document.querySelector("[data-focus='+prefix+selected+']").getAttribute("aria-pressed")');
+   await ev(`(()=>{const nodes=Array.from(document.querySelectorAll('.subtitle-language-flag'));for(let i=0;i<nodes.length;i++){if(document.activeElement.dataset.focus===nodes[nodes.length-1].closest('button').dataset.focus)break;flagPlayer.moveFocus(document.activeElement,'down');}})()`);
+   assert.equal(await ev('document.activeElement.dataset.focus'),prefix+rows.at(-1).code);
+   assert.equal(await ev('document.querySelector("[data-focus='+prefix+selected+']").getAttribute("aria-pressed")'),before);
+   await screenshot(menu+'-last');
+ }
+ assert.deepEqual(errors,[]);ws.close();console.log('All 38 language choices: SVG loaded, selection, focus, layout passed',width,height,hostMode);
+})().catch(e=>{console.error(e);process.exit(1);});

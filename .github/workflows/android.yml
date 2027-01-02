@@ -89,6 +89,8 @@ jobs:
           python3 scripts/browser-e2e.py --out "${RUNNER_TEMP}/flick-browser-e2e"
           python3 scripts/browser-e2e.py --desktop --out "${RUNNER_TEMP}/flick-browser-e2e/desktop"
           python3 scripts/browser-e2e.py --locale-smoke --size 960x540 --out "${RUNNER_TEMP}/flick-browser-e2e/locales"
+          python3 scripts/browser-e2e.py --subtitle-flags --size 960x540 --out "${RUNNER_TEMP}/flick-browser-e2e/subtitle-flags-tv"
+          python3 scripts/browser-e2e.py --subtitle-flags --desktop --size 800x450 --out "${RUNNER_TEMP}/flick-browser-e2e/subtitle-flags-desktop"
       - name: Upload browser failure screenshots and logs
         if: failure()
         uses: actions/upload-artifact@v4

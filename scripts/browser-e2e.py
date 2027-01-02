@@ -77,7 +77,7 @@ def terminate_browser(proc):
         pass
 
 
-def run(chrome, output, size, desktop=False, locale_smoke=False):
+def run(chrome, output, size, desktop=False, locale_smoke=False, subtitle_flags=False):
     label = "x".join(map(str, size))
     with disposable_profile() as tmp, \
             (output / (label + "-chrome.log")).open("w") as chrome_log, \
@@ -112,7 +112,7 @@ def run(chrome, output, size, desktop=False, locale_smoke=False):
                 time.sleep(.1)
             else:
                 raise RuntimeError("Chrome DevTools did not start")
-            subprocess.run(["node", str(ROOT/("tests/language-browser.cjs" if locale_smoke else "tests/browser_e2e.cjs")), port, debug, str(output), *map(str,size), str(browser.pid), "desktop" if desktop else "tv"],
+            subprocess.run(["node", str(ROOT/("tests/subtitle-flags-browser.cjs" if subtitle_flags else "tests/language-browser.cjs" if locale_smoke else "tests/browser_e2e.cjs")), port, debug, str(output), *map(str,size), str(browser.pid), "desktop" if desktop else "tv"],
                            check=True, timeout=180)
         finally:
             terminate_browser(browser)
@@ -125,6 +125,7 @@ def main():
     parser.add_argument("--size", action="append", choices=["800x450","960x540","1280x720","1280x800","1920x1080"])
     parser.add_argument("--desktop", action="store_true", help="exercise Wails host layout, including dynamic window resize")
     parser.add_argument("--locale-smoke",action="store_true",help="verify language picker, locale persistence and catalog locale header")
+    parser.add_argument("--subtitle-flags",action="store_true",help="verify offline flag images, selected marks and TV menu navigation")
     args = parser.parse_args()
     chrome = chrome_path()
     if not chrome:
@@ -134,7 +135,7 @@ def main():
     output.mkdir(parents=True,exist_ok=True)
     print("Browser:", chrome, "Logs/screenshots:", output, flush=True)
     for label in args.size or (["1920x1080"] if args.desktop else ["960x540","1280x720","1920x1080"]):
-        run(chrome,output,tuple(map(int,label.split("x"))),args.desktop,args.locale_smoke)
+        run(chrome,output,tuple(map(int,label.split("x"))),args.desktop,args.locale_smoke,args.subtitle_flags)
 
 
 if __name__ == "__main__":

@@ -1098,12 +1098,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await control({blockUpdate:false});
     await wait('document.querySelector("[data-action=check-update]").getAttribute("aria-busy")==="false"');
     assert.equal(await active(),away,'finished request must not steal focus');
+    // Hold a polling GET carrying an active snapshot while selecting cancel.
+    // The action must succeed during the read, and the stale GET cannot restore it.
+    await control({blockUpdatePoll:true});
     await select('[data-action="download-update"]');await metricWait(m=>m.updateDownloads===1);
     await wait('!document.querySelector("[data-action=cancel-update]").hidden');
     assert.match(await ev('document.querySelector("[data-update-download]").textContent'),/30%/);
     await snap('settings-update-download');
+    await metricWait(m=>m.updatePollHeld===1);
+    assert.equal(await ev('document.querySelector("[data-action=cancel-update]").getAttribute("aria-disabled")'),'false','status polling cannot disable cancellation');
     await select('[data-action="cancel-update"]');
+    await metricWait(m=>m.updateCancels===1);
     await wait('document.querySelector("[data-update-download]").textContent.includes("已取消")');
+    await control({blockUpdatePoll:false});
+    await metricWait(m=>m.updatePollReleased===1);
+    await new Promise(r=>setTimeout(r,500));
+    assert.equal(await ev('document.querySelector("[data-update-download]").textContent.includes("已取消")'),true,'stale active status cannot undo cancellation');
+    assert.equal((await metrics()).updateCancels,1);
     assert.equal(await ev('document.querySelector(".update-badge").hidden'),false);
     await checkLibraryBadges();await checkLibraryTypes();
     // TV viewport uses the production menu, CSS and D-pad router with a

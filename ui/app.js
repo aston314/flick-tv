@@ -1962,7 +1962,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   function bytes(value) { var n = Number(value) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : Math.round(n) + ' B'; }
   function transferState(value) { return { checking: flickText('正在校验'), downloading: flickText('正在加载'), paused: flickText('已暂停'), seeding: flickText('可播放'), error: flickText('加载失败') }[value] || value; }
   var updateProxyChoices=[['https://gh-proxy.com/','gh-proxy.com'],['https://v4.gh-proxy.org/','v4.gh-proxy.org'],['https://gh-proxy.org/','gh-proxy.org'],['https://ghfast.top/','ghfast.top'],['direct',flickText('GitHub 直连')]];
-  var updateDownloadInFlight=false, updateDownloadPoll=0;
+  var updateDownloadInFlight=false, updateDownloadPollInFlight=false, updateDownloadPoll=0;
   window.FlickUpdateCanInstall=function(name){
     var status=state.updateStatus, download=status&&status.download, known=status&&status.known;
     return !!(state.page==='settings'&&state.settingsCategory==='system'&&updateSafe()&&known&&known.asset&&download&&download.state==='ready'&&download.versionCode===known.versionCode&&download.sha256===known.asset.sha256&&name===download.name);
@@ -1999,12 +1999,14 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   }
   function pollUpdateDownload(){
     var status=state.updateStatus;
-    if(!status||!status.download||!status.download.active||updateDownloadInFlight||Date.now()-updateDownloadPoll<2000)return;
-    updateDownloadPoll=Date.now();updateDownloadInFlight=true;
+    if(!status||!status.download||!status.download.active||updateDownloadInFlight||updateDownloadPollInFlight||updateInFlight||Date.now()-updateDownloadPoll<2000)return;
+    // Status reads must not block an explicit cancel. Ignore an older
+    // snapshot when a later download action or check has superseded it.
+    var revision=updateRevision;
+    updateDownloadPoll=Date.now();updateDownloadPollInFlight=true;
     request(updatePath('status',false),'GET',null,function(error,result){
-      updateDownloadInFlight=false;
-      if(!error&&result)state.updateStatus=result;
-      paintUpdateStatus();
+      updateDownloadPollInFlight=false;
+      if(!error&&result&&revision===updateRevision&&!updateDownloadInFlight&&!updateInFlight){state.updateStatus=result;paintUpdateStatus();}
     });
   }
   var updateInFlight=false, updateDueTick=0, updateShownCode=0, updateStarted=false, updateForeground=true, updateRevision=0;
@@ -2073,11 +2075,11 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   function markUpdateSeen(code){
     var revision=updateRevision;
     request(updatePath('seen',false),'POST',{versionCode:code},function(error,result){
-      if(!error&&result&&revision===updateRevision&&!updateInFlight){state.updateStatus=result;paintUpdateStatus();}
+      if(!error&&result&&revision===updateRevision&&!updateInFlight&&!updateDownloadInFlight){state.updateStatus=result;paintUpdateStatus();}
     });
   }
   function checkUpdates(manual){
-    if(updateInFlight||!updateProxyReady()||state.updateStatus&&state.updateStatus.download&&state.updateStatus.download.active||(!manual&&!updateSafe()))return;
+    if(updateInFlight||updateDownloadInFlight||!updateProxyReady()||state.updateStatus&&state.updateStatus.download&&state.updateStatus.download.active||(!manual&&!updateSafe()))return;
     updateInFlight=true; updateRevision++; paintUpdateStatus();
     request(updatePath('check',manual),'POST',{},function(error,result){
       updateInFlight=false;

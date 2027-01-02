@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 A='a'*40;B='b'*40
 started=False
 history={}
-control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockDetail':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'mediaInfoFail':False,'mediaInfoFailOnce':0,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
+control={'update':0,'updateDownload':'','notified':0,'blockUpdate':False,'blockUpdatePoll':False,'releaseProviders':False,'releaseDownload':False,'historyFail':False,'attempt':0,'clockOffset':0,'desktop':False,'libraryBadges':False,'blockBackdrop':False,'blockDetail':False,'blockLibrary':False,'blockMovies':False,'blockTVHome':False,'prepare':False,'prepareFailed':False,'mediaInfoFail':False,'mediaInfoFailOnce':0,'cachedSubtitles':False,'cachedPreview':'Synthetic preview'}
 def wait_control(name, desired=True):
  # Deterministic asynchronous barriers; a failing test still lets handler exit.
  deadline=time.monotonic()+20
@@ -18,7 +18,7 @@ def update_status():
  platform='macos-arm64' if control['desktop'] else 'android'; name='Flick-v0.1.99-macos-arm64.zip' if control['desktop'] else 'flick-tv-0.1.99-android-arm64-armv7.apk'
  return {'supported':True,'platform':platform,'currentVersion':'synthetic','currentCode':57,'attempt':control['attempt'],'notified':control['notified'],'known':({'versionCode':control['update'],'versionName':'fixture-'+str(control['update']),'releaseUrl':'http://127.0.0.1/release','asset':{'file_name':name,'sha256':'a'*64,'size':100,'download_url':'https://github.com/aston314/flick-tv/releases/download/v0.1.99/'+name}} if control['update'] else None),'download':{'active':control['updateDownload']=='downloading','state':control['updateDownload'],'versionCode':control['update'],'downloaded':30,'size':100,'name':name}}
 lock=threading.Lock()
-metrics={'catalogLanguages':{},'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'mediaInfoCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateDownloads':0,'updateSeen':0,'history':{},'starts':[]}
+metrics={'catalogLanguages':{},'backdropSmall':0,'backdropLarge':0,'backdropPreview':0,'seasonCalls':{},'downloads':0,'transferCalls':0,'transferConcurrent':0,'transferPeak':0,'resolveCalls':0,'mediaInfoCalls':0,'sourceCalls':0,'startCalls':0,'historyCalls':0,'updateChecks':0,'updateDownloads':0,'updatePollHeld':0,'updatePollReleased':0,'updateCancels':0,'updateSeen':0,'history':{},'starts':[]}
 prefs={'uiLanguage':'zh-CN','tmdbConnection':'auto','updateProxy':'https://gh-proxy.com/','sidebarMode':'icons','downloadClient':'aria2','defaultRegionalProvider':'ffzy','defaultOnlineProvider':'vidrock','episodePlaybackMode':'torrent','episodeListMode':'cards','smartAutoSkip':False,'resume':True,'subtitleDelay':0,'subtitleSize':28,'subtitleLanguages':'en','subtitleTranslationMode':'bilingual','subtitleTranslationTarget':'zh'}
 def title(kind):
  return {'kind':kind,'tmdbId':42 if kind=='tv' else 41,'title':'测试剧集' if kind=='tv' else '测试电影','originalTitle':'Synthetic Sample','year':2025,'score':8.0,'overview':'合成测试样本，不含真实媒体。','seasons':[{'season_number':2,'name':'第二季'}] if kind=='tv' else [],'runtime':45,'genres':['测试'],'countries':['测试']}
@@ -92,7 +92,15 @@ class Handler(SimpleHTTPRequestHandler):
   if p=='/api/capabilities':return self.send_json({'fixture':True,'torrentSidecar':control['prepare']})
   if re.fullmatch(r'/api/torrent/[a-f0-9]+/prepare',p):
    return self.send_json(prepare_status(q.get('request_id',[''])[0]))
-  if p=='/api/updates':return self.send_json(update_status())
+  if p=='/api/updates':
+   with lock:
+    snapshot=update_status()
+    held=control['blockUpdatePoll'] and snapshot['download']['active']
+    if held:metrics['updatePollHeld']+=1
+   if held:
+    if not wait_control('blockUpdatePoll',False):return self.send_json({'error':'Update poll barrier timeout'},503)
+    with lock:metrics['updatePollReleased']+=1
+   return self.send_json(snapshot)
   if p=='/api/transfers':
    with lock:
     metrics['transferCalls']+=1;metrics['transferConcurrent']+=1;metrics['transferPeak']=max(metrics['transferPeak'],metrics['transferConcurrent'])
@@ -171,7 +179,7 @@ class Handler(SimpleHTTPRequestHandler):
    elif q.get('action')==['download']:
     with lock: control['updateDownload']='downloading';metrics['updateDownloads']+=1
    elif q.get('action')==['cancel-download']:
-    with lock: control['updateDownload']='canceled'
+    with lock: control['updateDownload']='canceled';metrics['updateCancels']+=1
    else:
     with lock:
      metrics['updateChecks']+=1;control['attempt']=int(time.time())+control['clockOffset']

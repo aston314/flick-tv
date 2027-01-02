@@ -85,6 +85,15 @@ layout or completion policy. See
 [`docs/validation/torrent-preload-head-tail-timing.md`](../docs/validation/torrent-preload-head-tail-timing.md)
 for the controlled evidence and the outstanding physical-device measurement.
 
+The eighth patch explicitly releases RAM backing arrays on cache close, even when
+an upstream peer or hashing worker still holds a PieceImpl reference. Late writes
+on a closed RAM piece return `io.ErrClosedPipe` instead of allocating again.
+The close path releases storage only, without priority/completion callbacks into
+the torrent client while it holds its own locks. Active eviction, readahead,
+prebuffer targets, and the 30-second idle policy are unchanged. A deterministic
+regression holds a 4 MiB piece reference across close and races late writes with
+close. See [`docs/validation/torrent-close-ram-reclaim.md`](../docs/validation/torrent-close-ram-reclaim.md).
+
 `engine/` is our app adapter. It starts `torr.NewBTS` directly, serves the
 existing Flick `/v1` contract on a random **127.0.0.1** port, and delegates media
 requests to upstream `Torrent.Stream`. The full TorrServer web interface, remote

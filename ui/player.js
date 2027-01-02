@@ -195,6 +195,12 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       subtitles: '<path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M6 11h5m2 0h5M6 15h3m2 0h7"/>',
       subtitleDownload: '<path d="M13 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M6 9h4m3 0h5M6 13h7M19 13v8m-3-3 3 3 3-3"/>',
       subtitleSettings: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9H8a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2M18 9h-2a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2"/>',
+      subtitleLanguage: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 7h14M5 17h14"/>',
+      subtitleSize: '<path d="m3 19 6-14 6 14M5 15h8M15 19l3.5-8 3.5 8M16.5 16.5h4"/>',
+      subtitleDelay: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2.5"/>',
+      subtitleTranslate: '<path d="M3 5h11M8.5 3v2M5 8c1.5 4 4 6 8 8M12 5c-1 5-4 9-9 12M14 21l4-10 4 10M15.5 17.5h5"/>',
+      subtitleTarget: '<path d="M13 5h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-4 3v-3M3 11h11m-4-4 4 4-4 4M17 9h1m-1 4h1"/>',
+      subtitleOrder: '<path d="M7 5v14m-4-4 4 4 4-4M7 5l-4 4m4-4 4 4M15 8h6M15 11h4M15 16h6M15 19h4"/>',
       back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
       more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
       fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/>',
@@ -207,6 +213,10 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       chevronRight: '<path d="m9 5 7 7-7 7"/>'
     };
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || paths.more) + '</g></svg>';
+  }
+  // Decorate setting text instead of replacing the button contents or action.
+  function subtitleSettingLabel(icon, label) {
+    return '<span class="subtitle-setting-label"><span class="subtitle-setting-icon player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span>' + label + '</span></span>';
   }
   Player.prototype.paintButton = function (button, label, icon) {
     if (!button) return;
@@ -1775,14 +1785,14 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       var translation=this.translator,modeLabel={off:flickText('关闭'),bilingual:flickText('双语字幕'),translated:flickText('仅显示译文')}[translation.mode] || flickText('关闭');
       var targetLabel=(window.FlickTranslation.targets.filter(function(item){return item[0]===translation.target;})[0] || [0,flickText('简体中文')])[1];
       body = menuGroup(flickText('字幕显示'),
-        b('subtitle-setting-language',flickText('字幕语言：')+e(window.FlickSubtitles.language(this.prefs().subtitleLanguages).name),'subtitle-setting-language') +
-        b('subtitle-setting-size',flickText('字幕大小：')+this.prefs().subtitleSize,'menu-subtitle-size') +
-        b('subtitle-setting-delay',flickText('字幕延迟：')+this.overlay.delay.toFixed(1)+flickText(' 秒'),'menu-subtitle-delay')) +
+        b('subtitle-setting-language',subtitleSettingLabel('subtitleLanguage',flickText('字幕语言：')+e(window.FlickSubtitles.language(this.prefs().subtitleLanguages).name)),'subtitle-setting-language') +
+        b('subtitle-setting-size',subtitleSettingLabel('subtitleSize',flickText('字幕大小：')+this.prefs().subtitleSize),'menu-subtitle-size') +
+        b('subtitle-setting-delay',subtitleSettingLabel('subtitleDelay',flickText('字幕延迟：')+this.overlay.delay.toFixed(1)+flickText(' 秒')),'menu-subtitle-delay')) +
         menuGroup(flickText('字幕翻译'),
-        b('subtitle-setting-translation',flickText('字幕翻译：')+modeLabel,'menu-subtitle-translation') +
-        b('translation-language',flickText('翻译为：')+e(targetLabel),'translation-language') +
-        b('subtitle-setting-order',flickText('双语排列：')+((this.prefs().subtitleOrder || 'original-first')==='original-first'?flickText('原文在上 · 译文在下'):flickText('译文在上 · 原文在下')),'menu-translation-order') +
-        '<p class="menu-note" role="status" data-translation-status></p>' + (translation.mode==='off' ? '' : b('translation-retry',flickText('重新尝试翻译'),'translation-retry')));
+        b('subtitle-setting-translation',subtitleSettingLabel('subtitleTranslate',flickText('字幕翻译：')+modeLabel),'menu-subtitle-translation') +
+        b('translation-language',subtitleSettingLabel('subtitleTarget',flickText('翻译为：')+e(targetLabel)),'translation-language') +
+        b('subtitle-setting-order',subtitleSettingLabel('subtitleOrder',flickText('双语排列：')+((this.prefs().subtitleOrder || 'original-first')==='original-first'?flickText('原文在上 · 译文在下'):flickText('译文在上 · 原文在下'))),'menu-translation-order') +
+        '<p class="menu-note" role="status" data-translation-status></p>' + (translation.mode==='off' ? '' : b('translation-retry',subtitleSettingLabel('retry',flickText('重新尝试翻译')),'translation-retry')));
     } else if (name === 'subtitle-size') {
       title = flickText('字幕大小');
       body = flickText('<section class="subtitle-size-setting"><label class="subtitle-size-heading" for="subtitle-size">字幕字号<output data-subtitle-size-value for="subtitle-size">') + this.prefs().subtitleSize + '</output></label>' +

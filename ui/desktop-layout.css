@@ -489,3 +489,5 @@
 .desktop-host .player-menu .subtitle-action-note { font-size:12px; }
 
 .desktop-host .player-menu .subtitle-language-flag { flex-basis:24px; width:24px; height:18px; margin-right:9px; }
+
+.desktop-host .player-menu .subtitle-setting-label .subtitle-setting-icon { flex-basis:18px; width:18px; height:18px; margin-right:9px; }

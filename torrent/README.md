@@ -89,8 +89,10 @@ The eighth patch explicitly releases RAM backing arrays on cache close, even whe
 an upstream peer or hashing worker still holds a PieceImpl reference. Late writes
 on a closed RAM piece return `io.ErrClosedPipe` instead of allocating again.
 The close path releases storage only, without priority/completion callbacks into
-the torrent client while it holds its own locks. Active eviction, readahead,
-prebuffer targets, and the 30-second idle policy are unchanged. A deterministic
+the torrent client while it holds its own locks. Android transfer process launch
+also requests immediate heap-page reclamation (`GODEBUG=madvdontneed=1`) only
+for that process. Active eviction, readahead, prebuffer targets, and the
+30-second idle policy are unchanged. A deterministic
 regression holds a 4 MiB piece reference across close and races late writes with
 close. See [`docs/validation/torrent-close-ram-reclaim.md`](../docs/validation/torrent-close-ram-reclaim.md).
 

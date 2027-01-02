@@ -33,4 +33,31 @@ playback, source selection, or the native player.
 A deterministic regression retaining a 4 MiB piece reference and another
 racing close with writes **failed on the previous code** (4,194,304 bytes
 remained), then passed five repeated race-enabled runs with the patch.
-Device release comparison is required before publishing this candidate.
+## Android device A/B (CI 53227061084, before enabling the launcher flag)
+
+Same private synthetic file, same 4 MiB piece size and 12 MiB/s peer cap:
+
+| Case | Active PSS | 1s after release | 12s after release | Sustained read |
+|---|---:|---:|---:|---:|
+| 0.1.38, one peer | 90.13 MiB | 90.22 MiB | 90.24 MiB | 10.86 MiB/s |
+| Candidate, one peer, default Android Go behavior | 92.16 MiB | 92.22 MiB | 92.40 MiB | 10.93 MiB/s |
+| Same candidate binary with `GODEBUG=madvdontneed=1` | 79.30 MiB | 23.93 MiB | 24.73 MiB | 10.95 MiB/s |
+
+Logical cache and reader counts went to zero even in the default case. This
+is not evidence of a continuously growing leak: Android Go can return free
+pages lazily with MADV_FREE, while the memory remains resident in RSS/PSS.
+The controlled environment-only change uses MADV_DONTNEED, promptly returns
+those pages, and did not reduce measured sustained byte throughput. GC trace
+showed live heap about 1 MiB after release and approximately 76 MiB scavenged.
+The app sets only the Android **transfer sidecar** launch environment; the
+Go core, native MPV, macOS/Windows, buffer sizing and playback policy are
+unchanged. Existing other debug settings are preserved. The test uses
+`gctrace`/`scavtrace` only in the standalone diagnostic process, not the app.
+
+In three successive read/release cycles in one process with the same flag,
+cache bytes and readers returned to zero each time. PSS was 84.45→21.29 and
+82.09→22.60 MiB at the first two releases; PSS sampling was unavailable for
+the third, but system available RAM rose from 977160 to 1039896 KiB, and was
+1050596 KiB after another 15 seconds. No accumulating system memory pressure
+was observed in this bounded test. The comparison does not establish the
+cause of the historic system stall.

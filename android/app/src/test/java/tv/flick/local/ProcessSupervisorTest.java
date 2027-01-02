@@ -15,6 +15,11 @@ import java.util.function.BooleanSupplier;
 import static org.junit.Assert.*;
 
 public class ProcessSupervisorTest {
+    @Test public void transferOnlyRequestsImmediateHeapPageReclamation() {
+        assertEquals("madvdontneed=1", TransferProcessSupervisor.reclaimDebugFlags(null));
+        assertEquals("madvdontneed=1", TransferProcessSupervisor.reclaimDebugFlags(""));
+        assertEquals("gctrace=1,scavtrace=1,madvdontneed=1", TransferProcessSupervisor.reclaimDebugFlags("gctrace=1,madvdontneed=0,scavtrace=1,madvdontneed=1"));
+    }
     private static final CoreProcessSupervisor.Listener CORE = new CoreProcessSupervisor.Listener() {
         public void stopped() {}
         public void log(String line) {}

@@ -77,7 +77,25 @@ final class TransferProcessSupervisor implements AutoCloseable {
         command.add("64");
         command.add("--parent-pid");
         command.add(Integer.toString(android.os.Process.myPid()));
-        return new ProcessBuilder(command).redirectErrorStream(true).start();
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        // Android Go may use MADV_FREE: released heap remains reported as
+        // resident until kernel memory pressure. This dedicated sidecar uses
+        // MADV_DONTNEED so its free pages are returned promptly at cache close.
+        builder.environment().put("GODEBUG", reclaimDebugFlags(builder.environment().get("GODEBUG")));
+        return builder.start();
+    }
+
+    static String reclaimDebugFlags(String existing) {
+        StringBuilder flags = new StringBuilder();
+        if (existing != null) {
+            for (String flag : existing.split(",")) {
+                if (flag.isEmpty() || flag.startsWith("madvdontneed=")) continue;
+                if (flags.length() > 0) flags.append(',');
+                flags.append(flag);
+            }
+        }
+        if (flags.length() > 0) flags.append(',');
+        return flags.append("madvdontneed=1").toString();
     }
 
     private boolean start(long token) {

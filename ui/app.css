@@ -1215,3 +1215,11 @@ html[lang="en-US"] .nav-item-content > span:last-child { white-space:normal; lin
 html[lang="en-US"] .settings-category { line-height:1.25; padding:10px 12px; }
 html[lang="en-US"] .settings-inline-options .settings-option { flex:0 1 auto; max-width:100%; white-space:normal; line-height:1.2; }
 html[lang="en-US"] .catalog-filter-choices .catalog-button { font-size:19px; white-space:normal; }
+
+.source-action-option.is-danger svg { color:#ffb2be; }
+.source-action-drawer .player-button.is-danger[data-action="continue-delete-confirm"] { color:#ffb2be; }
+
+.continue-delete-copy > p:first-child { margin:6px 2px 12px; font-size:19px; line-height:1.55; color:var(--text); }
+.continue-delete-copy > .source-action-note { margin:0 2px; font-size:16px; line-height:1.55; }
+.desktop-host .continue-delete-copy > p:first-child { font-size:15px; }
+.desktop-host .continue-delete-copy > .source-action-note { font-size:13px; }

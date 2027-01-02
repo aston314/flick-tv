@@ -62,6 +62,15 @@
       return target && target.kind===kind && Number(item.position)>0 && !item.completed;
     }).sort(latestOrder);
   }
+  // A home card represents a title, not just its last episode. Remove all actual
+  // playback history for the exact movie/TV identity so older episodes do not
+  // immediately reappear. Do not include unplayed files or unrelated titles.
+  function titleHistoryIDs(items, key) {
+    return mediaIDs((items||[]).filter(function(item){
+      var id=identity(item);
+      return id&&id.key===key&&!!item.id&&(item.started||Number(item.position)>0||item.completed);
+    }));
+  }
   function all(items, browsed) {
     var result = [], groups = {}, snapshots = {};
     (browsed || []).forEach(function (item) { snapshots[item.id] = item; });
@@ -99,5 +108,5 @@
     return items.map(function (item,i) { return {item:item,index:positions[item.id] == null ? ids.length + i : positions[item.id]}; })
       .sort(function (a,b) { return a.index - b.index; }).map(function (entry) { return entry.item; });
   }
-  return { identity:identity,mediaKind:mediaKind,filterType:filterType,latestByTitle:latestByTitle,continueWatching:continueWatching,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
+  return { identity:identity,mediaKind:mediaKind,filterType:filterType,latestByTitle:latestByTitle,continueWatching:continueWatching,titleHistoryIDs:titleHistoryIDs,playbackMode:playbackMode,all:all,mediaIDs:mediaIDs,order:order };
 }));

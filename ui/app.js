@@ -958,6 +958,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     else layer.removeAttribute('aria-hidden');
   }
   function closeDialog(restoreFocus) {
+    if (state.continueActions) { if(state.continueActions.stage==='deleting')return; state.continueActions=null; dialog.classList.remove('source-action-layer'); }
     if (state.sourceActions) { cancelSourceActionRequest(); state.sourceActions = null; dialog.classList.remove('source-action-layer'); }
     setSourceBackdropCovered(false);
     if (state.phoneInput) { phoneInput.close(); state.phoneInput = null; }
@@ -993,17 +994,19 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     if(a.request&&a.request.abort)a.request.abort();
     a.request=null;
   }
-  function sourceDrawer(title,markup,actions,focusId) {
-    var a=state.sourceActions;
-    if(!a)return;
+  function cardActionDrawer(title,name,markup,actions,focusId,backHandler) {
     dialog.classList.add('source-action-layer');
     dialog.hidden=false;
-    dialog.innerHTML='<section class="dialog-card source-action-drawer" role="dialog" aria-modal="true" aria-labelledby="source-action-title"><header class="source-action-header"><h2 id="source-action-title">'+escape(title)+'</h2><p class="source-action-name">'+escape(a.item.title||a.item.filename||flickText('种子资源'))+'</p></header><div class="source-action-scroll">'+markup+'</div><div class="dialog-actions">'+actions+'</div></section>';
+    dialog.innerHTML='<section class="dialog-card source-action-drawer" role="dialog" aria-modal="true" aria-labelledby="source-action-title"><header class="source-action-header"><h2 id="source-action-title">'+escape(title)+'</h2><p class="source-action-name">'+escape(name)+'</p></header><div class="source-action-scroll">'+markup+'</div><div class="dialog-actions">'+actions+'</div></section>';
     var backButton=dialog.querySelector('[data-action="source-action-back"]');
-    if(backButton)backButton.onclick=sourceActionBack;
+    if(backButton)backButton.onclick=backHandler;
     var close=dialog.querySelector('[data-action="source-action-close"]');
     if(close)close.onclick=closeDialog;
     focus(focusId,dialog);
+  }
+  function sourceDrawer(title,markup,actions,focusId) {
+    var a=state.sourceActions;
+    if(a)cardActionDrawer(title,a.item.title||a.item.filename||flickText('种子资源'),markup,actions,focusId,sourceActionBack);
   }
   function sourceActionBack() {
     var a=state.sourceActions;
@@ -1091,27 +1094,113 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       renderMediaInfo(file,result);
     });
   }
+  // Keep history actions separate from torrent actions. Both use the same
+  // right-side drawer, D-pad routing and 600ms hold/desktop context gesture.
+  function continueActionCandidate(node) {
+    if(state.dialog||state.busy||state.libraryDeleteBusy||player.item||!catalog.active||catalog.detail||catalog.sourceOpen||!node||!content.contains(node)||(state.page!=='movies'&&state.page!=='shows'))return null;
+    while(node&&node!==content&&!(node.hasAttribute&&node.hasAttribute('data-home-resume')))node=node.parentNode;
+    if(!node||node===content||!visible(node))return null;
+    var key=node.getAttribute('data-home-resume'),model=window.FlickLibraryModel;
+    var records=model.continueWatching(state.library,catalog.kind),item=records.filter(function(row){var id=model.identity(row);return id&&id.key===key;})[0];
+    if(!item)return null;
+    return {type:'history',key:key,kind:catalog.kind,item:item,focus:node.getAttribute('data-focus'),node:node,index:records.indexOf(item)};
+  }
+  function libraryHistoryActionCandidate(node){
+    if(state.dialog||state.busy||state.libraryDeleteBusy||player.item||catalog.active||state.page!=='library'||state.libraryManage||state.libraryMode==='all'||!node||!content.contains(node))return null;
+    while(node&&node!==content&&!(node.hasAttribute&&node.hasAttribute('data-id')))node=node.parentNode;
+    if(!node||node===content||!node.classList.contains('media-card')||!visible(node))return null;
+    var id=node.getAttribute('data-id'),item=visibleLibraryItems().filter(function(row){return row.id===id;})[0];
+    if(!item)return null;
+    var nodes=content.querySelectorAll('.library-grid .media-card[data-id]');
+    return {type:'history',scope:'library',mode:state.libraryMode,id:id,item:item,focus:node.getAttribute('data-focus'),node:node,index:Array.prototype.indexOf.call(nodes,node)};
+  }
+  function cardActionCandidate(node){return continueActionCandidate(node)||libraryHistoryActionCandidate(node)||sourceActionCandidate(node);}
+  function continueRemovalIDs(a){
+    if(a.scope!=='library')return window.FlickLibraryModel.titleHistoryIDs(state.library,a.key);
+    var records=a.mode==='browsing'?browsing.items:state.library;
+    return records.some(function(row){return row.id===a.id&&(a.mode==='browsing'||row.position>0&&!row.completed);})?[a.id]:[];
+  }
+  function openCardActions(candidate){return candidate&&candidate.type==='history'?openContinueActions(candidate):openSourceActions(candidate);}
+  function openContinueActions(candidate){
+    if(!candidate||state.dialog||state.busy||state.libraryDeleteBusy)return false;
+    state.dialog=true;state.dialogReturnFocus=candidate.focus;
+    state.continueActions={key:candidate.key,kind:candidate.kind,scope:candidate.scope||'home',mode:candidate.mode,id:candidate.id,focus:candidate.focus,index:candidate.index,title:candidate.scope==='library'&&candidate.mode==='continue'?window.FlickMediaPresentation.displayTitle(candidate.item):window.FlickMediaPresentation.title(candidate.item),stage:'menu'};
+    renderContinueActions();return true;
+  }
+  function renderContinueActions(){
+    var a=state.continueActions;if(!a)return;a.stage='menu';
+    cardActionDrawer(flickText('观看操作'),a.title,
+      '<button class="player-button source-action-option focusable is-danger" data-focus="continue-delete" data-action="continue-delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg><span>'+escape(flickText('删除观看记录'))+'<small>'+escape(a.mode==='browsing'?flickText('仅从最近观看中移除，保留播放进度'):a.scope==='library'?flickText('删除此卡片对应的播放记录'):flickText('从继续观看和播放历史中移除'))+'</small></span></button>',
+      button('source-action-close',flickText('关闭'),'source-action-close'),'continue-delete',continueActionBack);
+    dialog.querySelector('[data-action="continue-delete"]').onclick=renderContinueConfirm;
+  }
+  function continueActionBack(){var a=state.continueActions;if(!a||a.stage==='deleting')return;if(a.stage==='confirm')renderContinueActions();else closeDialog();}
+  function renderContinueConfirm(){
+    var a=state.continueActions;if(!a||a.stage==='deleting')return;
+    var ids=continueRemovalIDs(a);
+    if(!ids.length){closeDialog();return;}
+    a.stage='confirm';a.ids=ids;
+    var note=a.mode==='browsing'?flickText('将删除这张卡片的最近观看记录，保留播放进度。'):a.scope==='library'?flickText('将删除这张卡片对应的一条播放记录。'):a.kind==='tv'?flickText('将删除本剧全部 ')+ids.length+flickText(' 条观看记录。'):flickText('将删除本片的 ')+ids.length+flickText(' 条观看记录。');
+    cardActionDrawer(flickText('确认删除'),a.title,
+      '<div class="continue-delete-copy"><p>'+escape(note)+'</p><p class="source-action-note">'+escape(flickText('此操作无法撤销，不会删除种子、视频或其他片库内容。'))+'</p></div>',
+      button('source-action-back',flickText('取消'),'source-action-back')+'<button class="player-button focusable is-danger" data-focus="continue-delete-confirm" data-action="continue-delete-confirm">'+escape(flickText('确认删除'))+'</button>','source-action-back',continueActionBack);
+    dialog.querySelector('[data-action="continue-delete-confirm"]').onclick=confirmContinueRemoval;
+  }
+  function confirmContinueRemoval(){
+    var a=state.continueActions;
+    if(!a||a.stage!=='confirm'||state.libraryDeleteBusy)return;
+    // If a background snapshot changed the deletion set, obtain fresh consent.
+    var ids=continueRemovalIDs(a);
+    if(ids.length!==a.ids.length||ids.some(function(id){return a.ids.indexOf(id)<0;})){renderContinueConfirm();return;}
+    state.libraryDeleteBusy=true;libraryRequestRevision++;
+    var watched=a.mode==='browsing',fence=watched?null:historyJournal.beforeDelete(window.FlickReliability.deletedMatcher(ids,[]));
+    if(!watched&&!fence){state.libraryDeleteBusy=false;toast(flickText('待保存观看记录无法确认，请稍后重试删除'));return;}
+    a.stage='deleting';var confirm=dialog.querySelector('[data-action="continue-delete-confirm"]');Loading.set(confirm,flickText('正在删除…'),true);confirm.setAttribute('aria-disabled','true');
+    function done(error){
+      if(fence)historyJournal.afterDelete(error);state.libraryDeleteBusy=false;
+      if(state.continueActions!==a){if(!error)loadLibrary();return;}
+      if(error){a.stage='confirm';renderContinueConfirm();toast(flickText('删除失败：')+flickText(error.message));return;}
+      a.stage='done';closeDialog();
+      // Immediately clear the confirmed title's progress; never hide media or
+      // wait for a successful refresh to remove the home card.
+      if(!watched)state.library.forEach(function(item){if(ids.indexOf(item.id)>=0){item.position=0;item.duration=0;item.completed=false;item.progress=0;item.started=false;}});
+      refreshWatchedPosters();
+      if(a.scope==='library'){
+        state.libraryScroll[state.libraryMode]=content.scrollTop;renderLibrary();
+        var libraryCards=content.querySelectorAll('.library-grid .media-card[data-id]'),next=libraryCards[Math.min(a.index,libraryCards.length-1)];
+        if(next)focus(next.getAttribute('data-focus'),content);else focus('library-'+state.libraryMode,content);
+      }else{
+        catalog.renderContinueRow();
+        var host=content.querySelector('.home-continue-rail'),cards=host?host.querySelectorAll('[data-home-resume]'):[];
+        var alternative=cards[Math.min(a.index,cards.length-1)]||content.querySelector('.catalog-grid .catalog-card,.catalog-tv-home-section .catalog-card');
+        if(alternative)focus(alternative.getAttribute('data-focus'),content);else focusNav(state.page);
+      }
+      toast(flickText('已删除观看记录'));if(!watched)loadLibrary(null,true);
+    }
+    if(watched)browsing.remove(ids,done);
+    else request('/api/library/remove','POST',{collection:'history',ids:ids,torrentIds:[],historyWriter:fence.historyWriter,historyCutoff:fence.historyCutoff},function(error,result){if(!error&&(!result||result.collection!=='history'||Number(result.removed)!==ids.length))error=new Error(flickText('删除结果未能确认'));done(error);});
+  }
   function cancelSourceHold() { if(sourceHold){window.clearTimeout(sourceHold.timer);sourceHold.cancelled=true;} }
   function selectKey(down,repeat) {
     if(!down){if(!sourceHold)return true;var hold=sourceHold;sourceHold=null;window.clearTimeout(hold.timer);
-      var selected=sourceActionCandidate(document.activeElement);
+      var selected=cardActionCandidate(document.activeElement);
       if(!hold.opened&&!hold.cancelled&&selected&&selected.focus===hold.focus)key(23);
       return true;}
     if(sourceHold)return true;
-    var candidate=sourceActionCandidate(document.activeElement);
+    var candidate=cardActionCandidate(document.activeElement);
     if(!candidate){if(!repeat)key(23);return true;}
     if(repeat)return true;
     var h={focus:candidate.focus,opened:false,cancelled:false,timer:0};sourceHold=h;
     h.timer=window.setTimeout(function(){
-      if(sourceHold!==h||h.cancelled)return;var selected=sourceActionCandidate(document.activeElement);
-      if(selected&&selected.focus===h.focus)h.opened=openSourceActions(selected);
+      if(sourceHold!==h||h.cancelled)return;var selected=cardActionCandidate(document.activeElement);
+      if(selected&&selected.focus===h.focus)h.opened=openCardActions(selected);
     },600);
     return true;
   }
   window.FlickTVSelectKey=selectKey;
   window.FlickTVSelectCancel=function(){cancelSourceHold();sourceHold=null;};
-  document.addEventListener('contextmenu',function(event){var selected=sourceActionCandidate(event.target);if(selected){cancelSourceHold();event.preventDefault();openSourceActions(selected);}});
-  document.addEventListener('visibilitychange',function(){if(document.hidden){window.FlickTVSelectCancel();if(state.sourceActions)closeDialog();}});
+  document.addEventListener('contextmenu',function(event){var selected=cardActionCandidate(event.target);if(selected){cancelSourceHold();event.preventDefault();openCardActions(selected);}});
+  document.addEventListener('visibilitychange',function(){if(document.hidden){window.FlickTVSelectCancel();if(state.sourceActions||state.continueActions)closeDialog();}});
   function preparePlayback(item, queue, ready, returnTarget) {
     if (state.capabilities.fixture && !state.capabilities.torrentSidecar) { ready(); return; }
     var resumeAt = state.preferences.resume ? window.FlickPlayerModel.resume(Number(item.position)||0,Number(item.duration)||0,item.completed) : 0;
@@ -1799,7 +1888,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     return true;
   }
   function moveDialog(current, direction) {
-    if(state.sourceActions){
+    if(state.sourceActions||state.continueActions){
       var footer=dialog.querySelector('.dialog-actions');
       if(footer&&footer.contains(current)&&(direction==='left'||direction==='right'))return focusAdjacent(focusables(footer),current,direction)||true;
       var region=dialog.querySelector('.source-action-scroll');
@@ -1858,6 +1947,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   }
   function back() {
     sidebarEntry=null;interactionRevision += 1;
+    if (state.continueActions) { cancelSourceHold(); continueActionBack(); return true; }
     if (state.sourceActions) { cancelSourceHold(); sourceActionBack(); return true; }
     if (state.dialog) { closeDialog(); return true; }
     if (player.back()) return true;
@@ -1892,8 +1982,8 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     if((event.key==='Enter'||event.keyCode===13)&&sourceHold){event.preventDefault();selectKey(false,false);}
   });
   document.addEventListener('keydown', function (event) {
-    if((event.key==='Enter'||event.keyCode===13)&&(sourceHold||sourceActionCandidate(document.activeElement))){event.preventDefault();selectKey(true,!!event.repeat);return;}
-    if((event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))&&sourceActionCandidate(document.activeElement)){event.preventDefault();openSourceActions(sourceActionCandidate(document.activeElement));return;}
+    if((event.key==='Enter'||event.keyCode===13)&&(sourceHold||cardActionCandidate(document.activeElement))){event.preventDefault();selectKey(true,!!event.repeat);return;}
+    if((event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))&&cardActionCandidate(document.activeElement)){event.preventDefault();openCardActions(cardActionCandidate(document.activeElement));return;}
     var scope = modalScope();
     if (scope && event.key === 'Tab') {
       var choices = focusables(scope), index = choices.indexOf(document.activeElement);

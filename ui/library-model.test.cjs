@@ -53,3 +53,11 @@ test('home continue row picks newest actual viewing per exact title, type separa
  assert.deepEqual(M.continueWatching(rows,'movie').map(x=>x.id),['movie']);
  assert.deepEqual(M.continueWatching([finished,download],'tv'),[]);
 });
+
+test('home title removal includes earlier watched episodes, never other media types or unplayed files',()=>{
+ const r=(id,kind,tid,position,completed=false,started=false)=>({id,position,completed,started,subtitleContext:{kind,tmdbId:tid}});
+ const rows=[r('old','tv',42,100,true),r('new','tv',42,30),r('download','tv',42,0),r('started','tv',42,0,false,true),r('movie','movie',42,20),r('other','tv',43,20),{id:'local',position:50}];
+ assert.deepEqual(M.titleHistoryIDs(rows,'tmdb-tv-42'),['old','new','started']);
+ assert.deepEqual(M.titleHistoryIDs(rows,'tmdb-movie-42'),['movie']);
+ assert.deepEqual(M.titleHistoryIDs(rows,'tmdb-tv-999'),[]);
+});

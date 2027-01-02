@@ -218,6 +218,29 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   function subtitleSettingLabel(icon, label) {
     return '<span class="subtitle-setting-label"><span class="subtitle-setting-icon player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span>' + label + '</span></span>';
   }
+  // The row owns activation and focus. The switch is only a visual, so
+  // TV remotes and desktop input continue to use the same single button.
+  function stateSwitch(enabled) {
+    return '<span class="state-switch' + (enabled ? ' is-on' : '') + '" aria-hidden="true"><span class="state-switch-thumb">' +
+      (enabled ? '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 8 2.5 2.5L12 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '') +
+      '</span></span>';
+  }
+  function switchRow(label, enabled, note) {
+    return '<span class="state-switch-row"><span class="state-switch-copy"><span>' + label + '</span>' +
+      (note ? '<span class="subtitle-action-note">' + note + '</span>' : '') + '</span>' + stateSwitch(enabled) + '</span>';
+  }
+  function subtitleDelayValue(delay) {
+    var value = Number(delay) || 0;
+    return (value > 0 ? '+' : '') + value.toFixed(1) + flickText(' 秒');
+  }
+  function subtitleDelayRow(delay) {
+    return '<span class="state-switch-row subtitle-delay-inline"><span class="state-switch-copy">' +
+      subtitleSettingLabel('subtitleDelay', flickText('字幕延迟')) +
+      '<span class="subtitle-action-note"><span class="subtitle-delay-hint">' + flickText('左右键 ±0.1 秒') + '</span><span class="subtitle-delay-hint">' + flickText('正数延后，负数提前') + '</span></span></span>' +
+      '<span class="episode-trim-time"><span class="episode-trim-arrow subtitle-delay-step" aria-hidden="true" data-subtitle-delay-step="-0.1">' + iconMarkup('chevronLeft') + '</span>' +
+      '<span class="subtitle-delay-inline-value" data-inline-subtitle-delay>' + subtitleDelayValue(delay) + '</span>' +
+      '<span class="episode-trim-arrow subtitle-delay-step" aria-hidden="true" data-subtitle-delay-step="0.1">' + iconMarkup('chevronRight') + '</span></span></span>';
+  }
   Player.prototype.paintButton = function (button, label, icon) {
     if (!button) return;
     paintAttribute(button,'aria-label',label);
@@ -553,13 +576,13 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       var state = enabled ? flickText('开启') : flickText('关闭'), value = point > 0 ? formatTime(point) : flickText('未设置');
       var label = title + '，' + value + flickText('，自动') + state + flickText('；左右键调整 5 秒');
       var time = '<span class="episode-trim-time" aria-hidden="true"><span class="episode-trim-arrow">' + iconMarkup('chevronLeft') + '</span><span class="episode-trim-value">' + value + '</span><span class="episode-trim-arrow">' + iconMarkup('chevronRight') + '</span></span>';
-      return b(id, '<span class="episode-trim-row"><span class="episode-trim-copy"><strong>' + title + flickText('</strong><small>左右键调整 5 秒</small></span><span class="episode-trim-controls">') + time + '<span class="episode-trim-switch' + (enabled ? ' is-on' : '') + '" aria-hidden="true">' + state + '</span></span></span>', action, 'aria-label="' + label + '" aria-pressed="' + enabled + '" data-trim-field="' + field + '"');
+      return b(id, '<span class="episode-trim-row"><span class="episode-trim-copy"><strong>' + title + flickText('</strong><small>左右键调整 5 秒</small></span><span class="episode-trim-controls">') + time + stateSwitch(enabled) + '</span></span>', action, 'aria-label="' + label + '" aria-pressed="' + enabled + '" data-trim-field="' + field + '"');
     }
     function mark(id, label, icon) {
       return b(id, '<span class="episode-trim-mark-content"><span class="player-icon" aria-hidden="true">' + iconMarkup(icon) + '</span><span>' + label + '</span></span>', id, known ? '' : 'disabled aria-disabled="true"');
     }
     var smartEnabled=this.smartAutoEnabled(),smartState=smartEnabled?flickText('开启'):flickText('关闭');
-    var smartRow=b('episode-trim-smart-auto',flickText('<span class="episode-trim-row"><span class="episode-trim-copy"><strong>智能自动跳过片头片尾</strong><small>全局生效 · 仅高可信区间</small></span><span class="episode-trim-controls"><span class="episode-trim-switch')+(smartEnabled?' is-on':'')+'" aria-hidden="true">'+smartState+'</span></span></span>','episode-trim-smart-auto',flickText('aria-label="智能自动跳过片头片尾，')+smartState+'" aria-pressed="'+smartEnabled+'"');
+    var smartRow=b('episode-trim-smart-auto','<span class="episode-trim-row"><span class="episode-trim-copy"><strong>' + flickText('智能自动跳过片头片尾') + '</strong><small>' + flickText('全局生效 · 仅高可信区间') + '</small></span><span class="episode-trim-controls">' + stateSwitch(smartEnabled) + '</span></span>','episode-trim-smart-auto',flickText('aria-label="智能自动跳过片头片尾，')+smartState+'" aria-pressed="'+smartEnabled+'"');
     return smartRow+flickText('<p class="menu-note episode-trim-scope">手动时间点对本剧所有季集生效。</p>') +
       row('episode-trim-intro-toggle', flickText('自动跳过片头'), settings.introEndSeconds, settings.skipIntro, 'introEndSeconds', 'episode-trim-intro-toggle') +
       row('episode-trim-outro-toggle', flickText('自动跳过片尾'), settings.outroStartSeconds, settings.skipOutro, 'outroStartSeconds', 'episode-trim-outro-toggle') +
@@ -1734,7 +1757,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       var queueAction = this.item.onlinePlayback ? '' : b('menu-queue', flickText('播放列表 · ') + this.queue.length + flickText(' 个视频'), 'menu-queue');
       body = b('menu-audio', flickText('音轨与音量'), 'menu-audio') + b('menu-chapters', flickText('章节'), 'menu-chapters') + queueAction +
         (this.native && this.item.player === 'media3' ? b('menu-playback-diagnostics', flickText('播放诊断'), 'menu-playback-diagnostics') : '') +
-        b('menu-ab', this.loopA == null ? flickText('设置 A 点') : this.loopB == null ? flickText('设置 B 点') : flickText('清除 A–B 循环'), 'loop-ab') + b('menu-repeat', flickText('单集循环：') + (this.repeat ? flickText('开') : flickText('关')), 'repeat') + (!this.desktop && !this.android && this.video && this.video.requestPictureInPicture ? b('menu-pip', flickText('画中画'), 'pip') : '');
+        b('menu-ab', this.loopA == null ? flickText('设置 A 点') : this.loopB == null ? flickText('设置 B 点') : flickText('清除 A–B 循环'), 'loop-ab') + b('menu-repeat', switchRow(flickText('单集循环'), !!this.repeat), 'repeat', 'aria-pressed="' + !!this.repeat + '"') + (!this.desktop && !this.android && this.video && this.video.requestPictureInPicture ? b('menu-pip', flickText('画中画'), 'pip') : '');
     } else if (name === 'episodes') {
       title = this.item.subtitleContext && this.item.subtitleContext.kind === 'tv' ? flickText('选集') : flickText('当前影片');
       body = this.episodeMenuBody();
@@ -1748,7 +1771,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     } else if (name === 'audio') {
       title = flickText('音轨与音量');
       body = flickText('<section class="volume-setting"><label class="volume-heading" for="menu-volume">音量<output data-volume-value for="menu-volume">') + Math.round(this.model.volume) + '%</output></label>' +
-        flickText('<div class="volume-control" data-volume-control><span aria-hidden="true">0</span><div class="volume-slider"><div class="volume-track" aria-hidden="true"><div data-volume-fill></div></div><input class="volume-range focusable" data-focus="menu-volume" id="menu-volume" type="range" min="0" max="100" step="1" aria-label="音量" value="') + this.model.volume + '"></div><span aria-hidden="true">100</span></div></section>' + b('menu-mute', this.model.muted ? flickText('取消静音') : flickText('静音'), 'mute');
+        flickText('<div class="volume-control" data-volume-control><span aria-hidden="true">0</span><div class="volume-slider"><div class="volume-track" aria-hidden="true"><div data-volume-fill></div></div><input class="volume-range focusable" data-focus="menu-volume" id="menu-volume" type="range" min="0" max="100" step="1" aria-label="音量" value="') + this.model.volume + '"></div><span aria-hidden="true">100</span></div></section>' + b('menu-mute', switchRow(flickText('静音'), !!this.model.muted), 'mute', 'aria-pressed="' + !!this.model.muted + '"');
       var tracks = this.audioTracks;
       if (!this.native && this.video && this.video.audioTracks) {
         tracks = []; for (var i = 0; i < this.video.audioTracks.length; i += 1) { var track = this.video.audioTracks[i]; tracks.push({ id: i, title: track.label || track.language || flickText('音轨 ') + (i + 1), selected: track.enabled }); }
@@ -1779,7 +1802,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       else if (!embedded.length && !downloaded.length) body += flickText('<p class="menu-note">暂无可选字幕，可从控制栏的下载图标查找。</p>');
       if (this.passiveState === 'unsupported-container') body += flickText('<p class="menu-note">此容器暂不支持缓存字幕抽取，可搜索在线字幕。</p>');
       if ((this.passiveUnsupported || []).length) body += '<p class="menu-note">' + this.passiveUnsupported.map(function (track) { return e((track.title || track.language || track.codec) + '：' + track.reason); }).join('；') + '</p>';
-      body += '<div class="menu-divider"></div>' + b('subtitle-toggle', '<span class="subtitle-track-label">' + (this.overlay.visible ? flickText('隐藏字幕') : flickText('显示字幕')) + '</span><span class="subtitle-action-note">' + (this.overlay.visible ? flickText('暂时不显示，保留已选字幕') : flickText('恢复显示已选字幕')) + '</span>', 'subtitle-toggle');
+      body += '<div class="menu-divider"></div>' + b('subtitle-toggle', switchRow(flickText('字幕显示'), !!this.overlay.visible, this.overlay.visible ? flickText('暂时不显示，保留已选字幕') : flickText('恢复显示已选字幕')), 'subtitle-toggle', 'aria-pressed="' + !!this.overlay.visible + '"');
     } else if (name === 'subtitle-settings') {
       title = flickText('字幕设置');
       var translation=this.translator,modeLabel={off:flickText('关闭'),bilingual:flickText('双语字幕'),translated:flickText('仅显示译文')}[translation.mode] || flickText('关闭');
@@ -1787,7 +1810,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       body = menuGroup(flickText('字幕显示'),
         b('subtitle-setting-language',subtitleSettingLabel('subtitleLanguage',flickText('字幕语言：')+e(window.FlickSubtitles.language(this.prefs().subtitleLanguages).name)),'subtitle-setting-language') +
         b('subtitle-setting-size',subtitleSettingLabel('subtitleSize',flickText('字幕大小：')+this.prefs().subtitleSize),'menu-subtitle-size') +
-        b('subtitle-setting-delay',subtitleSettingLabel('subtitleDelay',flickText('字幕延迟：')+this.overlay.delay.toFixed(1)+flickText(' 秒')),'menu-subtitle-delay')) +
+        b('subtitle-setting-delay',subtitleDelayRow(this.overlay.delay),'menu-subtitle-delay')) +
         menuGroup(flickText('字幕翻译'),
         b('subtitle-setting-translation',subtitleSettingLabel('subtitleTranslate',flickText('字幕翻译：')+modeLabel),'menu-subtitle-translation') +
         b('translation-language',subtitleSettingLabel('subtitleTarget',flickText('翻译为：')+e(targetLabel)),'translation-language') +
@@ -1884,6 +1907,12 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
   Player.prototype.bindMenu = function () {
     var self = this, panel = this.root.querySelector('.player-menu');
     Array.prototype.forEach.call(panel.querySelectorAll('[data-player-action]'), function (button) { button.addEventListener('click', function () { self.menuAction(this.getAttribute('data-player-action')); }); });
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-subtitle-delay-step]'), function (arrow) {
+      arrow.addEventListener('click', function (event) {
+        event.stopPropagation();
+        self.adjustSubtitleDelay(Number(arrow.getAttribute('data-subtitle-delay-step')));
+      });
+    });
     var volume = panel.querySelector('#menu-volume');
     if (volume) {
       var volumeControl = panel.querySelector('[data-volume-control]');
@@ -1929,6 +1958,18 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     this.root.querySelector('[data-subtitle-size-fill]').style.width = ((size - 16) / 40 * 100) + '%';
     this.overlay.configure(true, size); this.overlay.update(this.model.position);
     if(changed)this.persistSubtitlePreferences();
+  };
+  Player.prototype.adjustSubtitleDelay = function (delta) {
+    var previous = Number(this.overlay.delay) || 0;
+    var next = Math.max(-60, Math.min(60, Math.round((previous + delta) * 10) / 10));
+    if (next === previous) return;
+    this.overlay.delay = next;
+    this.prefs().subtitleDelay = next;
+    this.overlay.update(this.model.position);
+    this.persistSubtitlePreferences();
+    paintProperty(this.root.querySelector('[data-subtitle-delay]'), 'textContent', flickText('字幕延迟 ') + next.toFixed(1) + flickText(' 秒'));
+    paintProperty(this.root.querySelector('[data-inline-subtitle-delay]'), 'textContent', subtitleDelayValue(next));
+    paintAttribute(this.root.querySelector('[data-focus="subtitle-setting-delay"]'), 'aria-label', flickText('字幕延迟') + ' ' + subtitleDelayValue(next) + '，' + flickText('左右键 ±0.1 秒') + '，' + flickText('正数延后，负数提前'));
   };
   Player.prototype.menuAction = function (action) {
     var value;
@@ -2052,10 +2093,7 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
       this.overlay.update(this.model.position); this.closeMenu();
     }
     else if (action === 'subtitle-earlier' || action === 'subtitle-later') {
-      this.overlay.delay = Math.max(-60, Math.min(60, Math.round((this.overlay.delay + (action === 'subtitle-earlier' ? -0.1 : 0.1)) * 10) / 10));
-      this.prefs().subtitleDelay = this.overlay.delay; this.overlay.update(this.model.position);
-      this.persistSubtitlePreferences();
-      this.root.querySelector('[data-subtitle-delay]').textContent = flickText('字幕延迟 ') + this.overlay.delay.toFixed(1) + flickText(' 秒');
+      this.adjustSubtitleDelay(action === 'subtitle-earlier' ? -0.1 : 0.1);
     }
   };
   Player.prototype.closeMenu = function () {
@@ -2584,6 +2622,10 @@ var flickText = function (text) { return typeof window === "object" && window.Fl
     if (!current) return true;
     if (this.menu) {
       var panel = this.root.querySelector('.player-menu');
+      if (this.menu === 'subtitle-settings' && current.getAttribute('data-focus') === 'subtitle-setting-delay' && (direction === 'left' || direction === 'right')) {
+        this.adjustSubtitleDelay(direction === 'left' ? -0.1 : 0.1);
+        return true;
+      }
       if (this.menu === 'episode-trim' && (direction === 'left' || direction === 'right')) {
         var trimField = current.getAttribute('data-trim-field');
         if (trimField === 'introEndSeconds' || trimField === 'outroStartSeconds') {

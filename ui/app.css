@@ -277,8 +277,20 @@ button { -webkit-tap-highlight-color: transparent; }
 .episode-trim-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .episode-trim-copy > strong { font-size: 18px; }
 .episode-trim-copy > small { color: var(--muted); font-size: 16px; }
-.episode-trim-switch { flex: 0 0 auto; min-width: 62px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); text-align: center; font-size: 16px; }
-.episode-trim-switch.is-on { border-color: rgba(113,217,233,.65); background: rgba(113,217,233,.14); color: var(--cyan); }
+/* Shared visual switch: the containing row is the only interactive control. */
+.state-switch-row { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; gap: 12px; }
+.state-switch-copy { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; text-align: left; }
+.state-switch { display: inline-flex; flex: 0 0 44px; width: 44px; height: 24px; box-sizing: border-box; align-items: center; justify-content: flex-start; padding: 3px; border: 0; border-radius: 999px; background: #3a455e; pointer-events: none; }
+.state-switch-thumb { display: inline-flex; flex: 0 0 18px; width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 50%; background: #afbad0; }
+.state-switch.is-on { justify-content: flex-end; background: var(--cyan); }
+.state-switch.is-on .state-switch-thumb { background: var(--bg); color: var(--cyan); }
+.state-switch-thumb svg { display: block; width: 14px; height: 14px; }
+.subtitle-delay-inline .subtitle-action-note { margin-left: 36px; }
+.subtitle-delay-hint { display: block; }
+.subtitle-delay-inline .episode-trim-time { flex: 0 0 auto; }
+.subtitle-delay-inline-value { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.subtitle-delay-inline .subtitle-delay-step { cursor: pointer; flex-basis: 22px; width: 22px; height: 24px; padding: 4px; }
+
 /* The trim note is a fixed footer; only the controls scroll. Keep the focus
    clearance inside the scroll viewport, including the final action. */
 .player-menu.episode-trim-panel { bottom: auto; max-height: calc(100% - 80px - 176px); }
@@ -288,8 +300,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .episode-trim-scroll .episode-trim-scope { margin: 0 4px; line-height: 1.4; }
 .episode-trim-scroll .player-button { min-height: 48px; padding: 8px 12px; }
 .episode-trim-scroll .episode-trim-row { gap: 8px; }
-.episode-trim-copy > strong { white-space: nowrap; }
-.episode-trim-copy > small { white-space: nowrap; font-size: 15px; }
+.episode-trim-copy > strong { overflow-wrap: break-word; }
+.episode-trim-copy > small { overflow-wrap: break-word; font-size: 15px; }
 .episode-trim-controls { display: flex; align-items: center; flex: 0 0 auto; gap: 10px; }
 .episode-trim-time { display: inline-flex; align-items: center; justify-content: center; gap: 3px; color: var(--text); font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .episode-trim-value { min-width: 52px; text-align: center; }

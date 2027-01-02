@@ -496,6 +496,8 @@
   "字幕字号": "Subtitle font size",
   "字幕字号预览": "Subtitle font size preview",
   "字幕已载入": "Subtitles loaded",
+  "左右键 ±0.1 秒": "←/→ ±0.1s",
+  "正数延后，负数提前": "+ later, − earlier",
   "字幕延迟": "Subtitle delay",
   "字幕延迟 ": "Subtitle delay ",
   "字幕延迟：": "Subtitle delay: ",

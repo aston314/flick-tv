@@ -481,7 +481,13 @@
 .desktop-host .episode-trim-time { gap: 2px; font-size: 14px; }
 .desktop-host .episode-trim-value { min-width: 43px; }
 .desktop-host .episode-trim-arrow { flex-basis: 11px; width: 11px; height: 11px; }
-.desktop-host .episode-trim-switch { min-width: 42px; padding: 3px 5px; font-size: 12px; }
+.desktop-host .state-switch { flex-basis: 36px; width: 36px; height: 20px; padding: 2px; }
+.desktop-host .state-switch-thumb { flex-basis: 16px; width: 16px; height: 16px; }
+.desktop-host .state-switch-thumb svg { width: 12px; height: 12px; }
+.desktop-host .subtitle-delay-inline .subtitle-action-note { margin-left: 27px; }
+.desktop-host .subtitle-delay-inline-value { min-width: 55px; }
+.desktop-host .subtitle-delay-inline .subtitle-delay-step { flex-basis: 18px; width: 18px; height: 20px; padding: 3px; }
+
 .desktop-host .episode-trim-mark-content { gap: 7px; }
 .desktop-host .episode-trim-mark-content .player-icon { flex-basis: 17px; width: 17px; height: 17px; }
 .desktop-host .episode-trim-footer { font-size: 12px; padding: 7px 12px 9px; }

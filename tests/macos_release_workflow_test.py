@@ -32,7 +32,7 @@ def condition(block, indent="    "):
 
 
 def allowed(expression, *, event="push", tag="v0.1.16", branch=None, check=False,
-            preview=False, full=False, force=False, mode="reuse", cancelled=False, results=None):
+            preview=False, full=False, force=False, install=False, mode="reuse", cancelled=False, results=None):
     """Evaluate this workflow's small, known subset of GitHub if syntax.
 
     The expression comes from the tracked repository, not an external input.
@@ -41,7 +41,7 @@ def allowed(expression, *, event="push", tag="v0.1.16", branch=None, check=False
     """
     github = SimpleNamespace(event_name=event, ref_type="branch" if branch else "tag",
                              ref_name=branch or tag, ref=f"refs/heads/{branch}" if branch else f"refs/tags/{tag}")
-    inputs = SimpleNamespace(macos_release_check=check, macos_force_native=force, device_preview=preview, full_abi_check=full)
+    inputs = SimpleNamespace(macos_release_check=check, macos_force_native=force, device_preview=preview, full_abi_check=full, android_install_check=install)
     needs = {name: "success" for name in ("go-and-ui", "torrserver", "release-init", "desktop-native-media-fixture", "macos-runtime-plan")}
     needs.update(results or {})
     source = re.sub(r"needs\.([\w-]+)\.result", r"needs['\1']", expression)
@@ -148,6 +148,16 @@ class MacReleaseWorkflowTest(unittest.TestCase):
         self.assertFalse(allowed(condition(MAC), event="workflow_dispatch", branch="main"))
         self.assertTrue(allowed(condition(JOBS["android-debug"]), event="workflow_dispatch", branch="main"))
         self.assertTrue(allowed(condition(JOBS["android-debug"]), tag="v0.1.16-preview.1"))
+
+    def test_signed_mainline_device_install_never_publishes_release(self):
+        kwargs = dict(event="workflow_dispatch", branch="main", install=True, results={"release-init":"skipped"})
+        self.assertTrue(allowed(condition(JOBS["android-release"]), **kwargs))
+        for job in ("release-init","android-debug","desktop-macos-release","desktop-windows-release","release-publish"):
+            self.assertFalse(allowed(condition(JOBS[job]), **kwargs),job)
+        for forbidden in (dict(kwargs,branch="other"),dict(kwargs,check=True),dict(kwargs,preview=True),dict(kwargs,full=True),dict(kwargs,results={"release-init":"skipped","go-and-ui":"failure"})):
+            self.assertFalse(allowed(condition(JOBS["android-release"]), **forbidden))
+        block=JOBS["android-release"].split("- name: Add verified Android release assets to draft",1)[1]
+        self.assertFalse(allowed(condition(block,"        "), **kwargs))
 
     def test_archive_naming_and_actual_zip_verification_reject_bad_packages(self):
         stage = step("Stage and verify the ARM64 app")

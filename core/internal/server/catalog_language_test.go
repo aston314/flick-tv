@@ -6,15 +6,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	product "tv.flick.local"
 )
 
 func TestCatalogLocaleSeparatesCacheAndDoesNotChangeCanonicalQueries(t *testing.T) {
 	calls := map[string]int{}
+	var mu sync.Mutex
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lang := r.URL.Query().Get("language")
+		mu.Lock()
 		calls[lang]++
+		mu.Unlock()
 		writeJSON(w, 200, map[string]interface{}{"page": 1, "total_pages": 1, "results": []interface{}{map[string]interface{}{"id": 41, "title": lang, "original_title": "Stable original", "original_language": "en", "production_countries": []interface{}{map[string]string{"iso_3166_1": "US"}}}}})
 	}))
 	defer upstream.Close()
@@ -33,6 +37,8 @@ func TestCatalogLocaleSeparatesCacheAndDoesNotChangeCanonicalQueries(t *testing.
 			t.Fatalf("locale %s: %d %s", lang, w.Code, w.Body.String())
 		}
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	for _, lang := range []string{"zh-CN", "zh-TW", "en-US"} {
 		if calls[lang] != 1 {
 			t.Fatalf("locale cache collision/miss: %+v", calls)

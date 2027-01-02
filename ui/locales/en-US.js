@@ -955,7 +955,7 @@
   "片库还是空的。": "Your library is empty.",
   "片源标记": "Source hint",
   "版本": "Version",
-  "版本 0.1.37": "Version 0.1.37",
+  "版本 0.1.38": "Version 0.1.38",
   "特别篇": "Specials",
   "状态": "Status",
   "猜你喜欢": "You May Also Like",

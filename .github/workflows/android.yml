@@ -5,6 +5,11 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      android_install_check:
+        description: Build a signed mainline APK for 117 without publishing a release
+        required: false
+        default: false
+        type: boolean
       device_preview:
         description: Build a side-by-side 117 test package without replacing the installed app
         required: false
@@ -62,6 +67,14 @@ jobs:
           test "$MACOS_RELEASE_CHECK" = true
           test "$DEVICE_PREVIEW" != true
           test "$FULL_ABI_CHECK" != true
+      - name: Validate signed installation input
+        if: github.event_name == 'workflow_dispatch' && inputs.android_install_check == true
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "${{ inputs.device_preview }}" != true
+          test "${{ inputs.full_abi_check }}" != true
+          test "${{ inputs.macos_release_check }}" != true
+          test "${{ inputs.macos_force_native }}" != true
       - name: Check formatting and tests
         run: |
           test -z "$(gofmt -l product.go core ui)"
@@ -75,6 +88,7 @@ jobs:
         run: |
           python3 scripts/browser-e2e.py --out "${RUNNER_TEMP}/flick-browser-e2e"
           python3 scripts/browser-e2e.py --desktop --out "${RUNNER_TEMP}/flick-browser-e2e/desktop"
+          python3 scripts/browser-e2e.py --locale-smoke --size 960x540 --out "${RUNNER_TEMP}/flick-browser-e2e/locales"
       - name: Upload browser failure screenshots and logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -106,7 +120,7 @@ jobs:
 
   android-debug:
     name: Android debug APK
-    if: (github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-preview.')) && (!inputs.macos_release_check && !inputs.macos_force_native)
+    if: (github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-preview.')) && (!inputs.macos_release_check && !inputs.macos_force_native && !inputs.android_install_check)
     runs-on: ubuntu-latest
     needs: [go-and-ui, torrserver]
     permissions:
@@ -289,10 +303,13 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Flick $GITHUB_REF_NAME" --notes-file "$notes"
 
   android-release:
-    name: Signed ARM Android release
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && (!inputs.macos_release_check && !inputs.macos_force_native)
+    name: Signed ARM Android APK
+    if: >-
+      ${{ always() && !cancelled() && needs.go-and-ui.result == 'success' && needs.torrserver.result == 'success'
+      && ((startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-preview.') && !inputs.macos_release_check && !inputs.macos_force_native && !inputs.android_install_check && needs.release-init.result == 'success')
+      || (github.event_name == 'workflow_dispatch' && inputs.android_install_check == true && github.ref == 'refs/heads/main' && !inputs.macos_release_check && !inputs.macos_force_native && !inputs.device_preview && !inputs.full_abi_check && needs.release-init.result == 'skipped')) }}
     runs-on: ubuntu-latest
-    needs: [release-init]
+    needs: [go-and-ui, torrserver, release-init]
     permissions:
       contents: write
     env:
@@ -347,8 +364,32 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk_path" > "$RUNNER_TEMP/apk-signature.txt"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$apk_path" > "$RUNNER_TEMP/apk-badging.txt"
           python3 scripts/verify_android_ui_assets.py "$apk_path" --abis arm64-v8a,armeabi-v7a
-          python3 scripts/package_android_release.py "$apk_path" build/android-release --tag "$GITHUB_REF_NAME" --badging "$RUNNER_TEMP/apk-badging.txt" --signature "$RUNNER_TEMP/apk-signature.txt" --certificate "$RUNNER_TEMP/release.cer"
+          tag="$GITHUB_REF_NAME"
+          if [ "${{ inputs.android_install_check }}" = true ]; then
+            tag="v$(python3 -c 'import json; print(json.load(open("app.json"))["versionName"])')"
+          fi
+          python3 scripts/package_android_release.py "$apk_path" build/android-release --tag "$tag" --badging "$RUNNER_TEMP/apk-badging.txt" --signature "$RUNNER_TEMP/apk-signature.txt" --certificate "$RUNNER_TEMP/release.cer"
+      - name: Upload verified mainline APK without publishing
+        if: github.event_name == 'workflow_dispatch' && inputs.android_install_check == true
+        run: |
+          mv build/android-release/update.json build/android-release/install-manifest.json
+          python3 - <<'PYMETA'
+          import json, pathlib
+          p = pathlib.Path('build/android-release/install-manifest.json')
+          d = json.loads(p.read_text())
+          d.pop('download_url', None)
+          d['channel'] = 'device-install'
+          p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n')
+          PYMETA
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.android_install_check == true
+        with:
+          name: flick-mainline-signed-android
+          path: build/android-release/*
+          if-no-files-found: error
+          retention-days: 3
       - name: Add verified Android release assets to draft
+        if: startsWith(github.ref, 'refs/tags/v') && !inputs.android_install_check
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" build/android-release/*
